@@ -27,7 +27,16 @@ android {
     // releases are signed with one fixed key (RELEASE_KEYSTORE / RELEASE_KEYSTORE_PASSWORD in the environment: the release workflow's secrets), so each release
     // installs over the last; without them (a plain local build) the release is left unsigned
     val releaseKeystore = System.getenv("RELEASE_KEYSTORE")
+    // dev (debug) builds have their own fixed key too (DEBUG_KEYSTORE / DEBUG_KEYSTORE_PASSWORD: the android workflow's secrets): a CI runner makes up a new debug key on every run,
+    // and Android will not install a build over one signed with another key ("App not installed"). Without them (a local build, a fork's pull request) the default debug key is used.
+    val devKeystore = System.getenv("DEBUG_KEYSTORE")?.takeIf { file(it).exists() }
     signingConfigs {
+        if (devKeystore != null) create("dev") {
+            storeFile = file(devKeystore)
+            storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+            keyAlias = "dev"
+            keyPassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+        }
         if (releaseKeystore != null) create("release") {
             storeFile = file(releaseKeystore)
             storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
@@ -41,6 +50,7 @@ android {
             // a separate app next to the release one: both can be installed, and neither replaces the other
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfigs.findByName("dev")?.let { signingConfig = it }
         }
         release {
             signingConfigs.findByName("release")?.let { signingConfig = it }
