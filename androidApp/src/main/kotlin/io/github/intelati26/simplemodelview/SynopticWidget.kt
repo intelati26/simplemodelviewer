@@ -38,7 +38,9 @@ import java.util.concurrent.TimeUnit
 class SynopticWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         WidgetUpdater.show(context, manager, ids, null, "Loading radar + 500 mb…", "mrms")
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<SynopticWidgetWorker>().build())
+        // not before there is a network (a refresh asked for at the moment the widget is added, or after a restart, often has none yet)
+        val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<SynopticWidgetWorker>().setConstraints(connected).build())
     }
 
     override fun onEnabled(context: Context) {
@@ -54,17 +56,52 @@ class SynopticWidgetProvider : AppWidgetProvider() {
 }
 
 class SynopticWidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val manager = AppWidgetManager.getInstance(applicationContext)
-        val ids = WidgetUpdater.ids(applicationContext, SynopticWidgetProvider::class.java)
-        if (ids.isEmpty()) return Result.success()
-        return try {
-            WidgetUpdater.show(applicationContext, manager, ids, render(aspectOf(manager, ids)), null, "mrms")
-            Result.success()
-        } catch (e: Exception) {
-            WidgetUpdater.show(applicationContext, manager, ids, null, "Could not load the radar: ${e.message}", "mrms")
-            Result.retry()
-        }
+    override suspend fun doWork(): Result = if (SynopticWidgetRefresh.refresh(applicationContext)) Result.success() else Result.retry()
+}
+
+/**
+ * Draws the widget's picture and puts it on the widgets. Run by the refresh job in the background and by the app itself whenever it is opened: a phone may keep a background
+ * job off the network (Data Saver, a battery setting set to Restricted, a VPN that is not up yet), while the app in front is always allowed.
+ */
+object SynopticWidgetRefresh {
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Refreshes the picture when the widget is on a home screen and the last good one is older than [maxAgeSeconds]. True when there is nothing to do or it worked. */
+    suspend fun refresh(context: Context, maxAgeSeconds: Long = 0): Boolean {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = WidgetUpdater.ids(context, SynopticWidgetProvider::class.java)
+        if (ids.isEmpty()) return true
+        val prefs = AppContainer.prefs
+        val now = System.currentTimeMillis() / 1000
+        if (maxAgeSeconds > 0 && now - prefs.getLong("synoptic_widget_time", 0L) < maxAgeSeconds) return true
+        if (!running.compareAndSet(false, true)) return true         // one at a time
+        try {
+            var failure: Exception? = null
+            // a connection that is not ready yet (just after boot, a radio waking up) fixes itself: try again a few times before giving up, as the app does
+            for (attempt in 0..2) {
+                try {
+                    WidgetUpdater.show(context, manager, ids, render(aspectOf(manager, ids)), null, "mrms")
+                    prefs.edit().putBoolean("synoptic_widget_shown", true).putLong("synoptic_widget_time", System.currentTimeMillis() / 1000).apply()
+                    return true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                    if (attempt < 2) kotlinx.coroutines.delay(3000L shl attempt)      // 3 s, 6 s
+                }
+            }
+            // a picture that is already on the widget stays (old, but better than a message); only an empty widget says what went wrong
+            if (!prefs.getBoolean("synoptic_widget_shown", false)) WidgetUpdater.show(context, manager, ids, null, friendly(failure), "mrms")
+            return false
+        } finally { running.set(false) }
+    }
+
+    /** What went wrong in words: the client's "HTTP 0" is a request that never got an answer, which in a background job is mostly the phone keeping it off the network. */
+    private fun friendly(e: Exception?): String {
+        val text = e?.message.orEmpty()
+        return if ("HTTP 0" in text || e is java.io.IOException)
+            "The widget could not reach NOAA in the background. Open the app to refresh it. If it keeps happening, allow background data for the app (Data Saver, battery set to Unrestricted) and check that a VPN is not blocking it."
+        else "Could not load the radar: ${text.ifEmpty { "unknown error" }}"
     }
 
     private suspend fun render(aspect: Float?): Bitmap {

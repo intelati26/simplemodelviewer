@@ -86,6 +86,7 @@ import simplemodelview.formatUtc
 import simplemodelview.isValidEmail
 import simplemodelview.placeLabel
 import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import simplemodelview.Cycle
@@ -117,6 +118,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getLongExtra(RenderService.EXTRA_RENDER, -1L).takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // the radar widget is refreshed from here when its picture is more than ten minutes old: a phone may keep its background job off the network, the app in front never is
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            try { SynopticWidgetRefresh.refresh(applicationContext, maxAgeSeconds = 600) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
