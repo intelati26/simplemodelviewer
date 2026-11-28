@@ -47,9 +47,9 @@ android {
 
     buildTypes {
         debug {
-            // a separate app next to the release one: both can be installed, and neither replaces the other
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            // the alpha app: a separate app next to the release (beta) one, for the builds of the Actions; both can be installed, and neither replaces the other
+            applicationIdSuffix = ".alpha"
+            versionNameSuffix = "-alpha"
             signingConfigs.findByName("dev")?.let { signingConfig = it }
         }
         release {

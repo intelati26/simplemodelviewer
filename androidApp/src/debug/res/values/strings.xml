@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- the debug build is a separate app (applicationIdSuffix .debug): a different name tells the two apart on the home screen -->
-    <string name="app_name">simplemodelview dev</string>
+    <!-- the debug build is a separate app (applicationIdSuffix .alpha, the alpha app): a different name tells it from the release (beta) app on the home screen -->
+    <string name="app_name">simplemodelview alpha</string>
 </resources>

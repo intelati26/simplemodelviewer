@@ -28,7 +28,7 @@ jobs:
           DEBUG_KEYSTORE: ${{ runner.temp }}/dev.jks       # (the file exists only when the secret was there: see the build file)
       - uses: actions/upload-artifact@v7
         with:
-          name: simplemodelview-debug-apk
+          name: simplemodelview-alpha-apk
           path: androidApp/build/outputs/apk/debug/*.apk
       - name: Attach the APK to the release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')

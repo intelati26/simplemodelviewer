@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-/** Which build this is: "Version 0.5.0 (19) · io.github.intelati26.simplemodelview". The package name tells the release from the dev build (".debug"). */
+/** Which build this is: "Version 0.5.0 (19) · io.github.intelati26.simplemodelview". The package name tells the beta (release) app from the alpha app (".alpha"). */
 internal fun buildInfoLine(context: Context): String {
     val info = try { context.packageManager.getPackageInfo(context.packageName, 0) } catch (_: Exception) { null }
     return "Version ${info?.versionName ?: "?"} (${info?.let { androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(it) } ?: 0}) · ${context.packageName}"
