@@ -239,4 +239,26 @@ private val kokcNbs = """
         assertNull(NbmTextRepository(http).newest("NBX", NbmCycle(2026, 11, 30, 12).epoch, hoursBack = 3))
         assertNull(NbmTextRepository(http).newest("NOPE", 0))
     }
+
+    @Test fun the_hourly_bulletin_has_columns_of_hours_one_to_twenty_five_after_its_cycle() {
+        val t = assertNotNull(parseNbmTextBlock("1\n                    \n" + """
+ 086092 NBM  NBH GUIDANCE    11/28/2026  1800 UTC
+ UTC  19 20 21 22 23 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 
+ TMP  70 71 71 71 70 69 69 69 69 69 69 69 69 69 69 69 69 69 70 73 75 76 77 77 77
+ P01   0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  1  1  1  1  2  2  2  3  4
+ P06                  0                 0                 1                 3   
+ Q01   0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  7
+ PRA   0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  7
+ SLV  86 86 86 87 89 94110121125126127127127127127126126125125124124126128131133
+""".trimIndent()))
+        assertEquals("086092", t.station)
+        assertEquals("NBH", t.kind)
+        assertEquals((1..25).toList(), t.hours)
+        assertEquals(t.cycleEpoch + 3600L, t.validTimes.first())
+        assertEquals(70, t.values("TMP")[0])
+        assertEquals(listOf(1, 1, 1, 1, 2, 2, 2, 3, 4), t.values("P01").takeLast(9))
+        assertEquals(4, t.values("P06").count { it != null })         // the 6-hour chance sits only in every sixth column
+        assertEquals(7, t.values("Q01").last())
+        assertEquals(133, t.values("SLV").last())                      // (the 3-digit fields touch)
+    }
 }

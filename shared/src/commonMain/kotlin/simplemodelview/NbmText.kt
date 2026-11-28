@@ -58,23 +58,26 @@ fun parseNbmTextBlock(text: String): NbmTextTable? {
     if (headerIndex < 0) return null
     val m = headerPattern.find(lines[headerIndex]) ?: return null
     val cycle = epochOf(m.groupValues[5].toInt(), m.groupValues[3].toInt(), m.groupValues[4].toInt(), m.groupValues[6].toInt(), m.groupValues[7].toInt(), 0)
-    val fhrIndex = (headerIndex + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("FHR") } ?: return null
-    val fhr = lines[fhrIndex]
+    // the short-range and extended bulletins number their columns by forecast hour (an FHR line); the hourly one (NBH) has only the clock hour (a UTC line), its columns are hours 1, 2, 3 ... after the cycle
+    val fhrIndex = (headerIndex + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("FHR") }
+    val hourly = fhrIndex == null
+    val columnsIndex = fhrIndex ?: (headerIndex + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("UTC") } ?: return null
+    val fhr = lines[columnsIndex]
     val hours = ArrayList<Int>()
     val ends = ArrayList<Int>()
-    var i = fhr.indexOf("FHR") + 3
+    var i = fhr.indexOf(if (hourly) "UTC" else "FHR") + 3
     while (i < fhr.length) {
         if (fhr[i].isDigit()) {
             var j = i
             while (j < fhr.length && fhr[j].isDigit()) j++
-            hours += fhr.substring(i, j).toInt()
+            hours += if (hourly) hours.size + 1 else fhr.substring(i, j).toInt()
             ends += j - 1
             i = j
         } else i++
     }
     if (hours.isEmpty()) return null
     val rows = LinkedHashMap<String, List<Int?>>()
-    for (k in fhrIndex + 1 until lines.size) {
+    for (k in columnsIndex + 1 until lines.size) {
         val line = lines[k]
         if (line.length < 5) continue
         if (headerPattern.containsMatchIn(line)) break      // the next station's block
@@ -88,7 +91,7 @@ fun parseNbmTextBlock(text: String): NbmTextTable? {
     return NbmTextTable(m.groupValues[1], m.groupValues[2], cycle, hours, rows)
 }
 
-/** A bulletin file of the NBM bucket: [kind] is "NBS", "NBE" or "NBX". */
+/** A bulletin file of the NBM bucket: [kind] is "NBH" (hourly, 25 hours), "NBS", "NBE" or "NBX". */
 class NbmTextFile(val kind: String, val cycleEpoch: Long, val key: String, val size: Long) {
     val url: String get() = NbmGribBucket.URL + "/" + key
 }
@@ -106,7 +109,7 @@ class NbmTextRepository(private val http: Http) {
 
     /** The newest [kind] bulletin file at or before [nowEpochSeconds] (looks back up to [hoursBack] hourly cycles), or null. */
     suspend fun newest(kind: String, nowEpochSeconds: Long, hoursBack: Int = 12): NbmTextFile? {
-        val file = when (kind) { "NBS" -> "nbstx"; "NBE" -> "nbetx"; "NBX" -> "nbxtx"; else -> return null }
+        val file = when (kind) { "NBH" -> "nbhtx"; "NBS" -> "nbstx"; "NBE" -> "nbetx"; "NBX" -> "nbxtx"; else -> return null }
         val start = nowEpochSeconds - nowEpochSeconds % 3600
         for (back in 0..hoursBack) {
             val cycle = start - back * 3600L

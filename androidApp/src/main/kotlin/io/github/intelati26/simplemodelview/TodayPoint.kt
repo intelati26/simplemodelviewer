@@ -41,20 +41,28 @@ data class PointForecast(val station: String, val stationName: String, val zone:
  * (asked of api.weather.gov once per place and kept), and gathers the next days by the place's own days.
  */
 class PointForecastReader(private val bulletins: NbmTextRepository, private val nws: NwsPointClient) {
-    suspend fun read(place: Place, now: Long): PointForecast? {
+    /**
+     * The bulletin station for a place: id, name, the NWS grid link and the time zone, asked of api.weather.gov once per place and kept ([probe] is a bulletin file the station
+     * has to be in). Shared with the precipitation card, which reads the same station's hourly bulletin.
+     */
+    suspend fun stationOf(place: Place, probe: simplemodelview.NbmTextFile): List<String>? {
         val prefs = AppContainer.prefs
-        val files = coroutineScope { listOf("NBS", "NBE").map { kind -> async { kind to bulletins.newest(kind, now) } }.map { it.await() }.toMap() }
-        if (files.values.all { it == null }) return null
         val key = "point_station_${place.lat}_${place.lon}"
         var saved = prefs.getString(key, null)?.split("|")?.takeIf { it.size == 4 }          // id | name | grid link | time zone
         if (saved == null) {
             val old = prefs.getString(key, null)?.split("|")?.takeIf { it.size == 3 }
             val point = nws.point(place.lat, place.lon) ?: return null
-            val probe = files["NBE"] ?: files["NBS"]!!
             val station = if (old != null) null else nws.station(point) { id -> bulletins.station(probe, id) != null } ?: return null
             saved = listOf(old?.get(0) ?: station!!.id, old?.get(1) ?: station!!.name.replace('|', '/'), old?.get(2) ?: point.gridUrl, point.timeZone)
             prefs.edit().putString(key, saved.joinToString("|")).apply()
         }
+        return saved
+    }
+
+    suspend fun read(place: Place, now: Long): PointForecast? {
+        val files = coroutineScope { listOf("NBS", "NBE").map { kind -> async { kind to bulletins.newest(kind, now) } }.map { it.await() }.toMap() }
+        if (files.values.all { it == null }) return null
+        val saved = stationOf(place, files["NBE"] ?: files["NBS"]!!) ?: return null
         val (id, name, gridUrl, zoneId) = saved
         val tables: Map<String, NbmTextTable?> = coroutineScope {
             files.map { (kind, file) -> async { kind to file?.let { f -> try { bulletins.station(f, id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } } }.map { it.await() }.toMap()

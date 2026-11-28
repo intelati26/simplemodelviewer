@@ -98,6 +98,9 @@ data class TodayState(
     val point: PointForecast? = null,
     val pointNote: String? = null,
     val pointBusy: Boolean = false,
+    val precip: PrecipData? = null,
+    val precipNote: String? = null,
+    val precipBusy: Boolean = false,
     val updated: Long? = null,
 )
 
@@ -118,6 +121,8 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private var pointJob: Job? = null
     private val pointReader = PointForecastReader(AppContainer.nbmText, AppContainer.nws)
     private val windReader = WindReader(AppContainer.core, AppContainer.repo)
+    private var precipJob: Job? = null
+    private val precipReader = PrecipReader(AppContainer.nbmText, pointReader)
 
     init {
         viewModelScope.launch { AppContainer.places.places.collect { list -> update { s -> s.copy(places = list, place = pick(list, s.place?.name ?: prefs.getString("today_place", null))) }; load() } }
@@ -141,6 +146,20 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(point = data, pointNote = if (data == null) "The National Blend forecast is not available for this place." else null, pointBusy = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(point = null, pointNote = e.message ?: "The forecast could not be read.", pointBusy = false) }
+            }
+        }
+    }
+
+    private fun loadPrecip(place: Place?) {
+        precipJob?.cancel()
+        if (place == null) { update { it.copy(precip = null, precipNote = null, precipBusy = false) }; return }
+        precipJob = viewModelScope.launch {
+            update { it.copy(precipBusy = true, precipNote = null) }
+            try {
+                val data = precipReader.read(place, System.currentTimeMillis() / 1000)
+                update { it.copy(precip = data, precipNote = if (data == null) "The National Blend's hourly forecast is not available for this place." else null, precipBusy = false) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                update { it.copy(precip = null, precipNote = e.message ?: "The precipitation forecast could not be read.", precipBusy = false) }
             }
         }
     }
@@ -178,6 +197,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         loadThunder(_state.value.place)
         loadWind(_state.value.place)
         loadPoint(_state.value.place)
+        loadPrecip(_state.value.place)
         val st = _state.value
         val place = st.place
         job = viewModelScope.launch {
@@ -312,6 +332,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
 
                 // ---- the general forecast at the nearest station
                 PointCard(s.point, s.pointNote, s.pointBusy, s.place?.name) { onOpen("point") }
+
+                // ---- rain and snow: when, how likely, how much
+                PrecipCard(s.precip, s.precipNote, s.precipBusy, s.place?.name, s.point) { onOpen("point") }
 
                 // ---- thunder chance and timing
                 ThunderCard(s.thunder, s.thunderNote, s.thunderBusy, s.place?.name, s.line, vm::setLine, next12 = s.day != 1)       // (the model part is always the next 12 hours, whichever day is picked)
