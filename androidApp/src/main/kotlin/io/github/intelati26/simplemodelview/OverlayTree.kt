@@ -86,7 +86,7 @@ internal fun OverlayTreeDialog(
     probSevere: ProbSevereState = ProbSevereState(), onProbSevere: (Boolean) -> Unit = {}, onProbSevereLink: () -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
-    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null,
+    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
     /** METAR station plots (MRMS page only; null: not offered). */
     stations: Boolean? = null, onStations: (Boolean) -> Unit = {}, stationDensity: Int = 2, onStationDensity: (Int) -> Unit = {},
     onDismiss: () -> Unit,
@@ -289,6 +289,19 @@ internal fun OverlayTreeDialog(
                             for ((level, name) in listOf(1 to "Normal", 2 to "Dense", 3 to "Densest")) FilterChip(stationDensity == level, { onStationDensity(level) }, label = { Text(name) })
                         }
                         Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). The chart's 5-minute wind is from the Iowa Environmental Mesonet, which has it.")
+                    }
+                    // rotation
+                    if (rotationEcho != null) TreeNode("Rotation", if (rotationEcho) "needs an echo" else "as is", "rotation" in open, { toggle("rotation") }) {
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Only where the radar saw an echo", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Drops shear where the composite reflectivity (the scan and the hour before) never reached ${simplemodelview.MrmsCatalog.ECHO_GATE_DBZ.toInt()} dBZ: clear-air, bird and clutter noise. Applies to the shear now and to tracks of an hour or less.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = rotationEcho, onCheckedChange = onRotationEcho)
+                        }
                     }
                     // contours
                     TreeNode("Contours", if (!contoursAvailable) "none for this field" else if (contours) "on" else "off", "contours" in open, { toggle("contours") }) {

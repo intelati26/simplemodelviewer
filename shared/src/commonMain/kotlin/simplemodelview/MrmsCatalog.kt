@@ -42,6 +42,20 @@ object MrmsCatalog {
     /** The lowest shear drawn (0.001 / s): below it is noise. A cell at or above it without enough neighbours at or above it (single cells, thin specks) is noise too and is dropped as the file is read. */
     const val SHEAR_FLOOR = 2.0
 
+    /** Rotation needs a radar echo to be real: shear where the composite reflectivity never reached this (dBZ) is clear-air, bird or clutter noise. */
+    const val ECHO_GATE_DBZ = 20f
+
+    /**
+     * Whether [product] is rotation that can be checked against the radar echo: the shear as it is now, and the tracks of the last hour or less (the 1 hour maximum of
+     * the composite reflectivity, with the scan itself, covers that long; longer tracks are shown as they come).
+     */
+    fun echoGated(product: MrmsProduct): Boolean {
+        if (product.group != ROTATION) return false
+        if (product.id.startsWith("MergedAzShear")) return true
+        val minutes = Regex("""^RotationTrack(?:ML)?(\d+)min_""").find(product.id)?.groupValues?.get(1)?.toIntOrNull() ?: return false
+        return minutes <= 60
+    }
+
     /** Azimuthal-shear tracks in 0.001 / s: values below 2 are noise and stay transparent. */
     private val rotation = banded(listOf(2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30),
         listOf(0x9fd3ff, 0x4aa8ff, 0x2c6cf0, 0x25c25a, 0xa7e03a, 0xffe600, 0xffa000, 0xff4a00, 0xd01010, 0xc000c0, 0x5a2a8c), "x10^-3 /s", 0)

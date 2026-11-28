@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MrmsTest {
@@ -339,5 +340,18 @@ class MrmsTest {
         assertTrue(mrmsHasHalo(MrmsCatalog.byId("MergedAzShear_0-2kmAGL_00.50")!!))
         assertTrue(!mrmsHasHalo(MrmsCatalog.byId("MergedReflectivityQCComposite_00.50")!!))
         assertTrue(!mrmsHasHalo(MrmsCatalog.byId("NLDN_CG_001min_AvgDensity_00.00")!!))
+    }
+
+    @Test fun only_the_shear_and_the_tracks_of_an_hour_or_less_are_checked_against_the_echo() {
+        fun gated(id: String) = MrmsCatalog.byId(id)!!.let { MrmsCatalog.echoGated(it) }
+        assertTrue(gated("MergedAzShear_0-2kmAGL_00.50"))
+        assertTrue(gated("MergedAzShear_3-6kmAGL_00.50"))
+        assertTrue(gated("RotationTrack30min_00.50"))
+        assertTrue(gated("RotationTrack60min_00.50"))
+        assertTrue(gated("RotationTrackML60min_00.50"))
+        assertFalse(gated("RotationTrack120min_00.50"))
+        assertFalse(gated("RotationTrack1440min_00.50"))
+        assertFalse(gated("MergedReflectivityQCComposite_00.50"))
+        assertFalse(gated("MESH_Max_60min_00.50"))
     }
 }

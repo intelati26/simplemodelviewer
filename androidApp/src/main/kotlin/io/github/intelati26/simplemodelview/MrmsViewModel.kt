@@ -126,6 +126,7 @@ data class MrmsState(
     val underDew: Boolean = false,                    // surface dewpoint lines over the picture
     val underTLines: Boolean = false,                 // surface temperature lines over the picture
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
+    val rotationEcho: Boolean = true,                 // rotation (the shear, the tracks of the last hour) shows only where the radar saw an echo
     val underHeight: Boolean = false,                 // the 500 mb height (REFS, the hour nearest the analysis) as lines
     val stations: Boolean = false,                    // METAR station plots over everything (aviationweather.gov)
     val stationDensity: Int = 2,                      // 1 as before, 2 and 3 closer up and down
@@ -205,6 +206,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underTLines = prefs.getBoolean("mrms_under_tl", false),
             underRh = prefs.getBoolean("mrms_under_rh", false),
             underHeight = prefs.getBoolean("mrms_under_z500", false),
+            rotationEcho = prefs.getBoolean("mrms_rot_echo", true),
             stations = prefs.getBoolean("mrms_stations", false),
             stationDensity = prefs.getInt("mrms_station_density", 2).coerceIn(1, 3),
         )
@@ -921,6 +923,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setUnderRh(on: Boolean) = setUnder { it.copy(underRh = on) }
     fun setUnderHeight(on: Boolean) = setUnder { it.copy(underHeight = on) }
 
+    /** Turns the radar-echo check of rotation on or off; the windows already decoded are let go (they were masked, or not, the other way). */
+    fun setRotationEcho(on: Boolean) {
+        prefs.edit().putBoolean("mrms_rot_echo", on).apply()
+        update { it.copy(rotationEcho = on) }
+        decoded.clear()
+        if (shown != null && !_state.value.playing) showFrame()
+    }
+
     /** The radar over the synoptic picture in one step: the temperature fill and the 500 mb height lines, and no other surface lines. */
     fun setSynoptic() = setUnder { it.copy(underTemp = true, underHeight = true, underDew = false, underTLines = false, underRh = false) }
 
@@ -1131,11 +1141,51 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun decode(
         product: MrmsProduct, file: MrmsFile, label: String, box: DoubleArray, step: Int, cache: Boolean = true, target: FrameTarget = FrameTarget.LatLon,
     ): MrmsFrame {
-        val key = "${file.key}|$label|$step"
+        val echo = _state.value.rotationEcho && MrmsCatalog.echoGated(product)
+        val key = "${file.key}|$label|$step" + if (echo) "|echo" else ""
         if (cache) decoded[key]?.let { return it }
         val f = withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target) } } }
+        if (echo) dropWithoutEcho(f, product, file, step)
         if (cache) { decoded[key] = f; trimCache() }
         return f
+    }
+
+    private val gateListings = HashMap<String, Pair<Long, List<MrmsFile>>>()
+
+    /** The newest files of [product] (kept for a minute: every rotation frame of a loop asks). */
+    private suspend fun gateFiles(product: MrmsProduct): List<MrmsFile> {
+        val now = System.currentTimeMillis() / 1000
+        synchronized(gateListings) { gateListings[product.id]?.let { if (now - it.first < 60) return it.second } }
+        val files = try { repo.listFiles(product, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        synchronized(gateListings) { gateListings[product.id] = now to files }
+        return files
+    }
+
+    /**
+     * Rotation is only real where there was weather: shear with no radar echo under it is clear-air, bird or clutter noise. The cells of [f] (the shear now, or a track of the last
+     * hour) are dropped where the composite reflectivity of the scan and of the hour before (the hourly maximum) never reached [MrmsCatalog.ECHO_GATE_DBZ]. When neither can be had
+     * (no network, a loop frame older than the listing) the frame is left as it is.
+     */
+    private suspend fun dropWithoutEcho(f: MrmsFrame, product: MrmsProduct, file: MrmsFile, step: Int) {
+        val comp = MrmsCatalog.byId("MergedReflectivityQCComposite_00.50") ?: return
+        val hourly = MrmsCatalog.byId("CREF_1HR_MAX_00.50") ?: return
+        val grid = f.window.grid
+        val box = gridCoverBox(core, grid)
+        val compFile = gateFiles(comp).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 300 }
+        val hourFile = gateFiles(hourly).filter { it.validTime <= file.validTime + 300 }.maxByOrNull { it.validTime }?.takeIf { file.validTime - it.validTime <= 3 * 3600 }
+        val gateStep = maxOf(1, Math.round(step * product.cellDegrees / comp.cellDegrees).toInt())
+        val layers = listOfNotNull(compFile?.let { comp to it }, hourFile?.let { hourly to it }).mapNotNull { (p, gf) ->
+            try { decode(p, gf, "echo|${grid.id}", box, gateStep, true, FrameTarget.Onto(grid)).window.values } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        }
+        if (layers.isEmpty()) return
+        val v = f.window.values
+        val limit = MrmsCatalog.ECHO_GATE_DBZ
+        for (i in v.indices) {
+            if (v[i].isNaN()) continue
+            var seen = false
+            for (l in layers) if (i < l.size && l[i] >= limit) { seen = true; break }
+            if (!seen) v[i] = Float.NaN
+        }
     }
 
     /** Runs [block]; when the heap is full it lets go of every cached window and tries once more, and then reports it as an error (not a crash). */
