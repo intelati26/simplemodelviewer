@@ -96,12 +96,11 @@ object SynopticWidgetRefresh {
         } finally { running.set(false) }
     }
 
-    /** What went wrong in words: the client's "HTTP 0" is a request that never got an answer, which in a background job is mostly the phone keeping it off the network. */
+    /** What went wrong: the exact error first (as the client words it: "could not list MRMS files (HTTP 0)"), and for a request that never got an answer a line on what to try. */
     private fun friendly(e: Exception?): String {
-        val text = e?.message.orEmpty()
-        return if ("HTTP 0" in text || e is java.io.IOException)
-            "The widget could not reach NOAA in the background. Open the app to refresh it. If it keeps happening, allow background data for the app (Data Saver, battery set to Unrestricted) and check that a VPN is not blocking it."
-        else "Could not load the radar: ${text.ifEmpty { "unknown error" }}"
+        val text = e?.message.orEmpty().ifEmpty { e?.javaClass?.simpleName ?: "unknown error" }
+        val hint = if ("HTTP 0" in text || e is java.io.IOException) "\nNo answer from the server: the phone may be keeping the background job off the network. Opening the app refreshes the widget." else ""
+        return "Could not load the radar: $text$hint"
     }
 
     private suspend fun render(aspect: Float?): Bitmap {
