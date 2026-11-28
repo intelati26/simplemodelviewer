@@ -15,14 +15,14 @@ class NativeCore : Core {
     external override fun inflate(raw: ByteArray): ByteArray
     external override fun decodeFloats(raw: ByteArray, dtype: String, compressed: Boolean, count: Int): FloatArray
     private external fun decodeMrmsNative(
-        file: ByteArray, west: Double, south: Double, east: Double, north: Double, step: Int, pool: Int, missing: Double, info: DoubleArray,
+        file: ByteArray, west: Double, south: Double, east: Double, north: Double, step: Int, pool: Int, missing: Double, despeckle: Double, info: DoubleArray,
     ): FloatArray
 
     override fun decodeMrms(
-        file: ByteArray, west: Double, south: Double, east: Double, north: Double, step: Int, pool: Pool, missingAtOrBelow: Double,
+        file: ByteArray, west: Double, south: Double, east: Double, north: Double, step: Int, pool: Pool, missingAtOrBelow: Double, despeckleAbove: Double,
     ): MrmsWindow {
         val info = DoubleArray(5)
-        val values = decodeMrmsNative(file, west, south, east, north, step, pool.ordinal, missingAtOrBelow, info)
+        val values = decodeMrmsNative(file, west, south, east, north, step, pool.ordinal, missingAtOrBelow, despeckleAbove, info)
         return MrmsWindow(Grid(info[0].toInt(), info[1].toInt(), info[2].toInt()), values, info[3].toLong(), info[4])
     }
 

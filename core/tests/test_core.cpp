@@ -311,6 +311,45 @@ static void testMrmsFixture(const Fixture& fx) {
         CHECK(std::fabs(lo - (lon + (step - 1) / 2.0 * dLon)) < 1e-9);
     }
 
+    // despeckle: a cell at or above the threshold needs 5 of its 8 neighbours at or above it too, judged on the file's own cells (before pooling), else it is dropped
+    if (fx.pool == 0) {
+        double sum = 0; int n = 0;
+        for (float e : expected) if (e > fx.missingAtOrBelow) { sum += e; n += 1; }
+        const double T = n > 0 ? sum / n : 0.0;
+        std::vector<float> kept(expected);
+        int dropped = 0;
+        for (int y = 0; y < 80; y += 1) for (int x = 0; x < 120; x += 1) {
+            const float e = expected[static_cast<size_t>(y) * 120 + x];
+            if (e <= fx.missingAtOrBelow || e < T) continue;
+            int around = 0;
+            for (int dy = -1; dy <= 1; dy += 1) for (int dx = -1; dx <= 1; dx += 1) {
+                if ((dx == 0 && dy == 0) || x + dx < 0 || x + dx >= 120 || y + dy < 0 || y + dy >= 80) continue;
+                around += expected[static_cast<size_t>(y + dy) * 120 + x + dx] >= T;
+            }
+            if (around < 5) { kept[static_cast<size_t>(y) * 120 + x] = static_cast<float>(fx.missingAtOrBelow); dropped += 1; }
+        }
+        for (int step : {1, 2, 3}) {
+            spc_mrms_request q{-180.0, 0.0, 0.0, 90.0, step, fx.pool, fx.missingAtOrBelow, 5, T};
+            std::vector<float> o;
+            spc_mrms_result rr{};
+            CHECK(Mrms::decode(gz.data(), gz.size(), q, o, rr, err));
+            CHECK(rr.columns == 120 / step && rr.rows == 80 / step);
+            int bad = 0;
+            for (int oy = 0; oy < rr.rows; oy += 1) for (int ox = 0; ox < rr.columns; ox += 1) {
+                double best = -1e30; int m = 0;
+                for (int dy = 0; dy < step; dy += 1) for (int dx = 0; dx < step; dx += 1) {
+                    const float e = kept[static_cast<size_t>(oy * step + dy) * 120 + ox * step + dx];
+                    if (e <= fx.missingAtOrBelow) continue;
+                    best = std::max<double>(best, e); m += 1;
+                }
+                const float v = o[static_cast<size_t>(rr.rows - 1 - oy) * rr.columns + ox];
+                if (m == 0 ? !std::isnan(v) : !near(v, static_cast<float>(best))) bad += 1;
+            }
+            CHECK(bad == 0);
+        }
+        std::printf("  (%s: despeckle at %.3f dropped %d of %d cells)\n", fx.name, T, dropped, n);
+    }
+
     // a sub-window picked by a latitude / longitude box (the box edges sit on cell centers)
     if (std::strncmp(fx.name, "MergedReflectivity", 18) == 0) {
         spc_mrms_request q{-81.495, 24.105, -81.005, 24.345, 1, fx.pool, fx.missingAtOrBelow};

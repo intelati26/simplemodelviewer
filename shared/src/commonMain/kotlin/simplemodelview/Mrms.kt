@@ -22,6 +22,7 @@ data class MrmsProduct(
     val level: Int = 0,
     /** Not a server directory: a rainfall total of this many days up to now, added up from the multi-sensor totals (see [RainSince]); 0 for the ordinary products. */
     val rainDays: Int = 0,
+    val despeckleAbove: Double = Double.NaN,   // not NaN: a cell at or above this that has fewer than 5 neighbours at or above it is noise (see [Core.decodeMrms])
 ) {
     /** The server directory this product's files are in: [id], plus the chosen height ("MergedZdr_03.00") for the 3D mosaic families. */
     val directory: String get() = if (levels.isEmpty()) id else "${id}_${levelName(levels[level.coerceIn(0, levels.size - 1)])}"
@@ -192,8 +193,8 @@ class MrmsRepository(private val http: Http, private val core: Core) {
         val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null
         val cover = planned?.let { gridCoverBox(core, it) }
         val window = try {
-            if (cover != null) core.decodeMrms(bytes, cover[0], cover[1], cover[2], cover[3], step, product.pool, product.missingAtOrBelow)
-            else core.decodeMrms(bytes, west, south, east, north, step, product.pool, product.missingAtOrBelow)
+            if (cover != null) core.decodeMrms(bytes, cover[0], cover[1], cover[2], cover[3], step, product.pool, product.missingAtOrBelow, product.despeckleAbove)
+            else core.decodeMrms(bytes, west, south, east, north, step, product.pool, product.missingAtOrBelow, product.despeckleAbove)
         } catch (e: Exception) {
             throw RefsException("could not decode ${product.title}: ${e.message}")
         }

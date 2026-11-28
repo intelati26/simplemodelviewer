@@ -40,9 +40,10 @@ interface Core {
 
     /**
      * Decodes a (gzip-compressed) MRMS GRIB2 file's part inside the box (west-negative degrees), every [step]-th cell in each direction
-     * (cells combined by [pool]); stored values at or below [missingAtOrBelow] become NaN. Throws on a damaged / unsupported file.
+     * (cells combined by [pool]); stored values at or below [missingAtOrBelow] become NaN. With [despeckleAbove] (not NaN) a cell at or above it needs at least 5 of its
+     * 8 neighbours (in the file's own cells, before pooling) at or above it too, else it is dropped: single cells and thin specks of noise go, tracks stay. Throws on a damaged / unsupported file.
      */
-    fun decodeMrms(file: ByteArray, west: Double, south: Double, east: Double, north: Double, step: Int, pool: Pool, missingAtOrBelow: Double): MrmsWindow
+    fun decodeMrms(file: ByteArray, west: Double, south: Double, east: Double, north: Double, step: Int, pool: Pool, missingAtOrBelow: Double, despeckleAbove: Double = Double.NaN): MrmsWindow
 
     /**
      * Decodes a GeoTIFF raster (an NBM field: LZW or deflate tiles, integer or float samples, a Lambert conformal grid in the file's own georeferencing)

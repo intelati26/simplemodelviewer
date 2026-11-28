@@ -123,6 +123,8 @@ typedef struct {
     int step;                          /* >= 1: every step-th cell in each direction, cells combined by `pool` */
     int pool;                          /* 0 = maximum of the valid cells (reflectivity, rotation), 1 = mean of the valid cells (accumulations), 2 = the most common valid value, ties to the larger (category codes) */
     double missing_at_or_below;        /* stored values <= this (the files' -999 / -99 / -3 codes) become NaN */
+    int despeckle_neighbours;          /* 0 = off. Otherwise a cell >= despeckle_above is kept only if at least this many of its 8 neighbours (in the file's own cells) are too */
+    double despeckle_above;
 } spc_mrms_request;
 
 typedef struct {

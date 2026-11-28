@@ -266,16 +266,26 @@ namespace Mrms {
         const double missingAt = req.missing_at_or_below;
         const bool mean = req.pool == 1;
         const bool mode = req.pool == 2;
+        // despeckle: a cell at or above `speckleAbove` is kept only when enough of its 8 neighbours (in the file's own cells, before any pooling, and also those
+        // just outside the window) are too; single cells and thin specks of noise go, tracks and couplets stay
+        const int minNeighbours = req.despeckle_neighbours;
+        const double speckleAbove = req.despeckle_above;
+        const size_t rawBytes = static_cast<size_t>(info.columns) * static_cast<size_t>(bytes);
+        auto sampleAt = [&](const uint8_t * r, long x) {
+            const uint8_t * px = r + bytes * x;
+            uint32_t sample = px[0];
+            for (int b = 1; b < bytes; b += 1) sample = (sample << 8) | px[b];
+            return info.reference + static_cast<double>(sample) * info.scale;
+        };
+        auto strong = [&](const uint8_t * r, long x) { return r != nullptr && x >= 0 && x < info.columns && sampleAt(r, x) >= speckleAbove; };
         out.assign(static_cast<size_t>(outCols) * outRows, std::numeric_limits<float>::quiet_NaN());
         std::vector<float> acc(static_cast<size_t>(outCols));
         std::vector<int> count(static_cast<size_t>(outCols));
         // category codes: keep the block's values and take the most common one
         std::vector<float> block(mode ? static_cast<size_t>(outCols) * step * step : 0, std::numeric_limits<float>::quiet_NaN());
-        const long lastRow = y0 + outRows * step;   // rows read: y0 .. lastRow - 1
-        for (long y = 0; y < lastRow; y += 1) {
-            const uint8_t * row = png.next();
-            if (row == nullptr) { error = "the PNG data is damaged"; return false; }
-            if (y < y0) continue;
+        const long lastRow = y0 + outRows * step;   // rows combined: y0 .. lastRow - 1
+        // one row of look-ahead: a row is combined when the next one has been read (its neighbours are then known); `up` and `down` are null at the file's edges
+        auto processRow = [&](long y, const uint8_t * row, const uint8_t * up, const uint8_t * down) {
             const long inBlock = (y - y0) % step;
             if (inBlock == 0) {
                 std::fill(acc.begin(), acc.end(), mean ? 0.0f : -std::numeric_limits<float>::infinity());
@@ -284,10 +294,12 @@ namespace Mrms {
             for (long ox = 0; ox < outCols; ox += 1) {
                 for (long sx = 0; sx < step; sx += 1) {
                     const long x = x0 + ox * step + sx;
-                    const uint8_t * px = row + bytes * x;
-                    uint32_t sample = px[0];
-                    for (int b = 1; b < bytes; b += 1) sample = (sample << 8) | px[b];
-                    const double value = info.reference + static_cast<double>(sample) * info.scale;
+                    double value = sampleAt(row, x);
+                    if (minNeighbours > 0 && value >= speckleAbove) {
+                        int n = (strong(row, x - 1) ? 1 : 0) + (strong(row, x + 1) ? 1 : 0);
+                        for (long dx = -1; dx <= 1; dx += 1) n += (strong(up, x + dx) ? 1 : 0) + (strong(down, x + dx) ? 1 : 0);
+                        if (n < minNeighbours) value = missingAt;
+                    }
                     if (value <= missingAt) {
                         if (mode) block[(static_cast<size_t>(ox) * step + inBlock) * step + sx] = std::numeric_limits<float>::quiet_NaN();
                         continue;
@@ -322,6 +334,25 @@ namespace Mrms {
                     const int n = count[static_cast<size_t>(ox)];
                     if (n > 0) dest[ox] = mean ? acc[static_cast<size_t>(ox)] / n : acc[static_cast<size_t>(ox)];
                 }
+            }
+        };
+        std::vector<uint8_t> above, current, fresh;     // copies of rows y - 2, y - 1 and y (the PNG reader reuses its buffer)
+        bool haveAbove = false, haveCurrent = false;
+        for (long y = 0; y <= lastRow; y += 1) {
+            const uint8_t * next = nullptr;
+            if (y < info.rows) {
+                next = png.next();
+                if (next == nullptr) {
+                    if (y < lastRow) { error = "the PNG data is damaged"; return false; }
+                } else {
+                    fresh.assign(next, next + rawBytes);
+                    next = fresh.data();
+                }
+            }
+            if (haveCurrent && y - 1 >= y0 && y - 1 < lastRow) processRow(y - 1, current.data(), haveAbove ? above.data() : nullptr, next);
+            if (y < lastRow) {
+                if (haveCurrent) { above.swap(current); haveAbove = true; }
+                if (next != nullptr) { current.assign(next, next + rawBytes); haveCurrent = true; } else haveCurrent = false;
             }
         }
 

@@ -39,6 +39,9 @@ object MrmsCatalog {
     /** The NWS radar color table (5 dBZ steps); below 5 dBZ nothing is drawn. */
     private val reflectivity = banded((5..75 step 5).toList(), nwsReflectivity, "dBZ", 1)
 
+    /** The lowest shear drawn (0.001 / s): below it is noise. A cell at or above it without enough neighbours at or above it (single cells, thin specks) is noise too and is dropped as the file is read. */
+    const val SHEAR_FLOOR = 2.0
+
     /** Azimuthal-shear tracks in 0.001 / s: values below 2 are noise and stay transparent. */
     private val rotation = banded(listOf(2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30),
         listOf(0x9fd3ff, 0x4aa8ff, 0x2c6cf0, 0x25c25a, 0xa7e03a, 0xffe600, 0xffa000, 0xff4a00, 0xd01010, 0xc000c0, 0x5a2a8c), "x10^-3 /s", 0)
@@ -100,8 +103,8 @@ object MrmsCatalog {
 
     private fun product(
         id: String, title: String, group: String, style: Style, cadence: Int = 2, pool: Pool = Pool.Max, missing: Double = -0.5, cell: Double = 0.01,
-        quantity: Quantity = Quantity.None,
-    ) = MrmsProduct(id, title, pool, missing, style, cadence, framesFor(cadence), cell, group, quantity)
+        quantity: Quantity = Quantity.None, despeckle: Double = Double.NaN,
+    ) = MrmsProduct(id, title, pool, missing, style, cadence, framesFor(cadence), cell, group, quantity, despeckleAbove = despeckle)
 
     private val list = ArrayList<MrmsProduct>()
     private fun add(p: MrmsProduct) { list += p }
@@ -140,12 +143,12 @@ object MrmsCatalog {
             add(product("${id}_00.50", "Thickness: $title", TOPS, thickness, missing = -500.0))
 
         // rotation (0.005 degree grids)
-        add(product("MergedAzShear_0-2kmAGL_00.50", "Azimuthal Shear (0-2 km), now", ROTATION, rotation, cell = 0.005))
-        add(product("MergedAzShear_3-6kmAGL_00.50", "Azimuthal Shear (3-6 km), now", ROTATION, rotation, cell = 0.005))
+        add(product("MergedAzShear_0-2kmAGL_00.50", "Azimuthal Shear (0-2 km), now", ROTATION, rotation, cell = 0.005, despeckle = SHEAR_FLOOR))
+        add(product("MergedAzShear_3-6kmAGL_00.50", "Azimuthal Shear (3-6 km), now", ROTATION, rotation, cell = 0.005, despeckle = SHEAR_FLOOR))
         for ((prefix, layer) in listOf("RotationTrack" to "0-2 km", "RotationTrackML" to "3-6 km")) {
             for (m in listOf(30, 60, 120, 240, 360, 1440)) {
                 val span = if (m < 60) "$m min" else hours(m / 60)
-                add(product("${prefix}${m}min_00.50", "Rotation Track, $span ($layer)", ROTATION, rotation, if (m <= 60) 2 else 30, cell = 0.005))
+                add(product("${prefix}${m}min_00.50", "Rotation Track, $span ($layer)", ROTATION, rotation, if (m <= 60) 2 else 30, cell = 0.005, despeckle = SHEAR_FLOOR))
             }
         }
 

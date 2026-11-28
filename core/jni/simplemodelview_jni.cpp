@@ -54,12 +54,13 @@ JNIEXPORT jfloatArray JNICALL Java_io_github_intelati26_simplemodelview_NativeCo
 }
 
 JNIEXPORT jfloatArray JNICALL Java_io_github_intelati26_simplemodelview_NativeCore_decodeMrmsNative(
-    JNIEnv * env, jobject, jbyteArray file, jdouble west, jdouble south, jdouble east, jdouble north, jint step, jint pool, jdouble missing,
+    JNIEnv * env, jobject, jbyteArray file, jdouble west, jdouble south, jdouble east, jdouble north, jint step, jint pool, jdouble missing, jdouble despeckle,
     jdoubleArray info) {
     const jsize size = env->GetArrayLength(file);
     std::vector<uint8_t> in(static_cast<size_t>(size));
     env->GetByteArrayRegion(file, 0, size, reinterpret_cast<jbyte *>(in.data()));
-    const spc_mrms_request request{west, south, east, north, step, pool, missing};
+    const bool speckle = despeckle == despeckle;      // NaN: off
+    const spc_mrms_request request{west, south, east, north, step, pool, missing, speckle ? 5 : 0, speckle ? despeckle : 0.0};
     spc_mrms_result result{};
     float * values = nullptr;
     char error[200] = {0};
