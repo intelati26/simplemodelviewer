@@ -24,12 +24,29 @@ android {
 
     externalNativeBuild { cmake { path = file("../core/CMakeLists.txt") } }
 
+    // releases are signed with one fixed key (RELEASE_KEYSTORE / RELEASE_KEYSTORE_PASSWORD in the environment: the release workflow's secrets), so each release
+    // installs over the last; without them (a plain local build) the release is left unsigned
+    val releaseKeystore = System.getenv("RELEASE_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            keyAlias = "release"
+            keyPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
+        debug {
+            // a separate app next to the release one: both can be installed, and neither replaces the other
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // CI signs release builds on tags; an unsigned release is fine locally
         }
     }
 
