@@ -44,6 +44,7 @@ android {
         }
         release {
             signingConfigs.findByName("release")?.let { signingConfig = it }
+            if (project.hasProperty("debuggableRelease")) isDebuggable = true      // a minified build that run-as can read, for testing only
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
