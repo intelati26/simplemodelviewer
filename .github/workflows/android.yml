@@ -12,7 +12,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}     # (empty for a fork's pull request: the default debug key is used then)
-      DEBUG_KEYSTORE: ${{ runner.temp }}/dev.jks
       DEBUG_KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
@@ -21,10 +20,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Restore the dev signing key
         if: env.DEBUG_KEYSTORE_B64 != ''
-        run: echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$DEBUG_KEYSTORE"
+        run: echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dev.jks"
       # ANDROID_HOME is set on GitHub's runners, which also enables the :androidApp module in settings.gradle.kts
       - name: Shared tests and debug APK
         run: ./gradlew :shared:jvmTest :androidApp:assembleDebug :androidApp:lintDebug --stacktrace
+        env:
+          DEBUG_KEYSTORE: ${{ runner.temp }}/dev.jks       # (the file exists only when the secret was there: see the build file)
       - uses: actions/upload-artifact@v7
         with:
           name: simplemodelview-debug-apk
