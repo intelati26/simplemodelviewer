@@ -64,6 +64,7 @@ import simplemodelview.AlertShape
 import simplemodelview.MrmsCatalog
 import simplemodelview.MrmsProduct
 import simplemodelview.fixed
+import simplemodelview.styleIn
 import simplemodelview.formatAge
 import simplemodelview.formatClock
 import simplemodelview.formatPlus
@@ -200,7 +201,20 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             } }
             s.overlayInfo?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             TimingsLine(s.settings.showTimings)
-            s.style?.let { Legend(it, emptyList()) }
+            // rotation as the main picture: nothing below the minimum is drawn, so the scale starts there, and the minimum is chosen here
+            if (s.product.group == simplemodelview.MrmsCatalog.ROTATION) s.style?.let { st ->
+                var minMenu by remember { mutableStateOf(false) }
+                val choices = simplemodelview.overlayThresholdChoices(s.product.styleIn(s.units))
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    TextButton(onClick = { minMenu = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Show rotation of \u2265 ${fixed(s.rotationMin, 0)} (x10\u207B\u00B3 /s) \u25BE", fontSize = 13.sp) }
+                    DropdownMenu(expanded = minMenu, onDismissRequest = { minMenu = false }) {
+                        for (v in choices) DropdownMenuItem(text = { Text("\u2265 ${fixed(v, 0)}" + when { v <= 2.0 -> "  (everything above the noise)"; v >= 15.0 -> "  (strong)"; else -> "" }) }, onClick = { minMenu = false; vm.setRotationMin(v) })
+                    }
+                }
+                Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList())
+            } else {
+                s.style?.let { Legend(it, emptyList()) }
+            }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
             if (s.files.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

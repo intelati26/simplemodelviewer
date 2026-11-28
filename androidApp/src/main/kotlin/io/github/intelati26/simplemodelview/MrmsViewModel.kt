@@ -126,6 +126,7 @@ data class MrmsState(
     val underDew: Boolean = false,                    // surface dewpoint lines over the picture
     val underTLines: Boolean = false,                 // surface temperature lines over the picture
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
+    val rotationMin: Double = 4.0,                    // the weakest shear the main picture draws (x10^-3 /s): the noise floor is 2, ordinary storm shear lies under 4
     val rotationEcho: Boolean = true,                 // rotation (the shear, the tracks of the last hour) shows only where the radar saw an echo
     val underHeight: Boolean = false,                 // the 500 mb height (REFS, the hour nearest the analysis) as lines
     val stations: Boolean = false,                    // METAR station plots over everything (aviationweather.gov)
@@ -207,6 +208,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underRh = prefs.getBoolean("mrms_under_rh", false),
             underHeight = prefs.getBoolean("mrms_under_z500", false),
             rotationEcho = prefs.getBoolean("mrms_rot_echo", true),
+            rotationMin = prefs.getFloat("mrms_rot_min", 4f).toDouble(),
             stations = prefs.getBoolean("mrms_stations", false),
             stationDensity = prefs.getInt("mrms_station_density", 2).coerceIn(1, 3),
         )
@@ -226,6 +228,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun readUnits() = Units(prefs.getBoolean("u_metric_length", false), prefs.getBoolean("u_celsius", false), prefs.getBoolean("u_km", false))
 
     private fun styleOf(product: MrmsProduct) = product.styleIn(_state.value.units)
+
+    /** The style of the main picture: the product's own, and for rotation nothing below the chosen minimum (an overlay has its own minimum: see [styleForLayer]). */
+    private fun baseStyle(product: MrmsProduct) = styleOf(product).let { if (product.group == MrmsCatalog.ROTATION) it.copy(hideBelow = maxOf(it.hideBelow, _state.value.rotationMin)) else it }
 
     /** Switches rain / hail (in or mm), temperature (F or C) and height (kft or km) units; the picture is redrawn from the cached data. */
     fun setUnits(units: Units) {
@@ -923,6 +928,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setUnderRh(on: Boolean) = setUnder { it.copy(underRh = on) }
     fun setUnderHeight(on: Boolean) = setUnder { it.copy(underHeight = on) }
 
+    /** The weakest shear the main rotation picture draws (a style change: the decoded windows stay). */
+    fun setRotationMin(value: Double) {
+        prefs.edit().putFloat("mrms_rot_min", value.toFloat()).apply()
+        update { it.copy(rotationMin = value) }
+        if (shown != null && !_state.value.playing) showFrame()
+    }
+
     /** Turns the radar-echo check of rotation on or off; the windows already decoded are let go (they were masked, or not, the other way). */
     fun setRotationEcho(on: Boolean) {
         prefs.edit().putBoolean("mrms_rot_echo", on).apply()
@@ -1219,7 +1231,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             shownGrid = grid
             shown = synthetic(product, grid) to frame.window.values
             globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); shownOverlays = emptyList()
-            update { it.copy(style = styleOf(product), cellKilometers = frame.window.sourceCellDegrees * globeStep(product) * 111.0) }
+            update { it.copy(style = baseStyle(product), cellKilometers = frame.window.sourceCellDegrees * globeStep(product) * 111.0) }
             var dirty = true
             val under = ArrayList<ShownOverlay>()
             var overlayShown: List<ShownOverlay> = emptyList()
@@ -1322,7 +1334,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun synthetic(product: MrmsProduct, grid: Grid) =
-        Product(product.directory, product.displayTitle, product.group, styleOf(product), hasMembers = false, timeDimension = null, grid = grid)
+        Product(product.directory, product.displayTitle, product.group, baseStyle(product), hasMembers = false, timeDimension = null, grid = grid)
 
     /** Whole pixels per cell: as large as keeps the picture under about 6 million pixels (and at most 4). */
     private fun pixelScale(grid: Grid): Int {
@@ -1670,7 +1682,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         outlook.ensure(file.validTime)
         val grid = frame.window.grid
         return PaneField(
-            grid, frame.window.values, synthetic(product, grid), styleOf(product),
+            grid, frame.window.values, synthetic(product, grid), baseStyle(product),
             extras = { box ->
                 val overlays = overlayLayers(file, label, coords, box, cache, st, stepOf)
                 val under = underParts(file, box, st)
@@ -1709,7 +1721,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The globe as turned now, drawn at export size with the page's overlays, temperature and alerts. */
     private suspend fun globeFrame(product: MrmsProduct, file: MrmsFile, x: ExportCtx<MrmsState>, side: Int): Pair<Bitmap, PaneField> {
         val st = x.st
-        val style = styleOf(product)
+        val style = baseStyle(product)
         val frame = decode(product, file, "globe", globeBox, globeStep(product))
         outlook.ensure(file.validTime)
         val cam = st.cam.copy(radius = st.cam.radius * side / minOf(x.globeW, x.globeH))       // the globe as turned now, on a square at export size
