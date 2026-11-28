@@ -27,7 +27,9 @@ jobs:
           RELEASE_KEYSTORE: ${{ runner.temp }}/release.jks
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
       - name: Name the APK
-        run: cp androidApp/build/outputs/apk/release/*.apk simplemodelview-${{ inputs.version }}.apk
+        run: |
+          cp androidApp/build/outputs/apk/release/*.apk simplemodelview-${{ inputs.version }}.apk
+          cp androidApp/build/outputs/mapping/release/mapping.txt simplemodelview-${{ inputs.version }}-mapping.txt   # turns a crash trace back into readable names
       - name: Tag and publish the release
         uses: softprops/action-gh-release@v3
         with:
@@ -36,4 +38,6 @@ jobs:
           name: simplemodelview ${{ inputs.version }}
           generate_release_notes: true
           prerelease: true
-          files: simplemodelview-${{ inputs.version }}.apk
+          files: |
+            simplemodelview-${{ inputs.version }}.apk
+            simplemodelview-${{ inputs.version }}-mapping.txt
