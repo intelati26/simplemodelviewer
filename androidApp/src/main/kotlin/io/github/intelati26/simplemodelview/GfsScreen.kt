@@ -334,16 +334,9 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit) {
         s.settings, vm::setSettings, onExport = { exportLauncher.launch("simplemodelview-settings.json") },
         onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, disclaimer = GFS_DISCLAIMER, showContours = true, showBarbs = true, showCrop = true,
     ) { settings = false }
-    if (about) AlertDialog(
-        onDismissRequest = { about = false },
-        confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-        title = { Text("About the GFS page") },
-        text = {
-            Text(
-                "The Global Forecast System (0.25 degrees, a run every six hours to 16 days) from NOAA's open data on AWS (noaa-gfs-bdp-pds). Only the fields shown are downloaded " +
-                    "(about 0.5 to 0.8 MB each), and kept on the device.\n\nHeights and winds: height contours and wind barbs at the level you choose over the color you choose.\n\n" +
-                    "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for safety decisions; follow official NWS products."
-            )
-        },
+    if (about) AboutDialog("About the GFS page", { about = false },
+        "The Global Forecast System (0.25 degrees, a run every six hours to 16 days) from NOAA's open data on AWS (noaa-gfs-bdp-pds). Only the fields shown are downloaded " +
+            "(about 0.5 to 0.8 MB each), and kept on the device.\n\nHeights and winds: height contours and wind barbs at the level you choose over the color you choose.\n\n" +
+            "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for safety decisions; follow official NWS products.",
     )
 }

@@ -270,20 +270,13 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
         },
         disclaimer = NBM_DISCLAIMER,
     )
-    if (about) AlertDialog(
-        onDismissRequest = { about = false },
-        confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-        title = { Text("About the Blend page") },
-        text = {
-            Text(
-                "The National Blend of Models (NBM) from NOAA's National Weather Service: a calibrated blend of many models, with chances and percentiles, " +
-                    "out to 11 days. Read from NOAA's open data on AWS (noaa-nbm-pds), as GeoTIFF rasters on a 2.5 km grid, for the contiguous US.\n\n" +
-                    "A new run starts every hour. Runs that reach a week or more are marked extended in the run list. Frames come every hour for the first day and a " +
-                    "half, then every 3 hours, then every 6; Play shows each for as long as the hours it stands for, so a day of forecast takes the same time at any spacing.\n\n" +
-                    "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for warnings or safety decisions; " +
-                    "follow official NWS products."
-            )
-        },
+    if (about) AboutDialog("About the Blend page", { about = false },
+        "The National Blend of Models (NBM) from NOAA's National Weather Service: a calibrated blend of many models, with chances and percentiles, " +
+            "out to 11 days. Read from NOAA's open data on AWS (noaa-nbm-pds), as GeoTIFF rasters on a 2.5 km grid, for the contiguous US.\n\n" +
+            "A new run starts every hour. Runs that reach a week or more are marked extended in the run list. Frames come every hour for the first day and a " +
+            "half, then every 3 hours, then every 6; Play shows each for as long as the hours it stands for, so a day of forecast takes the same time at any spacing.\n\n" +
+            "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for warnings or safety decisions; " +
+            "follow official NWS products.",
     )
 }
 

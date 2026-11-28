@@ -372,18 +372,11 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onPick = { picked -> overlayPicker = false; MrmsCatalog.byId(picked.id)?.let(vm::pickOverlay) }, onDismiss = { overlayPicker = false },
         groups = MrmsCatalog.groups,
     )
-    if (about) AlertDialog(
-        onDismissRequest = { about = false },
-        confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-        title = { Text("About the MRMS page") },
-        text = {
-            Text(
-                "MRMS (Multi-Radar / Multi-Sensor) products from NOAA's National Severe Storms Laboratory and the National Weather Service, read from " +
-                    "NOAA's open data on AWS (noaa-mrms-pds). Cells are 1 km (rotation tracks 500 m); a wide area is shown at a coarser step to fit the screen.\n\n" +
-                    "Not affiliated with or endorsed by NOAA, the NWS or NSSL. Experimental viewing only: do not use it for warnings or safety decisions; " +
-                    "follow official NWS products."
-            )
-        },
+    if (about) AboutDialog("About the MRMS page", { about = false },
+        "MRMS (Multi-Radar / Multi-Sensor) products from NOAA's National Severe Storms Laboratory and the National Weather Service, read from " +
+            "NOAA's open data on AWS (noaa-mrms-pds). Cells are 1 km (rotation tracks 500 m); a wide area is shown at a coarser step to fit the screen.\n\n" +
+            "Not affiliated with or endorsed by NOAA, the NWS or NSSL. Experimental viewing only: do not use it for warnings or safety decisions; " +
+            "follow official NWS products.",
     )
 }
 

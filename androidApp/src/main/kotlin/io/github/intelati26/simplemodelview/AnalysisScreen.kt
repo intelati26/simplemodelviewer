@@ -259,20 +259,13 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
         },
         disclaimer = ANALYSIS_DISCLAIMER,
     )
-    if (about) AlertDialog(
-        onDismissRequest = { about = false },
-        confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-        title = { Text("About the analysis page") },
-        text = {
-            Text(
-                "NOAA's surface analyses on a 2.5 km grid, from the open data on AWS (noaa-rtma-pds, noaa-urma-pds):\n\n" +
-                    "• RTMA rapid update: every 15 minutes, about 15 minutes late. The last six hours use it.\n" +
-                    "• URMA: every hour, the analysis made again about six hours later with the observations that came in late. Spans of the past use it, from 2014.\n" +
-                    "• RTMA: every hour, from 2013; used where URMA is not there yet.\n\n" +
-                    "Only the fields shown are downloaded (about 6 MB each per hour). Relative humidity and dewpoint depression are worked out from the temperature and dewpoint. " +
-                    "Spans longer than ten days are thinned to at most 240 frames.\n\n" +
-                    "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for safety decisions; follow official NWS products."
-            )
-        },
+    if (about) AboutDialog("About the analysis page", { about = false },
+        "NOAA's surface analyses on a 2.5 km grid, from the open data on AWS (noaa-rtma-pds, noaa-urma-pds):\n\n" +
+            "• RTMA rapid update: every 15 minutes, about 15 minutes late. The last six hours use it.\n" +
+            "• URMA: every hour, the analysis made again about six hours later with the observations that came in late. Spans of the past use it, from 2014.\n" +
+            "• RTMA: every hour, from 2013; used where URMA is not there yet.\n\n" +
+            "Only the fields shown are downloaded (about 6 MB each per hour). Relative humidity and dewpoint depression are worked out from the temperature and dewpoint. " +
+            "Spans longer than ten days are thinned to at most 240 frames.\n\n" +
+            "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for safety decisions; follow official NWS products.",
     )
 }

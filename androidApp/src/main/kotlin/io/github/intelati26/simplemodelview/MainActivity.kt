@@ -365,18 +365,11 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit) {
             }
         },
     )
-    if (about) AlertDialog(
-        onDismissRequest = { about = false },
-        confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-        title = { Text("About simplemodelview") },
-        text = {
-            Text(
-                "simplemodelview is an unofficial viewer for the Storm Prediction Center's experimental REFS ensemble products.\n\n" +
-                    "Data: NOAA/NWS Storm Prediction Center. Not affiliated with or endorsed by NOAA, the NWS or SPC. " +
-                    "Experimental guidance only: do not use it for warnings or safety decisions; follow official NWS products.\n\n" +
-                    "License: GPLv3."
-            )
-        },
+    if (about) AboutDialog("About simplemodelview", { about = false },
+        "simplemodelview is an unofficial viewer for the Storm Prediction Center's experimental REFS ensemble products.\n\n" +
+            "Data: NOAA/NWS Storm Prediction Center. Not affiliated with or endorsed by NOAA, the NWS or SPC. " +
+            "Experimental guidance only: do not use it for warnings or safety decisions; follow official NWS products.\n\n" +
+            "License: GPLv3.",
     )
 }
 

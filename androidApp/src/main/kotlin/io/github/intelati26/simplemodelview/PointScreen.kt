@@ -129,18 +129,11 @@ internal fun PointScreen(vm: PointViewModel, onOpen: (String) -> Unit, onSynopti
             }
         }
     }
-    if (about) AlertDialog(
-        onDismissRequest = { about = false },
-        confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-        title = { Text("About the extended view") },
-        text = {
-            Text(
-                "The NBM's text bulletins (NBS to 72 h every 3 hours, NBE to 192 h and NBX to 264 h every 12 hours) for the nearest station of the place, in front of them the NWS's " +
-                    "gridded forecast for the first hours. Each time has a temperature spread: it grows with the lead time and shows how far to trust the later days. The first time you " +
-                    "pick a place, its coordinates are sent to api.weather.gov to find the station and the grid; the answer is kept on this device.\n\nTap a time to pick it, then open " +
-                    "the heights and winds for that time on the REFS page when a REFS run has that time (up to about 2 days ahead), otherwise the GFS page at the nearest frame.\n\n$POINT_DISCLAIMER",
-            )
-        },
+    if (about) AboutDialog("About the extended view", { about = false },
+        "The NBM's text bulletins (NBS to 72 h every 3 hours, NBE to 192 h and NBX to 264 h every 12 hours) for the nearest station of the place, in front of them the NWS's " +
+            "gridded forecast for the first hours. Each time has a temperature spread: it grows with the lead time and shows how far to trust the later days. The first time you " +
+            "pick a place, its coordinates are sent to api.weather.gov to find the station and the grid; the answer is kept on this device.\n\nTap a time to pick it, then open " +
+            "the heights and winds for that time on the REFS page when a REFS run has that time (up to about 2 days ahead), otherwise the GFS page at the nearest frame.\n\n$POINT_DISCLAIMER",
     )
 }
 
