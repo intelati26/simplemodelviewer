@@ -83,7 +83,7 @@ internal class PolarProjector(private val cam: simplemodelview.PolarCamera, over
 /** Contour lines over the data and the map lines: a halo under each line so it reads on any color, heavier for the bold levels, one label per level. */
 internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color: Int, dark: Boolean, pictureWidth: Int) {
     val width = maxOf(1.5f, pictureWidth / 900f)
-    val ink = if (dark) 0xFFF0F0F0.toInt() else 0xFF000000.toInt() or color
+    val ink = contourInk(color, dark)
     val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = maxOf(11f, pictureWidth / 90f); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
@@ -94,9 +94,9 @@ internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color
         path.moveTo(c.points[0], c.points[1])
         var i = 2
         while (i + 1 < c.points.size) { path.lineTo(c.points[i], c.points[i + 1]); i += 2 }
-        val w = if (c.bold) width * 1.8f else width * 0.8f       // the ordinary levels are the quiet ones
-        line.strokeWidth = w + 2f; line.color = if (c.bold) halo else (halo and 0x00FFFFFF) or 0x70000000; canvas.drawPath(path, line)
-        line.strokeWidth = w; line.color = if (c.bold) ink else (ink and 0x00FFFFFF) or 0xB0000000.toInt(); canvas.drawPath(path, line)
+        val w = if (c.bold) width * 2.3f else width * 1.3f       // the ordinary levels are the quieter ones, but thick enough to read over the colors
+        line.strokeWidth = w + 2f; line.color = if (c.bold) halo else (halo and 0x00FFFFFF) or 0x90000000.toInt(); canvas.drawPath(path, line)
+        line.strokeWidth = w; line.color = if (c.bold) ink else (ink and 0x00FFFFFF) or 0xE0000000.toInt(); canvas.drawPath(path, line)
         if (c.labelAt >= 0) labels.add(c)
     }
     for (c in labels) {

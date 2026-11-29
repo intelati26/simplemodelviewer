@@ -169,6 +169,7 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
+            LineKeyRow(s.lineKey)
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
             if (s.frames.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

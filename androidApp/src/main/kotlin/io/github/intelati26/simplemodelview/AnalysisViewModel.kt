@@ -47,6 +47,7 @@ data class AnalysisState(
     val product: AnalysisProduct = AnalysisCatalog.default,
     val other: AnalysisProduct? = null,             // the product shown before this one (the compare shows it under this one)
     val compare: Boolean = false,
+    val lineKey: List<LineKeyItem> = emptyList(),   // what the lines on the map are (for the key under the color bar)
     val lines: Set<String> = emptySet(),            // the surface lines drawn over any product: "t", "td", "rh"
     val activePane: Int = 0,                        // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val paneB: List<Bitmap>? = null,                // that product's own field and, over it, the shared lines
@@ -274,7 +275,7 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
         return LINE_KINDS.filter { it.key in keys && it.productId != shownId }.mapNotNull { k ->
             val p = AnalysisCatalog.all.firstOrNull { it.id == k.productId } ?: return@mapNotNull null
             val f = try { field(frame, p) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@mapNotNull null
-            if (f.first != grid) null else FieldLines(f.second, grid, p.style, k.spec, "an|${frame.valid}|${k.productId}|${grid.id}")
+            if (f.first != grid) null else FieldLines(f.second, grid, p.style, k.spec, "an|${frame.valid}|${k.productId}|${grid.id}", name = k.name)
         }
     }
 
@@ -327,7 +328,7 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
             renderer.render(product, product.style, values, emptyList(), v, dark, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = lineLayers)
         }
         view = v
-        update { it.copy(map = bitmap, busy = false, detail = null, focus = handoff.takeFocus(v)) }
+        update { it.copy(map = bitmap, busy = false, detail = null, focus = handoff.takeFocus(v), lineKey = LineKey.of(product, product.style, it.settings.contours, lineLayers, dark)) }
         computePaneB(product, values, v, frame)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
@@ -547,10 +548,10 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private class LineKind(val key: String, val productId: String, val spec: simplemodelview.ContourSpec)
+private class LineKind(val key: String, val productId: String, val spec: simplemodelview.ContourSpec, val name: String)
 
 private val LINE_KINDS = listOf(
-    LineKind("t", "t2m_anl", simplemodelview.Underlay.temperatureSpec(false)),
-    LineKind("td", "td2m_anl", simplemodelview.Underlay.dewpointSpec(false)),
-    LineKind("rh", "rh_anl", simplemodelview.Underlay.humiditySpec()),
+    LineKind("t", "t2m_anl", simplemodelview.Underlay.temperatureSpec(false), "Temperature lines"),
+    LineKind("td", "td2m_anl", simplemodelview.Underlay.dewpointSpec(false), "Dewpoint lines"),
+    LineKind("rh", "rh_anl", simplemodelview.Underlay.humiditySpec(), "Humidity lines"),
 )

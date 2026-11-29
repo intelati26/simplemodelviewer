@@ -40,7 +40,7 @@ class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean
  * [dst]: the field is on a coarser grid of its own (a smooth model field needs no 1 km cells), whose whole extent covers this rectangle of the picture;
  * null: it is on the picture's grid. The globe ignores it (it places every line by latitude and longitude).
  */
-class FieldLines(val values: FloatArray, val grid: simplemodelview.Grid, val style: Style, val spec: ContourSpec, val key: String, val dst: android.graphics.RectF? = null)
+class FieldLines(val values: FloatArray, val grid: simplemodelview.Grid, val style: Style, val spec: ContourSpec, val key: String, val dst: android.graphics.RectF? = null, val name: String = "")
 
 /** How many barbs the density levels (1 to 5) put across a picture's width: 10 (sparse) to 42, about what SPC's mesoanalysis charts draw across the country; the default is 24. */
 internal fun barbsAcross(barbDensity: Int): Float = when (barbDensity) { 1 -> 10f; 2 -> 16f; 3 -> 24f; 4 -> 34f; else -> 42f }
@@ -342,12 +342,14 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The picture to share: a header (product / run / valid time), the map and a color key. */
-    fun shareImage(map: Bitmap, product: Product, style: Style, header: String, memberNames: List<String>): Bitmap {
+    fun shareImage(map: Bitmap, product: Product, style: Style, header: String, memberNames: List<String>, lineKey: List<LineKeyItem> = emptyList()): Bitmap {
         val pad = maxOf(12, map.width / 90)
         val titleSize = maxOf(18f, map.width / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
         val headerHeight = (titleSize * 3.2f).toInt()
-        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + legendHeight, Bitmap.Config.ARGB_8888)
+        val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
+        val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
+        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + legendHeight + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
@@ -357,7 +359,36 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         canvas.drawText(header, pad.toFloat(), titleSize * 2.4f, text)
         canvas.drawBitmap(map, 0f, headerHeight.toFloat(), null)
         drawLegend(canvas, style, product, memberNames, pad.toFloat(), (headerHeight + map.height).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
+        drawLineKey(canvas, keyRows, pad.toFloat(), (headerHeight + map.height + legendHeight).toFloat() + titleSize * 0.2f, titleSize * 0.7f)
         return out
+    }
+
+    /** The line key broken into rows that fit [width]. */
+    private fun lineKeyRows(items: List<LineKeyItem>, width: Int, textSize: Float): List<List<LineKeyItem>> {
+        if (items.isEmpty()) return emptyList()
+        val paint = Paint().apply { isAntiAlias = true; this.textSize = textSize }
+        val rows = ArrayList<ArrayList<LineKeyItem>>()
+        var used = 0f
+        for (i in items) {
+            val w = textSize * 2.6f + paint.measureText(i.text) + textSize
+            if (rows.isEmpty() || used + w > width) { rows.add(ArrayList()); used = 0f }
+            rows.last().add(i); used += w
+        }
+        return rows
+    }
+
+    private fun drawLineKey(canvas: Canvas, rows: List<List<LineKeyItem>>, x: Float, y: Float, textSize: Float) {
+        val paint = Paint().apply { isAntiAlias = true; this.textSize = textSize; color = Color.BLACK }
+        val line = Paint().apply { isAntiAlias = true; strokeWidth = textSize * 0.22f; strokeCap = Paint.Cap.ROUND }
+        for ((r, row) in rows.withIndex()) {
+            var cx = x
+            val base = y + textSize * 1.1f * (r + 1) - textSize * 0.15f
+            for (i in row) {
+                line.color = i.color; canvas.drawLine(cx, base - textSize * 0.32f, cx + textSize * 2f, base - textSize * 0.32f, line)
+                paint.color = Color.BLACK; canvas.drawText(i.text, cx + textSize * 2.4f, base, paint)
+                cx += textSize * 2.6f + paint.measureText(i.text) + textSize
+            }
+        }
     }
 
     /** The picture to share from a compare: both panes one above the other, each with its name on it and its own color key. */
