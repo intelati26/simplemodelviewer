@@ -34,3 +34,12 @@ fun editPlace(places: List<Place>, old: Place, edited: Place): List<Place> {
     val others = places.filter { it != old && it.name != named.name }
     return if (at < 0) others + named else others.toMutableList().also { it.add(places.take(at).count { p -> p != old && p.name != named.name }, named) }
 }
+
+/** [place] moved [delta] steps along the list (-1 one up, 1 one down), stopping at the ends; the list as it was when the place is not in it. */
+fun movePlace(places: List<Place>, place: Place, delta: Int): List<Place> {
+    val at = places.indexOf(place)
+    if (at < 0) return places
+    val to = (at + delta).coerceIn(0, places.lastIndex)
+    if (to == at) return places
+    return places.toMutableList().also { it.removeAt(at); it.add(to, place) }
+}

@@ -1,0 +1,331 @@
+package io.github.intelati26.simplemodelview
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import simplemodelview.AlertKind
+import simplemodelview.AlertShape
+import simplemodelview.AlertTypes
+import simplemodelview.AlertsRepository
+import simplemodelview.Danger
+import simplemodelview.DangerAlert
+import simplemodelview.Grid
+import simplemodelview.Kind
+import simplemodelview.OutlookChoice
+import simplemodelview.OutlookData
+import simplemodelview.OutlookRepository
+import simplemodelview.OutlookType
+import simplemodelview.Product
+import simplemodelview.Stop
+import simplemodelview.Style
+import simplemodelview.View
+import simplemodelview.TodayText
+import simplemodelview.convectiveDayStart
+import simplemodelview.formatClock
+
+/** One line of the overview's summary: the words, and how dangerous they are (0 plain, 1 notable, 2 dangerous, 3 emergency) for the color. */
+data class OverviewLine(val text: String, val tier: Int = 0)
+
+/** A list of alerts under a title; [more] are left out of the list (it shows the first ones). */
+data class OverviewGroup(val title: String, val alerts: List<DangerAlert>, val more: Int = 0)
+
+/**
+ * What the overview page shows for one tab: [tab] 0 is now (the active tornado, severe thunderstorm and flash flood warnings and watches, with emergency and threat flags), 1 to 3 are
+ * Today, Tomorrow and Day 3 (SPC's outlook with its highest chances, the WPC's excessive rainfall outlook, and the NWS's forecast wind, winter and fire weather products with their gusts).
+ */
+data class OverviewState(
+    val tab: Int = 0,
+    val busy: Boolean = true,
+    val note: String? = null,
+    val map: Bitmap? = null,
+    val lines: List<OverviewLine> = emptyList(),
+    val groups: List<OverviewGroup> = emptyList(),
+    val legend: List<Pair<String, Int>> = emptyList(),      // what the map's colors are (name, 0xRRGGBB): only what is drawn
+    val detailed: Boolean = true,                  // false when the NWS alerts API could not be read: the counts come from the map service, with no emergency or threat flags
+    val readAt: Long? = null,
+)
+
+internal val OVERVIEW_TABS = listOf("Now", "Today", "Tomorrow", "Day 3")
+
+/**
+ * The country at a glance for severe and dangerous events, now and for the next three days: the NWS alerts API's active warnings and watches and its forecast products (wind, winter
+ * storm, fire weather) with their emergency, damage-threat and gust figures, SPC's categorical, tornado, wind and hail outlooks, and the WPC's excessive rainfall outlook, drawn on one map.
+ * The map service's polygons are the fallback for the warnings.
+ */
+class OverviewViewModel(app: Application) : AndroidViewModel(app) {
+    private val core = AppContainer.core
+    private val http = AppContainer.http
+    private val renderer = MapRenderer(core, AppContainer.lines)
+    private val view = View.CONUS.decimated(1)
+    private val _state = MutableStateFlow(OverviewState())
+    val state: StateFlow<OverviewState> = _state
+    private inline fun update(f: (OverviewState) -> OverviewState) { _state.value = f(_state.value) }
+    private var dark = false
+    private var job: Job? = null
+    private val cache = HashMap<Int, OverviewState>()
+
+    init { refresh() }
+
+    fun pickTab(tab: Int) {
+        if (tab == _state.value.tab) return
+        val cached = cache[tab]?.takeIf { it.readAt != null && System.currentTimeMillis() / 1000 - it.readAt < 180 }
+        if (cached != null) { job?.cancel(); _state.value = cached.copy(busy = false); return }
+        update { it.copy(tab = tab, map = null, lines = emptyList(), groups = emptyList(), note = null) }
+        refresh()
+    }
+
+    fun setDark(isDark: Boolean) { if (dark != isDark) { dark = isDark; cache.clear(); if (_state.value.map != null) refresh() } }
+
+    fun refresh() {
+        job?.cancel()
+        val tab = _state.value.tab
+        job = viewModelScope.launch {
+            update { it.copy(busy = true, note = null) }
+            try {
+                val now = System.currentTimeMillis() / 1000
+                val result = if (tab == 0) loadNow(now) else loadForecast(tab, now)
+                cache[tab] = result
+                if (_state.value.tab == tab) _state.value = result
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                update { it.copy(busy = false, note = e.message ?: "The overview could not be read.") }
+            }
+        }
+    }
+
+    private suspend fun <T> tryRead(block: suspend () -> T): T? = try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    // ---- now ----
+
+    private suspend fun loadNow(now: Long): OverviewState {
+        val repo = OutlookRepository(http)
+        val loaded = coroutineScope {
+            val nws = async { tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
+            val service = async { tryRead { AlertsRepository(http).warningsAndWatches(now) } }
+            val spc = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Categorical)) } }
+            val ero = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Rainfall)) } }
+            arrayOf(nws.await(), service.await(), spc.await(), ero.await())
+        }
+        @Suppress("UNCHECKED_CAST") val nws = loaded[0] as List<DangerAlert>?
+        @Suppress("UNCHECKED_CAST") val service = loaded[1] as List<AlertShape>?
+        val spc = loaded[2] as OutlookData?
+        val ero = loaded[3] as OutlookData?
+        if (nws == null && service == null && spc == null && ero == null) throw IllegalStateException("Nothing could be read: is there a network?")
+        // the alerts: the API's (flags and text), or the map service's warnings and watches as plain ones
+        val alerts = nws ?: service.orEmpty().map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
+        val warnings = alerts.filter { it.isWarning && it.rings.isNotEmpty() }.map {
+            AlertShape(AlertKind.Warning, it.event, if (it.tier >= 3) 0xFF00FF else AlertTypes.colorOf(it.event), it.rings, it.issued, it.expires, it.note)
+        }
+        val watches = service.orEmpty().filter { it.kind == AlertKind.Watch }
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), watches + warnings) }
+        val lines = ArrayList<OverviewLine>()
+        spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
+        ero?.let { lines += OverviewLine(rainLine("WPC excessive rain today", it)) }
+        val counts = Danger.counts(alerts).filter { it.total > 0 }
+        if (counts.isEmpty()) lines += OverviewLine("No active tornado, severe thunderstorm or flash flood warnings or watches.")
+        for (c in counts) lines += OverviewLine(
+            Danger.plural(c.total, c.event) + listOfNotNull(c.emergencies.takeIf { it > 0 }?.let { "$it emergency" }, c.dangerous.takeIf { it > 0 }?.let { "$it dangerous" }).let { if (it.isEmpty()) "" else " (" + it.joinToString(", ") + ")" },
+            if (c.emergencies > 0) 3 else if (c.dangerous > 0) 2 else 0,
+        )
+        if (nws == null) lines += OverviewLine("The NWS alerts API could not be read: warnings and watches come from the map service, without emergency or damage-threat flags.", -1)
+        val groups = listOf(
+            group("Dangerous now", alerts.filter { it.isWarning && it.tier >= 1 }),
+            group("Watches", alerts.filter { it.isWatch }),
+            group("Other warnings", alerts.filter { it.isWarning && it.tier == 0 }),
+        ).filter { it.alerts.isNotEmpty() }
+        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings), nws != null, now)
+    }
+
+    // ---- the days ahead ----
+
+    private suspend fun loadForecast(day: Int, now: Long): OverviewState {
+        val repo = OutlookRepository(http)
+        val start = convectiveDayStart(now) + (day - 1) * 86400L
+        val end = start + 86400L
+        val loaded = coroutineScope {
+            val cat = async { tryRead { repo.load(outlookChoiceOf(day, OutlookType.Categorical)) } }
+            val hazards = if (day <= 2) listOf(OutlookType.Tornado, OutlookType.Wind, OutlookType.Hail) else listOf(OutlookType.Probability)
+            val hazardMaps = hazards.map { t -> t to async { tryRead { repo.load(outlookChoiceOf(day, t)) } } }
+            val ero = async { tryRead { repo.load(outlookChoiceOf(day, OutlookType.Rainfall)) } }
+            val api = async { tryRead { http.get(Danger.forecastUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, Danger.forecastEvents) } } }
+            val polygons = async { tryRead { AlertsRepository(http).hazards(now) } }
+            arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await())
+        }
+        val cat = loaded[0] as OutlookData?
+        @Suppress("UNCHECKED_CAST") val hazardMaps = loaded[1] as List<Pair<OutlookType, OutlookData?>>
+        val ero = loaded[2] as OutlookData?
+        @Suppress("UNCHECKED_CAST") val api = loaded[3] as List<DangerAlert>?
+        @Suppress("UNCHECKED_CAST") val polygons = loaded[4] as List<AlertShape>?
+        if (cat == null && ero == null && api == null && polygons == null && hazardMaps.all { it.second == null }) throw IllegalStateException("Nothing could be read: is there a network?")
+        val inDay = api.orEmpty().filter { Danger.overlaps(it, maxOf(start, if (day == 1) now else start), end) }
+        // a shape of the map service is colored by the gust of its alert: 58 mph or more red, 50 mph or more orange
+        val shapes = polygons.orEmpty().filter { s -> (s.onset ?: s.issued ?: 0L) < end && (s.expires ?: Long.MAX_VALUE) > maxOf(start, if (day == 1) now else start) }.map { s ->
+            val gust = inDay.firstOrNull { a -> a.id.isNotEmpty() && s.detailUrl?.endsWith(a.id) == true }?.gustMph
+            if (s.title.contains("Wind") && gust != null && gust >= 50) AlertShape(s.kind, s.title, if (gust >= 58) 0xFF0000 else 0xFF8C00, s.rings, s.issued, s.expires, s.summary, s.detailUrl, onset = s.onset) else s
+        }
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(cat, ero), shapes) }
+        val lines = ArrayList<OverviewLine>()
+        cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
+        val highest = hazardMaps.mapNotNull { (t, d) -> d?.let { m -> (if (t == OutlookType.Probability) "Severe" else t.label.replace("Damaging wind", "Wind")) to (m.shapes.filter { s -> !s.hatched }.mapNotNull { s -> TodayText.percent(s.title) }.maxOrNull() ?: 0) } }
+        if (highest.isNotEmpty()) lines += OverviewLine("Highest chances anywhere: " + highest.joinToString(" · ") { (n, p) -> "$n $p%" }, if (highest.any { it.second >= 30 }) 2 else 0)
+        ero?.let { lines += OverviewLine(rainLine("WPC excessive rain", it), if (it.shapes.any { s -> s.rank >= 3 }) 2 else 0) }
+        val topGust = inDay.mapNotNull { it.gustMph }.maxOrNull()
+        if (api != null) {
+            if (topGust != null) lines += OverviewLine("Highest forecast gust in NWS products: $topGust mph", if (topGust >= 58) 2 else if (topGust >= 50) 1 else 0)
+            val big = inDay.count { (it.gustMph ?: 0) >= 50 }
+            if (big > 0) lines += OverviewLine("$big NWS alert${if (big == 1) "" else "s"} with gusts of 50 mph or more", if (inDay.any { (it.gustMph ?: 0) >= 58 }) 2 else 1)
+            for (e in Danger.forecastEvents) { val n = inDay.count { it.event == e }; if (n > 0) lines += OverviewLine(Danger.plural(n, e)) }
+            if (inDay.isEmpty()) lines += OverviewLine("No NWS wind, winter storm or fire weather products for this day.")
+        } else lines += OverviewLine("The NWS alerts API could not be read: no forecast wind, winter or fire weather products.", -1)
+        val wind = setOf("Extreme Wind Warning", "High Wind Warning", "High Wind Watch", "Wind Advisory")
+        val groups = listOf(
+            group("Gusts of 50 mph or more", inDay.filter { (it.gustMph ?: 0) >= 50 }.sortedByDescending { it.gustMph }),
+            group("Other wind", inDay.filter { it.event in wind && (it.gustMph ?: 0) < 50 }.sortedByDescending { it.gustMph ?: 0 }),
+            group("Winter weather", inDay.filter { it.event.contains("Winter") || it.event.contains("Blizzard") || it.event.contains("Ice") }),
+            group("Fire weather", inDay.filter { it.event.contains("Red Flag") || it.event.contains("Fire") }),
+        ).filter { it.alerts.isNotEmpty() }
+        return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero), shapes), api != null, now)
+    }
+
+    /** The legend of a map: the outlook levels and the alert kinds that are drawn, each once; a gust-colored wind product is named by its gust. */
+    private fun legendOf(outlooks: List<OutlookData>, alerts: List<AlertShape>): List<Pair<String, Int>> =
+        outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 }.map { it.title.removeSuffix(" Risk") to it.color } } +
+            alerts.map { a -> (if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color }
+
+    private fun group(title: String, list: List<DangerAlert>) = OverviewGroup(title, list.take(15), (list.size - 15).coerceAtLeast(0))
+
+    private fun categoryLine(label: String, data: OutlookData): String {
+        val names = data.shapes.filter { !it.hatched && it.rank >= 2 }.sortedByDescending { it.rank }.map { it.title.removeSuffix(" Risk") }.distinct()
+        return if (names.isEmpty()) "$label: no Slight or higher risk area." else "$label: " + names.joinToString(", ")
+    }
+
+    private fun rainLine(label: String, data: OutlookData): String {
+        val names = data.shapes.sortedByDescending { it.rank }.map { it.title.removeSuffix(" rainfall risk") }.distinct()
+        return if (names.isEmpty()) "$label: none expected." else "$label: " + names.joinToString(", ")
+    }
+
+    /** The country with the outlook areas of [outlooks], and [alerts]' outlines (watches and advisories shaded, warnings outlined). */
+    private fun draw(outlooks: List<OutlookData>, alerts: List<AlertShape>): Bitmap {
+        val grid = Grid.REFS
+        val empty = Product("overview_base", "Overview", "", Style(Kind.Banded, listOf(Stop(0.0, 0xFFFFFF), Stop(1.0, 0x000000)), units = ""), false, null, grid)
+        val pixels = view.scale.toFloat() / view.step
+        val project: PlaceProjection = { lat, lon ->
+            val g = core.latLonToGrid(grid, lat, lon)
+            doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
+        }
+        val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project)
+        return renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2)
+    }
+}
+
+private fun tierColor(tier: Int): Color = when (tier) { 3 -> Color(0xFFD500F9); 2 -> Color(0xFFE53935); 1 -> Color(0xFFEF9F27); else -> Color(0xFF8A8F98) }
+
+/** The overview page: a tab for now and for each of the next three days, the map, the summary, and the alerts (a tap shows an alert's text). */
+@Composable
+internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val dark = isSystemInDarkTheme()
+    LaunchedEffect(dark) { vm.setDark(dark) }
+    LaunchedEffect(Unit) { while (true) { delay(3 * 60_000L); vm.refresh() } }        // warnings come and go: read again every few minutes while the page is open
+    var open by remember { mutableStateOf<DangerAlert?>(null) }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Overview", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
+                TextButton(onClick = vm::refresh, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
+                PageMenu("overview", onOpen)
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((i, name) in OVERVIEW_TABS.withIndex()) FilterChip(selected = s.tab == i, onClick = { vm.pickTab(i) }, label = { Text(name) })
+            }
+            s.note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
+            Box(Modifier.fillMaxWidth().height(300.dp).background(if (dark) Color(0xFF202428) else Color(0xFFEDEFF2))) {
+                s.map?.let { ZoomableMap(it, null, "Overview map", onViewport = { _, _, _, _ -> }, onTap = { _, _ -> }) }
+            }
+            if (s.legend.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                for ((name, color) in s.legend.distinctBy { it.first }) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(Color(0xFF000000.toInt() or color)))
+                    Text(" $name", fontSize = 11.sp)
+                }
+            }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (l in s.lines) Text(
+                    l.text, fontSize = if (l.tier < 0) 12.sp else 14.sp,
+                    color = when { l.tier < 0 -> MaterialTheme.colorScheme.onSurfaceVariant; l.tier >= 2 -> tierColor(l.tier); else -> MaterialTheme.colorScheme.onSurface },
+                    fontWeight = if (l.tier >= 2) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+            HorizontalDivider()
+            for (g in s.groups) {
+                Text(g.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                for (a in g.alerts) {
+                    Column(Modifier.fillMaxWidth().clickable { open = if (open === a) null else a }.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).background(tierColor(a.tier)))
+                            Text("  " + a.event + if (a.note.isNotEmpty()) " · ${a.note}" else "", fontWeight = if (a.tier >= 2) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
+                        }
+                        Text(
+                            listOfNotNull(
+                                a.area.takeIf { it.isNotEmpty() }?.let { if (it.length > 90) it.take(90) + "…" else it },
+                                a.onset?.takeIf { it > (s.readAt ?: 0L) }?.let { "from ${formatClock(it, s.readAt ?: it)}" },
+                                a.expires?.let { "until ${formatClock(it, s.readAt ?: it)}" },
+                            ).joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (open === a && a.description.isNotEmpty()) Text(a.description.trim().replace(Regex("(?<!\n)\n(?!\n)"), " ").take(1500), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                if (g.more > 0) Text("and ${g.more} more", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+            }
+            Text("Unofficial copy of public NWS, SPC and WPC data, read every few minutes: it can be late or incomplete. Use weather.gov for warnings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+        }
+    }
+}

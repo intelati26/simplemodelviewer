@@ -7,6 +7,7 @@ import simplemodelview.Place
 import simplemodelview.decodePlaces
 import simplemodelview.editPlace
 import simplemodelview.encodePlaces
+import simplemodelview.movePlace
 import simplemodelview.placeLabel
 import simplemodelview.validLatLon
 
@@ -32,6 +33,9 @@ class PlacesStore(private val prefs: SharedPreferences) {
     fun edit(old: Place, name: String, lat: Double, lon: Double) {
         if (validLatLon(lat, lon)) write(editPlace(_places.value, old, Place(name, lat, lon)))
     }
+
+    /** [place] one step up (-1) or down (1) the list: the order is the order every page lists them in. */
+    fun move(place: Place, delta: Int) = write(movePlace(_places.value, place, delta))
 
     /** The whole list at once (a settings import). */
     fun replaceAll(list: List<Place>) = write(list)

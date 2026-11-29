@@ -17,10 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** The pages of the app: the id saved as the page last used, and the name on the page menu. */
-internal val APP_PAGES = listOf("today" to "Today", "spc" to "REFS", "mrms" to "MRMS", "nbm" to "NBM", "gfs" to "GFS", "analysis" to "Analysis", "outlook" to "Outlook", "compare" to "Compare", "point" to "Extended")
+internal val APP_PAGES = listOf("today" to "Today", "spc" to "REFS", "mrms" to "MRMS", "nbm" to "NBM", "gfs" to "GFS", "analysis" to "Analysis", "outlook" to "Outlook", "overview" to "Overview", "compare" to "Compare", "point" to "Extended")
 
 /** When a page looks: what is happening now (radar, analysis) or what is coming (the models and the outlooks); pages that are neither have no tag. */
-internal val PAGE_WHEN = mapOf("mrms" to "Now", "analysis" to "Now", "spc" to "Near future", "nbm" to "Near future", "gfs" to "Near future", "outlook" to "Near future")
+internal val PAGE_WHEN = mapOf("mrms" to "Now", "overview" to "Now", "analysis" to "Now", "spc" to "Near future", "nbm" to "Near future", "gfs" to "Near future", "outlook" to "Near future")
 
 internal fun pageLabel(id: String, name: String): String = PAGE_WHEN[id]?.let { "$name ($it)" } ?: name
 
@@ -30,7 +30,7 @@ internal fun pageLabel(id: String, name: String): String = PAGE_WHEN[id]?.let { 
  */
 internal object AppMode {
     private val prefs get() = AppContainer.prefs
-    val SIMPLE_PAGES = listOf("today", "mrms", "outlook", "spc", "point")
+    val SIMPLE_PAGES = listOf("today", "mrms", "overview", "outlook", "spc", "point")
     var simple by mutableStateOf(prefs.getString("app_mode", null) == "simple")
         private set
     /** True until the first choice is made on a new install. */

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private val analysisViewModel: AnalysisViewModel by viewModels()
     private val compareViewModel: CompareViewModel by viewModels()
     private val outlookViewModel: OutlookBrowserViewModel by viewModels()
+    private val overviewViewModel: OverviewViewModel by viewModels()
     private val todayViewModel: TodayViewModel by viewModels()
 
     private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -136,7 +137,7 @@ class MainActivity : ComponentActivity() {
         val start = intent?.getStringExtra("page") ?: "today"
         setContent {
             val dark = isSystemInDarkTheme()
-            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "point", "analysis", "compare", "outlook").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
+            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "point", "analysis", "compare", "outlook", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
             fun open(p: String) { AppContainer.prefs.edit().putString("page", p).apply(); page = p }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 // a render that finished (or whose notification was tapped): the system share sheet for it
@@ -174,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     else if (page == "analysis") AnalysisScreen(analysisViewModel, go)
                     else if (page == "compare") CompareScreen(compareViewModel, go)
                     else if (page == "outlook") OutlookScreen(outlookViewModel, go)
+                    else if (page == "overview") OverviewScreen(overviewViewModel, go)
                     else if (page == "nbm") NbmScreen(nbmViewModel, go)
                     else if (page == "mrms") MrmsScreen(mrmsViewModel, go)
                     else {
@@ -643,7 +645,13 @@ internal fun PlacesDialog(
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Text(p.name, fontWeight = FontWeight.Bold)
                         Text(placeLabel(p.lat, p.lon), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // the order of the list is the order every page shows the places in
+                            if (places.size > 1) {
+                                val i = places.indexOf(p)
+                                TextButton(enabled = i > 0, onClick = { AppContainer.places.move(p, -1) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("\u25B2") }
+                                TextButton(enabled = i < places.lastIndex, onClick = { AppContainer.places.move(p, 1) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("\u25BC") }
+                            }
                             TextButton(onClick = { onGo(p) }) { Text("Show") }
                             if (read != null) TextButton(onClick = { reads = reads + (p.name to read(p.lat, p.lon)) }) { Text("Read") }
                             if (onEdit != null) TextButton(onClick = { editing = p }) { Text("Edit") }

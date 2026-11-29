@@ -576,24 +576,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The same outlines for any picture ([project] puts a place on it; an outline that goes over a globe's horizon is drawn as lines). */
-    private fun alertDrawsWith(shapes: List<AlertShape>, project: PlaceProjection): List<AlertDraw> {
-        val drawn = shapes.map { shape ->
-            val parts = shape.rings.map { projectRing(it, project) }
-            val rings = parts.flatMap { it.first }
-            val watch = shape.kind == AlertKind.Watch
-            shape to (if (parts.all { it.second }) AlertDraw(rings, shape.color, shape.dashed, fill = watch, shade = watch, heavy = shape.kind == AlertKind.Warning)   // watches: shaded and hatched; warnings and discussions: outlines
-                else AlertDraw(rings, shape.color, shape.dashed, fill = false, open = true, heavy = shape.kind == AlertKind.Warning))
-        }
-        // a watch comes county by county: the counties of one watch are one area, so only its outer edge gets an outline
-        val (watches, others) = drawn.partition { it.first.kind == AlertKind.Watch && !it.second.open }
-        val merged = watches.groupBy { (shape, _) -> shape.detailUrl ?: "${shape.title}|${shape.issued}|${shape.expires}" }.values.map { group ->
-            val first = group.first().second
-            AlertDraw(group.flatMap { it.second.rings }, first.color, first.dashed, fill = true, shade = true)
-        }
-        return merged + others.filter { it.second.rings.isNotEmpty() }.map { it.second }
-    }
-
     // ---- overlay: other products over the first ----
     private fun overlayIndexFor(p: MrmsProduct): Int {
         val choices = overlayThresholdChoices(styleOf(p))

@@ -1,0 +1,138 @@
+package simplemodelview
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * One warning or watch of the NWS alerts API, with how dangerous it says it is. [tier]: 3 an emergency (a tornado emergency, a flash flood emergency), 2 a dangerous one (a confirmed
+ * tornado or a considerable tornado threat, a destructive thunderstorm, a considerable flash flood threat, a particularly dangerous situation watch), 1 a notable one (any tornado warning, a
+ * considerable thunderstorm threat), 0 an ordinary one. [note] says why in words. [rings] are the warning's polygon (a watch has none here: it is by county).
+ */
+class DangerAlert(
+    val event: String, val area: String, val issued: Long?, val expires: Long?, val tier: Int, val note: String, val headline: String, val description: String,
+    val rings: List<DoubleArray>,
+    val onset: Long? = null, val gustMph: Int? = null, val id: String = "",
+) {
+    val isWarning: Boolean get() = event.endsWith("Warning")
+    val isWatch: Boolean get() = event.endsWith("Watch")
+}
+
+object Danger {
+    /** The forecast hazards beside the storms: wind, winter weather and fire weather products, which the NWS issues a day or more ahead. */
+    val forecastEvents = listOf(
+        "Extreme Wind Warning", "High Wind Warning", "High Wind Watch", "Wind Advisory", "Blizzard Warning", "Ice Storm Warning", "Winter Storm Warning", "Winter Storm Watch",
+        "Red Flag Warning", "Fire Weather Watch",
+    )
+
+    /** The 48 states and DC: the overview is of the contiguous country, and the API also lists Alaska, Hawaii and the territories. */
+    const val CONUS_AREA = "AL,AZ,AR,CA,CO,CT,DE,DC,FL,GA,ID,IL,IN,IA,KS,KY,LA,ME,MD,MA,MI,MN,MS,MO,MT,NE,NV,NH,NJ,NM,NY,NC,ND,OH,OK,OR,PA,RI,SC,SD,TN,TX,UT,VT,VA,WA,WV,WI,WY"
+
+    /** "3 High Wind Warnings", "1 Wind Advisory", "36 Wind Advisories". */
+    fun plural(n: Int, event: String): String = "$n " + if (n == 1) event else if (event.endsWith("y")) event.dropLast(1) + "ies" else event + "s"
+
+    /** The colors of the forecast hazards on the map (0xRRGGBB). */
+    val forecastColors = mapOf(
+        "Extreme Wind Warning" to 0xFF8C00, "High Wind Warning" to 0xDAA520, "High Wind Watch" to 0xB8860B, "Wind Advisory" to 0xD2B48C, "Blizzard Warning" to 0xFF4500,
+        "Ice Storm Warning" to 0x8B008B, "Winter Storm Warning" to 0xFF69B4, "Winter Storm Watch" to 0x4682B4, "Red Flag Warning" to 0xFF1493, "Fire Weather Watch" to 0xFFDEAD,
+    )
+
+    /** The highest gust the text promises ("gusts up to 65 mph", "gusts as high as 70 mph"), in mph; null when it names none. */
+    fun gustOf(text: String): Int? =
+        Regex("""gusts?\s+(?:up\s+to|as\s+high\s+as|to|near|around)\s+(\d{2,3})\s*mph""", RegexOption.IGNORE_CASE).findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
+
+    /** True when the alert is in force at some time of [start, end) (epoch seconds): it begins before the end and ends after the start. */
+    fun overlaps(a: DangerAlert, start: Long, end: Long): Boolean = (a.onset ?: a.issued ?: 0L) < end && (a.expires ?: Long.MAX_VALUE) > start
+
+    val events = listOf("Tornado Warning", "Severe Thunderstorm Warning", "Flash Flood Warning", "Tornado Watch", "Severe Thunderstorm Watch", "Flash Flood Watch")
+
+    /** The alerts API's list of the active alerts of these events (actual alerts only, no tests). */
+    val url: String get() = "https://api.weather.gov/alerts/active?status=actual&area=$CONUS_AREA&event=" + urlEncode(events.joinToString(","))
+
+    /** The same list for the forecast hazards. */
+    val forecastUrl: String get() = "https://api.weather.gov/alerts/active?status=actual&area=$CONUS_AREA&event=" + urlEncode(forecastEvents.joinToString(","))
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private fun param(parameters: JsonObject?, key: String): String? =
+        (parameters?.get(key) as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** How dangerous an alert is, from the API's parameters, and the text as a second source (emergencies and PDS watches are also said in the text). */
+    fun tierOf(event: String, parameters: JsonObject?, text: String): Pair<Int, String> {
+        val upper = text.uppercase()
+        val tornadoThreat = param(parameters, "tornadoDamageThreat")?.uppercase()
+        val floodThreat = param(parameters, "flashFloodDamageThreat")?.uppercase()
+        val stormThreat = param(parameters, "thunderstormDamageThreat")?.uppercase()
+        val observed = param(parameters, "tornadoDetection")?.uppercase()?.contains("OBSERVED") == true
+        val gust = param(parameters, "maxWindGust"); val hail = param(parameters, "maxHailSize")
+        return when (event) {
+            "Tornado Warning" -> when {
+                tornadoThreat == "CATASTROPHIC" || "TORNADO EMERGENCY" in upper -> 3 to "Tornado emergency"
+                tornadoThreat == "CONSIDERABLE" -> 2 to (if (observed) "Confirmed tornado, considerable damage threat" else "Considerable damage threat")
+                observed -> 2 to "Confirmed tornado"
+                else -> 1 to "Radar-indicated rotation"
+            }
+            "Flash Flood Warning" -> when {
+                floodThreat == "CATASTROPHIC" || "FLASH FLOOD EMERGENCY" in upper -> 3 to "Flash flood emergency"
+                floodThreat == "CONSIDERABLE" -> 2 to "Considerable damage threat"
+                else -> 0 to ""
+            }
+            "Severe Thunderstorm Warning" -> {
+                val size = listOfNotNull(gust?.let { "$it gusts" }, hail?.let { "$it in hail" }).joinToString(", ")
+                when {
+                    stormThreat == "DESTRUCTIVE" -> 2 to "Destructive" + if (size.isNotEmpty()) ": $size" else ""
+                    stormThreat == "CONSIDERABLE" -> 1 to "Considerable" + if (size.isNotEmpty()) ": $size" else ""
+                    else -> 0 to size
+                }
+            }
+            "Tornado Watch", "Severe Thunderstorm Watch" -> if ("PARTICULARLY DANGEROUS SITUATION" in upper) 2 to "Particularly dangerous situation" else 0 to ""
+            "Extreme Wind Warning" -> 3 to "Extreme wind" + (gustOf(text)?.let { ": gusts to $it mph" } ?: "")
+            "High Wind Warning", "High Wind Watch", "Wind Advisory" -> {
+                val g = gustOf(text)
+                val base = if (event == "High Wind Warning") 1 else 0
+                val tier = when { g != null && g >= 58 -> 2; g != null && g >= 50 -> maxOf(base, 1); else -> base }
+                tier to (g?.let { "Gusts to $it mph" } ?: "")
+            }
+            "Blizzard Warning", "Ice Storm Warning" -> 2 to ""
+            "Winter Storm Warning", "Red Flag Warning" -> 1 to ""
+            else -> 0 to ""
+        }
+    }
+
+    /** The active alerts of the API's GeoJSON reply, expired ones dropped; damaged text gives an empty list. Most dangerous first, then soonest to expire. */
+    fun parse(text: String, now: Long, wanted: List<String> = events): List<DangerAlert> {
+        val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+        val out = ArrayList<DangerAlert>()
+        for (feature in features) {
+            try {
+                val obj = feature.jsonObject
+                val p = obj["properties"]?.jsonObject ?: continue
+                val event = p["event"]?.jsonPrimitive?.contentOrNull ?: continue
+                if (event !in wanted) continue
+                if (p["status"]?.jsonPrimitive?.contentOrNull?.let { it != "Actual" } == true) continue
+                val expires = (p["ends"]?.jsonPrimitive?.contentOrNull ?: p["expires"]?.jsonPrimitive?.contentOrNull)?.let(::parseIsoWithOffset)
+                if (expires != null && expires < now) continue
+                val issued = (p["sent"]?.jsonPrimitive?.contentOrNull)?.let(::parseIsoWithOffset)
+                val onset = (p["onset"]?.jsonPrimitive?.contentOrNull ?: p["effective"]?.jsonPrimitive?.contentOrNull)?.let(::parseIsoWithOffset)
+                val headline = p["headline"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val description = p["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val (tier, note) = tierOf(event, p["parameters"] as? JsonObject, "$headline\n$description")
+                out += DangerAlert(event, p["areaDesc"]?.jsonPrimitive?.contentOrNull.orEmpty(), issued, expires, tier, note, headline, description, ringsOf(obj["geometry"] as? JsonObject),
+                    onset, gustOf("$headline\n$description"), p["id"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            } catch (e: Exception) { /* one damaged alert does not hide the others */ }
+        }
+        return out.sortedWith(compareByDescending<DangerAlert> { it.tier }.thenBy { it.expires ?: Long.MAX_VALUE })
+    }
+
+    /** The counts of the overview: how many of each event, and how many of them are emergencies or dangerous ones. */
+    class Count(val event: String, val total: Int, val emergencies: Int, val dangerous: Int)
+
+    fun counts(alerts: List<DangerAlert>): List<Count> = events.map { e ->
+        val of = alerts.filter { it.event == e }
+        Count(e, of.size, of.count { it.tier >= 3 }, of.count { it.tier == 2 })
+    }
+}

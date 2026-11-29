@@ -50,6 +50,144 @@ class NwsThunderTest {
         assertTrue(NwsPrecip.hours(parseNwsGrid("""{"properties":{"temperature":{"values":[{"validTime":"2026-11-29T10:00:00+00:00/PT2H","value":3}]}}}""")!!, 0).isEmpty())
     }
 
+    @Test fun theNwsGridGivesTheDaysOfTheForecastCard() {
+        // two UTC days of hourly-ish data: day 0 = 2026-11-29, the "day" of a time is its UTC date here
+        val g = parseNwsGrid("""{"properties":{
+          "temperature":{"values":[{"validTime":"2026-11-29T00:00:00+00:00/PT24H","value":10},{"validTime":"2026-11-30T00:00:00+00:00/PT24H","value":0}]},
+          "maxTemperature":{"values":[{"validTime":"2026-11-29T13:00:00+00:00/PT12H","value":20},{"validTime":"2026-11-30T13:00:00+00:00/PT12H","value":8}]},
+          "minTemperature":{"values":[{"validTime":"2026-11-29T00:00:00+00:00/PT12H","value":2},{"validTime":"2026-11-30T00:00:00+00:00/PT12H","value":-5}]},
+          "windSpeed":{"values":[{"validTime":"2026-11-29T00:00:00+00:00/PT48H","value":18.52}]},
+          "probabilityOfPrecipitation":{"values":[{"validTime":"2026-11-29T00:00:00+00:00/PT12H","value":10},{"validTime":"2026-11-29T12:00:00+00:00/PT12H","value":60},{"validTime":"2026-11-30T00:00:00+00:00/PT24H","value":5}]},
+          "quantitativePrecipitation":{"values":[{"validTime":"2026-11-29T12:00:00+00:00/PT12H","value":25.4}]}}}""")!!
+        val from = isoToEpoch("2026-11-29T00:00:00+00:00")!!
+        val days = PointSummary.daysFromGrid(g, { t -> (t / 86400).toInt() }, from, 5)
+        assertEquals(2, days.size)
+        assertEquals(68, days[0].high)                       // the 20 degC maximum period: 68 F
+        assertEquals(36, days[0].low)                        // 2 degC minimum: 36 F (the hourly 50 F is above it)
+        assertEquals(60, days[0].pop)                        // the highest of the day
+        assertEquals(100, days[0].rainHundredths)            // 25.4 mm = 1 inch
+        assertEquals(10, days[0].windKt)                     // 18.52 km/h = 10 kt
+        assertEquals(23, days[1].low)                        // -5 degC
+        assertEquals(null, days[1].rainHundredths.takeIf { false })
+    }
+
+    @Test fun theNwsGridGivesTheGustsInMph() {
+        val g = parseNwsGrid("""{"properties":{"windGust":{"values":[{"validTime":"2026-11-29T10:00:00+00:00/PT2H","value":32.1869}]},
+          "windSpeed":{"values":[{"validTime":"2026-11-29T10:00:00+00:00/PT4H","value":16.09344}]}}}""")!!
+        val h = NwsWind.hours(g, isoToEpoch("2026-11-29T10:20:00+00:00")!!, 24)
+        assertEquals(listOf(20.0, 20.0, 10.0, 10.0), h.map { Math.round(it.percent).toDouble() })   // 32.19 km/h gust = 20 mph for two hours, then the 16.09 km/h wind = 10 mph where no gust is given
+    }
+
+    @Test fun generalThunderstormsAreRecognizedInTheOutlookTitle() {
+        assertEquals(true, TodayText.isGeneralThunder("General Thunderstorms Risk"))
+        assertEquals(false, TodayText.isGeneralThunder("Slight Risk"))
+        assertEquals(false, TodayText.isGeneralThunder(null))
+        assertEquals("No severe risk here \u00B7 general thunderstorms possible (10% or more)", TodayText.sentence(0, thunder = true))
+        assertEquals("No severe risk here", TodayText.sentence(0))
+        assertEquals("Slight risk (2 of 5) of severe storms", TodayText.sentence(2, thunder = true))
+    }
+
+    private fun ero(dn: Int, name: String, ring: String) = """{"type":"Feature","properties":{"dn":$dn,"PRODUCT":"Day 4 Excessive Rainfall Potential Forecast","VALID_TIME":"12Z 12/01/26 - 12Z 12/02/26","OUTLOOK":"$name","ISSUE_TIME":"2026-11-28 19:45:00"},"geometry":{"type":"Polygon","coordinates":[$ring]}}"""
+
+    @Test fun theWpcExcessiveRainfallOutlookIsRead() {
+        val text = """{"type":"FeatureCollection","features":[
+            ${ero(1, "Marginal (At Least 5%)", "[[-100,30],[-90,30],[-90,40],[-100,40],[-100,30]]")},
+            ${ero(3, "Moderate (At Least 40%)", "[[-96,33],[-93,33],[-93,36],[-96,36],[-96,33]]")}]}"""
+        val d = parseEroGeoJson(text)
+        assertEquals(listOf("Marginal rainfall risk", "Moderate rainfall risk"), d.shapes.map { it.title })
+        assertEquals(listOf(1, 3), d.shapes.map { it.rank })
+        assertEquals(isoToEpoch("2026-11-28T19:45:00+00:00"), d.issued)
+        assertEquals(isoToEpoch("2026-12-01T12:00:00+00:00"), d.valid)
+        assertEquals(isoToEpoch("2026-12-02T12:00:00+00:00"), d.expires)
+        assertEquals("Moderate rainfall risk", outlookAt(d.shapes, 34.5, -94.5)?.title)       // the more severe area wins inside both
+        assertEquals("Marginal rainfall risk", outlookAt(d.shapes, 31.0, -98.0)?.title)
+        assertEquals(null, outlookAt(d.shapes, 45.0, -98.0))
+        // a day with none expected is one point feature: no areas
+        assertEquals(0, parseEroGeoJson("""{"features":[{"properties":{"dn":0,"OUTLOOK":"None Expected","START_TIME":"2026-11-29 01:00:00","END_TIME":"2026-11-29 12:00:00"},"geometry":{"type":"Point","coordinates":[-100,40]}}]}""").shapes.size)
+        assertEquals(0, parseEroGeoJson("not json").shapes.size)
+    }
+
+    @Test fun theRainfallOutlookIsAskedForByDay() {
+        val c = OutlookChoice(2, OutlookType.Rainfall)
+        assertEquals("https://www.wpc.ncep.noaa.gov/exper/eromap/geojson/Day2_Latest.geojson", c.url)
+        assertEquals("Day 2 excessive rainfall", c.label)
+        val now = isoToEpoch("2026-11-28T20:00:00+00:00")!!
+        assertEquals(1, outlookChoiceFor(OutlookType.Rainfall, now, now)?.day)
+        assertEquals(5, outlookChoiceFor(OutlookType.Rainfall, now + 4 * 86400, now)?.day)
+        assertEquals(null, outlookChoiceFor(OutlookType.Rainfall, now + 5 * 86400, now))          // the WPC's outlook ends at Day 5
+        assertEquals(null, outlookArchiveFor(OutlookType.Rainfall, now - 86400, now - 86400))     // no archive of it
+    }
+
+    private fun prm(vararg kv: Pair<String, String>) = kv.joinToString(",") { (k, v) -> "\"$k\":[\"$v\"]" }
+
+    private fun alertJson(event: String, params: String, text: String = "", ends: String = "2026-11-29T05:00:00-06:00", geometry: String = "null") =
+        """{"type":"Feature","geometry":$geometry,"properties":{"event":"$event","status":"Actual","areaDesc":"Test County, OK","sent":"2026-11-29T03:00:00-06:00","ends":"$ends","headline":"$event issued","description":"$text","parameters":{$params}}}"""
+
+    @Test fun dangerousAlertsAreRankedFromTheirParametersAndText() {
+        val square = """{"type":"Polygon","coordinates":[[[-97,35],[-96,35],[-96,36],[-97,36],[-97,35]]]}"""
+        val body = "{\"features\":[" + listOf(
+            alertJson("Severe Thunderstorm Warning", prm("thunderstormDamageThreat" to "DESTRUCTIVE", "maxWindGust" to "80 MPH", "maxHailSize" to "2.75"), geometry = square),
+            alertJson("Tornado Warning", prm("tornadoDetection" to "RADAR INDICATED")),
+            alertJson("Tornado Warning", prm("tornadoDamageThreat" to "CATASTROPHIC", "tornadoDetection" to "OBSERVED")),
+            alertJson("Flash Flood Warning", prm("flashFloodDamageThreat" to "CONSIDERABLE")),
+            alertJson("Flash Flood Warning", prm("flashFloodDetection" to "RADAR INDICATED"), text = "THIS IS A FLASH FLOOD EMERGENCY FOR TEST COUNTY"),
+            alertJson("Tornado Watch", "", text = "THIS IS A PARTICULARLY DANGEROUS SITUATION TORNADO WATCH"),
+            alertJson("Severe Thunderstorm Watch", ""),
+            alertJson("Severe Thunderstorm Warning", prm("thunderstormDamageThreat" to "BASE")),
+            alertJson("Tornado Warning", prm("tornadoDetection" to "OBSERVED"), ends = "2026-11-28T00:00:00-06:00"),
+            alertJson("Special Marine Warning", ""),
+        ).joinToString(",") + "]}"
+        val now = isoToEpoch("2026-11-29T09:00:00+00:00")!!
+        val list = Danger.parse(body, now)
+        assertEquals(8, list.size)                                  // the expired tornado warning and the marine warning are dropped
+        assertEquals(listOf(3, 3, 2, 2, 2, 1, 0, 0), list.map { it.tier })
+        assertEquals("Tornado emergency", list.first { it.tier == 3 && it.event == "Tornado Warning" }.note)
+        assertEquals("Flash flood emergency", list.first { it.tier == 3 && it.event == "Flash Flood Warning" }.note)
+        assertEquals("Destructive: 80 MPH gusts, 2.75 in hail", list.first { it.event == "Severe Thunderstorm Warning" && it.tier == 2 }.note)
+        assertEquals("Particularly dangerous situation", list.first { it.event == "Tornado Watch" }.note)
+        assertEquals(5, list.first { it.event == "Severe Thunderstorm Warning" && it.tier == 2 }.rings.first().size / 2)      // the warning's polygon is kept
+        val counts = Danger.counts(list).associateBy { it.event }
+        assertEquals(2, counts.getValue("Tornado Warning").total)
+        assertEquals(1, counts.getValue("Tornado Warning").emergencies)
+        assertEquals(1, counts.getValue("Flash Flood Warning").emergencies)
+        assertEquals(1, counts.getValue("Flash Flood Warning").dangerous)
+        assertEquals(1, counts.getValue("Severe Thunderstorm Warning").dangerous)
+        assertEquals(0, Danger.parse("not json", now).size)
+        assertTrue(Danger.url.startsWith("https://api.weather.gov/alerts/active?status=actual&area=AL,AZ,"))
+        assertTrue(Danger.url.contains("&event=Tornado%20Warning"))
+        assertEquals("1 Wind Advisory", Danger.plural(1, "Wind Advisory")); assertEquals("36 Wind Advisories", Danger.plural(36, "Wind Advisory")); assertEquals("5 High Wind Warnings", Danger.plural(5, "High Wind Warning"))
+    }
+
+    @Test fun theForecastHazardsAreRankedByTheirGusts() {
+        assertEquals(65, Danger.gustOf("* WHAT...North winds 35 to 45 mph with gusts up to 65 mph. * WHERE..."))
+        assertEquals(70, Danger.gustOf("Winds 40 mph, gusts as high as 70 mph in the passes; later gusts near 55 mph"))
+        assertEquals(null, Danger.gustOf("Winds 20 to 25 mph."))
+        fun forecast(event: String, text: String, onset: String = "2026-11-29T12:00:00-06:00", ends: String = "2026-11-29T18:00:00-06:00") = """{"type":"Feature","geometry":null,"properties":{"id":"urn:x:$event","event":"$event","status":"Actual","areaDesc":"A, B","sent":"2026-11-28T20:00:00-06:00","onset":"$onset","ends":"$ends","headline":"$event","description":"$text","parameters":{}}}"""
+        val body = "{\"features\":[" + listOf(
+            forecast("High Wind Warning", "North winds 35 to 45 mph with gusts up to 65 mph."),
+            forecast("High Wind Warning", "Winds 30 to 40 mph with gusts up to 52 mph."),
+            forecast("Wind Advisory", "Northwest winds 20 to 25 mph with gusts up to 45 mph expected."),
+            forecast("Blizzard Warning", "Heavy snow."),
+            forecast("Winter Storm Watch", "Snow possible."),
+            forecast("Tornado Warning", "ignored here"),
+        ).joinToString(",") + "]}"
+        val now = isoToEpoch("2026-11-29T03:00:00+00:00")!!
+        val list = Danger.parse(body, now, Danger.forecastEvents)
+        assertEquals(5, list.size)                                                      // the tornado warning is not one of the forecast events
+        assertEquals(listOf(2, 2, 1, 0, 0), list.map { it.tier })                       // gust 65 and the blizzard: dangerous; gust 52: notable; the advisory (gust 45) and the watch: ordinary
+        assertEquals("Gusts to 65 mph", list.first().note.ifEmpty { list[1].note })
+        assertEquals(setOf(65, 52, 45), list.mapNotNull { it.gustMph }.toSet())
+        val day2 = isoToEpoch("2026-11-29T12:00:00+00:00")!!
+        assertEquals(true, Danger.overlaps(list.first { it.gustMph == 65 }, day2, day2 + 86400))        // 12:00 to 18:00 local = 18Z to 00Z, inside the day
+        assertEquals(false, Danger.overlaps(list.first { it.gustMph == 65 }, day2 + 86400, day2 + 2 * 86400))
+        val polygons = parseHazardGeoJson("""{"features":[{"properties":{"prod_type":"High Wind Warning","onset":"2026-11-29T12:00:00-06:00","ends":"2026-11-29T18:00:00-06:00","issuance":"2026-11-28T20:00:00-06:00","url":"https://api.weather.gov/alerts/x"},
+            "geometry":{"type":"Polygon","coordinates":[[[-97,35],[-96,35],[-96,36],[-97,36],[-97,35]]]}},
+            {"properties":{"prod_type":"Special Marine Warning"},"geometry":{"type":"Polygon","coordinates":[[[-97,35],[-96,35],[-96,36],[-97,35]]]}}]}""", now)
+        assertEquals(1, polygons.size)
+        assertEquals(AlertKind.Warning, polygons[0].kind)
+        assertEquals(isoToEpoch("2026-11-29T18:00:00+00:00"), polygons[0].onset)
+    }
+
     private val list = """{"@graph":[
         {"@id":"https://api.weather.gov/products/a","wmoCollectiveId":"ACUS03"},
         {"@id":"https://api.weather.gov/products/b","wmoCollectiveId":"ACUS01"},

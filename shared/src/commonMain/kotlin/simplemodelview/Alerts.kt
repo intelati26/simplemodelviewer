@@ -28,6 +28,7 @@ class AlertShape(
     val text: String? = null,
     val dashed: Boolean = false,
     val imageUrl: String? = null,       // a discussion's graphic (the area map SPC / WPC publish with it)
+    val onset: Long? = null,            // a forecast hazard (high wind, winter storm ...): when it begins; [issued] / [expires] stay the product's own times
 )
 
 /** The products drawn from the National Weather Service's watch / warning service, with the colors the NWS map uses. */
@@ -62,7 +63,7 @@ fun parseIsoWithOffset(text: String): Long? {
 }
 
 /** The part of a GeoJSON geometry that is outline: every ring of a Polygon / MultiPolygon, as lat, lon pairs. */
-private fun ringsOf(geometry: JsonObject?): List<DoubleArray> {
+internal fun ringsOf(geometry: JsonObject?): List<DoubleArray> {
     if (geometry == null) return emptyList()
     val type = geometry["type"]?.jsonPrimitive?.contentOrNull
     val polygons: List<JsonArray> = when (type) {
@@ -107,6 +108,34 @@ fun parseWatchWarnGeoJson(text: String, nowEpochSeconds: Long): List<AlertShape>
                 kind, type, AlertTypes.colorOf(type), rings, issued, expires,
                 summary = listOfNotNull(issued?.let { "issued ${formatClock(it, nowEpochSeconds)}" }, expires?.let { "until ${formatClock(it, nowEpochSeconds)}" }).joinToString(", "),
                 detailUrl = props["url"]?.jsonPrimitive?.contentOrNull,
+            )
+        } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+    }
+    return shapes
+}
+
+/**
+ * The forecast hazards (high wind, winter storm, red flag ...) of the NWS service's GeoJSON reply, as outlines with their onset: warnings are outlined (heavy), watches and advisories shaded.
+ * Expired ones are dropped; damaged text gives an empty list.
+ */
+fun parseHazardGeoJson(text: String, nowEpochSeconds: Long): List<AlertShape> {
+    val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+    val shapes = ArrayList<AlertShape>()
+    for (feature in features) {
+        try {
+            val obj = feature.jsonObject
+            val props = obj["properties"]?.jsonObject ?: continue
+            val type = props["prod_type"]?.jsonPrimitive?.contentOrNull ?: continue
+            val color = Danger.forecastColors[type] ?: continue
+            val expires = (props["ends"]?.jsonPrimitive?.contentOrNull ?: props["expiration"]?.jsonPrimitive?.contentOrNull)?.let(::parseIsoWithOffset)
+            if (expires != null && expires < nowEpochSeconds) continue
+            val rings = ringsOf(obj["geometry"] as? JsonObject)
+            if (rings.isEmpty()) continue
+            val onset = props["onset"]?.jsonPrimitive?.contentOrNull?.let(::parseIsoWithOffset)
+            val issued = props["issuance"]?.jsonPrimitive?.contentOrNull?.let(::parseIsoWithOffset)
+            shapes += AlertShape(
+                if (type.endsWith("Warning")) AlertKind.Warning else AlertKind.Watch, type, color, rings, issued, expires, summary = type,
+                detailUrl = props["url"]?.jsonPrimitive?.contentOrNull, onset = onset,
             )
         } catch (e: Exception) { /* one damaged feature does not hide the others */ }
     }
@@ -335,6 +364,15 @@ class AlertsRepository(private val http: Http) {
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
         return parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds)
+    }
+
+    /** The forecast hazards in force or coming (high wind, winter storm, red flag ...) as outlines, from the same service as [warningsAndWatches]. */
+    suspend fun hazards(nowEpochSeconds: Long): List<AlertShape> {
+        val types = Danger.forecastEvents.joinToString(",") { "'$it'" }
+        val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,onset,ends,url")}&outSR=4326&f=geojson"
+        val result = http.get(url)
+        if (result.status != 200) throw RefsException("could not read the forecast hazards (HTTP ${result.status})")
+        return parseHazardGeoJson(result.body.decodeToString(), nowEpochSeconds)
     }
 
     /**
