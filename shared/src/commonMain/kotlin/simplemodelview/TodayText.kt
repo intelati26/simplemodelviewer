@@ -13,6 +13,9 @@ object TodayText {
         else -> 0
     }
 
+    /** Days 4 to 8 give a chance of severe weather within 25 miles (15% or 30%, the only levels SPC draws), not a category: 15% is the same as a Slight risk, 30% as an Enhanced one. */
+    fun chanceLevel(title: String?): Int = when (val p = percent(title)) { null -> 0; in 30..100 -> 3; in 15..29 -> 2; else -> if (p > 0) 1 else 0 }
+
     fun levelName(level: Int) = when (level) { 1 -> "Marginal"; 2 -> "Slight"; 3 -> "Enhanced"; 4 -> "Moderate"; 5 -> "High"; else -> "No" }
 
     /** "Slight risk (2 of 5) of severe storms" / "No severe risk here". */

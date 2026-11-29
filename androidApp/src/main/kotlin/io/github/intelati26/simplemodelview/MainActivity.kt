@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // the radar widget is refreshed from here when its picture is more than ten minutes old: a phone may keep its background job off the network, the app in front never is
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            try { WidgetUpdater.reschedule(applicationContext) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
             try { SynopticWidgetRefresh.refresh(applicationContext, maxAgeSeconds = 600) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -177,6 +178,7 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(widgetIntent.value) {
                         val i = widgetIntent.value ?: return@LaunchedEffect
                         widgetIntent.value = null
+                        i.getStringExtra("place")?.let { name -> go("today"); todayViewModel.showFromWidget(name, i.getStringExtra("hours")?.toIntOrNull()) }
                         if (i.getStringExtra("severe") == "1") {
                             val sector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
                             go("spc")
@@ -787,6 +789,21 @@ internal fun SettingsDialog(
                         FilterChip(!units.kilometers, { onUnits(units.copy(kilometers = false)) }, label = { Text("Height: kft") })
                         FilterChip(units.kilometers, { onUnits(units.copy(kilometers = true)) }, label = { Text("km") })
                     }
+                }
+                SectionTitle("Widgets")
+                Column {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
+                    var unrestricted by remember { mutableStateOf(power?.isIgnoringBatteryOptimizations(context.packageName) == true) }
+                    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { unrestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == true }
+                    Text("Keep the widgets up to date")
+                    Text("A phone that sits unused holds back background work, so a widget can be hours behind. Allowing the app to run unrestricted lets the radar and graph widgets refresh on time (about every half hour for the radar) at a small cost in battery. " +
+                        (if (unrestricted) "Allowed now." else "Not allowed now."), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        val intent = if (unrestricted) android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            else android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName))
+                        try { launcher.launch(intent) } catch (_: Exception) { }
+                    }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
                 SectionTitle("Backup")
                 Column {

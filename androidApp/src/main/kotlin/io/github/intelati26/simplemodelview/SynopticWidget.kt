@@ -46,7 +46,7 @@ class SynopticWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onEnabled(context: Context) {
-        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "synoptic_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<SynopticWidgetWorker>(30, TimeUnit.MINUTES).setConstraints(constraints).build(),
         )

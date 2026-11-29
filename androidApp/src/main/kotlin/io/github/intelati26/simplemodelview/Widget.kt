@@ -32,7 +32,7 @@ class RefsWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onEnabled(context: Context) {
-        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<WidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).build(),
         )
@@ -52,6 +52,18 @@ object WidgetUpdater {
     fun due(key: String, minAgeSeconds: Long = 120): Boolean = System.currentTimeMillis() / 1000 - AppContainer.prefs.getLong(key, 0L) >= minAgeSeconds
 
     fun stamp(key: String) { AppContainer.prefs.edit().putLong(key, System.currentTimeMillis() / 1000).apply() }
+
+    /**
+     * Puts the background refresh of every widget that is on a home screen back with its current schedule and conditions: the system keeps the work it was given when the widget was
+     * added, so a change to the schedule (or a condition taken away) would not reach a widget that is already there until it was added again.
+     */
+    fun reschedule(context: Context) {
+        fun has(p: Class<*>) = ids(context, p).isNotEmpty()
+        if (has(RefsWidgetProvider::class.java)) RefsWidgetProvider().onEnabled(context)
+        if (has(SynopticWidgetProvider::class.java)) SynopticWidgetProvider().onEnabled(context)
+        if (has(SevereWidgetProvider::class.java)) SevereWidgetProvider().onEnabled(context)
+        if (has(MeteogramWidgetProvider::class.java)) MeteogramWidgetProvider().onEnabled(context)
+    }
 
     fun ids(context: Context, provider: Class<*> = RefsWidgetProvider::class.java): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, provider))

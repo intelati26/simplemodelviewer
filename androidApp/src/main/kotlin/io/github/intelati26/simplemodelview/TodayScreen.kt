@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.app.Application
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +108,9 @@ data class TodayState(
     val meteo: MeteogramData? = null,
     val meteoNote: String? = null,
     val meteoBusy: Boolean = false,
-    val meteoHours: Int = 72,
+    val meteoHours: Int = 0,
+    val dayRisks: List<String?> = emptyList(),          // the categorical outlook's area at the place for Days 1 to 3 (its title; null when there is none or it could not be read)
+    val dayRisksRead: Boolean = false,
     val meteoClassic: Boolean = false,
     val updated: Long? = null,
 )
@@ -143,6 +146,12 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun pick(list: List<Place>, name: String?): Place? = list.firstOrNull { it.name == name } ?: list.firstOrNull()
 
+    /** Opened from a forecast graph widget: its place, and the length of its graph on the card. */
+    fun showFromWidget(placeName: String, hours: Int?) {
+        AppContainer.places.places.value.firstOrNull { it.name == placeName }?.let { pickPlace(it) }
+        if (hours != null && hours > 0) setMeteoHours(hours)
+    }
+
     fun pickPlace(place: Place) { prefs.edit().putString("today_place", place.name).apply(); update { it.copy(place = place) }; load() }
     fun pickDay(day: Int) { update { it.copy(day = day) }; load() }
     fun setLine(line: Int) { prefs.edit().putInt("today_thunder_line", line).apply(); update { it.copy(line = line) } }
@@ -171,13 +180,26 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         meteoJob?.cancel()
         if (place == null) { update { it.copy(meteo = null, meteoNote = null, meteoBusy = false) }; return }
         meteoJob = viewModelScope.launch {
-            update { it.copy(meteoBusy = true, meteoNote = null, meteoHours = prefs.getInt("today_meteo_hours", 72), meteoClassic = prefs.getBoolean("today_meteo_classic", false)) }
+            update { it.copy(meteoBusy = true, meteoNote = null, meteoHours = prefs.getInt("today_meteo_hours", 0), meteoClassic = prefs.getBoolean("today_meteo_classic", false)) }
             try {
                 val data = meteoReader.read(place, System.currentTimeMillis() / 1000)
                 update { it.copy(meteo = data, meteoNote = if (data == null) "The forecast graph is not available for this place." else null, meteoBusy = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(meteo = null, meteoNote = e.message ?: "The forecast graph could not be read.", meteoBusy = false) }
             }
+        }
+    }
+
+    private var risksJob: Job? = null
+    /** The risk at the place for each of the three outlook days, for the day buttons. */
+    private fun loadDayRisks(place: Place?) {
+        risksJob?.cancel()
+        if (place == null) { update { it.copy(dayRisks = emptyList(), dayRisksRead = false) }; return }
+        risksJob = viewModelScope.launch {
+            val titles = coroutineScope {
+                (1..8).map { d -> async { try { atPoint(repo.load(outlookChoiceOf(d, OutlookType.Categorical)), place)?.title } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }.map { it.await() }
+            }
+            update { it.copy(dayRisks = titles, dayRisksRead = true) }
         }
     }
 
@@ -236,6 +258,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         loadPoint(_state.value.place)
         loadPrecip(_state.value.place)
         loadMeteo(_state.value.place)
+        loadDayRisks(_state.value.place)
         val st = _state.value
         val place = st.place
         job = viewModelScope.launch {
@@ -275,7 +298,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         val panels = listOf("Categorical" to catData) + (if (day <= 2) listOf("Tornado", "Wind", "Hail").zip(hazardData) else listOf("Severe" to severeData)).map { (n, d) -> n to d }
         val rainData = rainMap.await()
         val rain = rainData?.let { atPoint(it, p)?.title?.substringBefore(" rainfall") }
-        PlaceOutlook(TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } })
+        PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } })
     }
 
     private suspend fun readDiscussion(day: Int): SpcDiscussion? {
@@ -291,6 +314,29 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 private val warn = Color(0xFFB3261E)
+
+/** The fill of a day button for the categorical outlook at the place: SPC's colors a shade lighter (the text on them is dark), the card's own color when there is no risk. */
+private fun riskFill(title: String?, chance: Boolean = false): Color? = when (if (chance) TodayText.chanceLevel(title) else TodayText.level(title)) {
+    1 -> Color(0xFF9FD18B); 2 -> Color(0xFFF5D547); 3 -> Color(0xFFF0A24C); 4 -> Color(0xFFE66E6E); 5 -> Color(0xFFF08AF0)
+    else -> if (TodayText.isGeneralThunder(title)) Color(0xFFD7EBD0) else null
+}
+
+/** A day of the outlook as a button colored by its risk at the place; the chosen day has a heavy outline. */
+@Composable
+private fun DayRiskButton(label: String, title: String?, read: Boolean, selected: Boolean, modifier: Modifier, chance: Boolean = false, onClick: () -> Unit) {
+    val fill = riskFill(title, chance)
+    val words = if (!read) "…" else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "0") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
+    Column(
+        modifier.clip(RoundedCornerShape(8.dp)).background(fill ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .border(if (selected) 2.dp else 0.5.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val ink = if (fill != null) Color(0xFF2A2400) else MaterialTheme.colorScheme.onSurface
+        Text(label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = ink)
+        Text(words, fontSize = 11.sp, color = ink.copy(alpha = 0.8f))
+    }
+}
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -336,10 +382,21 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 dismissButton = { TextButton(onClick = { AppMode.set(false) }) { Text("Advanced") } },
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) FilterChip(selected = s.day == d, onClick = { vm.pickDay(d) }, label = { Text(label) })
+                for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f)) { vm.pickDay(d) }
+            }
+            // days 4 to 8: the chance of severe weather within 25 miles of the place, in the colors of the categories it means the same as (15% a Slight risk, 30% an Enhanced one)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val zone = s.meteo?.zone ?: java.time.ZoneId.systemDefault()
+                for (d in 4..8) {
+                    val label = java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.US).format(java.time.Instant.ofEpochSecond(simplemodelview.convectiveDayStart(now) + (d - 1) * 86400L + 6 * 3600L).atZone(zone))
+                    DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f), chance = true) { vm.pickDay(d) }
+                }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+
+                // ---- the combined graph: rain, clouds, wind and temperature along one time axis
+                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic, s.day) { onOpen("point") }
 
                 // ---- the outlook at the place
                 run {
@@ -376,9 +433,6 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { onOpen("outlook") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("See the national outlook") }
                     }
                 }
-
-                // ---- the combined graph: rain, clouds, wind and temperature along one time axis
-                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic) { onOpen("point") }
 
                 // ---- the general forecast at the nearest station
                 PointCard(s.point, s.pointNote, s.pointBusy, s.place?.name) { onOpen("point") }

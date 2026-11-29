@@ -78,7 +78,7 @@ class MeteogramWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onEnabled(context: Context) {
-        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork("meteogram_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MeteogramWidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).build())
     }
 
@@ -140,6 +140,8 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
                     continue
                 }
                 val aspect = SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)) ?: 2f
+                // a tap opens the Today page on this place, with the same length of graph
+                WidgetUpdater.setTarget(id, "today", "place" to place.name, "hours" to MeteogramWidgetChoice.hours(id).toString())
                 val picture = meteogramBitmap(data, MeteogramWidgetChoice.hours(id), place.name, aspect, MeteogramWidgetChoice.style(id), MeteogramWidgetChoice.opacity(id))
                 WidgetUpdater.show(applicationContext, manager, intArrayOf(id), picture, null, page = "today", clearBackground = true)
             }

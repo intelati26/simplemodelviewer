@@ -158,6 +158,13 @@ class NwsThunderTest {
         assertEquals("1 Wind Advisory", Danger.plural(1, "Wind Advisory")); assertEquals("36 Wind Advisories", Danger.plural(36, "Wind Advisory")); assertEquals("5 High Wind Warnings", Danger.plural(5, "High Wind Warning"))
     }
 
+    @Test fun aSevereChanceOfDaysFourToEightIsTheSameAsACategory() {
+        assertEquals(2, TodayText.chanceLevel("15%"))        // 15% = Slight
+        assertEquals(3, TodayText.chanceLevel("30%"))        // 30% = Enhanced
+        assertEquals(0, TodayText.chanceLevel(null))         // no area: none
+        assertEquals(0, TodayText.chanceLevel("Slight Risk"))
+    }
+
     @Test fun aStatementAboutAMarginalStormIsNotable() {
         val marginal = Danger.tierOf(Danger.STATEMENT, null, "Special Weather Statement. Strong thunderstorms will affect the area. Wind gusts up to 50 mph and pea size hail are possible.")
         assertEquals(1, marginal.first)

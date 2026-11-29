@@ -4,7 +4,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One time of the combined graph: temperature and dewpoint (F), total sky cover (%), wind and gust (mph). Any may be null where the source has none. */
-class MeteoPoint(val t: Long, val tempF: Float?, val dewF: Float?, val sky: Float?, val windMph: Float?, val gustMph: Float?)
+class MeteoPoint(
+    val t: Long, val tempF: Float?, val dewF: Float?, val sky: Float?, val windMph: Float?, val gustMph: Float?,
+    val thunder: Float? = null,       // the chance of thunder (%) in the hour, from the NWS grid
+    val pop: Float? = null,           // the chance of precipitation (%)
+)
 
 /** Rain (or the liquid of snow) that fell in (start, end], in inches: an hour from the NWS grid, 12 or 24 hours from the extended bulletins. */
 class MeteoRain(val start: Long, val end: Long, val inches: Float)
@@ -127,7 +131,8 @@ class Meteogram(val from: Long, val until: Long, val points: List<MeteoPoint>, v
             while (t < gridEnd) {
                 val mid = t + 1800
                 points += MeteoPoint(t, grid.valueAt("temperature", mid)?.let(::f), grid.valueAt("dewpoint", mid)?.let(::f), grid.valueAt("skyCover", mid)?.toFloat(),
-                    grid.valueAt("windSpeed", mid)?.let(::mph), grid.valueAt("windGust", mid)?.let(::mph))
+                    grid.valueAt("windSpeed", mid)?.let(::mph), grid.valueAt("windGust", mid)?.let(::mph),
+                    grid.valueAt(NwsThunder.ELEMENT, mid)?.toFloat(), grid.valueAt("probabilityOfPrecipitation", mid)?.toFloat())
                 NwsPrecip.per(grid, "quantitativePrecipitation", mid)?.let { mm -> rain += MeteoRain(t, t + 3600, (mm / 25.4).toFloat()) }
                 t += 3600
             }
