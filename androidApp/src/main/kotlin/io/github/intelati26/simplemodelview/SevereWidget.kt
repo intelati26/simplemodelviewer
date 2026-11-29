@@ -112,6 +112,8 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             // a glance, not a chart: dense small barbs, no legend or title block
             val map = renderer.render(product, style, values, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
             val picture = SynopticWidgetRefresh.caption(fitTo(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id))), "Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · $when_")
+            // a tap opens the REFS page on this view: the same stack over the dewpoint, area and hour
+            WidgetUpdater.setTarget(id, "spc", "severe" to "1", "sector" to sector.name, "valid" to (if (times.isEmpty()) now else times[t]).toString())
             WidgetUpdater.show(applicationContext, manager, intArrayOf(id), picture, null)
         }
         WidgetUpdater.stamp("severe_widget_time")

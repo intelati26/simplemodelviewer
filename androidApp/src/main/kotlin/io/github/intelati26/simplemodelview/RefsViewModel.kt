@@ -174,6 +174,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     // the extended point view asks for the synoptic set up at a valid time: Heights & Winds (500 mb) at the time step nearest it
     private var wantedValid: Long? = null
     private var wantWind = false
+    private var wantSevere = false          // the stack over the 2-m dewpoint is wanted when a run opens (the Jet + dew widget's view)
     private var wantedCycle: Cycle? = null
 
     /**
@@ -193,6 +194,18 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (store != null && _state.value.products.isNotEmpty()) pickWindLevel(WIND_LEVEL_FOR_SETUP)
+    }
+
+    /**
+     * The Jet + dew widget's picture as a page: the stack (500 mb height, 850 / 700 / 500 mb barbs) over the 2-m dewpoint, on [sector], at the time step nearest [valid].
+     * Done when a run is open, otherwise as soon as one is.
+     */
+    fun showSevere(valid: Long, sector: Sector) {
+        wantedValid = valid
+        stopPlaying()
+        prefs.edit().putString("sector", sector.name).apply()
+        update { it.copy(sector = sector, crosshair = null, readout = null, globe = false) }
+        if (store != null && _state.value.products.isNotEmpty()) pickSevereWind() else wantSevere = true
     }
 
     init {
@@ -238,7 +251,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val opened = repo.open(cycle)
         store = opened
         val last = prefs.getString("product", null)
-        val wind = if (!wantWind) null else {
+        val severe = if (!wantSevere) null else opened.products.firstOrNull { it.id == WindProducts.id(WindProducts.STACK, WindProducts.colors.first { c -> c.key == "td2m" }) }.also { if (it != null) wantSevere = false }
+        val wind = if (severe != null) severe else if (!wantWind) null else {
             val color = WindProducts.colors.firstOrNull { it.key == _state.value.windColor } ?: WindProducts.colors.first()
             (opened.products.firstOrNull { it.id == WindProducts.id(WIND_LEVEL_FOR_SETUP, color) } ?: opened.products.firstOrNull { it.id == WindProducts.id(WIND_LEVEL_FOR_SETUP) }).also { if (it != null) wantWind = false }
         }
@@ -328,7 +342,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         if (wanted != null && times.isNotEmpty() && times.last() < wanted - 3599) {
             val older = _state.value.cycles.dropWhile { it != s.cycle }.drop(1).firstOrNull()
             if (older != null) {
-                wantWind = true
+                if (WindProducts.parse(product.id)?.let { (level, color) -> level == WindProducts.STACK && color.key == "td2m" } == true) wantSevere = true else wantWind = true
                 openCycle(older)
                 return
             }

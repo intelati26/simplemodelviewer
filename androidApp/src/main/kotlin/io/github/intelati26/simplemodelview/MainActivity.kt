@@ -115,9 +115,13 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { AppContainer.renders.appVisible = false; super.onStop() }
 
     /** The tap on a "ready to share" notification: offer that render. */
+    /** An intent from a widget that opens a view of a page (the Jet + dew widget: the REFS stack over the dewpoint), until the content has acted on it. */
+    private val widgetIntent = androidx.compose.runtime.mutableStateOf<Intent?>(null)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        widgetIntent.value = intent
         intent.getLongExtra(RenderService.EXTRA_RENDER, -1L).takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
     }
 
@@ -132,6 +136,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) widgetIntent.value = intent          // (not again after a rotation)
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
         // which page opens: an intent extra (`--es page mrms`, used by the emulator scripts), else Today
         val start = intent?.getStringExtra("page") ?: "today"
@@ -168,6 +173,15 @@ class MainActivity : ComponentActivity() {
                     // the extended point view opens the synoptic set up of a time on the REFS page, or on the GFS page beyond its range
                     val toSynoptic: (Long, Cycle?) -> Unit = { valid, run ->
                         if (run != null) { viewModel.showValid(valid, run); go("spc") } else { gfsViewModel.showValid(valid); go("gfs") }
+                    }
+                    LaunchedEffect(widgetIntent.value) {
+                        val i = widgetIntent.value ?: return@LaunchedEffect
+                        widgetIntent.value = null
+                        if (i.getStringExtra("severe") == "1") {
+                            val sector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
+                            go("spc")
+                            i.getStringExtra("valid")?.toLongOrNull()?.let { viewModel.showSevere(it, sector) }
+                        }
                     }
                     if (page == "today") TodayScreen(todayViewModel, go)
                     else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)

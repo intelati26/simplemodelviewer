@@ -61,7 +61,20 @@ object WidgetUpdater {
 
     fun hasPicture(context: Context, id: Int) = cacheFile(context, id).exists()
 
-    fun forget(context: Context, id: Int) { cacheFile(context, id).delete() }
+    fun forget(context: Context, id: Int) { cacheFile(context, id).delete(); AppContainer.prefs.edit().remove("widget_open_$id").apply() }
+
+    /** Where a tap on widget [id] goes: the app's [page] with [extras] (a widget whose picture is a view of a page opens that view: the Jet + dew widget opens the REFS page on the same area and hour). */
+    fun setTarget(id: Int, page: String, vararg extras: Pair<String, String>) {
+        AppContainer.prefs.edit().putString("widget_open_$id", (listOf(page) + extras.map { (k, v) -> "$k=$v" }).joinToString("|")).apply()
+    }
+
+    private fun targetIntent(context: Context, id: Int): Intent? {
+        val parts = AppContainer.prefs.getString("widget_open_$id", null)?.split("|") ?: return null
+        return Intent(context, MainActivity::class.java).apply {
+            putExtra("page", parts[0])
+            for (p in parts.drop(1)) p.split("=", limit = 2).takeIf { it.size == 2 }?.let { putExtra(it[0], it[1]) }
+        }
+    }
 
     /**
      * Puts each widget's last picture back (from the file kept when it was drawn: no network) and returns the ids that have none yet. An app update, or a launcher, can reset a
@@ -86,7 +99,9 @@ object WidgetUpdater {
             views.setTextViewText(R.id.widget_text, message ?: "")
             views.setViewVisibility(R.id.widget_text, if (message == null) android.view.View.GONE else android.view.View.VISIBLE)
             if (clearBackground) views.setInt(R.id.widget_root, "setBackgroundColor", 0)
-            views.setOnClickPendingIntent(R.id.widget_root, open)
+            // (a request code of its own: widgets with different targets must not share one pending intent)
+            val own = targetIntent(context, id)?.let { PendingIntent.getActivity(context, 1000 + id, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+            views.setOnClickPendingIntent(R.id.widget_root, own ?: open)
             manager.updateAppWidget(id, views)
         }
     }
