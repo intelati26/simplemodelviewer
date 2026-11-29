@@ -356,6 +356,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = vm::dismissAlertText,
             confirmButton = { TextButton(onClick = vm::dismissAlertText) { Text("Close") } },
+            dismissButton = s.alertRegion?.takeIf { it != s.sector }?.let { region -> { TextButton(onClick = { vm.pickSector(region); vm.dismissAlertText() }) { Text("Zoom to ${region.name}") } } },
             title = { Text(title) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {

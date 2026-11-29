@@ -77,7 +77,7 @@ object Danger {
         val floodThreat = param(parameters, "flashFloodDamageThreat")?.uppercase()
         val stormThreat = param(parameters, "thunderstormDamageThreat")?.uppercase()
         val observed = param(parameters, "tornadoDetection")?.uppercase()?.contains("OBSERVED") == true
-        val gust = param(parameters, "maxWindGust"); val hail = param(parameters, "maxHailSize")
+        val gust = param(parameters, "maxWindGust"); val hail = param(parameters, "maxHailSize")?.takeIf { h -> (h.filter { c -> c.isDigit() || c == '.' }.toDoubleOrNull() ?: 0.0) > 0.0 }       // (no hail is "0.00 IN")
         return when (event) {
             "Tornado Warning" -> when {
                 tornadoThreat == "CATASTROPHIC" || "TORNADO EMERGENCY" in upper -> 3 to "Tornado emergency"
@@ -99,6 +99,12 @@ object Danger {
                 }
             }
             "Tornado Watch", "Severe Thunderstorm Watch" -> if ("PARTICULARLY DANGEROUS SITUATION" in upper) 2 to "Particularly dangerous situation" else 0 to ""
+            // a special weather statement is usually about a marginal storm (gusts near 50 mph, small hail): notable when it says so, and the note says what
+            STATEMENT -> {
+                val g = gustOf(text)
+                val hail = Regex("""\b(pea|penny|nickel|quarter|half dollar|golf ball)[- ]?(?:size|sized)?\s*hail""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+                if ("THUNDERSTORM" in upper && ((g ?: 0) >= 50 || hail != null)) 1 to listOfNotNull(g?.let { "Gusts to $it mph" }, hail?.let { "${it.lowercase()}-size hail" }).joinToString(", ") else 0 to ""
+            }
             "Extreme Wind Warning" -> 3 to "Extreme wind" + (gustOf(text)?.let { ": gusts to $it mph" } ?: "")
             "High Wind Warning", "High Wind Watch", "Wind Advisory" -> {
                 val g = gustOf(text)
@@ -175,7 +181,7 @@ object Danger {
             "Winter Weather Advisory" -> 28
             "Wind Chill Advisory" -> 27
             "Dense Fog Advisory" -> 20
-            STATEMENT -> 5
+            STATEMENT -> if (a.tier >= 1) (if ((gust ?: 0) >= 58) 70 else 57) else 5       // a marginal storm (50 mph, small hail): above the watches, just under a severe thunderstorm warning
             else -> 10
         }
     }

@@ -158,6 +158,18 @@ class NwsThunderTest {
         assertEquals("1 Wind Advisory", Danger.plural(1, "Wind Advisory")); assertEquals("36 Wind Advisories", Danger.plural(36, "Wind Advisory")); assertEquals("5 High Wind Warnings", Danger.plural(5, "High Wind Warning"))
     }
 
+    @Test fun aStatementAboutAMarginalStormIsNotable() {
+        val marginal = Danger.tierOf(Danger.STATEMENT, null, "Special Weather Statement. Strong thunderstorms will affect the area. Wind gusts up to 50 mph and pea size hail are possible.")
+        assertEquals(1, marginal.first)
+        assertEquals("Gusts to 50 mph, pea-size hail", marginal.second)
+        assertEquals(0, Danger.tierOf(Danger.STATEMENT, null, "Dense fog will reduce visibility this morning.").first)
+        assertEquals(0, Danger.tierOf(Danger.STATEMENT, null, "Thunderstorms with gusts up to 40 mph.").first)
+        fun a(tier: Int, gust: Int? = null) = DangerAlert(Danger.STATEMENT, "", null, null, tier, "", "", "", emptyList(), gustMph = gust)
+        assertEquals(true, Danger.rank(a(1, 50)) > Danger.rank(DangerAlert("Severe Thunderstorm Watch", "", null, null, 0, "", "", "", emptyList())))     // above a watch
+        assertEquals(true, Danger.rank(a(1, 50)) < Danger.rank(DangerAlert("Severe Thunderstorm Warning", "", null, null, 0, "", "", "", emptyList())))   // under a warning
+        assertEquals(true, Danger.rank(a(0)) < Danger.rank(DangerAlert("Dense Fog Advisory", "", null, null, 0, "", "", "", emptyList())))               // an ordinary one stays last
+    }
+
     @Test fun alertsAreRankedByDanger() {
         fun a(event: String, tier: Int = 0, gust: Int? = null, note: String = "") = DangerAlert(event, "", null, null, tier, note, "", "", emptyList(), gustMph = gust)
         val order = listOf(

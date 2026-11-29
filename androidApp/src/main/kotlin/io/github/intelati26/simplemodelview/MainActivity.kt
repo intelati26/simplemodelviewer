@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
                     else if (page == "analysis") AnalysisScreen(analysisViewModel, go)
                     else if (page == "compare") CompareScreen(compareViewModel, go)
                     else if (page == "outlook") OutlookScreen(outlookViewModel, go)
-                    else if (page == "overview") OverviewScreen(overviewViewModel, go) { valid, run, sector ->
+                    else if (page == "overview") OverviewScreen(overviewViewModel, go, { sector -> mrmsViewModel.showAlertArea(sector); go("mrms") }) { valid, run, sector ->
                         // the region of the overview goes with it: REFS, else GFS, opens on the same area
                         if (run != null) viewModel.pickSector(sector) else gfsViewModel.pickSector(sector)
                         toSynoptic(valid, run)

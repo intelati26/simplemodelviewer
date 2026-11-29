@@ -145,6 +145,7 @@ data class MrmsState(
     val alertShapes: List<AlertShape> = emptyList(),  // everything read for those layers
     val alertsAsOf: Long? = null,                     // when they were read (epoch seconds)
     val alertNote: String? = null,                    // why a layer could not be read
+    val alertRegion: Sector? = null,                  // the region an opened alert or discussion lies in (for the dialog's zoom button)
     val alertHits: List<AlertShape> = emptyList(),    // the outlines under the tapped point
     val alertImage: android.graphics.Bitmap? = null,   // the graphic of the discussion being read
     val alertDetail: Pair<String, String?>? = null,   // title and text of the alert being read (text null: loading)
@@ -480,6 +481,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var lastDiscussionRead = 0L
 
     /** Turns the alert layers on or off (all off by default); the chosen ones are read at once and refreshed while the page is on screen. */
+    /** Opened from an alert (the Overview's): the region it lies in, with the warning layer on so its outline is there on the radar. */
+    fun showAlertArea(sector: Sector) {
+        pickSector(sector)
+        if (AlertKind.Warning !in _state.value.alertKinds) setAlertKinds(_state.value.alertKinds + AlertKind.Warning)
+    }
+
     fun setAlertKinds(kinds: Set<AlertKind>) {
         prefs.edit().putString("mrms_alerts", kinds.joinToString(",") { it.name }).apply()
         update { it.copy(alertKinds = kinds, alertShapes = it.alertShapes.filter { s -> s.kind in kinds }, alertHits = emptyList(), alertNote = null) }
@@ -553,7 +560,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the full text of an alert (a warning's text is fetched from the NWS; a discussion's is already known). */
     fun showAlertText(shape: AlertShape) {
-        update { it.copy(alertDetail = shape.title to shape.text, alertImage = null) }
+        update { it.copy(alertDetail = shape.title to shape.text, alertImage = null, alertRegion = simplemodelview.regionFor(shape.rings, Sector.all)) }
         if (shape.imageUrl != null) viewModelScope.launch {
             val bytes = try { alertsRepo.image(shape) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
             val bitmap = withContext(Dispatchers.Default) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } ?: return@launch
@@ -566,7 +573,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun dismissAlertText() = update { it.copy(alertDetail = null, alertImage = null) }
+    fun dismissAlertText() = update { it.copy(alertDetail = null, alertImage = null, alertRegion = null) }
 
     /** The outlines to draw on the picture [base]: only on the newest frame (they are of now, not of an older scan). */
     private fun alertDraws(base: View, shapes: List<AlertShape>): List<AlertDraw> {

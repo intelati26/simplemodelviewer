@@ -234,13 +234,18 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val spc = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Categorical)) } }
             val ero = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Rainfall)) } }
             val sws = async { tryRead { http.get(Danger.statementUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, listOf(Danger.STATEMENT)) } } }
-            arrayOf(nws.await(), service.await(), spc.await(), ero.await(), sws.await())
+            // the SPC mesoscale and WPC precipitation discussions in force: outlined (dashed) on the map and listed below the warnings
+            val disc = async { tryRead { AlertsRepository(http).discussions(now) } }
+            arrayOf(nws.await(), service.await(), spc.await(), ero.await(), sws.await(), disc.await())
         }
         @Suppress("UNCHECKED_CAST") val nws = loaded[0] as List<DangerAlert>?
         @Suppress("UNCHECKED_CAST") val service = loaded[1] as List<AlertShape>?
         val spc = loaded[2] as OutlookData?
         val ero = loaded[3] as OutlookData?
-        @Suppress("UNCHECKED_CAST") val statements = loaded[4] as List<DangerAlert>?
+        @Suppress("UNCHECKED_CAST") val statementsRead = loaded[4] as List<DangerAlert>?
+        @Suppress("UNCHECKED_CAST") val discussions = loaded[5] as List<AlertShape>?
+        // the alerts API gives no outline for an alert by county or zone: the map service has one for most statements, found by the alert's id
+        val statements = statementsRead?.let { withRings(it, service.orEmpty().filter { sh -> sh.title == Danger.STATEMENT }) }
         if (nws == null && service == null && spc == null && ero == null) throw IllegalStateException("Nothing could be read: is there a network?")
         // the alerts: the API's (flags and text), or the map service's warnings and watches as plain ones
         val alerts = nws ?: service.orEmpty().filter { it.title != Danger.STATEMENT }.map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
@@ -250,7 +255,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val watches = service.orEmpty().filter { it.kind == AlertKind.Watch }
         // special weather statements: outlined in their own color beside the warnings (listed below, not counted as warnings)
         val notices = statements.orEmpty().filter { it.rings.isNotEmpty() }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
-        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), notices + watches + warnings) }
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), discussions.orEmpty() + notices + watches + warnings) }
         val lines = ArrayList<OverviewLine>()
         spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
         ero?.let { lines += OverviewLine(rainLine("WPC excessive rain today", it)) }
@@ -265,9 +270,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Dangerous now", alerts.filter { it.isWarning && it.tier >= 1 }),
             group("Watches", alerts.filter { it.isWatch }),
             group("Other warnings", alerts.filter { it.isWarning && it.tier == 0 }),
+            group("Mesoscale and precipitation discussions", discussions.orEmpty().map { d -> DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings) }),
             group("Special weather statements", statements.orEmpty()),
         ).filter { it.alerts.isNotEmpty() }.let(::ranked)
-        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings + notices), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings, spc), areas = areasOf(listOfNotNull(spc, ero)))
+        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings + notices + discussions.orEmpty()), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)))
     }
 
     // ---- the days ahead ----
@@ -343,6 +349,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList()), api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areasOf(listOfNotNull(cat, ero, fire)))
     }
 
+    private fun withRings(list: List<DangerAlert>, shapes: List<AlertShape>) = list.map { a ->
+        if (a.rings.isNotEmpty() || a.id.isEmpty()) a
+        else shapes.firstOrNull { it.detailUrl?.endsWith(a.id) == true }?.let { sh -> DangerAlert(a.event, a.area, a.issued, a.expires, a.tier, a.note, a.headline, a.description, sh.rings, a.onset, a.gustMph, a.id) } ?: a
+    }
+
     private fun areasOf(outlooks: List<OutlookData>) = outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 } }
 
     /** The region that fits the areas of the key's [name] (an outlook level), opened as the view of the page. */
@@ -350,6 +361,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val rings = _state.value.areas.filter { it.title.removeSuffix(" Risk") == name }.flatMap { it.polygons.flatten() }
         regionFor(rings, Sector.all)?.let { pickSector(it) }
     }
+
+    /** The region where an alert or a discussion is (the one that holds it, else the one holding most of it when it lies across a border), opened as the view of the page. */
+    fun zoomToRings(rings: List<DoubleArray>) { regionFor(rings, Sector.all)?.let { pickSector(it) } }
 
     /** A tap on the map, as fractions of the picture: the outlook area under it opens the region that fits it. */
     fun onTap(fx: Float, fy: Float) {
@@ -378,7 +392,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     /** The legend of a map: the outlook levels and the alert kinds that are drawn, each once; a gust-colored wind product is named by its gust. */
     private fun legendOf(outlooks: List<OutlookData>, alerts: List<AlertShape>): List<Pair<String, Int>> =
         outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 }.map { it.title.removeSuffix(" Risk") to it.color } } +
-            alerts.map { a -> (if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color }
+            alerts.map { a -> (if (a.kind == AlertKind.Discussion) (if (a.color == AlertTypes.SPC_DISCUSSION) "SPC mesoscale discussion" else "WPC precipitation discussion") else if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color }
 
     private fun group(title: String, list: List<DangerAlert>): OverviewGroup { val ranked = list.sortedByDescending { Danger.rank(it) }; return OverviewGroup(title, ranked.take(15), (ranked.size - 15).coerceAtLeast(0)) }
 
@@ -415,7 +429,7 @@ private fun tierColor(tier: Int): Color = when (tier) { 3 -> Color(0xFFD500F9); 
 
 /** The overview page: a tab for now and for each of the next three days, the map, the summary, and the alerts (a tap shows an alert's text). */
 @Composable
-internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onSynoptic: (Long, Cycle?, Sector) -> Unit) {
+internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onRadar: (Sector) -> Unit, onSynoptic: (Long, Cycle?, Sector) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
@@ -466,7 +480,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onS
             for (g in s.groups) {
                 Text(g.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 for (a in g.alerts) {
-                    Column(Modifier.fillMaxWidth().clickable { open = if (open === a) null else a }.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(10.dp).background(tierColor(a.tier)))
                             Text("  " + a.event + if (a.note.isNotEmpty()) " · ${a.note}" else "", fontWeight = if (a.tier >= 2) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
@@ -479,6 +493,8 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onS
                             ).joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (open === a && a.description.isNotEmpty()) Text(a.description.trim().replace(Regex("(?<!\n)\n(?!\n)"), " ").take(1500), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        // the radar behind it: the MRMS page on the region it lies in, with the warning outlines on
+                        if (open === a && a.rings.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) { Text("Radar for this area (MRMS)") }
                     }
                 }
                 if (g.more > 0) Text("and ${g.more} more", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
