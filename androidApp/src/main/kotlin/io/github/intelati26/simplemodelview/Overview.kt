@@ -57,6 +57,7 @@ import simplemodelview.AlertShape
 import simplemodelview.AlertTypes
 import simplemodelview.AlertsRepository
 import simplemodelview.Danger
+import simplemodelview.FireOutlook
 import simplemodelview.DangerAlert
 import simplemodelview.Grid
 import simplemodelview.Kind
@@ -95,6 +96,43 @@ data class OverviewState(
 )
 
 internal val OVERVIEW_TABS = listOf("Now", "Today", "Tomorrow", "Day 3")
+
+/** The model's highest gust of a convective day, the underlay of the forecast maps: a product, its values on its grid. */
+class GustField(val product: Product, val values: FloatArray)
+
+/**
+ * The model's gusts under SPC's outlook: SPC REFS's 24-hour maximum 10-m wind where there is radar echo (the ensemble maximum: storm winds, what SPC's wind outlook is about), one
+ * small chunk for the 24 hours ending at the end of the day. Null when no recent run reaches that day (the model runs about 2.5 days ahead).
+ */
+internal object GustUnderlay {
+    const val PRODUCT = "s10m_24h_max_overlap12h_max"
+
+    suspend fun at(dayEnd: Long, now: Long): GustField? {
+        val repo = AppContainer.repo
+        val cycles = try { repo.findCycles(now, 4) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        for (c in cycles.take(3)) {
+            val store = try { repo.open(c) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val product = store.products.firstOrNull { it.id == PRODUCT } ?: continue
+            val times = try { repo.validTimes(store, product) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val i = times.indices.minByOrNull { Math.abs(times[it] - dayEnd) } ?: continue
+            if (Math.abs(times[i] - dayEnd) > 3 * 3600L) continue
+            val frame = try { repo.readFrameTimed(store, product, i, 0) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            if (frame.fileTime == null) continue
+            return GustField(product, frame.values)
+        }
+        return null
+    }
+
+    /** The gust scale of the underlay in mph (from, color): the same thresholds as the NWS wind products. */
+    val scale = listOf(40 to 0xFFE066, 50 to 0xFFA500, 58 to 0xFF3B30, 70 to 0xD500F9)
+    val legend: List<Pair<String, Int>> = listOf("Model gusts 40-50 mph" to 0xFFE066, "50-58 mph" to 0xFFA500, "58-70 mph" to 0xFF3B30, "70+ mph" to 0xD500F9)
+
+    /** The style the underlay is drawn in: the scale above in the product's own units, nothing under 40 mph, a little see-through. */
+    fun styleOf(product: Product): Style {
+        val perMph = when (product.style.units.lowercase()) { "kt", "kts", "knots" -> 1 / 1.15078; "m/s" -> 1 / 2.23694; else -> 1.0 }        // product units per mph
+        return product.style.copy(kind = Kind.Banded, stops = scale.map { (mph, rgb) -> Stop(mph * perMph, rgb) }, hideBelow = 40 * perMph, opacity = 0.6)
+    }
+}
 
 /**
  * The country at a glance for severe and dangerous events, now and for the next three days: the NWS alerts API's active warnings and watches and its forecast products (wind, winter
@@ -197,13 +235,25 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val ero = async { tryRead { repo.load(outlookChoiceOf(day, OutlookType.Rainfall)) } }
             val api = async { tryRead { http.get(Danger.forecastUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, Danger.forecastEvents) } } }
             val polygons = async { tryRead { AlertsRepository(http).hazards(now) } }
-            arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await())
+            // SPC's fire weather outlook (Days 1 and 2): the categorical layer and the dry thunderstorm one
+            val fire = async {
+                if (FireOutlook.layers(day).isEmpty()) null
+                else tryRead {
+                    FireOutlook.merge(FireOutlook.layers(day).map { layer ->
+                        val r = http.get(FireOutlook.url(layer)); if (r.status != 200) throw IllegalStateException("fire weather HTTP ${r.status}"); FireOutlook.parse(r.body.decodeToString(), layer)
+                    })
+                }
+            }
+            val gust = async { tryRead { GustUnderlay.at(end, now) } }
+            arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await(), fire.await(), gust.await())
         }
         val cat = loaded[0] as OutlookData?
         @Suppress("UNCHECKED_CAST") val hazardMaps = loaded[1] as List<Pair<OutlookType, OutlookData?>>
         val ero = loaded[2] as OutlookData?
         @Suppress("UNCHECKED_CAST") val api = loaded[3] as List<DangerAlert>?
         @Suppress("UNCHECKED_CAST") val polygons = loaded[4] as List<AlertShape>?
+        val fire = loaded[5] as OutlookData?
+        val gust = loaded[6] as GustField?
         if (cat == null && ero == null && api == null && polygons == null && hazardMaps.all { it.second == null }) throw IllegalStateException("Nothing could be read: is there a network?")
         val inDay = api.orEmpty().filter { Danger.overlaps(it, maxOf(start, if (day == 1) now else start), end) }
         // a shape of the map service is colored by the gust of its alert: 58 mph or more red, 50 mph or more orange
@@ -211,12 +261,18 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val gust = inDay.firstOrNull { a -> a.id.isNotEmpty() && s.detailUrl?.endsWith(a.id) == true }?.gustMph
             if (s.title.contains("Wind") && gust != null && gust >= 50) AlertShape(s.kind, s.title, if (gust >= 58) 0xFF0000 else 0xFF8C00, s.rings, s.issued, s.expires, s.summary, s.detailUrl, onset = s.onset) else s
         }
-        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(cat, ero), shapes) }
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(cat, ero, fire), shapes, gust) }
         val lines = ArrayList<OverviewLine>()
         cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
         val highest = hazardMaps.mapNotNull { (t, d) -> d?.let { m -> (if (t == OutlookType.Probability) "Severe" else t.label.replace("Damaging wind", "Wind")) to (m.shapes.filter { s -> !s.hatched }.mapNotNull { s -> TodayText.percent(s.title) }.maxOrNull() ?: 0) } }
         if (highest.isNotEmpty()) lines += OverviewLine("Highest chances anywhere: " + highest.joinToString(" · ") { (n, p) -> "$n $p%" }, if (highest.any { it.second >= 30 }) 2 else 0)
         ero?.let { lines += OverviewLine(rainLine("WPC excessive rain", it), if (it.shapes.any { s -> s.rank >= 3 }) 2 else 0) }
+        fire?.let { f ->
+            val names = f.shapes.sortedByDescending { s -> if (s.title.contains("dry")) s.rank - 5 else s.rank }.map { s -> s.title }
+            lines += OverviewLine(if (names.isEmpty()) "SPC fire weather outlook: no area." else "SPC fire weather outlook: " + names.joinToString(", "), if (f.shapes.any { s -> s.rank >= 8 && !s.title.contains("dry") }) 2 else 0)
+        }
+        if (gust != null) lines += OverviewLine("Under the outlines: the model's highest storm gusts of the day (SPC REFS ensemble maximum, shaded from about 40 mph).", -1)
+        else if (day <= 2) lines += OverviewLine("The model's gust map is not available for this day yet.", -1)
         val topGust = inDay.mapNotNull { it.gustMph }.maxOrNull()
         if (api != null) {
             if (topGust != null) lines += OverviewLine("Highest forecast gust in NWS products: $topGust mph", if (topGust >= 58) 2 else if (topGust >= 50) 1 else 0)
@@ -229,10 +285,14 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val groups = listOf(
             group("Gusts of 50 mph or more", inDay.filter { (it.gustMph ?: 0) >= 50 }.sortedByDescending { it.gustMph }),
             group("Other wind", inDay.filter { it.event in wind && (it.gustMph ?: 0) < 50 }.sortedByDescending { it.gustMph ?: 0 }),
-            group("Winter weather", inDay.filter { it.event.contains("Winter") || it.event.contains("Blizzard") || it.event.contains("Ice") }),
+            group("Winter weather", inDay.filter { it.event.contains("Winter") || it.event.contains("Blizzard") || it.event.contains("Ice") || it.event.contains("Lake Effect") }),
             group("Fire weather", inDay.filter { it.event.contains("Red Flag") || it.event.contains("Fire") }),
+            group("Heat", inDay.filter { it.event.contains("Heat") }),
+            group("Cold", inDay.filter { it.event.contains("Cold") || it.event.contains("Wind Chill") }),
+            group("Flooding", inDay.filter { it.event.contains("Flood") }),
+            group("Fog", inDay.filter { it.event.contains("Fog") }),
         ).filter { it.alerts.isNotEmpty() }
-        return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero), shapes), api != null, now)
+        return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList()), api != null, now)
     }
 
     /** The legend of a map: the outlook levels and the alert kinds that are drawn, each once; a gust-colored wind product is named by its gust. */
@@ -253,7 +313,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The country with the outlook areas of [outlooks], and [alerts]' outlines (watches and advisories shaded, warnings outlined). */
-    private fun draw(outlooks: List<OutlookData>, alerts: List<AlertShape>): Bitmap {
+    private fun draw(outlooks: List<OutlookData>, alerts: List<AlertShape>, gust: GustField? = null): Bitmap {
         val grid = Grid.REFS
         val empty = Product("overview_base", "Overview", "", Style(Kind.Banded, listOf(Stop(0.0, 0xFFFFFF), Stop(1.0, 0x000000)), units = ""), false, null, grid)
         val pixels = view.scale.toFloat() / view.step
@@ -262,7 +322,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
         }
         val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project)
-        return renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2)
+        // the model's gusts are the picture itself (the outlines go over it); without them the picture is the empty map
+        return if (gust != null) renderer.render(gust.product, GustUnderlay.styleOf(gust.product), gust.values, emptyList(), view, dark, alerts = draws, counties = 2)
+        else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2)
     }
 }
 

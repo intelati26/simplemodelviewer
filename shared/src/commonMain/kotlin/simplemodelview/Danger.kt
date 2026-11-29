@@ -27,6 +27,8 @@ object Danger {
     val forecastEvents = listOf(
         "Extreme Wind Warning", "High Wind Warning", "High Wind Watch", "Wind Advisory", "Blizzard Warning", "Ice Storm Warning", "Winter Storm Warning", "Winter Storm Watch",
         "Red Flag Warning", "Fire Weather Watch",
+        "Excessive Heat Warning", "Excessive Heat Watch", "Heat Advisory", "Extreme Cold Warning", "Extreme Cold Watch", "Wind Chill Warning", "Wind Chill Advisory",
+        "Dense Fog Advisory", "Flash Flood Watch", "Flood Watch", "Winter Weather Advisory", "Lake Effect Snow Warning",
     )
 
     /** The 48 states and DC: the overview is of the contiguous country, and the API also lists Alaska, Hawaii and the territories. */
@@ -39,6 +41,9 @@ object Danger {
     val forecastColors = mapOf(
         "Extreme Wind Warning" to 0xFF8C00, "High Wind Warning" to 0xDAA520, "High Wind Watch" to 0xB8860B, "Wind Advisory" to 0xD2B48C, "Blizzard Warning" to 0xFF4500,
         "Ice Storm Warning" to 0x8B008B, "Winter Storm Warning" to 0xFF69B4, "Winter Storm Watch" to 0x4682B4, "Red Flag Warning" to 0xFF1493, "Fire Weather Watch" to 0xFFDEAD,
+        "Excessive Heat Warning" to 0xC71585, "Excessive Heat Watch" to 0xFF4500, "Heat Advisory" to 0xFF7F50, "Extreme Cold Warning" to 0x0000FF, "Extreme Cold Watch" to 0x0000CD,
+        "Wind Chill Warning" to 0xB0C4DE, "Wind Chill Advisory" to 0xAFEEEE, "Dense Fog Advisory" to 0x708090, "Flash Flood Watch" to 0x2E8B57, "Flood Watch" to 0x2E8B57,
+        "Winter Weather Advisory" to 0x7B68EE, "Lake Effect Snow Warning" to 0x008B8B,
     )
 
     /** The highest gust the text promises ("gusts up to 65 mph", "gusts as high as 70 mph"), in mph; null when it names none. */
@@ -98,7 +103,7 @@ object Danger {
                 tier to (g?.let { "Gusts to $it mph" } ?: "")
             }
             "Blizzard Warning", "Ice Storm Warning" -> 2 to ""
-            "Winter Storm Warning", "Red Flag Warning" -> 1 to ""
+            "Winter Storm Warning", "Red Flag Warning", "Excessive Heat Warning", "Extreme Cold Warning" -> 1 to ""
             else -> 0 to ""
         }
     }

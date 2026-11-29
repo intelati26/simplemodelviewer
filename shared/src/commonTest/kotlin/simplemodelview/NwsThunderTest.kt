@@ -188,6 +188,22 @@ class NwsThunderTest {
         assertEquals(isoToEpoch("2026-11-29T18:00:00+00:00"), polygons[0].onset)
     }
 
+    @Test fun theFireWeatherOutlookIsRead() {
+        fun f(dn: Int) = """{"type":"Feature","properties":{"dn":$dn,"valid":"202611281700","expire":"202611291200"},"geometry":{"type":"Polygon","coordinates":[[[-105,33],[-100,33],[-100,37],[-105,37],[-105,33]]]}}"""
+        val cat = FireOutlook.parse("{\"features\":[${f(5)},${f(8)},${f(0)},${f(7)}]}", 1)
+        assertEquals(listOf("Elevated fire weather", "Critical fire weather"), cat.shapes.map { it.title })          // dn 0 (none) and an unknown dn are left out
+        assertEquals(isoToEpoch("2026-11-28T17:00:00+00:00"), cat.valid)
+        val dry = FireOutlook.parse("{\"features\":[${f(3)}]}", 2)
+        assertEquals(listOf("Scattered dry thunderstorms"), dry.shapes.map { it.title })
+        assertEquals(2, FireOutlook.merge(listOf(cat, dry)).shapes.size - 1)
+        // a day with no area: one feature without a geometry
+        assertEquals(0, FireOutlook.parse("""{"features":[{"properties":{"dn":0,"valid":"202611281700","expire":"202611291200"},"geometry":null}]}""", 1).shapes.size)
+        assertEquals(listOf(1, 2), FireOutlook.layers(1)); assertEquals(listOf(4, 5), FireOutlook.layers(2)); assertEquals(emptyList(), FireOutlook.layers(3))
+        assertTrue(FireOutlook.url(1).endsWith("/1/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"))
+        assertEquals(1, Danger.forecastEvents.count { it == "Excessive Heat Warning" })
+        assertEquals(1, Danger.tierOf("Extreme Cold Warning", null, "").first)
+    }
+
     private val list = """{"@graph":[
         {"@id":"https://api.weather.gov/products/a","wmoCollectiveId":"ACUS03"},
         {"@id":"https://api.weather.gov/products/b","wmoCollectiveId":"ACUS01"},

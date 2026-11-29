@@ -393,3 +393,47 @@ fun parseEroGeoJson(text: String): OutlookData {
     }
     return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires)
 }
+
+
+/**
+ * SPC's Fire Weather Outlook as the NWS map service (`fire_weather/SPC_firewx`) serves it: Days 1 and 2, each a categorical layer (Elevated, Critical, Extremely Critical: DN 5, 8, 10) and a dry
+ * thunderstorm layer (Isolated, Scattered: DN 2, 3). A day with no area is one feature without geometry (DN 0): no shapes.
+ */
+object FireOutlook {
+    private const val SERVICE = "https://mapservices.weather.noaa.gov/vector/rest/services/fire_weather/SPC_firewx/MapServer"
+
+    /** The service layers of [day] (1 or 2): the categorical one and the dry thunderstorm one; none for other days. */
+    fun layers(day: Int): List<Int> = when (day) { 1 -> listOf(1, 2); 2 -> listOf(4, 5); else -> emptyList() }
+
+    fun isDryThunder(layer: Int) = layer == 2 || layer == 5
+
+    fun url(layer: Int) = "$SERVICE/$layer/query?where=${urlEncode("1=1")}&outFields=*&outSR=4326&f=geojson"
+
+    private val categories = mapOf(5 to ("Elevated fire weather" to 0xF4A460), 8 to ("Critical fire weather" to 0xFF0000), 10 to ("Extremely critical fire weather" to 0xFF00FF))
+    private val dryThunder = mapOf(2 to ("Isolated dry thunderstorms" to 0x8B4513), 3 to ("Scattered dry thunderstorms" to 0xD2691E))
+
+    /** The areas of one layer's GeoJSON reply; damaged text gives no areas, never an exception. */
+    fun parse(text: String, layer: Int): OutlookData {
+        val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val names = if (isDryThunder(layer)) dryThunder else categories
+        val shapes = ArrayList<OutlookShape>()
+        var valid: Long? = null; var expires: Long? = null
+        for (feature in features) {
+            try {
+                val obj = feature.jsonObject
+                val props = obj["properties"]?.jsonObject ?: continue
+                fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                valid = valid ?: outlookTime(str("valid")); expires = expires ?: outlookTime(str("expire"))
+                val dn = str("dn")?.toDoubleOrNull()?.toInt() ?: continue
+                val (title, color) = names[dn] ?: continue
+                val polygons = polygonsOf(obj["geometry"] as? JsonObject)
+                if (polygons.isEmpty()) continue
+                shapes += OutlookShape(title, dn, color, polygons)
+            } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+        }
+        return OutlookData(shapes.sortedBy { it.rank }, null, valid, expires)
+    }
+
+    /** The areas of several layers together (the categorical, then the dry thunderstorm ones), lowest first within a layer. */
+    fun merge(parts: List<OutlookData>): OutlookData = OutlookData(parts.flatMap { it.shapes }, null, parts.firstNotNullOfOrNull { it.valid }, parts.firstNotNullOfOrNull { it.expires })
+}
