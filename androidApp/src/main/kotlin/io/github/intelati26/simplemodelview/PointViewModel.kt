@@ -57,11 +57,6 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
     private var lastLoad = 0L
     private var loadedFor: Place? = null
 
-    private companion object {
-        /** How far a REFS run reaches, in hours after its start. */
-        const val REFS_HOURS = 60
-    }
-
     private val _state = MutableStateFlow(PointState())
     val state: StateFlow<PointState> = _state
     private inline fun update(f: (PointState) -> PointState) { _state.value = f(_state.value) }
@@ -98,20 +93,6 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
             update { it.copy(checking = false) }
             open(cycle)
         }
-    }
-
-    private suspend fun refsRunWith(valid: Long): Cycle? {
-        val now = System.currentTimeMillis() / 1000
-        if (valid < now - 3600 || valid > now + (REFS_HOURS + 6) * 3600L) return null           // nothing of REFS is that far ahead (or behind): no need to ask
-        for (cycle in refs.findCycles(now)) {
-            val start = cycle.epochSeconds
-            if (valid < start || valid > start + REFS_HOURS * 3600L) continue
-            val store = try { refs.open(cycle) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
-            val product = store.products.firstOrNull { it.id == WindProducts.id(500) } ?: store.products.firstOrNull() ?: continue
-            val times = try { refs.validTimes(store, product) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
-            if (times.any { kotlin.math.abs(it - valid) < 1800 }) return cycle
-        }
-        return null
     }
 
     fun select(column: Int?) = update { it.copy(selected = if (it.selected == column) null else column) }
@@ -199,4 +180,22 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) { /* the rows are simply not shown */ }
         }
     }
+}
+
+/** How far a REFS run reaches, in hours after its start. */
+internal const val REFS_HOURS = 60
+
+/** The newest REFS run that has [valid] (epoch seconds) among its frames, or null: the Extended and the Overview pages open the synoptic set up of a time with it. */
+internal suspend fun refsRunWith(valid: Long): Cycle? {
+    val now = System.currentTimeMillis() / 1000
+    if (valid < now - 3600 || valid > now + (REFS_HOURS + 6) * 3600L) return null           // nothing of REFS is that far ahead (or behind): no need to ask
+    for (cycle in AppContainer.repo.findCycles(now)) {
+        val start = cycle.epochSeconds
+        if (valid < start || valid > start + REFS_HOURS * 3600L) continue
+        val store = try { AppContainer.repo.open(cycle) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+        val product = store.products.firstOrNull { it.id == WindProducts.id(500) } ?: store.products.firstOrNull() ?: continue
+        val times = try { AppContainer.repo.validTimes(store, product) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+        if (times.any { kotlin.math.abs(it - valid) < 1800 }) return cycle
+    }
+    return null
 }

@@ -232,4 +232,17 @@ class NwsThunderTest {
         assertEquals(outlook, SpcDiscussionText.fetch(down, 1))
         assertTrue(down.asked.last().contains("mesonet"))
     }
+
+    @Test
+    fun regionFitsTheArea() {
+        // a small area in Texas and Louisiana: the smallest region that holds it all is South Central
+        val gulf = doubleArrayOf(30.0, -98.0, 31.0, -92.0, 29.5, -93.0)
+        assertEquals("South Central", regionFor(listOf(gulf), Sector.all)?.name)
+        // an area bigger than any region: the one with the most of it
+        val wide = doubleArrayOf(25.0, -125.0, 49.0, -70.0)
+        assertTrue(regionFor(listOf(wide), Sector.all) != null)
+        // nothing to fit
+        assertEquals(null, regionFor(emptyList(), Sector.all))
+        assertEquals(null, regionFor(listOf(doubleArrayOf(60.0, 10.0, 61.0, 11.0)), Sector.all))      // Europe: no region of the country touches it
+    }
 }

@@ -437,3 +437,26 @@ object FireOutlook {
     /** The areas of several layers together (the categorical, then the dry thunderstorm ones), lowest first within a layer. */
     fun merge(parts: List<OutlookData>): OutlookData = OutlookData(parts.flatMap { it.shapes }, null, parts.firstNotNullOfOrNull { it.valid }, parts.firstNotNullOfOrNull { it.expires })
 }
+
+/**
+ * The regional view that fits [shapes] (outline polygons: lat0, lon0, lat1, lon1, ...) best: the smallest region that holds all of their box, else the region that holds the most of it. Null when no region
+ * touches it, or the first of [sectors] (the whole country) is the only fit.
+ */
+fun regionFor(shapes: List<DoubleArray>, sectors: List<Sector>): Sector? {
+    var s = 90.0; var n = -90.0; var w = 180.0; var e = -180.0
+    var any = false
+    for (r in shapes) for (i in 0 until r.size / 2) { any = true; s = minOf(s, r[2 * i]); n = maxOf(n, r[2 * i]); w = minOf(w, r[2 * i + 1]); e = maxOf(e, r[2 * i + 1]) }
+    if (!any) return null
+    val regions = sectors.drop(1)
+    regions.filter { it.south <= s && it.north >= n && it.west <= w && it.east >= e }.minByOrNull { (it.north - it.south) * (it.east - it.west) }?.let { return it }
+    // scattered areas (no region holds them all): fit the largest single outline instead
+    fun box(ring: DoubleArray): DoubleArray {
+        var rs = 90.0; var rn = -90.0; var rw = 180.0; var re = -180.0
+        for (i in 0 until ring.size / 2) { rs = minOf(rs, ring[2 * i]); rn = maxOf(rn, ring[2 * i]); rw = minOf(rw, ring[2 * i + 1]); re = maxOf(re, ring[2 * i + 1]) }
+        return doubleArrayOf(rs, rn, rw, re)
+    }
+    val big = shapes.filter { it.size >= 2 }.map { box(it) }.maxByOrNull { (it[1] - it[0]) * (it[3] - it[2]) } ?: return null
+    regions.filter { it.south <= big[0] && it.north >= big[1] && it.west <= big[2] && it.east >= big[3] }.minByOrNull { (it.north - it.south) * (it.east - it.west) }?.let { return it }
+    fun overlap(r: Sector) = maxOf(0.0, minOf(big[1], r.north) - maxOf(big[0], r.south)) * maxOf(0.0, minOf(big[3], r.east) - maxOf(big[2], r.west))
+    return regions.maxByOrNull { overlap(it) }?.takeIf { overlap(it) > 0.0 }
+}

@@ -175,7 +175,11 @@ class MainActivity : ComponentActivity() {
                     else if (page == "analysis") AnalysisScreen(analysisViewModel, go)
                     else if (page == "compare") CompareScreen(compareViewModel, go)
                     else if (page == "outlook") OutlookScreen(outlookViewModel, go)
-                    else if (page == "overview") OverviewScreen(overviewViewModel, go)
+                    else if (page == "overview") OverviewScreen(overviewViewModel, go) { valid, run, sector ->
+                        // the region of the overview goes with it: REFS, else GFS, opens on the same area
+                        if (run != null) viewModel.pickSector(sector) else gfsViewModel.pickSector(sector)
+                        toSynoptic(valid, run)
+                    }
                     else if (page == "nbm") NbmScreen(nbmViewModel, go)
                     else if (page == "mrms") MrmsScreen(mrmsViewModel, go)
                     else {
@@ -448,11 +452,11 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
 }
 
 @Composable
-internal fun SectorMenu(current: String, onGlobe: (() -> Unit)?, onPick: (Sector) -> Unit, onMapHere: (() -> Unit)? = null) {
+internal fun SectorMenu(current: String, onGlobe: (() -> Unit)?, onPick: (Sector) -> Unit, onMapHere: (() -> Unit)? = null, sectors: List<Sector> = Sector.all) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(current) }
     if (open) SectorPicker(
-        current, Sector.all,
+        current, sectors,
         onGlobe = onGlobe?.let { g -> { open = false; g() } }, onMapHere = onMapHere?.let { m -> { open = false; m() } },
         onPick = { open = false; onPick(it) }, onDismiss = { open = false },
     )

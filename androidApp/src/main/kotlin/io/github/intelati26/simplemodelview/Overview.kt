@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,7 +60,9 @@ import simplemodelview.AlertShape
 import simplemodelview.AlertTypes
 import simplemodelview.AlertsRepository
 import simplemodelview.Danger
+import simplemodelview.Cycle
 import simplemodelview.FireOutlook
+import simplemodelview.formatUtc
 import simplemodelview.DangerAlert
 import simplemodelview.Grid
 import simplemodelview.Kind
@@ -66,6 +71,9 @@ import simplemodelview.OutlookData
 import simplemodelview.OutlookRepository
 import simplemodelview.OutlookType
 import simplemodelview.Product
+import simplemodelview.Sector
+import simplemodelview.outlookAt
+import simplemodelview.regionFor
 import simplemodelview.Stop
 import simplemodelview.Style
 import simplemodelview.View
@@ -93,6 +101,10 @@ data class OverviewState(
     val legend: List<Pair<String, Int>> = emptyList(),      // what the map's colors are (name, 0xRRGGBB): only what is drawn
     val detailed: Boolean = true,                  // false when the NWS alerts API could not be read: the counts come from the map service, with no emergency or threat flags
     val readAt: Long? = null,
+    val sector: Sector = Sector.all[0],
+    val areas: List<simplemodelview.OutlookShape> = emptyList(),    // the outlook risk areas on the map: a tap on one (or its name in the key) opens the region that fits it
+    val hazardAreas: List<String> = emptyList(),   // the regions (sector names) that have a hazard area in them: the area chooser offers CONUS and these
+    val checking: Boolean = false,                 // looking for the REFS run that has the time of the tab
 )
 
 internal val OVERVIEW_TABS = listOf("Now", "Today", "Tomorrow", "Day 3")
@@ -143,15 +155,26 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
     private val http = AppContainer.http
     private val renderer = MapRenderer(core, AppContainer.lines)
-    private val view = View.CONUS.decimated(1)
-    private val _state = MutableStateFlow(OverviewState())
+    private var view = View.CONUS.decimated(1)
+    private fun viewOf(sector: Sector): View = if (sector.name == Sector.all[0].name) View.CONUS.decimated(1) else sector.view(core)
+    private val _state = MutableStateFlow(OverviewState(sector = Sector.all.firstOrNull { it.name == AppContainer.prefs.getString("overview_sector", null) } ?: Sector.all[0]))
     val state: StateFlow<OverviewState> = _state
     private inline fun update(f: (OverviewState) -> OverviewState) { _state.value = f(_state.value) }
     private var dark = false
     private var job: Job? = null
     private val cache = HashMap<Int, OverviewState>()
 
-    init { refresh() }
+    init { view = viewOf(_state.value.sector); refresh() }
+
+    /** The regional view (the sectors of the model pages): the map is drawn zoomed to it, and the model button opens the same region. */
+    fun pickSector(sector: Sector) {
+        if (sector.name == _state.value.sector.name) return
+        AppContainer.prefs.edit().putString("overview_sector", sector.name).apply()
+        view = viewOf(sector)
+        cache.clear()
+        update { it.copy(sector = sector, map = null) }
+        refresh()
+    }
 
     fun pickTab(tab: Int) {
         if (tab == _state.value.tab) return
@@ -161,16 +184,34 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    /**
+     * The time of a tab the model is looked at: now, or the evening of the convective day (00 UTC after it starts, when storms peak). Like the Extended page: the REFS run that has it, else GFS.
+     */
+    fun validOf(tab: Int, now: Long = System.currentTimeMillis() / 1000): Long =
+        if (tab == 0) (now + 1800) / 3600 * 3600 else convectiveDayStart(now) + (tab - 1) * 86400L + 12 * 3600L
+
+    fun openSynoptic(open: (Long, Cycle?, Sector) -> Unit) {
+        if (_state.value.checking) return
+        val valid = validOf(_state.value.tab)
+        update { it.copy(checking = true) }
+        viewModelScope.launch {
+            val cycle = try { refsRunWith(valid) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            update { it.copy(checking = false) }
+            open(valid, cycle, _state.value.sector)
+        }
+    }
+
     fun setDark(isDark: Boolean) { if (dark != isDark) { dark = isDark; cache.clear(); if (_state.value.map != null) refresh() } }
 
     fun refresh() {
         job?.cancel()
         val tab = _state.value.tab
+        val sector = _state.value.sector
         job = viewModelScope.launch {
             update { it.copy(busy = true, note = null) }
             try {
                 val now = System.currentTimeMillis() / 1000
-                val result = if (tab == 0) loadNow(now) else loadForecast(tab, now)
+                val result = (if (tab == 0) loadNow(now) else loadForecast(tab, now)).copy(sector = sector)
                 cache[tab] = result
                 if (_state.value.tab == tab) _state.value = result
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -219,7 +260,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Watches", alerts.filter { it.isWatch }),
             group("Other warnings", alerts.filter { it.isWarning && it.tier == 0 }),
         ).filter { it.alerts.isNotEmpty() }
-        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings), nws != null, now)
+        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings, spc), areas = areasOf(listOfNotNull(spc, ero)))
     }
 
     // ---- the days ahead ----
@@ -292,7 +333,39 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Flooding", inDay.filter { it.event.contains("Flood") }),
             group("Fog", inDay.filter { it.event.contains("Fog") }),
         ).filter { it.alerts.isNotEmpty() }
-        return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList()), api != null, now)
+        return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList()), api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areasOf(listOfNotNull(cat, ero, fire)))
+    }
+
+    private fun areasOf(outlooks: List<OutlookData>) = outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 } }
+
+    /** The region that fits the areas of the key's [name] (an outlook level), opened as the view of the page. */
+    fun openRegionOf(name: String) {
+        val rings = _state.value.areas.filter { it.title.removeSuffix(" Risk") == name }.flatMap { it.polygons.flatten() }
+        regionFor(rings, Sector.all)?.let { pickSector(it) }
+    }
+
+    /** A tap on the map, as fractions of the picture: the outlook area under it opens the region that fits it. */
+    fun onTap(fx: Float, fy: Float) {
+        if (fx !in 0f..1f || fy !in 0f..1f) return
+        val column = (fx * view.cols).coerceIn(0f, view.cols - 1f).toDouble()
+        val row = (view.rows - 1 - fy * view.rows).coerceIn(0f, view.rows - 1f).toDouble()
+        val ll = core.gridToLatLon(Grid.REFS, column, row)
+        val shape = outlookAt(_state.value.areas, ll[0], ll[1]) ?: return
+        regionFor(shape.polygons.flatten(), Sector.all)?.let { pickSector(it) }
+    }
+
+    /** The regions with a hazard in them: an outlook risk area (Slight or higher for the categories, any area of the others), a fire weather area, or an alert's outline touching the region's box. */
+    private fun hazardRegions(outlooks: List<OutlookData>, alerts: List<AlertShape>, cat: OutlookData?): List<String> {
+        val rings = ArrayList<DoubleArray>()
+        for (o in outlooks) for (s in o.shapes) if (!s.hatched && (o !== cat || s.rank >= 2)) for (p in s.polygons) rings += p
+        for (a in alerts) rings += a.rings
+        val boxes = rings.mapNotNull { r ->
+            if (r.size < 2) return@mapNotNull null
+            var s = 90.0; var n = -90.0; var w = 180.0; var e = -180.0
+            for (i in 0 until r.size / 2) { s = minOf(s, r[2 * i]); n = maxOf(n, r[2 * i]); w = minOf(w, r[2 * i + 1]); e = maxOf(e, r[2 * i + 1]) }
+            doubleArrayOf(s, n, w, e)
+        }
+        return Sector.all.drop(1).filter { sec -> boxes.any { b -> b[0] <= sec.north && b[1] >= sec.south && b[2] <= sec.east && b[3] >= sec.west } }.map { it.name }
     }
 
     /** The legend of a map: the outlook levels and the alert kinds that are drawn, each once; a gust-colored wind product is named by its gust. */
@@ -332,7 +405,7 @@ private fun tierColor(tier: Int): Color = when (tier) { 3 -> Color(0xFFD500F9); 
 
 /** The overview page: a tab for now and for each of the next three days, the map, the summary, and the alerts (a tap shows an alert's text). */
 @Composable
-internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit) {
+internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onSynoptic: (Long, Cycle?, Sector) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
@@ -343,6 +416,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Overview", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
+                SectorMenu(s.sector.name, onGlobe = null, onPick = vm::pickSector, sectors = Sector.all.filter { it.name == Sector.all[0].name || it.name in s.hazardAreas || it.name == s.sector.name })
                 TextButton(onClick = vm::refresh, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 PageMenu("overview", onOpen)
             }
@@ -350,11 +424,23 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit) {
                 for ((i, name) in OVERVIEW_TABS.withIndex()) FilterChip(selected = s.tab == i, onClick = { vm.pickTab(i) }, label = { Text(name) })
             }
             s.note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
-            Box(Modifier.fillMaxWidth().height(300.dp).background(if (dark) Color(0xFF202428) else Color(0xFFEDEFF2))) {
-                s.map?.let { ZoomableMap(it, null, "Overview map", onViewport = { _, _, _, _ -> }, onTap = { _, _ -> }) }
+            Box(Modifier.fillMaxWidth().then(s.map?.let { Modifier.aspectRatio(it.width.toFloat() / it.height).heightIn(max = 480.dp) } ?: Modifier.height(300.dp)).background(if (dark) Color(0xFF202428) else Color(0xFFEDEFF2))) {
+                s.map?.let { ZoomableMap(it, null, "Overview map", onViewport = { _, _, _, _ -> }, onTap = vm::onTap) }
             }
+            // like the Extended page: the time of the tab, and the model's heights and winds of it (REFS, else GFS)
+            val valid = vm.validOf(s.tab)
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(formatUtc(valid), fontWeight = FontWeight.Bold)
+                    Text(java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(valid), java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE h a")), style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = { vm.openSynoptic(onSynoptic) }, enabled = !s.checking) { Text(if (s.checking) "Looking for a REFS run…" else "Heights & winds (REFS, else GFS)") }
+            }
+            if (s.areas.isNotEmpty()) Text("Tap a risk area on the map or its name below to open the region that fits it.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
             if (s.legend.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                for ((name, color) in s.legend.distinctBy { it.first }) Row(verticalAlignment = Alignment.CenterVertically) {
+                for ((name, color) in s.legend.distinctBy { it.first }) Row(
+                    Modifier.then(if (s.areas.any { it.title.removeSuffix(" Risk") == name }) Modifier.clickable { vm.openRegionOf(name) } else Modifier), verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(Modifier.size(10.dp).background(Color(0xFF000000.toInt() or color)))
                     Text(" $name", fontSize = 11.sp)
                 }
