@@ -37,7 +37,46 @@ class GfsMessage(
  */
 fun interface FloatMap { operator fun invoke(v: Float): Float }
 
-class GfsProduct(val id: String, val title: String, val group: String, val style: Style, val convert: FloatMap = FloatMap { it }, val message: GfsMessage?)
+class GfsProduct(
+    val id: String, val title: String, val group: String, val style: Style, val convert: FloatMap = FloatMap { it }, val message: GfsMessage?,
+    /** A product made of several messages (the flags of the precipitation type): their planes on the grid asked for, in this order, are made into one by [combine]. */
+    val messages: List<GfsMessage> = emptyList(), val combine: ((List<FloatArray>) -> FloatArray)? = null,
+) {
+    /** Every message the product needs. */
+    val wanted: List<GfsMessage> get() = if (combine != null) messages else listOfNotNull(message)
+}
+
+/**
+ * The precipitation type of the GFS: four yes / no flags (rain, freezing rain, ice pellets, snow) made into one field of codes 1 to 4 (0, none, is left out). Each flag is
+ * reprojected on its own (a fraction between cells), and the code is the type with the most: rain and snow both about equal is a mix, drawn as sleet.
+ */
+object PrecipType {
+    val style = Style(
+        Kind.Categorical,
+        listOf(Stop(1.0, 0x2E9E2E), Stop(2.0, 0xE91E8C), Stop(3.0, 0xFF9800), Stop(4.0, 0x2196F3)),
+        labels = listOf("Rain", "Freezing rain", "Sleet / mix", "Snow"),
+        digits = 0,
+    )
+
+    fun combine(planes: List<FloatArray>): FloatArray {
+        val rain = planes[0]; val frzr = planes[1]; val sleet = planes[2]; val snow = planes[3]
+        return FloatArray(rain.size) { i ->
+            val r = rain[i]; val f = frzr[i]; val s = sleet[i]; val n = snow[i]
+            if (r.isNaN() && f.isNaN() && s.isNaN() && n.isNaN()) return@FloatArray Float.NaN
+            fun v(x: Float) = if (x.isNaN()) 0f else x
+            val rr = v(r); val ff = v(f); val ss = v(s); val nn = v(n)
+            val best = maxOf(rr, ff, ss, nn)
+            when {
+                best < 0.3f -> 0f
+                ff >= 0.3f && ff >= best - 0.1f -> 2f
+                ss >= 0.3f && ss >= best - 0.1f -> 3f
+                rr >= 0.3f && nn >= 0.3f -> 3f          // rain and snow about alike: a mix
+                nn >= rr -> 4f
+                else -> 1f
+            }
+        }
+    }
+}
 
 object GfsCatalog {
     const val HEIGHTS_AND_WINDS = "Heights and winds"
@@ -91,6 +130,17 @@ object GfsCatalog {
             GfsMessage("APCP", "surface", "total") { lead -> if (lead > 0 && lead % 24 == 0) "0-${lead / 24} day acc fcst" else "0-$lead hour acc fcst" }),
         GfsProduct("snod_gfs", "Snow depth", SURFACE, Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1), { it / 0.0254f }, GfsMessage("SNOD", "surface")),
         GfsProduct("cape_gfs", "Surface-Based CAPE", SURFACE, Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0), { it }, GfsMessage("CAPE", "surface")),
+        GfsProduct("mlcape_gfs", "Mixed-Layer CAPE (lowest 180 mb)", SURFACE, Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0), { it }, GfsMessage("CAPE", "180-0 mb above ground")),
+        GfsProduct("mucape_gfs", "Most-Unstable CAPE (lowest 255 mb)", SURFACE, Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0), { it }, GfsMessage("CAPE", "255-0 mb above ground")),
+        // CIN is stored negative (the energy that has to be overcome): shown as the amount, the stronger the darker
+        GfsProduct("cin_gfs", "Surface-Based CIN", SURFACE, Style(Kind.Banded, Palettes.cin, hideBelow = 25.0, units = "J/kg", digits = 0), FloatMap { -it }, GfsMessage("CIN", "surface")),
+        GfsProduct("mlcin_gfs", "Mixed-Layer CIN (lowest 180 mb)", SURFACE, Style(Kind.Banded, Palettes.cin, hideBelow = 25.0, units = "J/kg", digits = 0), FloatMap { -it }, GfsMessage("CIN", "180-0 mb above ground")),
+        GfsProduct("mucin_gfs", "Most-Unstable CIN (lowest 255 mb)", SURFACE, Style(Kind.Banded, Palettes.cin, hideBelow = 25.0, units = "J/kg", digits = 0), FloatMap { -it }, GfsMessage("CIN", "255-0 mb above ground")),
+        // the model's own radar picture: the reflectivity its rain and snow would give
+        GfsProduct("refc_gfs", "Composite Reflectivity (simulated)", SURFACE, Style(Kind.Banded, Palettes.reflectivity, hideBelow = 10.0, units = "dBZ", digits = 0), { it }, GfsMessage("REFC", "entire atmosphere")),
+        GfsProduct("refd1_gfs", "Reflectivity at 1 km (simulated)", SURFACE, Style(Kind.Banded, Palettes.reflectivity, hideBelow = 10.0, units = "dBZ", digits = 0), { it }, GfsMessage("REFD", "1000 m above ground")),
+        GfsProduct("ptype_gfs", "Precipitation type", SURFACE, PrecipType.style, { it }, null,
+            messages = listOf(GfsMessage("CRAIN", "surface"), GfsMessage("CFRZR", "surface"), GfsMessage("CICEP", "surface"), GfsMessage("CSNOW", "surface")), combine = PrecipType::combine),
     )
 
     fun surfaceById(id: String?) = surface.firstOrNull { it.id == id }
@@ -400,7 +450,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** Downloads (and keeps) what a frame of a product needs, so a loop plays without waiting; a wind product when [product] is null. */
     suspend fun prefetch(file: NbmFile, level: Int, colorKey: String, product: GfsProduct?, region: DoubleArray? = null, crop: Boolean = true) {
-        val wanted = if (product != null) listOfNotNull(product.message) else windMessages(level, colorKey)
+        val wanted = if (product != null) product.wanted else windMessages(level, colorKey)
         if (region != null && crop) {
             try { cropDownload(file, wanted, region) { }; return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* AWS below */ }
         }
@@ -488,6 +538,10 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** A single field of [product] on [target] (a sector's Lambert grid); [region] crops the download (see [fields]). */
     suspend fun loadField(file: NbmFile, product: GfsProduct, target: Grid, status: (String) -> Unit = {}, region: DoubleArray? = null, crop: Boolean = true): FloatArray {
+        product.combine?.let { combine ->
+            val got = fields(file, product.messages, region, crop, status)
+            return combine(product.messages.map { m -> plane(got.getValue(m.key), FloatMap { it }, target) }).also { for (i in it.indices) it[i] = product.convert(it[i]) }
+        }
         val message = product.message ?: throw RefsException("not a single field")
         val field = fields(file, listOf(message), region, crop, status).getValue(message.key)
         return plane(field, product.convert, target)
@@ -497,6 +551,11 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** A surface field for the globe: the whole message on GFS's own grid (nothing is cropped or reprojected). */
     suspend fun loadFieldGlobal(file: NbmFile, product: GfsProduct, status: (String) -> Unit = {}): GfsGlobal {
+        product.combine?.let { combine ->
+            val got = fields(file, product.messages, null, false, status)
+            val first = got.getValue(product.messages[0].key)
+            return GfsGlobal(first.grid, converted(combine(product.messages.map { m -> got.getValue(m.key).values }), product.convert))
+        }
         val message = product.message ?: throw RefsException("not a single field")
         val field = fields(file, listOf(message), null, false, status).getValue(message.key)
         return GfsGlobal(field.grid, converted(field.values, product.convert))

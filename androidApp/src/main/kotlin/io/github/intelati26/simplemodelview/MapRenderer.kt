@@ -148,6 +148,12 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val across = barbsAcross(barbDensity) * if (stack) STACK_DENSITY else 1f
         val spacing = pictureWidth * barbZoom / across
         val lineWidth = (maxOf(1.2f, pictureWidth / 1300f) * barbZoom).coerceAtLeast(0.6f)      // SPC's mesoanalysis barbs are drawn with thin lines
+        if (WindDraw.streamlines && (level == 500 || level == WindProducts.STACK) && WindProducts.hasPlanes(values, cells)) {
+            // streamlines of the 500 mb wind in place of the barbs (the stack's 500 mb set is its third)
+            val uv = if (stack) WindProducts.stackU(WindProducts.stackLevels.lastIndex) to WindProducts.stackV(WindProducts.stackLevels.lastIndex) else WindProducts.U to WindProducts.V
+            Timings.timed("streamlines") { drawStreamlines(canvas, product.grid, values, uv, view, dark, pictureWidth * barbZoom / barbsAcross(barbDensity), (maxOf(1.4f, pictureWidth / 1000f) * barbZoom).coerceAtLeast(0.8f), barbZoom) }
+            return
+        }
         Timings.timed("barbs") { drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), product.grid, values, level, dark, spacing, lineWidth, 2f * barbZoom, trueFrame = false, keyScale = barbZoom) }
     }
 

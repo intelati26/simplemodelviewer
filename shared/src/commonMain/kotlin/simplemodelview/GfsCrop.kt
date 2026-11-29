@@ -16,12 +16,17 @@ class GfsCropSpec(val variable: String, val levelParam: String, val category: In
 fun gfsCropSpec(message: GfsMessage): GfsCropSpec? {
     val (category, number) = when (message.variable) {
         "HGT" -> 3 to 5; "UGRD" -> 2 to 2; "VGRD" -> 2 to 3; "TMP" -> 0 to 0; "RH" -> 1 to 1; "DPT" -> 0 to 6
-        "PRMSL" -> 3 to 1; "PWAT" -> 1 to 3; "CAPE" -> 7 to 6
+        "PRMSL" -> 3 to 1; "PWAT" -> 1 to 3; "CAPE" -> 7 to 6; "CIN" -> 7 to 7
+        "CRAIN" -> 1 to 192; "CFRZR" -> 1 to 193; "CICEP" -> 1 to 194; "CSNOW" -> 1 to 195      // (the precipitation type flags)
+        "REFC" -> 16 to 196; "REFD" -> 16 to 195                                              // (simulated reflectivity)
         else -> return null
     }
     val level = message.level
     return when {
         level.endsWith(" mb") -> level.removeSuffix(" mb").toIntOrNull()?.let { GfsCropSpec(message.variable, "lev_${it}_mb", category, number, 100, it * 100) }
+        level == "1000 m above ground" -> GfsCropSpec(message.variable, "lev_1000_m_above_ground", category, number, 103, 1000)
+        level == "180-0 mb above ground" -> GfsCropSpec(message.variable, "lev_180-0_mb_above_ground", category, number, 108, 18000)
+        level == "255-0 mb above ground" -> GfsCropSpec(message.variable, "lev_255-0_mb_above_ground", category, number, 108, 25500)
         level == "2 m above ground" -> GfsCropSpec(message.variable, "lev_2_m_above_ground", category, number, 103, 2)
         level == "mean sea level" -> GfsCropSpec(message.variable, "lev_mean_sea_level", category, number, 101, 0)
         level == "surface" -> GfsCropSpec(message.variable, "lev_surface", category, number, 1, 0)

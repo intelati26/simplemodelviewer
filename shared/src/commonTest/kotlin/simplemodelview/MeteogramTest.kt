@@ -74,4 +74,15 @@ class MeteogramTest {
         assertTrue(curve[2] > 40f && curve[2] < 60f)                                       // and a point between two knots is between them
         assertEquals(listOf(7f, 7f), Meteogram.smooth(listOf(0L), listOf(7f), listOf(5L, 9L)))
     }
+
+    @Test fun theGfsPrecipitationTypeIsTheFlagWithTheMost() {
+        val rain = floatArrayOf(1f, 0f, 0.6f, 0f, 0f, Float.NaN)
+        val frzr = floatArrayOf(0f, 0f, 0f, 0.8f, 0f, Float.NaN)
+        val sleet = floatArrayOf(0f, 0f, 0f, 0f, 0.9f, Float.NaN)
+        val snow = floatArrayOf(0f, 1f, 0.5f, 0f, 0f, Float.NaN)
+        val code = PrecipType.combine(listOf(rain, frzr, sleet, snow))
+        assertEquals(1f, code[0]); assertEquals(4f, code[1]); assertEquals(3f, code[2])       // rain, snow, and rain with snow (a mix)
+        assertEquals(2f, code[3]); assertEquals(3f, code[4]); assertTrue(code[5].isNaN())     // freezing rain, ice pellets, no data
+        assertEquals(0f, PrecipType.combine(List(4) { floatArrayOf(0.1f) })[0])               // too little of any: none
+    }
 }

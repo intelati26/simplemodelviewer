@@ -114,6 +114,100 @@ internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color
  * north (from the grid's axes unless [trueFrame]) and then onto the picture at that spot. The stack (three levels) draws its barbs in three colors from the same
  * points, the 500 mb one on top, with a key in the corner.
  */
+/** How the wind of a product is drawn: barbs (the default) or streamlines. Set from the display settings when they are read or saved. */
+internal object WindDraw { @Volatile var streamlines = false }
+
+/**
+ * Streamlines of the wind in the picture's own pixels (a flat map of [view]): lines that follow the wind, started from a regular spread of points and grown both ways
+ * in small steps until they run into a line already there, leave the picture or reach a calm. [uv] are the indexes of the u and v planes of [values] (on the grid's own
+ * axes: u along the columns, v along the rows, in knots). An arrowhead sits near the middle of each line; the line is drawn over a halo so it reads on any color.
+ */
+internal fun drawStreamlines(canvas: Canvas, grid: Grid, values: FloatArray, uv: Pair<Int, Int>, view: View, dark: Boolean, spacing: Float, lineWidth: Float, zoom: Float = 1f) {
+    val cells = grid.cells
+    val pixels = view.scale.toFloat() / view.step
+    val w = view.pixelWidth.toFloat(); val h = view.pixelHeight.toFloat()
+    fun sample(plane: Int, x: Float, y: Float): Float {
+        val c = x / pixels - 0.5f + view.col0; val r = view.row0 + view.rows - 0.5f - y / pixels
+        val c0 = Math.floor(c.toDouble()).toInt(); val r0 = Math.floor(r.toDouble()).toInt()
+        if (c0 < 0 || r0 < 0 || c0 + 1 >= grid.columns || r0 + 1 >= grid.rows) return Float.NaN
+        val fx = c - c0; val fy = r - r0
+        val a = values[cells * plane + r0 * grid.columns + c0]; val b = values[cells * plane + r0 * grid.columns + c0 + 1]
+        val cc = values[cells * plane + (r0 + 1) * grid.columns + c0]; val d = values[cells * plane + (r0 + 1) * grid.columns + c0 + 1]
+        return (a * (1 - fx) + b * fx) * (1 - fy) + (cc * (1 - fx) + d * fx) * fy
+    }
+    // the wind on screen: east on the screen is the u plane, up on the screen the v plane (rows grow northward, the screen's y grows down)
+    fun wind(x: Float, y: Float): FloatArray? {
+        val u = sample(uv.first, x, y); val v = sample(uv.second, x, y)
+        if (u.isNaN() || v.isNaN()) return null
+        val s = Math.hypot(u.toDouble(), v.toDouble()).toFloat()
+        return floatArrayOf(u, -v, s)
+    }
+    val gap = (spacing * 0.5f).coerceAtLeast(6f)              // the nearest two lines come to each other
+    val step = (gap * 0.45f).coerceAtLeast(2.5f)              // one step of a line
+    val cols = Math.ceil((w / gap).toDouble()).toInt() + 1; val rows = Math.ceil((h / gap).toDouble()).toInt() + 1
+    val taken = IntArray(cols * rows)                         // which line holds each small square (0: none)
+    fun cellOf(x: Float, y: Float) = (y / gap).toInt().coerceIn(0, rows - 1) * cols + (x / gap).toInt().coerceIn(0, cols - 1)
+    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = lineWidth * 2.6f; color = if (dark) 0x99000000.toInt() else 0xB3FFFFFF.toInt() }
+    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = lineWidth; color = if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt() }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = ink.color }
+    fun grow(sx: Float, sy: Float, dir: Float, id: Int, out: ArrayList<Float>) {
+        var x = sx; var y = sy
+        for (i in 0 until 400) {
+            val a = wind(x, y) ?: return
+            if (a[2] < 5f) return
+            // a midpoint step: steadier than a straight one on a curving flow
+            val mx = x + dir * step * 0.5f * a[0] / a[2]; val my = y + dir * step * 0.5f * a[1] / a[2]
+            val b = wind(mx, my) ?: return
+            if (b[2] < 5f) return
+            val nx = x + dir * step * b[0] / b[2]; val ny = y + dir * step * b[1] / b[2]
+            if (nx < 0 || ny < 0 || nx > w || ny > h) return
+            val c = cellOf(nx, ny)
+            if (taken[c] != 0 && taken[c] != id) return
+            taken[c] = id
+            out += nx; out += ny
+            x = nx; y = ny
+        }
+    }
+    var id = 0
+    var sy = gap / 2f
+    while (sy < h) {
+        var sx = gap / 2f
+        while (sx < w) {
+            val c = cellOf(sx, sy)
+            if (taken[c] == 0) {
+                id += 1; taken[c] = id
+                val back = ArrayList<Float>(); val ahead = ArrayList<Float>()
+                grow(sx, sy, -1f, id, back); grow(sx, sy, 1f, id, ahead)
+                val n = back.size / 2 + ahead.size / 2 + 1
+                if (n >= 6) {
+                    val path = Path()
+                    var i = back.size - 2
+                    var started = false
+                    while (i >= 0) { if (!started) { path.moveTo(back[i], back[i + 1]); started = true } else path.lineTo(back[i], back[i + 1]); i -= 2 }
+                    if (!started) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+                    i = 0
+                    while (i + 1 < ahead.size) { path.lineTo(ahead[i], ahead[i + 1]); i += 2 }
+                    canvas.drawPath(path, halo); canvas.drawPath(path, ink)
+                    // an arrowhead at the seed, pointing the way the wind blows
+                    val a = wind(sx, sy)
+                    if (a != null && a[2] > 0f) {
+                        val ux = a[0] / a[2]; val uy = a[1] / a[2]; val len = lineWidth * 4.2f
+                        val tip = Path().apply {
+                            moveTo(sx + ux * len, sy + uy * len)
+                            lineTo(sx - ux * len * 0.6f - uy * len * 0.55f, sy - uy * len * 0.6f + ux * len * 0.55f)
+                            lineTo(sx - ux * len * 0.6f + uy * len * 0.55f, sy - uy * len * 0.6f - ux * len * 0.55f)
+                            close()
+                        }
+                        canvas.drawPath(tip, fill)
+                    }
+                }
+            }
+            sx += gap
+        }
+        sy += gap
+    }
+}
+
 internal fun drawWindBarbs(
     canvas: Canvas, core: Core, proj: MapProjector, grid: Grid, values: FloatArray, level: Int, dark: Boolean,
     spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean, keyScale: Float = 1f,

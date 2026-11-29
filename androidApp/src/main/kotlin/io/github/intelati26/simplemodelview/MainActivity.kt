@@ -760,6 +760,9 @@ internal fun SettingsDialog(
                 if (showContours) SwitchRow("Contour lines", "Draw lines for heights, sea-level pressure and temperatures over the colors (REFS), and for the freezing level and model temperatures (MRMS).", settings.contours) {
                     onChange(settings.copy(contours = it))
                 }
+                if (showBarbs) SwitchRow("500 mb wind as streamlines", "Draw lines that follow the 500 mb wind, with arrowheads, in place of the barbs (Heights and winds at 500 mb, and the 850 / 700 / 500 stack, which then shows the 500 mb flow).", settings.streamlines) {
+                    onChange(settings.copy(streamlines = it))
+                }
                 if (showBarbs) Column {
                     Text("Wind barb spacing")
                     androidx.compose.material3.Slider(
