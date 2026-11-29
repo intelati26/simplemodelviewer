@@ -69,6 +69,9 @@ import simplemodelview.outlookAt
 data class PlaceOutlook(
     val level: Int,
     val categoryTitle: String?,
+    val rain: String? = null,                              // the WPC's excessive rainfall risk at the place ("Moderate"), null when the map has no area there
+    val rainRead: Boolean = false,                         // the WPC's map was read (so null means none, not unknown)
+    val thunder: Boolean = false,                          // inside SPC's general-thunderstorm area (10% or more chance of thunder)
     val tornado: Int?, val wind: Int?, val hail: Int?,     // percent; null where the day has no such map
     val severeChance: Int?,                                // Day 3: the total severe chance
     val top: Pair<String, Int>?,
@@ -122,6 +125,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private var pointJob: Job? = null
     private val pointReader = PointForecastReader(AppContainer.nbmText, AppContainer.nws)
     private val nbmThunderReader = NbmThunderReader(AppContainer.nbmText, pointReader)
+    private val nwsWindReader = NwsWindReader(AppContainer.nws)
     private val windReader = WindReader(AppContainer.core, AppContainer.repo)
     private var precipJob: Job? = null
     private val precipReader = PrecipReader(AppContainer.nbmText, pointReader, AppContainer.nws)
@@ -172,7 +176,9 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         windJob = viewModelScope.launch {
             update { it.copy(windBusy = true, windNote = null) }
             try {
-                val data = windReader.read(place, System.currentTimeMillis() / 1000)
+                val now = System.currentTimeMillis() / 1000
+                // the NWS grid first (no model layer to download); the REFS model's ensemble-mean gust only when the NWS has none for the place
+                val data = (try { nwsWindReader.read(place, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) ?: windReader.read(place, now)
                 update { it.copy(wind = data, windNote = if (data == null) "The model's gust forecast is not available yet." else null, windBusy = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(wind = null, windNote = e.message ?: "The gust forecast could not be read.", windBusy = false) }
@@ -230,6 +236,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun readOutlook(p: Place, day: Int): PlaceOutlook = coroutineScope {
         val cat = async { repo.load(outlookChoiceOf(day, OutlookType.Categorical)) }
+        val rainMap = async { try { repo.load(outlookChoiceOf(day, OutlookType.Rainfall)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
         val hazards = if (day <= 2) listOf(OutlookType.Tornado, OutlookType.Wind, OutlookType.Hail).map { t -> async { try { repo.load(outlookChoiceOf(day, t)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } } else emptyList()
         val severe = if (day == 3) async { try { repo.load(outlookChoiceOf(3, OutlookType.Probability)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } else null
         val catData = cat.await()
@@ -240,7 +247,9 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         val severeData = severe?.await()
         val (t, w, h) = hazardData.map { d -> pct(d) }.let { if (it.size == 3) Triple(it[0], it[1], it[2]) else Triple(null, null, null) }
         val panels = listOf("Categorical" to catData) + (if (day <= 2) listOf("Tornado", "Wind", "Hail").zip(hazardData) else listOf("Severe" to severeData)).map { (n, d) -> n to d }
-        PlaceOutlook(TodayText.level(categoryTitle), categoryTitle, t, w, h, severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } })
+        val rainData = rainMap.await()
+        val rain = rainData?.let { atPoint(it, p)?.title?.substringBefore(" rainfall") }
+        PlaceOutlook(TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } })
     }
 
     private suspend fun readDiscussion(day: Int): SpcDiscussion? {
@@ -315,18 +324,24 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                             if (s.place == null) Text("Save a place to see what the outlook says for it.", fontSize = 14.sp)
                             else if (o == null) Text(if (s.busy) "Reading the outlook…" else "No outlook could be read.", fontSize = 14.sp)
                             else {
-                                Text(TodayText.sentence(o.level), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
+                                Text(TodayText.sentence(o.level, thunder = o.thunder), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     val colors = listOf(Color(0xFF97C459), Color(0xFFEF9F27), Color(0xFFD85A30), Color(0xFFE24B4A), Color(0xFF993556))
-                                    for (i in 1..5) Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(2.dp)).background(if (i == o.level) colors[i - 1] else colors[i - 1].copy(alpha = 0.25f)))
+                                    // the first block is the general-thunderstorm area (10% or more): lit when the place is in it with no severe level
+                                    Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(2.dp)).background(if (o.thunder && o.level == 0) Color(0xFFB7D7B0) else Color(0xFFB7D7B0).copy(alpha = 0.25f)))
+                                    for (i in 1..5) Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(2.dp)).background(if (i == o.level) colors[i - 1] else colors[i - 1].copy(alpha = 0.25f)))
                                 }
-                                if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                else o.severeChance?.let { Text("Severe chance here: $it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%" + (if (o.rainRead) "   \uD83C\uDF27\uFE0F ${o.rain ?: "no"} rain risk" else ""), fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
+                                else {
+                                    o.severeChance?.let { Text("Severe chance here: $it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    if (o.rainRead) Text("\uD83C\uDF27\uFE0F Excessive rain risk: ${o.rain ?: "none"}", fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         },
                     ) {
                         if (o != null) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { for (n in listOf("Marginal", "Slight", "Enhanced", "Moderate", "High")) Text(n, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { for (n in listOf("Thunder 10%", "Marginal", "Slight", "Enhanced", "Moderate", "High")) Text(n, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            if (o.rainRead) Text("Excessive rainfall (WPC, flash flooding): " + (o.rain?.let { "$it risk here" } ?: "no risk area here"), fontSize = 13.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (s.day <= 2) {
                                 Text("Tornado ${o.tornado ?: "–"}% · Wind ${o.wind ?: "–"}% · Hail ${o.hail ?: "–"}%", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 TodayText.topThreatLine(o.top)?.let { Text(it, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
@@ -402,7 +417,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 Card {
                     Text("Look closer", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for ((id, name) in listOf("mrms" to "Radar", "outlook" to "Outlook", "spc" to "REFS models", "compare" to "Radar vs model", "nbm" to "NBM", "gfs" to "GFS").filter { AppMode.offers(it.first) }) FilterChip(selected = false, onClick = { onOpen(id) }, label = { Text(pageLabel(id, name)) })
+                        for ((id, name) in listOf("mrms" to "Radar", "overview" to "Overview", "outlook" to "Outlook", "spc" to "REFS models", "compare" to "Radar vs model", "nbm" to "NBM", "gfs" to "GFS").filter { AppMode.offers(it.first) }) FilterChip(selected = false, onClick = { onOpen(id) }, label = { Text(pageLabel(id, name)) })
                     }
                 }
                 s.updated?.let { Text("Read ${formatClock(it, now)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

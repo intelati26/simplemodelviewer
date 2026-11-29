@@ -67,12 +67,14 @@ import simplemodelview.placeLabel
 
 /** What an outlook of [day] can show, for the kind chips: the hazards for Days 1 and 2, the categorical map and the severe chance for Day 3, the severe chance after it. */
 internal fun outlookKindsFor(day: Int): List<OutlookType> = when {
-    day <= 2 -> listOf(OutlookType.Categorical, OutlookType.Tornado, OutlookType.Wind, OutlookType.Hail)
-    day == 3 -> listOf(OutlookType.Categorical, OutlookType.Probability)
+    day <= 2 -> listOf(OutlookType.Categorical, OutlookType.Tornado, OutlookType.Wind, OutlookType.Hail, OutlookType.Rainfall)
+    day == 3 -> listOf(OutlookType.Categorical, OutlookType.Probability, OutlookType.Rainfall)
+    day <= 5 -> listOf(OutlookType.Probability, OutlookType.Rainfall)         // (the WPC's excessive rainfall outlook covers Days 1 to 5)
     else -> listOf(OutlookType.Probability)
 }
 
 internal fun outlookChoiceOf(day: Int, type: OutlookType): OutlookChoice = OutlookChoice(day, when {
+    type == OutlookType.Rainfall && day <= 5 -> OutlookType.Rainfall
     day >= 4 -> OutlookType.Probability
     day == 3 -> if (type == OutlookType.Categorical) OutlookType.Categorical else OutlookType.Probability
     type == OutlookType.Probability -> OutlookType.Categorical
@@ -201,7 +203,7 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
             }
             val kinds = outlookKindsFor(s.day)
             if (kinds.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (t in kinds) FilterChip(selected = s.type == t, onClick = { vm.pickType(t) }, label = { Text(if (t == OutlookType.Probability) "Severe chance" else t.label) })
+                for (t in kinds) FilterChip(selected = s.type == t, onClick = { vm.pickType(t) }, label = { Text(if (t == OutlookType.Probability) "Severe chance" else if (t == OutlookType.Rainfall) "Excessive rain (WPC)" else t.label) })
             }
             val data = s.data
             val times = data?.let { d -> listOfNotNull(d.issued?.let { "Issued ${formatClock(it, System.currentTimeMillis() / 1000)}" }, d.valid?.let { v -> "valid ${formatClock(v, System.currentTimeMillis() / 1000)}" + (d.expires?.let { " to ${formatClock(it, System.currentTimeMillis() / 1000)}" } ?: "") }).joinToString("  ·  ") }
@@ -224,7 +226,8 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
             }
             if (s.placeRisks.isNotEmpty()) Text("Your places: " + s.placeRisks.joinToString("  ·  ") { (n, r) -> "$n – ${r.removeSuffix(" Risk")}" }, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            Discussion(s.discussion, s.discussionNote, full) { full = !full }
+            if (s.type == OutlookType.Rainfall) Text("Excessive rainfall: the Weather Prediction Center's outlook of the chance that rain exceeds flash-flood guidance within 25 miles of a point (Marginal 5%, Slight 15%, Moderate 40%, High 70% or more). Unofficial copy of public WPC data.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            else Discussion(s.discussion, s.discussionNote, full) { full = !full }
         }
     }
 }

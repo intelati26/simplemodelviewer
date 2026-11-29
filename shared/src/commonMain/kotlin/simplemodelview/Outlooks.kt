@@ -14,6 +14,8 @@ import kotlinx.serialization.json.jsonPrimitive
 /** What an SPC outlook map shows: the categorical risk, or the chance of one hazard (days 1 and 2), or the total severe chance (day 3 and days 4-8). */
 enum class OutlookType(val label: String) {
     Categorical("Categorical risk"), Tornado("Tornado"), Wind("Damaging wind"), Hail("Hail"), Probability("Severe chance"),
+    /** The Weather Prediction Center's Excessive Rainfall Outlook (flash flooding), Days 1 to 5: Marginal, Slight, Moderate, High. */
+    Rainfall("Excessive rain"),
 }
 
 /** One outlook of the Storm Prediction Center that can be drawn over a map: a [day] (1-8) and what it shows. */
@@ -29,17 +31,19 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
         }
 
     /** The file to read: SPC's current file, or for an [archive] choice the first archived outlook (see [OutlookArchive]). */
-    val url: String get() = archive.firstOrNull()?.let { OutlookArchive.url(it) } ?: "$BASE/$fileName.lyr.geojson"
+    val url: String get() = archive.firstOrNull()?.let { OutlookArchive.url(it) } ?: if (type == OutlookType.Rainfall) "$WPC_ERO/Day${day}_Latest.geojson" else "$BASE/$fileName.lyr.geojson"
 
     /** The key it is saved under (an archived outlook by its date and cycle). */
     val id: String get() = "$day:${type.name}" + (archive.firstOrNull()?.let { "@${it.validDate}/${it.cycle}" } ?: "")
 
     /** "Day 1 tornado" (an archived one says when it was issued) */
-    val label: String get() = (if (day >= 4) "Day $day severe chance" else "Day $day ${type.label.replaceFirstChar { it.lowercase() }}") +
+    val label: String get() = if (type == OutlookType.Rainfall) "Day $day excessive rainfall" else (if (day >= 4) "Day $day severe chance" else "Day $day ${type.label.replaceFirstChar { it.lowercase() }}") +
         (archive.firstOrNull()?.let { " (issued ${formatUtc(it.issued)})" } ?: "")
 
     companion object {
         const val BASE = "https://www.spc.noaa.gov/products/outlook"
+        /** The WPC's Excessive Rainfall Outlook files (GeoJSON, Days 1 to 5). */
+        const val WPC_ERO = "https://www.wpc.ncep.noaa.gov/exper/eromap/geojson"
 
         /** Every outlook the app offers, in menu order. */
         val all: List<OutlookChoice> = buildList {
@@ -47,6 +51,7 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
             add(OutlookChoice(3, OutlookType.Categorical))
             add(OutlookChoice(3, OutlookType.Probability))
             for (day in 4..8) add(OutlookChoice(day, OutlookType.Probability))
+            for (day in 1..5) add(OutlookChoice(day, OutlookType.Rainfall))
         }
 
         fun byId(id: String?): OutlookChoice? = all.firstOrNull { it.id == id }
@@ -80,6 +85,7 @@ fun convectiveDayStart(epoch: Long): Long = floorDiv(epoch - 12 * 3600L, 86400L)
  */
 fun outlookChoiceFor(type: OutlookType, valid: Long, now: Long): OutlookChoice? {
     val day = ((convectiveDayStart(valid) - convectiveDayStart(now)) / 86400L).toInt() + 1
+    if (type == OutlookType.Rainfall) return if (day in 1..5) OutlookChoice(day, OutlookType.Rainfall) else null      // the WPC's outlook covers Days 1 to 5
     if (day !in 1..8) return null
     val actual = when {
         day >= 4 -> OutlookType.Probability
@@ -212,7 +218,7 @@ class OutlookRepository(private val http: Http) {
             404 -> if (choice.day >= 4) return OutlookData(emptyList(), null, null, null) else throw RefsException("${choice.label} has not been issued")
             else -> throw RefsException("the SPC outlook could not be read (HTTP ${result.status})")
         }
-        return parseOutlookGeoJson(result.body.decodeToString())
+        return if (choice.type == OutlookType.Rainfall) parseEroGeoJson(result.body.decodeToString()) else parseOutlookGeoJson(result.body.decodeToString())
     }
 
     /** An archived outlook: the first of the choice's candidates the archive holds (a few at a time, so a loop does not open dozens of connections). */
@@ -266,6 +272,7 @@ object OutlookArchive {
      * the others are what to try when the archive lacks it). The map shown for each follows the same rules as [outlookChoiceFor].
      */
     fun candidates(type: OutlookType, valid: Long, asOf: Long, limit: Int = 4): List<ArchivedOutlook> {
+        if (type == OutlookType.Rainfall) return emptyList()
         val dayStart = convectiveDayStart(valid)
         val date = dateOf(dayStart)
         val out = ArrayList<ArchivedOutlook>()
@@ -286,6 +293,7 @@ object OutlookArchive {
 
 /** The outlook of [type] for a frame valid at [valid] as it stood at [asOf] (the run's start, or the frame's own time), from the archive; null when none had been issued. */
 fun outlookArchiveFor(type: OutlookType, valid: Long, asOf: Long): OutlookChoice? {
+    if (type == OutlookType.Rainfall) return null          // the Mesonet's archive holds SPC's outlooks only
     val list = OutlookArchive.candidates(type, valid, asOf)
     val first = list.firstOrNull() ?: return null
     return OutlookChoice(first.day, first.type, list)
@@ -306,6 +314,7 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
     if (features.isEmpty()) return null
     val wanted = when (type) {
         OutlookType.Categorical -> "CATEGORICAL"; OutlookType.Tornado -> "TORNADO"; OutlookType.Wind -> "WIND"; OutlookType.Hail -> "HAIL"; OutlookType.Probability -> "ANY SEVERE"
+        OutlookType.Rainfall -> return null
     }
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var expires: Long? = null
@@ -338,3 +347,49 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
 }
 
 private val archiveGate = Semaphore(4)
+
+
+/** The WPC's categories of the Excessive Rainfall Outlook, lowest first: the name, the chance of exceeding flash-flood guidance within 25 miles, and a line color. */
+object EroColors {
+    val names = listOf("Marginal", "Slight", "Moderate", "High")
+    val chance = listOf(5, 15, 40, 70)
+    val color = listOf(0x66BB6A, 0xFFEB3B, 0xE53935, 0xD500F9)
+}
+
+private fun eroTime(text: String?): Long? {
+    val t = text?.trim() ?: return null
+    return isoToEpoch(t.replace(' ', 'T') + "+00:00")
+}
+
+/**
+ * The areas of a WPC Excessive Rainfall Outlook file (`DayN_Latest.geojson`): one feature per category (`dn` 1 Marginal ... 4 High, `OUTLOOK` the name and its chance), with ISSUE_TIME
+ * and the valid span (START_TIME / END_TIME, or VALID_TIME "12Z 11/29/26 - 12Z 11/30/26"), UTC. A day with no area is a single point feature ("None Expected"): no shapes. Damaged text gives
+ * no areas, never an exception. Shapes come back lowest level first, titled "Moderate rainfall risk".
+ */
+fun parseEroGeoJson(text: String): OutlookData {
+    val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null }
+        ?: return OutlookData(emptyList(), null, null, null)
+    val shapes = ArrayList<OutlookShape>()
+    var issued: Long? = null; var valid: Long? = null; var expires: Long? = null
+    for (feature in features) {
+        try {
+            val obj = feature.jsonObject
+            val props = obj["properties"]?.jsonObject ?: continue
+            fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            issued = issued ?: eroTime(str("ISSUE_TIME"))
+            valid = valid ?: eroTime(str("START_TIME"))
+            expires = expires ?: eroTime(str("END_TIME"))
+            if (valid == null || expires == null) Regex("""(\d\d)Z (\d\d)/(\d\d)/(\d\d)\s*-\s*(\d\d)Z (\d\d)/(\d\d)/(\d\d)""").find(str("VALID_TIME").orEmpty())?.groupValues?.let { g ->
+                valid = valid ?: isoToEpoch("20${g[4]}-${g[2]}-${g[3]}T${g[1]}:00:00+00:00")
+                expires = expires ?: isoToEpoch("20${g[8]}-${g[6]}-${g[7]}T${g[5]}:00:00+00:00")
+            }
+            val polygons = polygonsOf(obj["geometry"] as? JsonObject)
+            if (polygons.isEmpty()) continue
+            val dn = props["dn"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toInt()
+                ?: EroColors.names.indexOfFirst { str("OUTLOOK")?.startsWith(it, ignoreCase = true) == true }.let { if (it < 0) null else it + 1 }
+            if (dn == null || dn !in 1..4) continue
+            shapes += OutlookShape("${EroColors.names[dn - 1]} rainfall risk", dn, EroColors.color[dn - 1], polygons)
+        } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+    }
+    return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires)
+}

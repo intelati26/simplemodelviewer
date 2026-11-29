@@ -53,4 +53,45 @@ object PointSummary {
             )
         }
     }
+
+    private fun f(c: Double) = Math.round(c * 9.0 / 5.0 + 32.0).toInt()
+    private fun kt(kmh: Double) = Math.round(kmh / 1.852).toInt()
+
+    /**
+     * The same days from the NWS gridded forecast (api.weather.gov): one sample an hour from [from] (the grid's units: degC, km/h, mm), gathered by local day ([dayOf]) for the
+     * first [maxDays] days. A day's high and low are those of the grid's own maximum and minimum periods and of the hourly temperatures; the chance of precipitation and of
+     * thunder is the highest of the day, the amounts are the day's totals.
+     */
+    fun daysFromGrid(grid: NwsGridData, dayOf: (Long) -> Int, from: Long, maxDays: Int = 5): List<PointDay> {
+        class Acc(val day: Int, val first: Long) {
+            val temps = ArrayList<Int>(); val highs = ArrayList<Int>(); val lows = ArrayList<Int>()
+            val pops = ArrayList<Int>(); val winds = ArrayList<Int>(); val gusts = ArrayList<Int>(); val skies = ArrayList<Int>(); val thunders = ArrayList<Int>()
+            var rain = 0.0; var snow = 0.0; var hasRain = false; var hasSnow = false
+        }
+        val byDay = LinkedHashMap<Int, Acc>()
+        fun acc(day: Int, t: Long) = byDay.getOrPut(day) { Acc(day, t) }
+        val start = from / 3600 * 3600
+        for (i in 0 until 8 * 24) {
+            val t = start + i * 3600L
+            val a = acc(dayOf(t), t)
+            grid.valueAt("temperature", t)?.let { a.temps += f(it) }
+            grid.valueAt("skyCover", t)?.let { a.skies += it.toInt() }
+            grid.valueAt("windSpeed", t)?.let { a.winds += kt(it) }
+            grid.valueAt("windGust", t)?.let { a.gusts += kt(it) }
+            grid.valueAt("probabilityOfPrecipitation", t)?.let { a.pops += it.toInt() }
+            grid.valueAt(NwsThunder.ELEMENT, t)?.let { a.thunders += it.toInt() }
+            NwsPrecip.per(grid, "quantitativePrecipitation", t)?.let { a.rain += it; a.hasRain = true }
+            NwsPrecip.per(grid, "snowfallAmount", t)?.let { a.snow += it; a.hasSnow = true }
+        }
+        // the grid's own maximum and minimum periods (a day's afternoon, a night): put on the local day of their middle
+        for (i in grid.elements["maxTemperature"].orEmpty()) if (i.end > from) acc(dayOf((i.start + i.end) / 2), i.start).highs += f(i.value)
+        for (i in grid.elements["minTemperature"].orEmpty()) if (i.end > from) acc(dayOf((i.start + i.end) / 2), i.start).lows += f(i.value)
+        return byDay.values.sortedBy { it.day }.filter { it.temps.isNotEmpty() || it.highs.isNotEmpty() }.take(maxDays).map { a ->
+            PointDay(
+                a.day, a.first, (a.temps + a.highs).maxOrNull(), (a.temps + a.lows).minOrNull(), a.pops.maxOrNull(), a.winds.maxOrNull(), a.gusts.maxOrNull(),
+                a.skies.takeIf { it.isNotEmpty() }?.average()?.toInt(), if (a.hasRain) Math.round(a.rain / 25.4 * 100).toInt() else null,
+                if (a.hasSnow) Math.round(a.snow / 2.54).toInt() else null, a.thunders.maxOrNull(),
+            )
+        }
+    }
 }

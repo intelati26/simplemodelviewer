@@ -16,8 +16,11 @@ object TodayText {
     fun levelName(level: Int) = when (level) { 1 -> "Marginal"; 2 -> "Slight"; 3 -> "Enhanced"; 4 -> "Moderate"; 5 -> "High"; else -> "No" }
 
     /** "Slight risk (2 of 5) of severe storms" / "No severe risk here". */
-    fun sentence(level: Int, whenText: String = ""): String =
-        if (level <= 0) "No severe risk here" + whenText else "${levelName(level)} risk ($level of 5) of severe storms$whenText"
+    fun sentence(level: Int, whenText: String = "", thunder: Boolean = false): String =
+        if (level <= 0) "No severe risk here" + (if (thunder) " \u00B7 general thunderstorms possible (10% or more)" else "") + whenText else "${levelName(level)} risk ($level of 5) of severe storms$whenText"
+
+    /** Whether the categorical area at the place is SPC's general-thunderstorm area (a 10% chance of lightning or more, below any severe level). */
+    fun isGeneralThunder(title: String?): Boolean = title?.contains("General Thunder", true) == true
 
     /** "2% Tornado Risk" -> 2; null when the title carries no percent. */
     fun percent(title: String?): Int? = title?.let { Regex("""(\d+)\s*%""").find(it)?.groupValues?.get(1)?.toIntOrNull() }

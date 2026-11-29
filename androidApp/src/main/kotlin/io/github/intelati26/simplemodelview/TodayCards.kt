@@ -59,8 +59,17 @@ internal fun ExpandCard(
 }
 
 /** The hours of a timing card as a row of small blocks (a block is outlined where it is past the line). */
+/** One height for every strip and bar of the Today cards, so they read as one family. */
+internal const val BAR_HEIGHT = 14
+
+/** The hours the thunder, rain and wind cards share: one cell an hour for the next day, so the same clock hour is in the same place on each strip. */
+internal const val STRIP_HOURS = 24
+
+/** [cells] on the shared axis: a source with fewer hours than [STRIP_HOURS] leaves the later cells empty, not stretched. */
+internal fun onSharedAxis(cells: List<Pair<Color, Boolean>>): List<Pair<Color, Boolean>> = cells.take(STRIP_HOURS) + List((STRIP_HOURS - cells.size).coerceAtLeast(0)) { Color(0x00000000) to false }
+
 @Composable
-internal fun MiniStrip(cells: List<Pair<Color, Boolean>>, height: Int = 12) {
+internal fun MiniStrip(cells: List<Pair<Color, Boolean>>, height: Int = BAR_HEIGHT) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((color, over) in cells) Box(
             Modifier.weight(1f).height(height.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.surface).background(color)

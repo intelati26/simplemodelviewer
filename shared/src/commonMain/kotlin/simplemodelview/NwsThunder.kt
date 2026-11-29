@@ -44,7 +44,8 @@ object NbmThunder {
  * `iceAccumulation`. The type shares are worked out from those: snow's share is its water (a tenth of the snow's depth) over the liquid forecast, any ice makes the hour a mix.
  */
 object NwsPrecip {
-    private fun per(grid: NwsGridData, element: String, t: Long): Double? {
+    /** The value of an amount element (mm) in force at [t], spread evenly over the hours of its period (per hour). */
+    internal fun per(grid: NwsGridData, element: String, t: Long): Double? {
         val i = grid.elements[element]?.firstOrNull { t >= it.start && t < it.end } ?: return null
         val hours = ((i.end - i.start) / 3600.0).coerceAtLeast(1.0)
         return i.value / hours
@@ -66,6 +67,21 @@ object NwsPrecip {
             val mix = if (ice) 100 - snowShare.toInt() else 0
             val rain = (100 - snowShare.toInt() - mix).coerceAtLeast(0)
             out += HourPrecip(end, chance.toInt(), (liquid / 25.4 * 100).toInt(), (snowMm / 2.54).toInt(), rain, snowShare.toInt(), mix)
+        }
+        return out
+    }
+}
+
+/** The gust forecast of a place from the NWS grid (`windGust`, km/h, in mph here; the wind speed where no gust is given): the hours after [now], at most [count], as [HourChance] (the value is mph). */
+object NwsWind {
+    fun hours(grid: NwsGridData, now: Long, count: Int = 24): List<HourChance> {
+        if (grid.elements["windGust"].isNullOrEmpty() && grid.elements["windSpeed"].isNullOrEmpty()) return emptyList()
+        val firstEnd = (now / 3600 + 1) * 3600
+        val out = ArrayList<HourChance>()
+        for (i in 0 until count) {
+            val end = firstEnd + i * 3600L
+            val kmh = grid.valueAt("windGust", end - 1800) ?: grid.valueAt("windSpeed", end - 1800) ?: break
+            out += HourChance(end, kmh / 1.609344)
         }
         return out
     }

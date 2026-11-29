@@ -87,7 +87,7 @@ class NwsThunderReader(private val nws: simplemodelview.NwsPointClient) {
     suspend fun read(place: Place, now: Long): ThunderData? {
         val grid = nws.grid(gridUrl(place) ?: return null) ?: return null
         val day = simplemodelview.NwsThunder.hours(grid, now, 24)
-        val hours = day.take(12)
+        val hours = day.take(STRIP_HOURS)
         if (hours.isEmpty()) return null
         val to = simplemodelview.NwsThunder.convectiveDayEnd(now)
         fun peak(list: List<HourChance>) = list.maxOfOrNull { it.percent }
@@ -112,7 +112,7 @@ class NbmThunderReader(private val bulletins: simplemodelview.NbmTextRepository,
         val saved = points.stationOf(place, file) ?: return null
         val table = try { bulletins.station(file, saved[0]) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return null
         val day = simplemodelview.NbmThunder.hours(table, now, 24)
-        val hours = day.take(12)
+        val hours = day.take(STRIP_HOURS)
         if (hours.isEmpty()) return null
         val to = simplemodelview.NwsThunder.convectiveDayEnd(now)
         fun peak(list: List<HourChance>) = list.maxOfOrNull { it.percent }
@@ -229,12 +229,12 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
     val summary = data?.let { ThunderTiming.summarize(it.hours, line) }
     val over = summary?.firstOver != null
     ExpandCard(
-        "thunder", "\u26C8\uFE0F", "Thunder at ${placeName ?: "your place"}" + if (next12) " \u00B7 next 12 hours" else "",
+        "thunder", "\u26C8\uFE0F", "Thunder at ${placeName ?: "your place"}" + if (next12) " \u00B7 next ${data?.hours?.size ?: 12} hours" else "",
         summary = {
             if (data == null || summary == null) Text(note ?: if (busy) "Reading the thunder chance…" else "No thunder chance could be read.", fontSize = 14.sp)
             else {
                 Text(shortHeadline(summary), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (over) Color(0xFFB3261E) else MaterialTheme.colorScheme.onSurface)
-                MiniStrip(data.hours.map { shade(it.percent) to (it.percent >= line) })
+                MiniStrip(onSharedAxis(data.hours.map { shade(it.percent) to (it.percent >= line) }))
                 if (data.severe.isNotEmpty()) Text(
                     data.severe.joinToString("   ") { c -> severeSymbol(c.name) + " " + (if (c.percent < 1.0) "<1%" else "${Math.round(c.percent)}%") },
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -243,7 +243,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Up to 12 hours from now", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("Up to ${data?.hours?.size ?: 12} hours from now", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Box {
                 Text("Your line: $line% ▾", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -258,7 +258,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
             for (h in data.hours) {
                 val isOver = h.percent >= line
                 Box(
-                    Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface).background(shade(h.percent))
+                    Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface).background(shade(h.percent))
                         .then(if (isOver) Modifier.border(BorderStroke(1.5.dp, Color(0xFFB3261E)), RoundedCornerShape(3.dp)) else Modifier),
                 )
             }
@@ -274,7 +274,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
             val p = c.percent ?: continue
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
                 Text(label, fontSize = 12.sp, modifier = Modifier.width(96.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface)) {
+                Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface)) {
                     Box(Modifier.fillMaxWidth(fraction = (p / 100.0).coerceIn(0.0, 1.0).toFloat()).fillMaxHeight().background(if (p >= line) Color(0xFFE24B4A) else shade(maxOf(p, 5.0)).copy(alpha = 1f)))
                     // your line: a mark at its share of the bar
                     Box(Modifier.fillMaxWidth(fraction = line / 100f).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) { Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface)) }
@@ -290,7 +290,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
                 val isTop = c === top && c.percent >= 1.0
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(c.name, fontSize = 12.sp, fontWeight = if (isTop) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.width(96.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Box(Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface)) {
+                    Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface)) {
                         // the bar is scaled to 30% so small chances are visible; the mark is your line when it is on that scale
                         Box(Modifier.fillMaxWidth(fraction = (c.percent / 30.0).coerceIn(0.0, 1.0).toFloat()).fillMaxHeight().background(if (c.percent >= line) Color(0xFFE24B4A) else Color(0xFFEF9F27)))
                     }

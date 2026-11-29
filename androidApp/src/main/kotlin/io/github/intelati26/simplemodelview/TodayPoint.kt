@@ -34,7 +34,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The days of the NBM forecast at the bulletin station nearest a place, with the station and the place's time zone. */
-data class PointForecast(val station: String, val stationName: String, val zone: ZoneId, val days: List<PointDay>, val cycle: String)
+data class PointForecast(val station: String, val stationName: String, val zone: ZoneId, val days: List<PointDay>, val cycle: String, val source: String = "NBM")
 
 /**
  * Reads the NBM bulletins (the short-range and the extended) for the station nearest a place, the same way the Extended page does and from the same saved station
@@ -59,7 +59,20 @@ class PointForecastReader(private val bulletins: NbmTextRepository, private val 
         return saved
     }
 
-    suspend fun read(place: Place, now: Long): PointForecast? {
+    /** The NWS grid first (one small request); the National Blend's bulletins (a station, two files) when the grid gives no days. */
+    suspend fun read(place: Place, now: Long): PointForecast? =
+        (try { fromGrid(place, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) ?: fromBulletins(place, now)
+
+    private suspend fun fromGrid(place: Place, now: Long): PointForecast? {
+        val (url, zoneId) = NwsPlaceGrid.of(nws, place) ?: return null
+        val grid = nws.grid(url) ?: return null
+        val zone = try { ZoneId.of(zoneId) } catch (_: Exception) { ZoneId.systemDefault() }
+        val days = PointSummary.daysFromGrid(grid, { t -> ZonedDateTime.ofInstant(Instant.ofEpochSecond(t), zone).toLocalDate().toEpochDay().toInt() }, now - 3 * 3600L)
+        if (days.size < 3) return null
+        return PointForecast("", place.name, zone, days, "updated " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(grid.updated * 1000)).lowercase(java.util.Locale.getDefault()), "NWS")
+    }
+
+    private suspend fun fromBulletins(place: Place, now: Long): PointForecast? {
         val files = coroutineScope { listOf("NBS", "NBE").map { kind -> async { kind to bulletins.newest(kind, now) } }.map { it.await() }.toMap() }
         if (files.values.all { it == null }) return null
         val saved = stationOf(place, files["NBE"] ?: files["NBS"]!!) ?: return null
@@ -99,7 +112,7 @@ internal fun PointCard(data: PointForecast?, note: String?, busy: Boolean, place
     ExpandCard(
         "forecast", "\uD83C\uDF24\uFE0F", "Forecast at ${placeName ?: "your place"}",
         summary = {
-            if (data == null) Text(note ?: if (busy) "Reading the National Blend…" else "No forecast could be read.", fontSize = 14.sp)
+            if (data == null) Text(note ?: if (busy) "Reading the forecast…" else "No forecast could be read.", fontSize = 14.sp)
             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (d in data.days) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(dayName(data.zone, d.firstValid, d.day == today), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -111,7 +124,7 @@ internal fun PointCard(data: PointForecast?, note: String?, busy: Boolean, place
         },
     ) {
         if (data == null) return@ExpandCard
-        Text("Nearest station: ${data.stationName} (${data.station})", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (data.source == "NBM") Text("Nearest station: ${data.stationName} (${data.station})", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (d in data.days) {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(dayName(data.zone, d.firstValid, d.day == today), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(52.dp))
@@ -127,7 +140,7 @@ internal fun PointCard(data: PointForecast?, note: String?, busy: Boolean, place
                 }
             }
         }
-        Text("Model guidance (the National Blend of Models, ${data.cycle}), not an official forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (data.source == "NWS") "NWS gridded forecast (api.weather.gov, ${data.cycle}). The National Blend bulletins are used when the grid has none." else "Model guidance (the National Blend of Models, ${data.cycle}), not an official forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("The full table (Extended)") }
     }
 }

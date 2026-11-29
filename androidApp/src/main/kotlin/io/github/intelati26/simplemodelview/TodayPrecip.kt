@@ -99,7 +99,7 @@ internal fun PrecipCard(data: PrecipData?, note: String?, busy: Boolean, placeNa
             else {
                 val w = windows.firstOrNull()
                 Text(PrecipTiming.headline(up, windows, now, ::clock), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (w != null && w.peak >= PrecipTiming.LIKELY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                MiniStrip(up.map { hourColor(it) to (it.hundredths >= 10) })
+                MiniStrip(onSharedAxis(up.map { hourColor(it) to (it.hundredths >= 10) }))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(clock(up.first().valid), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val total = PrecipTiming.totalInches(up)

@@ -174,12 +174,13 @@ internal fun OverlayTreeDialog(
                     }
                     // SPC outlook
                     val choice = outlook.type?.let { outlookChoiceFor(it, valid ?: now, now) }
-                    TreeNode("SPC outlook", outlook.type?.let { choice?.label ?: it.label } ?: "off", "outlook" in open, { toggle("outlook") }) {
+                    TreeNode("SPC / WPC outlook", outlook.type?.let { choice?.label ?: it.label } ?: "off", "outlook" in open, { toggle("outlook") }) {
                         Choice("No outlook", null, outlook.type == null) { onOutlook(null) }
                         Choice("Categorical risk", "Days 1-3; later days show the chance of severe weather", outlook.type == OutlookType.Categorical) { onOutlook(OutlookType.Categorical) }
                         Choice("Tornado chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Tornado) { onOutlook(OutlookType.Tornado) }
                         Choice("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Wind) { onOutlook(OutlookType.Wind) }
                         Choice("Hail chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Hail) { onOutlook(OutlookType.Hail) }
+                        Choice("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", outlook.type == OutlookType.Rainfall) { onOutlook(OutlookType.Rainfall) }
                         val loaded = choice?.let { outlook.loaded[it.id] }
                         loaded?.data?.valid?.let { v -> Note("${choice?.label}: valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "")) }
                         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }

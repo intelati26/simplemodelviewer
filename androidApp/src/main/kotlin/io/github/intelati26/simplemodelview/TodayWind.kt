@@ -43,7 +43,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class WindData(val run: String, val hours: List<HourChance>)
+data class WindData(val run: String, val hours: List<HourChance>, val source: String = "REFS")
+
+/** The gust forecast from the NWS grid (one small request; the place's grid link is kept), the first source: no model layer. Null when the grid has none. */
+class NwsWindReader(private val nws: simplemodelview.NwsPointClient) {
+    suspend fun read(place: Place, now: Long): WindData? {
+        val (url, _) = NwsPlaceGrid.of(nws, place) ?: return null
+        val grid = nws.grid(url) ?: return null
+        val hours = simplemodelview.NwsWind.hours(grid, now, STRIP_HOURS)
+        if (hours.isEmpty()) return null
+        return WindData("updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(grid.updated * 1000)).lowercase(Locale.getDefault()), hours, "NWS")
+    }
+}
 
 /** Reads SPC REFS's ensemble-mean gust (mph) at a place for the next 12 hours from the newest run that has its first hour (each hour is one 1 MB chunk). */
 class WindReader(private val core: Core, private val repo: RefsRepository) {
@@ -93,9 +104,9 @@ internal fun WindCard(wind: WindData?, note: String?, busy: Boolean, placeName: 
     var menu by remember { mutableStateOf(false) }
     val summary = wind?.let { WindTiming.summarize(it.hours, line) }
     ExpandCard(
-        "wind", "\uD83D\uDCA8", "Wind at ${placeName ?: "your place"}" + if (day != 1) " \u00B7 next 12 hours" else "",
+        "wind", "\uD83D\uDCA8", "Wind at ${placeName ?: "your place"}" + if (day != 1) " \u00B7 next ${wind?.hours?.size ?: 12} hours" else "",
         summary = {
-            if (wind == null || summary == null) Text(note ?: if (busy) "Reading the model…" else "No gust forecast could be read.", fontSize = 14.sp)
+            if (wind == null || summary == null) Text(note ?: if (busy) "Reading the gust forecast…" else "No gust forecast could be read.", fontSize = 14.sp)
             else {
                 val head = when {
                     summary.firstOver != null -> "Gusts past $line mph from about ${clockLabel(summary.firstOver.valid)}"
@@ -103,12 +114,12 @@ internal fun WindCard(wind: WindData?, note: String?, busy: Boolean, placeName: 
                     else -> "No gust forecast"
                 }
                 Text(head, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (summary.firstOver != null) Color(0xFFB3261E) else MaterialTheme.colorScheme.onSurface)
-                MiniStrip(wind.hours.map { gustShade(it.percent) to (it.percent >= line) })
+                MiniStrip(onSharedAxis(wind.hours.map { gustShade(it.percent) to (it.percent >= line) }))
             }
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Gusts, up to 12 hours from now", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("Gusts, up to ${wind?.hours?.size ?: 12} hours from now", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Box {
                 Text("Gust line: $line mph ▾", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -120,7 +131,7 @@ internal fun WindCard(wind: WindData?, note: String?, busy: Boolean, placeName: 
             Text(WindTiming.headline(summary, ::clockLabel), fontSize = 14.sp)
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (h in wind.hours) Box(
-                    Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface).background(gustShade(h.percent))
+                    Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface).background(gustShade(h.percent))
                         .then(if (h.percent >= line) Modifier.border(BorderStroke(1.5.dp, Color(0xFFB3261E)), RoundedCornerShape(3.dp)) else Modifier),
                 )
             }
@@ -137,6 +148,6 @@ internal fun WindCard(wind: WindData?, note: String?, busy: Boolean, placeName: 
             Text("Model damaging-wind chance, 4 hours: $shown", fontSize = 13.sp)
             ThunderTiming.rise(c.percent, c.earlier)?.let { Text("$it on the last run", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Text("Model guidance (SPC REFS ensemble-mean gust${wind?.let { ", ${it.run} run" } ?: ""}): averaging smooths out the peaks, so a storm can gust higher than shown.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (wind?.source == "NWS") "NWS gridded forecast (api.weather.gov, ${wind.run}): gusts in the grid are those of the forecast, a storm can gust higher. The SPC REFS model is used when the NWS has none." else "Model guidance (SPC REFS ensemble-mean gust${wind?.let { ", ${it.run} run" } ?: ""}): averaging smooths out the peaks, so a storm can gust higher than shown.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
