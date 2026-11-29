@@ -268,6 +268,14 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         pickProduct(product)
     }
 
+    /** The severe-weather setup: the stack (500 mb height, 850 / 700 / 500 mb barbs) over the 2-m dewpoint. */
+    fun pickSevereWind() {
+        val product = windProduct(WindProducts.STACK, "td2m") ?: return
+        prefs.edit().putInt("wind_level", WindProducts.STACK).putString("wind_color", "td2m").apply()
+        update { it.copy(windLevel = WindProducts.STACK, windColor = "td2m") }
+        pickProduct(product)
+    }
+
     fun pickWindColor(colorKey: String) {
         val st = _state.value
         val product = windProduct(st.windLevel, colorKey) ?: return

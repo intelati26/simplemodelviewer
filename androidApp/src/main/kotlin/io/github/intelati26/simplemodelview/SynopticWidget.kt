@@ -146,14 +146,14 @@ object SynopticWidgetRefresh {
     }
 
     /** Width over height of the first widget (from its size in dp), or null when the launcher does not say. */
-    private fun aspectOf(manager: AppWidgetManager, ids: IntArray): Float? {
+    internal fun aspectOf(manager: AppWidgetManager, ids: IntArray): Float? {
         val o = manager.getAppWidgetOptions(ids[0])
         val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0); val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
         return if (w > 0 && h > 0) w.toFloat() / h else null
     }
 
     /** [map] cut from its middle to width over height [aspect], so it fills the widget with no bands. */
-    private fun cropTo(map: Bitmap, aspect: Float?): Bitmap {
+    internal fun cropTo(map: Bitmap, aspect: Float?): Bitmap {
         if (aspect == null) return map
         val have = map.width.toFloat() / map.height
         return if (have > aspect) { val w = (map.height * aspect).toInt(); Bitmap.createBitmap(map, (map.width - w) / 2, 0, w, map.height) }
@@ -161,7 +161,7 @@ object SynopticWidgetRefresh {
     }
 
     /** [map] scaled to at most 900 pixels wide, with [text] over its bottom edge on a translucent dark band (the picture keeps all the room). */
-    private fun caption(map: Bitmap, text: String): Bitmap {
+    internal fun caption(map: Bitmap, text: String): Bitmap {
         val width = minOf(map.width, 900)
         val out = (if (map.width > width) Bitmap.createScaledBitmap(map, width, map.height * width / map.width, true) else map).copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(out)

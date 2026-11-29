@@ -55,6 +55,14 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/synoptic_widget_info" />
         </receiver>
+        <receiver
+            android:name=".SevereWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/severe_widget_info" />
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
