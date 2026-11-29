@@ -823,7 +823,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * A whole UTC day from the day cache, filled (from the day's 24 h multi-sensor Pass 2 total, the final one) when it is not there yet; null when that file
      * is not available (not yet posted, no network) or cannot be read, and the caller falls back to ordinary files.
      */
-    private suspend fun dayFrame(piece: simplemodelview.RainSince.Piece, box: DoubleArray, sector: Sector, grid: Grid?): MrmsFrame? {
+    private suspend fun dayFrame(piece: simplemodelview.RainSince.Piece, box: DoubleArray, stepOf: (MrmsProduct) -> Int, grid: Grid?, first: FrameTarget): MrmsFrame? {
         val dir = "MultiSensor_QPE_24H_Pass2_00.00"
         val p = MrmsCatalog.byId(dir) ?: return null
         val file = MrmsFile(simplemodelview.RainSince.key(dir, piece.end), piece.end, null, 0)
@@ -836,21 +836,24 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { rainDays.write(piece.end, made) }
             }
             val d = day!!
-            withMemory { withContext(Dispatchers.Default) { repo.loadFrameFromDay(p, file, d, DeflatePacker, box[0], box[1], box[2], box[3], stepFor(p, sector), grid?.let { FrameTarget.Onto(it) } ?: FrameTarget.Planned) } }
+            withMemory { withContext(Dispatchers.Default) { repo.loadFrameFromDay(p, file, d, DeflatePacker, box[0], box[1], box[2], box[3], stepOf(p), grid?.let { FrameTarget.Onto(it) } ?: first) } }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     /** A rainfall total's field: the pieces from [since] to now added up on the sector's grid. With [report], progress and failures are shown on the page. */
     private class RainOut(val values: FloatArray, val grid: Grid, val product: Product, val plan: simplemodelview.RainSince.Plan, val fellBack: Int, val missing: Int)
 
-    private suspend fun rainTotal(sector: Sector, since: Long, report: Boolean): RainOut? {
+    private suspend fun rainTotal(sector: Sector, since: Long, report: Boolean): RainOut? =
+        rainTotalOf(sectorBox(sector), sector.name, { p -> stepFor(p, sector) }, since, report, FrameTarget.Planned)
+
+    /** [rainTotal] for any lat / lon [box] (the part of the map that is zoomed into), its cells [stepOf] a product's, the first piece placed as [first]. */
+    private suspend fun rainTotalOf(box: DoubleArray, label: String, stepOf: (MrmsProduct) -> Int, since: Long, report: Boolean, first: FrameTarget): RainOut? {
         val styleProduct = MrmsCatalog.byId("MultiSensor_QPE_72H_Pass2_00.00") ?: _state.value.product
         withContext(Dispatchers.IO) { rainDays.expire() }
         val multiEnd = newestOf("MultiSensor_QPE_01H_Pass2_00.00") ?: newestOf("MultiSensor_QPE_01H_Pass1_00.00")
         val radarEnd = newestOf("RadarOnly_QPE_15M_00.00") ?: (System.currentTimeMillis() / 1000)
         val plan = simplemodelview.RainSince.plan(since, multiEnd, radarEnd)
         if (plan.pieces.isEmpty()) { if (report) update { it.copy(busy = false, rainInfo = "Nothing to add yet: the start is after the newest radar total.") }; return null }
-        val box = sectorBox(sector)
         var grid: Grid? = null
         var sum: FloatArray? = null
         var missing = 0
@@ -859,7 +862,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (report) update { it.copy(rainInfo = "Adding ${k + 1} of ${plan.pieces.size}: ${formatClock(piece.start)} \u2192 ${formatClock(piece.end)}") }
             var added = false
             if (piece.isDay) {
-                val frame = dayFrame(piece, box, sector, grid)
+                val frame = dayFrame(piece, box, stepOf, grid, first)
                 if (frame != null) {
                     if (grid == null) { grid = frame.window.grid; sum = frame.window.values.copyOf() } else simplemodelview.RainSince.addInto(sum!!, frame.window.values)
                     added = true
@@ -869,7 +872,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val p = MrmsCatalog.byId(dir) ?: continue
                 val file = MrmsFile(simplemodelview.RainSince.key(dir, piece.end), piece.end, null, 0)
                 val frame = try {
-                    decode(p, file, "rain|${sector.name}", box, stepFor(p, sector), cache = false, target = grid?.let { FrameTarget.Onto(it) } ?: FrameTarget.Planned)
+                    decode(p, file, "rain|$label", box, stepOf(p), cache = false, target = grid?.let { FrameTarget.Onto(it) } ?: first)
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
                 if (grid == null) { grid = frame.window.grid; sum = frame.window.values.copyOf() } else simplemodelview.RainSince.addInto(sum!!, frame.window.values)
                 if (piece.multiSensor && dir.startsWith("RadarOnly")) fellBack += 1
@@ -1327,8 +1330,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         Product(product.directory, product.displayTitle, product.group, baseStyle(product), hasMembers = false, timeDimension = null, grid = grid)
 
     /** Whole pixels per cell: as large as keeps the picture under about 6 million pixels (and at most 4). */
-    private fun pixelScale(grid: Grid): Int {
-        var s = 4
+    private fun pixelScale(grid: Grid, most: Int = 4): Int {
+        var s = most
         while (s > 1 && grid.columns.toLong() * s * grid.rows * s > 6_000_000L) s -= 1
         return s
     }
@@ -1420,8 +1423,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val v = view
         val file = st.file
         val (l, t, r, b) = viewport.toList()
-        val zoomedIn = (r - l) * (b - t) < 0.5f
-        if (!zoomedIn || v == null || file == null || st.globe || st.playing || st.map == null || stepFor(st.product, st.sector) <= 1) {
+        val area = (r - l) * (b - t)
+        val zoomedIn = area < 0.5f
+        val rainSince = st.rainSince
+        // the cells are coarser than the files' (CONUS), or the picture is zoomed in so far (a fifth of it or less) that a finer drawing of the part on screen, twice the pixels
+        // to a cell and smoothed between them, shows better than the overview stretched: a rainfall total and a scan alike
+        val step = if (rainSince != null) MrmsCatalog.byId("MultiSensor_QPE_72H_Pass2_00.00")?.let { stepFor(it, st.sector) } ?: 1 else stepFor(st.product, st.sector)
+        if (!zoomedIn || v == null || (file == null && rainSince == null) || st.globe || st.playing || st.map == null || (step <= 1 && area >= 0.2f)) {
             if (st.detail != null) update { it.copy(detail = null) }
             return
         }
@@ -1430,11 +1438,26 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         detailJob = viewModelScope.launch {
             delay(400)
             try {
-                val layer = detailLayer(product, file, v)
+                val layer = if (rainSince != null) rainDetailLayer(rainSince, v) else detailLayer(product, file!!, v)
                 val now = _state.value
-                if (now.file?.key == file.key && now.product == product && now.sector == sector && !now.globe && view === v) update { it.copy(detail = layer) }
+                val same = if (rainSince != null) now.rainSince == rainSince else now.file?.key == file!!.key && now.product == product
+                if (same && now.sector == sector && !now.globe && view === v) update { it.copy(detail = layer) }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
+    }
+
+    /** The finer drawing of a rainfall total for the part of the map that is zoomed into: the same pieces added up again on the cells of that window, 8 pixels to a cell. */
+    private suspend fun rainDetailLayer(since: Long, v: View): DetailLayer? {
+        val w = visibleWindow(v)
+        val ref = MrmsCatalog.byId("MultiSensor_QPE_72H_Pass2_00.00") ?: return null
+        val coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
+        val stepOf = { p: MrmsProduct -> mrmsStep(p.cellDegrees, w.west, w.east, 3500, false) }
+        val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(ref.cellDegrees * stepOf(ref), w.south, w.north)) ?: return null
+        val r = rainTotalOf(coords, "rain-detail", stepOf, since, report = false, first = FrameTarget.Onto(crop)) ?: return null
+        val box = View("Detail", 0, 0, r.grid.columns, r.grid.rows, pixelScale(r.grid, 8), 1, r.grid)
+        val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(r.product, r.product.style, r.values, emptyList(), box, dark, contours = false, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity) } }
+        val cols = v.grid.columns.toFloat(); val rows = v.grid.rows.toFloat()
+        return DetailLayer(bitmap, (w.colMin / cols).toFloat(), (1.0 - (w.rowMax + 1.0) / rows).toFloat(), ((w.colMax + 1.0) / cols).toFloat(), (1.0 - w.rowMin / rows).toFloat(), ref.cellDegrees * stepOf(ref) * 111.0)
     }
 
     private suspend fun detailLayer(product: MrmsProduct, file: MrmsFile, v: View): DetailLayer? {
@@ -1444,7 +1467,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
         val frame = decode(product, file, "detail", coords, step, cache = false, target = FrameTarget.Onto(crop))
         val g2 = frame.window.grid
-        val box = View("Detail", 0, 0, g2.columns, g2.rows, pixelScale(g2), 1, g2)
+        val box = View("Detail", 0, 0, g2.columns, g2.rows, pixelScale(g2, 8), 1, g2)
         val ov = overlayLayers(file, "detail", coords, box, cache = false) { p -> mrmsStep(p.cellDegrees, w.west, w.east, 3500, false) }
         val under = underParts(file, box)
         val plots = plotsFor(file, box, coords)

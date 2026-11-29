@@ -52,6 +52,8 @@ internal fun ZoomableMap(
     onScrub: (Float, Float) -> Unit = onTap,
     /** For a compare: the picture is these layers (the first sets the shape) drawn in order on [layersBackground]; [zoom] is shared with the other pane. */
     layers: List<android.graphics.Bitmap>? = null, layersBackground: Color = Color.Unspecified, zoom: ZoomState? = null, reportViewport: Boolean = true,
+    /** How far the picture can be zoomed (a page with a finer redraw of what is zoomed into can allow more). */
+    maxZoom: Float = 12f,
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -66,7 +68,7 @@ internal fun ZoomableMap(
         val aspect = bitmap.width.toFloat() / bitmap.height
         val fitW = if (size.width.toFloat() / size.height > aspect) size.height * aspect else size.width.toFloat()
         val fitH = fitW / aspect
-        val s = minOf(size.width / ((focus.right - focus.left) * fitW), size.height / ((focus.bottom - focus.top) * fitH)).coerceIn(1f, 12f)
+        val s = minOf(size.width / ((focus.right - focus.left) * fitW), size.height / ((focus.bottom - focus.top) * fitH)).coerceIn(1f, maxZoom)
         val cx = ((focus.left + focus.right) / 2f - 0.5f) * fitW
         val cy = ((focus.top + focus.bottom) / 2f - 0.5f) * fitH
         val maxX = size.width * (s - 1f) / 2f
@@ -87,7 +89,7 @@ internal fun ZoomableMap(
             // keyed to the picture's size like the zoom state above: a handler started for the previous picture would keep driving that picture's (old) state
             .pointerInput(shape) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
-                    val newScale = (scale * zoom).coerceIn(1f, 12f)
+                    val newScale = (scale * zoom).coerceIn(1f, maxZoom)
                     // keep the point under the fingers fixed, then pan
                     val center = Offset(size.width / 2f, size.height / 2f)
                     offset = (offset + (centroid - center - offset) * (1f - newScale / scale) + pan)
