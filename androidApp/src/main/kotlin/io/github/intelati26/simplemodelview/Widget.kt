@@ -67,16 +67,17 @@ object WidgetUpdater {
      * Puts each widget's last picture back (from the file kept when it was drawn: no network) and returns the ids that have none yet. An app update, or a launcher, can reset a
      * widget to its placeholder, and the system calls onUpdate for reasons of its own; this answers those at once, and a render is started only when one is due.
      */
-    fun restore(context: Context, manager: AppWidgetManager, ids: IntArray, page: String? = null): List<Int> {
+    fun restore(context: Context, manager: AppWidgetManager, ids: IntArray, page: String? = null, clearBackground: Boolean = false): List<Int> {
         val missing = ArrayList<Int>()
         for (id in ids) {
             val bitmap = try { cacheFile(context, id).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } } catch (_: Exception) { null }
-            if (bitmap == null) missing += id else show(context, manager, intArrayOf(id), bitmap, null, page, save = false)
+            if (bitmap == null) missing += id else show(context, manager, intArrayOf(id), bitmap, null, page, save = false, clearBackground = clearBackground)
         }
         return missing
     }
 
-    fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null, save: Boolean = true) {
+    /** [clearBackground]: the widget's own backdrop is left clear, because the picture carries its own (a color with an opacity the user chose). */
+    fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null, save: Boolean = true, clearBackground: Boolean = false) {
         if (picture != null && save) for (id in ids) try { cacheFile(context, id).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) {}
         val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).apply { if (page != null) putExtra("page", page) }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         for (id in ids) {
@@ -84,6 +85,7 @@ object WidgetUpdater {
             if (picture != null) views.setImageViewBitmap(R.id.widget_image, picture)
             views.setTextViewText(R.id.widget_text, message ?: "")
             views.setViewVisibility(R.id.widget_text, if (message == null) android.view.View.GONE else android.view.View.VISIBLE)
+            if (clearBackground) views.setInt(R.id.widget_root, "setBackgroundColor", 0)
             views.setOnClickPendingIntent(R.id.widget_root, open)
             manager.updateAppWidget(id, views)
         }

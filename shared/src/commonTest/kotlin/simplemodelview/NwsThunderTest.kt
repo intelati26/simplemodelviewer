@@ -158,6 +158,29 @@ class NwsThunderTest {
         assertEquals("1 Wind Advisory", Danger.plural(1, "Wind Advisory")); assertEquals("36 Wind Advisories", Danger.plural(36, "Wind Advisory")); assertEquals("5 High Wind Warnings", Danger.plural(5, "High Wind Warning"))
     }
 
+    @Test fun alertsAreRankedByDanger() {
+        fun a(event: String, tier: Int = 0, gust: Int? = null, note: String = "") = DangerAlert(event, "", null, null, tier, note, "", "", emptyList(), gustMph = gust)
+        val order = listOf(
+            a("Tornado Warning", 3), a("Tornado Warning", 2), a("Tornado Warning", 1), a("Severe Thunderstorm Warning", 2, 80), a("High Wind Warning", 1, 62), a("Flash Flood Warning", 2),
+            a("Tornado Watch"), a("Flash Flood Warning"), a("High Wind Warning", 1, 55), a("Severe Thunderstorm Warning", 0, note = "50 MPH gusts"), a("Severe Thunderstorm Warning"),
+            a("Flash Flood Watch"), a("Wind Advisory", 0, 40), a("Dense Fog Advisory"), a(Danger.STATEMENT),
+        )
+        val ranks = order.map { Danger.rank(it) }
+        assertEquals(ranks.sortedDescending(), ranks)                          // the list above is already from the most dangerous down
+        assertEquals(true, Danger.rank(a("Tornado Warning")) > Danger.rank(a("High Wind Warning", 1, 60)))      // a tornado over wind of 60 mph or more
+        assertEquals(true, Danger.rank(a("High Wind Warning", 1, 60)) > Danger.rank(a("Flash Flood Warning")))   // that over flooding
+        assertEquals(true, Danger.rank(a("Flash Flood Warning")) > Danger.rank(a("High Wind Warning", 1, 52)))   // flooding over wind of 50 mph or more
+    }
+
+    @Test fun specialWeatherStatementsAreReadOnTheirOwn() {
+        fun alert(event: String) = """{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-97,35],[-96,35],[-96,36],[-97,35]]]},"properties":{"id":"urn:x","event":"$event","status":"Actual","areaDesc":"A","sent":"2026-11-29T01:00:00-06:00","expires":"2026-11-29T05:00:00-06:00","headline":"$event","description":"Strong thunderstorms with gusts to 55 mph.","parameters":{}}}"""
+        val body = "{\"features\":[" + listOf(alert("Special Weather Statement"), alert("Tornado Warning")).joinToString(",") + "]}"
+        val now = isoToEpoch("2026-11-29T03:00:00+00:00")!!
+        assertEquals(listOf("Special Weather Statement"), Danger.parse(body, now, listOf(Danger.STATEMENT)).map { it.event })
+        assertEquals(listOf("Tornado Warning"), Danger.parse(body, now).map { it.event })            // the statements are not counted with the warnings
+        assertEquals(true, Danger.statementUrl.contains("Special"))
+    }
+
     @Test fun theForecastHazardsAreRankedByTheirGusts() {
         assertEquals(65, Danger.gustOf("* WHAT...North winds 35 to 45 mph with gusts up to 65 mph. * WHERE..."))
         assertEquals(70, Danger.gustOf("Winds 40 mph, gusts as high as 70 mph in the passes; later gusts near 55 mph"))

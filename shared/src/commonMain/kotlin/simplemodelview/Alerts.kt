@@ -36,12 +36,15 @@ object AlertTypes {
     val warnings = mapOf(
         "Tornado Warning" to 0xFF0000, "Severe Thunderstorm Warning" to 0xFFA500, "Flash Flood Warning" to 0x8B0000,
         "Extreme Wind Warning" to 0xFF8C00, "Special Marine Warning" to 0xFFA500, "Snow Squall Warning" to 0xC71585,
+        "Special Weather Statement" to 0xC8A000,      // the lowest priority: listed (and drawn) under the real warnings
     )
     val watches = mapOf("Tornado Watch" to 0xE02020, "Severe Thunderstorm Watch" to 0xFFD000, "Flash Flood Watch" to 0x2E8B57)   // red / yellow, as RadarScope draws them
     const val SPC_DISCUSSION = 0x00A850
     const val WPC_DISCUSSION = 0x1E90FF
 
     fun kindOf(productType: String): AlertKind? = when (productType) { in warnings -> AlertKind.Warning; in watches -> AlertKind.Watch; else -> null }
+    /** Lowest priority first: a special weather statement is drawn under the warnings, so a warning in the same place stays on top. */
+    fun drawOrder(shapes: List<AlertShape>): List<AlertShape> = shapes.sortedBy { if (it.title == "Special Weather Statement") 0 else 1 }
     fun colorOf(productType: String): Int = warnings[productType] ?: watches[productType] ?: 0x808080
 }
 

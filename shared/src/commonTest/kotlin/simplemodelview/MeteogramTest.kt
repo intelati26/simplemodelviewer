@@ -1,0 +1,77 @@
+package simplemodelview
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class MeteogramTest {
+    private val hour = 3600L
+    private fun series(from: Long, hours: Int, temp: (Int) -> Float, rainHours: Map<Int, Float> = emptyMap()): Meteogram {
+        val points = (0 until hours).map { MeteoPoint(from + it * hour, temp(it), temp(it) - 10, 50f, 10f, 20f) }
+        val rain = rainHours.map { (h, inches) -> MeteoRain(from + h * hour, from + (h + 1) * hour, inches) }
+        return Meteogram(from, from + hours * hour, points, rain)
+    }
+
+    @Test fun theTemperatureOfADayBeforeComesFromTheSeriesOrTheObservations() {
+        val from = 1_800_000_000L / hour * hour
+        val m = Meteogram(from, from + 48 * hour, (0 until 48).map { MeteoPoint(from + it * hour, 50f + it, null, null, null, null) }, emptyList(), listOf(from - 20 * hour to 41f))
+        assertEquals(50f + 5, m.tempDayBefore(from + 29 * hour))            // 24 h earlier is inside the series: hour 5
+        assertEquals(41f, m.tempDayBefore(from + 4 * hour))                 // before the series starts: the observation near that time
+        assertEquals(null, m.tempDayBefore(from + 1 * hour))                // nothing observed near
+    }
+
+    @Test fun rainIsBinnedToTheLocalClockAndLongPeriodsAreSpread() {
+        val from = 1_800_000_000L / (24 * hour) * 24 * hour            // a UTC midnight
+        val m = Meteogram(from, from + 48 * hour, emptyList(), listOf(MeteoRain(from + 1 * hour, from + 2 * hour, 0.2f), MeteoRain(from + 2 * hour, from + 3 * hour, 0.1f), MeteoRain(from + 12 * hour, from + 24 * hour, 0.6f)))
+        val bars = m.bars(from, from + 24 * hour, 6, 0)
+        assertEquals(listOf(0f, 6f, 12f).map { it }.size, 3)
+        assertEquals(0.3f, bars.first { it.start == from }.inches, 1e-5f)                        // the two hours fall in the first 6-hour bar
+        assertEquals(0.3f, bars.first { it.start == from + 12 * hour }.inches, 1e-5f)            // the 12-hour 0.6 in is spread over two bars
+        assertEquals(0.3f, bars.first { it.start == from + 18 * hour }.inches, 1e-5f)
+        assertEquals(3, bars.size)
+        val local = m.bars(from, from + 24 * hour, 6, -6 * 3600)                               // a zone six hours behind: bars start at 06Z, 12Z ...
+        assertTrue(local.all { (it.start - from) % (6 * hour) == 0L })
+    }
+
+    @Test fun theSeriesIsBuiltFromTheGridAndTheExtendedBulletin() {
+        val now = isoToEpoch("2026-11-29T15:20:00+00:00")!!
+        val start = isoToEpoch("2026-11-29T15:00:00+00:00")!!
+        fun interval(from: Long, hours: Long, v: Double) = NwsInterval(from, from + hours * hour, v)
+        val grid = NwsGridData(now, mapOf(
+            "temperature" to listOf(interval(start, 6, 10.0)),                         // 50 F for six hours
+            "dewpoint" to listOf(interval(start, 6, 0.0)),
+            "windSpeed" to listOf(interval(start, 6, 16.0)),
+            "quantitativePrecipitation" to listOf(interval(start, 2, 5.08)),           // 5.08 mm over two hours: 0.1 in an hour
+        ))
+        val extended = PointTable("KXXX", listOf(
+            PointColumn(start + 5 * hour, "NBE", mapOf(NbmTextElements.TEMP to 40)),            // inside the grid: ignored
+            PointColumn(start + 12 * hour, "NBE", mapOf(NbmTextElements.TEMP to 44, NbmTextElements.QPF12 to 25, NbmTextElements.WIND to 10)),
+        ))
+        val m = assertNotNull(Meteogram.build(grid, extended, emptyList(), now))
+        assertEquals(start, m.from)
+        assertEquals(7, m.points.size)                                               // six hours, then the bulletin's column
+        assertEquals(50f, m.points[0].tempF!!, 0.01f)
+        assertEquals(32f, m.points[0].dewF!!, 0.01f)
+        assertEquals(9.94f, m.points[0].windMph!!, 0.01f)
+        assertEquals(0.1f, m.rain.first().inches, 1e-4f)
+        assertEquals(44f, m.points.last().tempF!!, 0.01f)
+        assertEquals(11.5f, m.points.last().windMph!!, 0.01f)
+        assertEquals(6 * hour, m.rain.last().end - m.rain.last().start)         // the bulletin's 12 hours, cut to the six after the grid
+        assertEquals(0.125f, m.rain.last().inches, 1e-4f)
+        val (hi, lo, total) = m.summary(start, start + 6 * hour)
+        assertEquals(50, hi); assertEquals(50, lo); assertEquals(0.2f, total, 1e-4f)
+        assertEquals(null, Meteogram.build(NwsGridData(now, emptyMap()), null, emptyList(), now))
+    }
+
+    @Test fun aTwelveHourlySeriesReadsAsASmoothCurveThatNeverOvershoots() {
+        val ts = listOf(0L, 12 * hour, 24 * hour, 36 * hour)
+        val vs = listOf(40f, 60f, 45f, 55f)
+        val at = (0..36 step 3).map { it * hour }
+        val curve = Meteogram.smooth(ts, vs, at)
+        assertEquals(vs, listOf(0, 4, 8, 12).map { curve[it] })                             // through every knot
+        assertTrue(curve.all { it in 40f..60f })                                           // no swing past the knots
+        assertTrue(curve[2] > 40f && curve[2] < 60f)                                       // and a point between two knots is between them
+        assertEquals(listOf(7f, 7f), Meteogram.smooth(listOf(0L), listOf(7f), listOf(5L, 9L)))
+    }
+}

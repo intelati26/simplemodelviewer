@@ -46,6 +46,7 @@ import simplemodelview.formatClock
 import simplemodelview.loopWindowEndingAt
 import simplemodelview.loopWindowFromShown
 import simplemodelview.AlertKind
+import simplemodelview.AlertTypes
 import simplemodelview.AlertShape
 import simplemodelview.OverlayLayer
 import simplemodelview.shapesAt
@@ -547,7 +548,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 try { shapes += alertsRepo.discussions(now) } catch (e: CancellationException) { throw e } catch (_: Exception) { note = (note ?: "") + " Discussions could not be read" }
             } else shapes += _state.value.alertShapes.filter { it.kind == AlertKind.Discussion }
         }
-        update { it.copy(alertShapes = shapes, alertsAsOf = now, alertNote = note?.trim()) }
+        update { it.copy(alertShapes = AlertTypes.drawOrder(shapes), alertsAsOf = now, alertNote = note?.trim()) }
     }
 
     /** Opens the full text of an alert (a warning's text is fetched from the NWS; a discussion's is already known). */

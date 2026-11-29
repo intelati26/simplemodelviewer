@@ -58,6 +58,10 @@ object Danger {
     /** The alerts API's list of the active alerts of these events (actual alerts only, no tests). */
     val url: String get() = "https://api.weather.gov/alerts/active?status=actual&area=$CONUS_AREA&event=" + urlEncode(events.joinToString(","))
 
+    /** The NWS's special weather statements: its short notices of a notable but sub-warning storm or hazard (strong storms, gusty winds, dense fog, ...). */
+    const val STATEMENT = "Special Weather Statement"
+    val statementUrl: String get() = "https://api.weather.gov/alerts/active?status=actual&area=$CONUS_AREA&event=" + urlEncode(STATEMENT)
+
     /** The same list for the forecast hazards. */
     val forecastUrl: String get() = "https://api.weather.gov/alerts/active?status=actual&area=$CONUS_AREA&event=" + urlEncode(forecastEvents.joinToString(","))
 
@@ -131,6 +135,49 @@ object Danger {
             } catch (e: Exception) { /* one damaged alert does not hide the others */ }
         }
         return out.sortedWith(compareByDescending<DangerAlert> { it.tier }.thenBy { it.expires ?: Long.MAX_VALUE })
+    }
+
+    /**
+     * How dangerous an alert is, as one number to sort by (higher first): a tornado (emergency, confirmed or considerable, any warning), then a destructive wind (an extreme wind
+     * warning, any gust of 60 mph or more), flooding that threatens lives (a flash flood emergency, then a considerable threat), the tornado watch, the flash flood warning, gusts of 50 mph or more,
+     * other severe thunderstorm warnings and watches, winter storms, fire weather, heat and cold, the flood and other watches, advisories, fog, and last the special weather statement.
+     */
+    fun rank(a: DangerAlert): Int {
+        val gust = a.gustMph ?: Regex("""(\d{2,3})\s*mph""", RegexOption.IGNORE_CASE).find(a.note)?.groupValues?.get(1)?.toIntOrNull()
+        return when (a.event) {
+            "Tornado Warning" -> when { a.tier >= 3 -> 100; a.tier == 2 -> 95; else -> 90 }
+            "Extreme Wind Warning" -> 88
+            "Flash Flood Warning" -> when { a.tier >= 3 -> 86; a.tier == 2 -> 78; else -> 66 }
+            "Tornado Watch" -> if (a.tier >= 2) 75 else 70
+            "Severe Thunderstorm Warning" -> when { (gust ?: 0) >= 60 || a.tier >= 2 -> 80; (gust ?: 0) >= 50 -> 60; else -> 58 }
+            "Severe Thunderstorm Watch" -> if (a.tier >= 2) 62 else 55
+            "High Wind Warning", "High Wind Watch", "Wind Advisory" -> when {
+                (gust ?: 0) >= 60 -> 80
+                (gust ?: 0) >= 50 -> 60
+                a.event == "High Wind Warning" -> 52
+                a.event == "High Wind Watch" -> 40
+                else -> 25
+            }
+            "Blizzard Warning" -> 57
+            "Ice Storm Warning" -> 56
+            "Winter Storm Warning" -> 50
+            "Lake Effect Snow Warning" -> 48
+            "Red Flag Warning" -> 47
+            "Excessive Heat Warning" -> 46
+            "Extreme Cold Warning" -> 45
+            "Flash Flood Watch" -> 45
+            "Wind Chill Warning" -> 44
+            "Flood Watch" -> 40
+            "Winter Storm Watch" -> 38
+            "Excessive Heat Watch", "Extreme Cold Watch" -> 37
+            "Fire Weather Watch" -> 36
+            "Heat Advisory" -> 30
+            "Winter Weather Advisory" -> 28
+            "Wind Chill Advisory" -> 27
+            "Dense Fog Advisory" -> 20
+            STATEMENT -> 5
+            else -> 10
+        }
     }
 
     /** The counts of the overview: how many of each event, and how many of them are emergencies or dangerous ones. */

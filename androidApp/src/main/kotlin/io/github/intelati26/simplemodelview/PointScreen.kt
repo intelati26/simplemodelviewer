@@ -189,15 +189,20 @@ private fun PointBody(table: PointTable, upper: Map<Long, UpperAir>, zone: ZoneI
         rows += RowDef("850 °C", 22.dp) { valueRow(text = { upper[it.valid]?.temp850?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFFD84315) }) }
     }
 
+    // alternating rows, as in a spreadsheet table: every other row of values is tinted (the graphs are left plain)
+    val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    // (counted over the rows of values only, so the tint alternates evenly past a graph)
+    val striped = run { var n = 0; rows.map { r -> r.height <= 30.dp && n++ % 2 == 1 } }
+    fun band(index: Int): Color = if (striped[index]) tint else Color.Transparent
     Row(modifier.fillMaxWidth().verticalScroll(vertical)) {
         Column(Modifier.width(LABEL_WIDTH).background(MaterialTheme.colorScheme.background)) {
-            for (r in rows) {
-                Box(Modifier.height(r.height).fillMaxWidth().padding(start = 6.dp), contentAlignment = Alignment.CenterStart) { Text(r.label, fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)) }
+            for ((ri, r) in rows.withIndex()) {
+                Box(Modifier.height(r.height).fillMaxWidth().background(band(ri)).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) { Text(r.label, fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)) }
                 HorizontalDivider(Modifier.fillMaxWidth(), color = Color.Transparent)       // (the same height as the divider under the row of values)
             }
         }
         Column(Modifier.horizontalScroll(horizontal)) {
-            for (r in rows) { r.content(); HorizontalDivider(Modifier.width(COLUMN_WIDTH * table.columns.size), color = faint) }
+            for ((ri, r) in rows.withIndex()) { Box(Modifier.background(band(ri))) { r.content() }; HorizontalDivider(Modifier.width(COLUMN_WIDTH * table.columns.size), color = faint) }
         }
     }
 }

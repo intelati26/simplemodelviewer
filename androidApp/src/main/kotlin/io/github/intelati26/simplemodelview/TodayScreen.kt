@@ -104,6 +104,11 @@ data class TodayState(
     val precip: PrecipData? = null,
     val precipNote: String? = null,
     val precipBusy: Boolean = false,
+    val meteo: MeteogramData? = null,
+    val meteoNote: String? = null,
+    val meteoBusy: Boolean = false,
+    val meteoHours: Int = 72,
+    val meteoClassic: Boolean = false,
     val updated: Long? = null,
 )
 
@@ -128,6 +133,8 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private val nwsWindReader = NwsWindReader(AppContainer.nws)
     private val windReader = WindReader(AppContainer.core, AppContainer.repo)
     private var precipJob: Job? = null
+    private var meteoJob: Job? = null
+    private val meteoReader = MeteogramReader(AppContainer.nbmText, pointReader, AppContainer.nws)
     private val precipReader = PrecipReader(AppContainer.nbmText, pointReader, AppContainer.nws)
 
     init {
@@ -152,6 +159,24 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(point = data, pointNote = if (data == null) "The National Blend forecast is not available for this place." else null, pointBusy = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(point = null, pointNote = e.message ?: "The forecast could not be read.", pointBusy = false) }
+            }
+        }
+    }
+
+    fun setMeteoClassic(on: Boolean) { prefs.edit().putBoolean("today_meteo_classic", on).apply(); update { it.copy(meteoClassic = on) } }
+
+    fun setMeteoHours(hours: Int) { prefs.edit().putInt("today_meteo_hours", hours).apply(); update { it.copy(meteoHours = hours) } }
+
+    private fun loadMeteo(place: Place?) {
+        meteoJob?.cancel()
+        if (place == null) { update { it.copy(meteo = null, meteoNote = null, meteoBusy = false) }; return }
+        meteoJob = viewModelScope.launch {
+            update { it.copy(meteoBusy = true, meteoNote = null, meteoHours = prefs.getInt("today_meteo_hours", 72), meteoClassic = prefs.getBoolean("today_meteo_classic", false)) }
+            try {
+                val data = meteoReader.read(place, System.currentTimeMillis() / 1000)
+                update { it.copy(meteo = data, meteoNote = if (data == null) "The forecast graph is not available for this place." else null, meteoBusy = false) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                update { it.copy(meteo = null, meteoNote = e.message ?: "The forecast graph could not be read.", meteoBusy = false) }
             }
         }
     }
@@ -210,6 +235,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         loadWind(_state.value.place)
         loadPoint(_state.value.place)
         loadPrecip(_state.value.place)
+        loadMeteo(_state.value.place)
         val st = _state.value
         val place = st.place
         job = viewModelScope.launch {
@@ -350,6 +376,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { onOpen("outlook") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("See the national outlook") }
                     }
                 }
+
+                // ---- the combined graph: rain, clouds, wind and temperature along one time axis
+                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic) { onOpen("point") }
 
                 // ---- the general forecast at the nearest station
                 PointCard(s.point, s.pointNote, s.pointBusy, s.place?.name) { onOpen("point") }

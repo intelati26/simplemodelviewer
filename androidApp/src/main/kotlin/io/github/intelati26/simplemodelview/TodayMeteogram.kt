@@ -1,0 +1,287 @@
+package io.github.intelati26.simplemodelview
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import simplemodelview.Meteogram
+import simplemodelview.NbmTextRepository
+import simplemodelview.NwsPointClient
+import simplemodelview.Place
+import simplemodelview.buildPointTable
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** The combined forecast graph's data for a place, with its time zone and where it came from. */
+data class MeteogramData(val meteogram: Meteogram, val zone: ZoneId, val source: String, val station: String)
+
+/** The lengths of the graph, in hours. Where the data ends first (10 days needs the extended bulletins) the graph is as long as the data. */
+internal val METEOGRAM_LENGTHS = listOf(24 to "24 h", 48 to "2 d", 72 to "3 d", 120 to "5 d", 168 to "7 d", 240 to "10 d")
+
+/**
+ * Reads the series for a place: the NWS grid hour by hour (the National Blend's near term), then the National Blend's extended bulletins past where the grid ends, with the
+ * station's observed temperatures of the last day under the first 24 hours of the temperature change. Every part but the grid is optional.
+ */
+class MeteogramReader(private val bulletins: NbmTextRepository, private val points: PointForecastReader, private val nws: NwsPointClient) {
+    suspend fun read(place: Place, now: Long): MeteogramData? {
+        val (url, zoneId) = NwsPlaceGrid.of(nws, place) ?: return null
+        val grid = nws.grid(url) ?: return null
+        val zone = try { ZoneId.of(zoneId) } catch (_: Exception) { ZoneId.systemDefault() }
+        val files = try { coroutineScope { listOf("NBE", "NBX").map { kind -> async { kind to (try { bulletins.newest(kind, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) } }.map { it.await() }.toMap() } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyMap() }
+        val probe = files["NBE"] ?: files["NBX"]
+        val saved = try { probe?.let { points.stationOf(place, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        var table: simplemodelview.PointTable? = null
+        var observed: List<Pair<Long, Float>> = emptyList()
+        if (saved != null) {
+            val id = saved[0]
+            val tables = coroutineScope {
+                files.map { (kind, file) -> async { kind to file?.let { f -> try { bulletins.station(f, id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } } }.map { it.await() }.toMap()
+            }
+            table = try { buildPointTable(id, null, null, tables["NBE"], tables["NBX"], fromEpoch = now) } catch (_: Exception) { null }
+            observed = try { AppContainer.metars.history(id, 30, now).mapNotNull { m -> m.tempC?.let { m.time to (it * 9 / 5 + 32).toFloat() } } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        }
+        val m = Meteogram.build(grid, table, observed, now) ?: return null
+        return MeteogramData(m, zone, if (table != null && table.columns.isNotEmpty()) "NWS grid, then NBM bulletins" else "NWS grid", saved?.get(0).orEmpty())
+    }
+}
+
+private val rainBlue = Color(0xFF1E6FD9)
+private val windGreen = Color(0xFF2E9E4F)
+private val tempOverlay = Color(0xFFE0663A).copy(alpha = 0.6f)
+private val dewTeal = Color(0xFF1AA6A6)
+private val warmFill = Color(0xFFD9692A)
+private val coldFill = Color(0xFF3F7FD6)
+
+/** The bar width, in hours, that suits a graph [hours] long: hourly bars for a day or two, then 3, 6 and 12 hours (the extended bulletins give 12). */
+internal fun meteogramBar(hours: Int) = when { hours <= 48 -> 1; hours <= 96 -> 3; hours <= 168 -> 6; else -> 12 }
+
+private fun clockText(zone: ZoneId, t: Long, pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.US).format(ZonedDateTime.ofInstant(Instant.ofEpochSecond(t), zone))
+
+/**
+ * The combined graph, rain bars, cloud cover, wind and gusts in the top panel and the temperature with its change from a day earlier in the bottom one, under day labels
+ * ("Mon 11/30"); a red line is now and a tap reads the time under the finger.
+ */
+@Composable
+internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier = Modifier, classic: Boolean = false) {
+    val measurer = rememberTextMeasurer()
+    val ink = MaterialTheme.colorScheme.onSurface
+    var picked by rememberSaveable { mutableStateOf<Long?>(null) }
+    val t0 = data.meteogram.from
+    val t1 = min(data.meteogram.until, t0 + hours * 3600L)
+    Canvas(
+        modifier.fillMaxWidth().height(232.dp).pointerInput(t0, t1) {
+            detectTapGestures { p -> val t = t0 + ((p.x / size.width) * (t1 - t0)).toLong(); picked = if (picked != null) null else t }
+        },
+    ) { drawMeteogram(data, hours, measurer, ink, picked, classic = classic) }
+}
+
+/** The graph on any canvas (the card's, or the widget's bitmap): the whole size is used, the day labels in a band along the bottom. [title] replaces the "clouds" label. */
+internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false) {
+    val m = data.meteogram
+    val zone = data.zone
+    val faint = ink.copy(alpha = 0.16f)
+    // over a light background the fills and lines are stronger (a pale tint disappears there), over a dark one softer
+    val onLight = ink.luminance() < 0.5f
+    val warmColor = if (classic) Color(0xFF7A3000) else if (onLight) Color(0xFFE8590C) else warmFill; val coldColor = if (classic) Color(0xFF004786) else if (onLight) Color(0xFF1565C0) else coldFill
+    val fillAlpha = if (classic) 1f else if (onLight) 0.85f else 0.6f
+    val compact = size.height < 120.dp.toPx()
+    val muted = ink.copy(alpha = 0.65f)
+    // "classic": an amber sky panel over a charcoal temperature panel, with its own colors (a brown warm fill, a blue cold fill, a light blue temperature line)
+    val topInk = if (classic) Color(0xFF202124) else ink
+    val lowInk = if (classic) Color(0xFFE8E8E8) else ink
+    val mutedTop = topInk.copy(alpha = 0.7f); val mutedLow = lowInk.copy(alpha = 0.7f)
+    val faintTop = if (classic) topInk.copy(alpha = 0.18f) else faint; val faintLow = if (classic) lowInk.copy(alpha = 0.18f) else faint
+    val t0 = m.from
+    val t1 = min(m.until, t0 + hours * 3600L)
+    val span = (t1 - t0).toFloat().coerceAtLeast(1f)
+    val offset = zone.rules.getOffset(Instant.ofEpochSecond(t0)).totalSeconds
+    val barHours = meteogramBar(hours)
+    val bars = m.bars(t0, t1, barHours, offset)
+    val shown = m.points.filter { it.t in t0..t1 }
+    val nowT = System.currentTimeMillis() / 1000
+    run {
+        val w = size.width
+        val axisBand = (if (compact) 18 else 26).dp.toPx(); val avail = size.height - axisBand
+        val topH = avail * (if (compact) 0.5f else 0.585f); val gap = 4.dp.toPx(); val lowH = avail - topH - gap; val axisY = topH + gap + lowH
+        fun x(t: Long) = (t - t0) / span * w
+        if (classic) { drawRect(Color(0xFFFFBF22), Offset(0f, 0f), Size(w, topH)); drawRect(Color(0xFF1A1C1E), Offset(0f, topH), Size(w, size.height - topH)) }
+        fun label(text: String, at: Offset, color: Color = muted, size: Float = 9f) = drawText(measurer, text, at, TextStyle(fontSize = size.sp, color = color))
+
+        // the day lines and labels
+        val widthPerDay = w / (span / 86400f)
+        var day = (Math.floorDiv(t0 + offset, 86400L) + 1) * 86400L - offset
+        while (day < t1) { if (classic) { drawLine(faintTop, Offset(x(day), 0f), Offset(x(day), topH), 1f); drawLine(faintLow, Offset(x(day), topH), Offset(x(day), axisY), 1f) } else drawLine(faint, Offset(x(day), 0f), Offset(x(day), axisY), 1f); day += 86400L }
+        var noon = (Math.floorDiv(t0 + offset, 86400L)) * 86400L - offset + 43200L
+        while (noon < t1 + 43200L) {
+            if (noon > t0 - 43200L) {
+                val text = when { widthPerDay >= 58.dp.toPx() -> clockText(zone, noon, "EEE M/d"); widthPerDay >= 30.dp.toPx() -> clockText(zone, noon, "EEE"); else -> clockText(zone, noon, "E").take(1) }
+                val width = measurer.measure(text, TextStyle(fontSize = (if (compact) 9 else 11).sp)).size.width
+                val cx = x(noon).coerceIn(width / 2f + 1f, w - width / 2f - 1f)
+                label(text, Offset(cx - width / 2f, axisY + (if (compact) 2 else 4).dp.toPx()), if (classic) lowInk else ink, if (compact) 9f else 11f)
+            }
+            noon += 86400L
+        }
+
+        // ---- top panel: clouds (a gray band), rain bars, wind and gusts
+        val skyPts = shown.filter { it.sky != null }
+        if (skyPts.size >= 2) {
+            val mid = topH * 0.28f
+            val up = Path(); val down = Path()
+            skyPts.forEachIndexed { i, p -> val h = (p.sky!! / 100f) * topH * 0.26f; if (i == 0) { up.moveTo(x(p.t), mid - h) } else up.lineTo(x(p.t), mid - h) }
+            skyPts.asReversed().forEach { p -> up.lineTo(x(p.t), mid + (p.sky!! / 100f) * topH * 0.26f) }
+            up.close()
+            drawPath(up, if (classic) Color(0xFF8E8E8E) else if (onLight) Color(0xFF5F6670).copy(alpha = 0.4f) else Color(0xFF8A8F98).copy(alpha = 0.55f))
+        }
+        val barMax = max(0.25f, bars.maxOfOrNull { it.inches } ?: 0f)
+        for (b in bars) {
+            val left = x(max(b.start, t0)); val right = x(min(b.end, t1))
+            val h = (b.inches / barMax) * topH * 0.58f
+            drawRect((if (classic) Color(0xFF00539A) else rainBlue).copy(alpha = 0.9f), Offset(left + 0.5f, topH - h), Size(max(1f, right - left - 1f), h))
+        }
+        val windMax = max(20f, (shown.mapNotNull { it.gustMph ?: it.windMph }.maxOrNull() ?: 20f).let { (kotlin.math.ceil(it / 10f) * 10f) })
+        fun yw(v: Float) = topH - (v / windMax) * (topH - 6.dp.toPx())
+        fun line(values: List<Pair<Long, Float>>, color: Color, dashed: Boolean, panelY: (Float) -> Float) {
+            // rounded: each point is a control point between the midpoints of its two sides, so the line bends smoothly instead of kinking at every hour
+            val path = Path(); var started = false
+            val pts = values.map { (t, v) -> Offset(x(t), panelY(v)) }
+            if (pts.isNotEmpty()) {
+                started = true
+                path.moveTo(pts[0].x, pts[0].y)
+                for (i in 1 until pts.size - 1) path.quadraticTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2f, (pts[i].y + pts[i + 1].y) / 2f)
+                if (pts.size > 1) path.lineTo(pts.last().x, pts.last().y)
+            }
+            if (started) drawPath(path, color, style = Stroke(width = 2.2f.dp.toPx() / 2f, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) else null))
+        }
+        val windInk = if (classic) Color(0xFF1A781F) else windGreen
+        line(shown.mapNotNull { p -> p.windMph?.let { p.t to it } }, windInk, false, ::yw)
+        line(shown.mapNotNull { p -> p.gustMph?.let { p.t to it } }, windInk.copy(alpha = 0.8f), true, ::yw)
+        for (v in listOf(windMax / 2f, windMax)) { drawLine(faintTop, Offset(0f, yw(v)), Offset(w, yw(v)), 1f); if (topH >= 45.dp.toPx()) label("${v.roundToInt()}", Offset(w - 18.dp.toPx(), yw(v) + 1f), mutedTop) }
+        if (legend) label("rain bars: ${"%.2f".format(barMax)} in per ${if (barHours == 1) "hour" else "$barHours h"} at full height", Offset(w - 170.dp.toPx(), 2.dp.toPx()), if (classic) Color(0xFF00396B) else rainBlue)
+        // the temperature again over the top panel, on a scale of its own: only the pattern, to read against the rain, cloud and wind
+        shown.filter { it.tempF != null }.let { tp ->
+            if (tp.size >= 2) {
+                val tlo = tp.minOf { it.tempF!! }; val thi = max(tlo + 10f, tp.maxOf { it.tempF!! })
+                line(tp.map { it.t to it.tempF!! }, if (classic) Color(0xFF7A3000).copy(alpha = 0.9f) else if (onLight) Color(0xFFD8431A).copy(alpha = 0.85f) else tempOverlay, false) { v -> topH - 4.dp.toPx() - (v - tlo) / (thi - tlo) * (topH - 12.dp.toPx()) }
+            }
+        }
+        label(title ?: "clouds", Offset(3.dp.toPx(), 2.dp.toPx()), mutedTop)
+        if (legend) label("wind / gusts (mph)", Offset(w - 170.dp.toPx(), 13.dp.toPx()), if (classic) Color(0xFF0F4F13) else windGreen)
+
+        // ---- bottom panel: temperature and dewpoint, the change from a day earlier as a fill between the line and that day's value
+        val top2 = topH + gap
+        val temps = shown.mapNotNull { it.tempF }; val bases = shown.mapNotNull { p -> m.tempDayBefore(p.t) }; val dews = shown.mapNotNull { it.dewF }
+        val all = temps + bases + dews
+        if (all.isNotEmpty()) {
+            val lo = (kotlin.math.floor((all.min() - 2f) / 10f) * 10f); val hi = max(lo + 20f, kotlin.math.ceil((all.max() + 2f) / 10f) * 10f)
+            fun yt(v: Float) = top2 + lowH - 3.dp.toPx() - (v - lo) / (hi - lo) * (lowH - 12.dp.toPx())
+            var lv = lo
+            val labelStep = if (lowH < 70.dp.toPx()) 20f else 10f
+            while (lv <= hi) { drawLine(faintLow, Offset(0f, yt(lv)), Offset(w, yt(lv)), 1f); if (lowH >= 45.dp.toPx() && (lv - lo) % labelStep == 0f) label("${lv.roundToInt()}", Offset(w - 20.dp.toPx(), yt(lv) - 12.dp.toPx()), mutedLow); lv += 10f }
+            if (32f in lo..hi) drawLine(if (classic) Color(0xFF8888FF) else Color(0xFF8E7CF0), Offset(0f, yt(32f)), Offset(w, yt(32f)), 1.5f.dp.toPx() / 1.5f)
+            val warm = shown.filter { it.tempF != null }
+            for (i in 0 until warm.size - 1) {
+                val a = warm[i]; val b = warm[i + 1]
+                val ba = m.tempDayBefore(a.t) ?: continue; val bb = m.tempDayBefore(b.t) ?: continue
+                val up = (a.tempF!! - ba + b.tempF!! - bb) >= 0f
+                val q = Path().apply { moveTo(x(a.t), yt(a.tempF)); lineTo(x(b.t), yt(b.tempF)); lineTo(x(b.t), yt(bb)); lineTo(x(a.t), yt(ba)); close() }
+                drawPath(q, (if (up) warmColor else coldColor).copy(alpha = fillAlpha))
+            }
+            line(shown.mapNotNull { p -> p.dewF?.let { p.t to it } }, if (classic) Color(0xFF8888FF) else if (onLight) Color(0xFF007C7C) else dewTeal, true, ::yt)
+            line(warm.map { it.t to it.tempF!! }, if (classic) Color(0xFFA5C8FF) else ink, false, ::yt)
+            if (!compact) label("temperature", Offset(3.dp.toPx(), top2 + 2.dp.toPx()), mutedLow)
+        }
+        drawLine(faint, Offset(0f, topH), Offset(w, topH), 1f); drawLine(faint, Offset(0f, axisY), Offset(w, axisY), 1f)
+        if (nowT in t0..t1) drawLine(Color(0xFFE53935), Offset(x(nowT), 0f), Offset(x(nowT), axisY), 2f)
+
+        picked?.takeIf { it in t0..t1 }?.let { t ->
+            drawLine(ink, Offset(x(t), 0f), Offset(x(t), axisY), 1.5f)
+            val p = shown.minByOrNull { kotlin.math.abs(it.t - t) }
+            val rain = bars.firstOrNull { t >= it.start && t < it.end }?.inches
+            val text = listOfNotNull(
+                clockText(zone, t, "EEE h a").lowercase(Locale.US).replaceFirstChar { it.uppercase() },
+                p?.tempF?.let { "${it.roundToInt()}°" }?.let { "T $it" }, p?.dewF?.let { "Td ${it.roundToInt()}°" },
+                p?.windMph?.let { "wind ${it.roundToInt()}" + (p.gustMph?.let { g -> " g${g.roundToInt()}" } ?: "") + " mph" }, p?.sky?.let { "cloud ${it.roundToInt()}%" },
+                rain?.let { "rain %.2f in".format(it) },
+            ).joinToString("  ")
+            val layout = measurer.measure(text, TextStyle(fontSize = 11.sp, color = ink))
+            val bx = (x(t) - layout.size.width / 2f).coerceIn(2f, w - layout.size.width - 2f)
+            drawRect(Color.Black.copy(alpha = 0.0f), Offset(bx, 0f), Size(0f, 0f))
+            drawRect(Color(0xE6FFFFFF).copy(alpha = if (ink.red > 0.5f) 0.15f else 0.85f), Offset(bx - 3f, topH - layout.size.height - 18.dp.toPx() - 3f), Size(layout.size.width + 6f, layout.size.height + 6f))
+            drawText(layout, topLeft = Offset(bx, topH - layout.size.height - 18.dp.toPx()))
+        }
+    }
+}
+
+/** The card: a line in words (the highs and lows of the next day and the rain through the graph), the graph, and the length choice. Starts open. */
+@Composable
+internal fun MeteogramCard(data: MeteogramData?, note: String?, busy: Boolean, placeName: String?, hours: Int, onHours: (Int) -> Unit, classic: Boolean, onClassic: (Boolean) -> Unit, onMore: () -> Unit) {
+    ExpandCard(
+        "meteogram", "📈", "Forecast graph for ${placeName ?: "your place"}", startOpen = true,
+        summary = {
+            if (data == null) Text(note ?: if (busy) "Reading the forecast…" else "No forecast graph could be read.", fontSize = 14.sp)
+            else {
+                val m = data.meteogram
+                val end = min(m.until, m.from + hours * 3600L)
+                val (hi, lo, rain) = m.summary(m.from, min(end, m.from + 86400L))
+                val total = m.summary(m.from, end).third
+                Text(
+                    listOfNotNull(hi?.let { "next 24 h: high $it°" }, lo?.let { "low $it°" }).joinToString(", ").ifEmpty { "Forecast" } +
+                        if (total >= 0.05f) " · rain about %.2f in by the end of the graph".format(total) else " · little or no rain",
+                    fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                )
+            }
+        },
+    ) {
+        if (data == null) return@ExpandCard
+        val available = ((data.meteogram.until - data.meteogram.from) / 3600L).toInt()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((h, name) in METEOGRAM_LENGTHS) if (h <= available + 24 || h == METEOGRAM_LENGTHS.first().first) {
+                FilterChip(selected = hours == h, onClick = { onHours(h) }, label = { Text(name, fontSize = 12.sp) })
+            }
+        }
+        FilterChip(selected = classic, onClick = { onClassic(!classic) }, label = { Text("Classic colors (amber sky)", fontSize = 12.sp) })
+        MeteogramGraph(data, hours, classic = classic)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("blue bars rain · gray cloud · green wind, dashed gusts · orange line the temperature again (its own scale)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("Temperature: orange where it is warmer than the same hour a day before, blue where cooler; the dashed teal line is the dewpoint, a purple line freezing.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Source: ${data.source}. Tap the graph to read a time. Cloud is the total cover (the National Blend has no low, middle and high layers).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("The full table (Extended)") }
+    }
+}

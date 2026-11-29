@@ -85,6 +85,8 @@ import simplemodelview.formatClock
 data class OverviewLine(val text: String, val tier: Int = 0)
 
 /** A list of alerts under a title; [more] are left out of the list (it shows the first ones). */
+private const val STATEMENT_COLOR = 0xC8A000
+
 data class OverviewGroup(val title: String, val alerts: List<DangerAlert>, val more: Int = 0)
 
 /**
@@ -231,24 +233,28 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val service = async { tryRead { AlertsRepository(http).warningsAndWatches(now) } }
             val spc = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Categorical)) } }
             val ero = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Rainfall)) } }
-            arrayOf(nws.await(), service.await(), spc.await(), ero.await())
+            val sws = async { tryRead { http.get(Danger.statementUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, listOf(Danger.STATEMENT)) } } }
+            arrayOf(nws.await(), service.await(), spc.await(), ero.await(), sws.await())
         }
         @Suppress("UNCHECKED_CAST") val nws = loaded[0] as List<DangerAlert>?
         @Suppress("UNCHECKED_CAST") val service = loaded[1] as List<AlertShape>?
         val spc = loaded[2] as OutlookData?
         val ero = loaded[3] as OutlookData?
+        @Suppress("UNCHECKED_CAST") val statements = loaded[4] as List<DangerAlert>?
         if (nws == null && service == null && spc == null && ero == null) throw IllegalStateException("Nothing could be read: is there a network?")
         // the alerts: the API's (flags and text), or the map service's warnings and watches as plain ones
-        val alerts = nws ?: service.orEmpty().map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
+        val alerts = nws ?: service.orEmpty().filter { it.title != Danger.STATEMENT }.map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
         val warnings = alerts.filter { it.isWarning && it.rings.isNotEmpty() }.map {
             AlertShape(AlertKind.Warning, it.event, if (it.tier >= 3) 0xFF00FF else AlertTypes.colorOf(it.event), it.rings, it.issued, it.expires, it.note)
         }
         val watches = service.orEmpty().filter { it.kind == AlertKind.Watch }
-        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), watches + warnings) }
+        // special weather statements: outlined in their own color beside the warnings (listed below, not counted as warnings)
+        val notices = statements.orEmpty().filter { it.rings.isNotEmpty() }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), notices + watches + warnings) }
         val lines = ArrayList<OverviewLine>()
         spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
         ero?.let { lines += OverviewLine(rainLine("WPC excessive rain today", it)) }
-        val counts = Danger.counts(alerts).filter { it.total > 0 }
+        val counts = Danger.counts(alerts).filter { it.total > 0 }.sortedByDescending { c -> alerts.filter { it.event == c.event }.maxOf { Danger.rank(it) } }
         if (counts.isEmpty()) lines += OverviewLine("No active tornado, severe thunderstorm or flash flood warnings or watches.")
         for (c in counts) lines += OverviewLine(
             Danger.plural(c.total, c.event) + listOfNotNull(c.emergencies.takeIf { it > 0 }?.let { "$it emergency" }, c.dangerous.takeIf { it > 0 }?.let { "$it dangerous" }).let { if (it.isEmpty()) "" else " (" + it.joinToString(", ") + ")" },
@@ -259,8 +265,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Dangerous now", alerts.filter { it.isWarning && it.tier >= 1 }),
             group("Watches", alerts.filter { it.isWatch }),
             group("Other warnings", alerts.filter { it.isWarning && it.tier == 0 }),
-        ).filter { it.alerts.isNotEmpty() }
-        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings, spc), areas = areasOf(listOfNotNull(spc, ero)))
+            group("Special weather statements", statements.orEmpty()),
+        ).filter { it.alerts.isNotEmpty() }.let(::ranked)
+        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings + notices), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings, spc), areas = areasOf(listOfNotNull(spc, ero)))
     }
 
     // ---- the days ahead ----
@@ -319,7 +326,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             if (topGust != null) lines += OverviewLine("Highest forecast gust in NWS products: $topGust mph", if (topGust >= 58) 2 else if (topGust >= 50) 1 else 0)
             val big = inDay.count { (it.gustMph ?: 0) >= 50 }
             if (big > 0) lines += OverviewLine("$big NWS alert${if (big == 1) "" else "s"} with gusts of 50 mph or more", if (inDay.any { (it.gustMph ?: 0) >= 58 }) 2 else 1)
-            for (e in Danger.forecastEvents) { val n = inDay.count { it.event == e }; if (n > 0) lines += OverviewLine(Danger.plural(n, e)) }
+            for (e in Danger.forecastEvents.sortedByDescending { e -> inDay.filter { it.event == e }.maxOfOrNull { Danger.rank(it) } ?: 0 }) { val n = inDay.count { it.event == e }; if (n > 0) lines += OverviewLine(Danger.plural(n, e)) }
             if (inDay.isEmpty()) lines += OverviewLine("No NWS wind, winter storm or fire weather products for this day.")
         } else lines += OverviewLine("The NWS alerts API could not be read: no forecast wind, winter or fire weather products.", -1)
         val wind = setOf("Extreme Wind Warning", "High Wind Warning", "High Wind Watch", "Wind Advisory")
@@ -332,7 +339,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Cold", inDay.filter { it.event.contains("Cold") || it.event.contains("Wind Chill") }),
             group("Flooding", inDay.filter { it.event.contains("Flood") }),
             group("Fog", inDay.filter { it.event.contains("Fog") }),
-        ).filter { it.alerts.isNotEmpty() }
+        ).filter { it.alerts.isNotEmpty() }.let(::ranked)
         return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList()), api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areasOf(listOfNotNull(cat, ero, fire)))
     }
 
@@ -373,7 +380,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 }.map { it.title.removeSuffix(" Risk") to it.color } } +
             alerts.map { a -> (if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color }
 
-    private fun group(title: String, list: List<DangerAlert>) = OverviewGroup(title, list.take(15), (list.size - 15).coerceAtLeast(0))
+    private fun group(title: String, list: List<DangerAlert>): OverviewGroup { val ranked = list.sortedByDescending { Danger.rank(it) }; return OverviewGroup(title, ranked.take(15), (ranked.size - 15).coerceAtLeast(0)) }
+
+    /** The groups, the most dangerous first (a group stands where its worst alert does; groups of equal rank keep their order). */
+    private fun ranked(groups: List<OverviewGroup>) = groups.sortedByDescending { g -> g.alerts.maxOfOrNull { Danger.rank(it) } ?: 0 }
 
     private fun categoryLine(label: String, data: OutlookData): String {
         val names = data.shapes.filter { !it.hatched && it.rank >= 2 }.sortedByDescending { it.rank }.map { it.title.removeSuffix(" Risk") }.distinct()
