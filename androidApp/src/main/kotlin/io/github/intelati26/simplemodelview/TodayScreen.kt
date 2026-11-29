@@ -117,12 +117,14 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var thunderJob: Job? = null
     private val thunderReader = ThunderReader(AppContainer.core, AppContainer.repo)
+    private val nwsThunderReader = NwsThunderReader(AppContainer.nws)
     private var windJob: Job? = null
     private var pointJob: Job? = null
     private val pointReader = PointForecastReader(AppContainer.nbmText, AppContainer.nws)
+    private val nbmThunderReader = NbmThunderReader(AppContainer.nbmText, pointReader)
     private val windReader = WindReader(AppContainer.core, AppContainer.repo)
     private var precipJob: Job? = null
-    private val precipReader = PrecipReader(AppContainer.nbmText, pointReader)
+    private val precipReader = PrecipReader(AppContainer.nbmText, pointReader, AppContainer.nws)
 
     init {
         viewModelScope.launch { AppContainer.places.places.collect { list -> update { s -> s.copy(places = list, place = pick(list, s.place?.name ?: prefs.getString("today_place", null))) }; load() } }
@@ -184,7 +186,11 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         thunderJob = viewModelScope.launch {
             update { it.copy(thunderBusy = true, thunderNote = null) }
             try {
-                val data = thunderReader.read(place, System.currentTimeMillis() / 1000)
+                val now = System.currentTimeMillis() / 1000
+                // the NWS grid first, then the NBM hourly bulletin (neither downloads a model layer); the REFS model only when both have no thunder chance for the place
+                val data = (try { nwsThunderReader.read(place, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null })
+                    ?: (try { nbmThunderReader.read(place, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null })
+                    ?: thunderReader.read(place, now)
                 update { it.copy(thunder = data, thunderNote = if (data == null) "The model's thunder chance is not available yet." else null, thunderBusy = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(thunder = null, thunderNote = e.message ?: "The thunder chance could not be read.", thunderBusy = false) }

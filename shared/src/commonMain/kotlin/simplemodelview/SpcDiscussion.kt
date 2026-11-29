@@ -30,8 +30,28 @@ object SpcDiscussionText {
     /** The product (AFOS) name of the outlook for a day: SWODY1 to SWODY3, then SWOD48 for days 4 to 8. */
     fun pil(day: Int) = when (day) { 1 -> "SWODY1"; 2 -> "SWODY2"; 3 -> "SWODY3"; else -> "SWOD48" }
 
-    /** The latest product's plain text, from the Iowa Environmental Mesonet's archive of NWS text products (the same host that holds the outlook archive). */
+    /** The backup source of the latest product's plain text: the Iowa Environmental Mesonet's archive of NWS text products (the same host that holds the outlook archive). */
     fun url(day: Int) = "https://mesonet.agron.iastate.edu/cgi-bin/afos/retrieve.py?pil=${pil(day)}&limit=1&fmt=text"
+
+    /** The WMO collective of the outlook of a day on api.weather.gov (type SWO): ACUS01 to ACUS03, ACUS48 for days 4 to 8. */
+    fun collective(day: Int) = when (day) { 1 -> "ACUS01"; 2 -> "ACUS02"; 3 -> "ACUS03"; else -> "ACUS48" }
+
+    /**
+     * The newest outlook text of a day: from api.weather.gov first, and from the Iowa Environmental Mesonet's archive when the NWS has none, does not answer or gives something
+     * that is not an outlook. Throws when neither has it.
+     */
+    suspend fun fetch(http: Http, day: Int): String {
+        val fromNws = try {
+            val list = http.get(NwsProducts.typeUrl("SWO")).takeIf { it.status == 200 }?.body?.decodeToString()
+            val link = list?.let { NwsProducts.newestLink(it, collective(day)) }
+            val product = link?.let { http.get(it) }?.takeIf { it.status == 200 }?.body?.decodeToString()
+            product?.let { NwsProducts.text(it) }?.takeIf { parse(it) != null }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        if (fromNws != null) return fromNws
+        val reply = http.get(url(day))
+        if (reply.status != 200) throw IllegalStateException("The discussion could not be read (HTTP ${reply.status}).")
+        return reply.body.decodeToString()
+    }
 
     private val validLine = Regex("""^Valid \d{6}Z - \d{6}Z""")
 

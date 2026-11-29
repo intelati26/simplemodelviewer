@@ -151,9 +151,7 @@ class OutlookBrowserViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(discussion = null, discussionNote = null) }
         textJob = viewModelScope.launch {
             try {
-                val result = AppContainer.http.get(SpcDiscussionText.url(day))
-                if (result.status != 200) throw IllegalStateException("The discussion could not be read (HTTP ${result.status}).")
-                val parsed = SpcDiscussionText.parse(result.body.decodeToString()) ?: throw IllegalStateException("SPC has no discussion posted for this day yet.")
+                val parsed = SpcDiscussionText.parse(SpcDiscussionText.fetch(AppContainer.http, day)) ?: throw IllegalStateException("SPC has no discussion posted for this day yet.")
                 texts[day] = parsed to System.currentTimeMillis()
                 if (_state.value.day == day) update { it.copy(discussion = parsed, discussionNote = null) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {

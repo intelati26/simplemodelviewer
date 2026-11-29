@@ -32,14 +32,26 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The hourly precipitation forecast at the bulletin station nearest a place, with the station's name and time zone and the run it came from. */
-data class PrecipData(val station: String, val stationName: String, val zone: ZoneId, val run: String, val hours: List<HourPrecip>)
+data class PrecipData(val station: String, val stationName: String, val zone: ZoneId, val run: String, val hours: List<HourPrecip>, val source: String = "NBM")
 
 /**
  * Reads the National Blend's hourly bulletin (NBH: 25 hours, a chance, an amount and a type for each) at the station the forecast card uses for the place (the saved station
  * is shared, so the nearest station is asked of api.weather.gov once).
  */
-class PrecipReader(private val bulletins: NbmTextRepository, private val points: PointForecastReader) {
-    suspend fun read(place: Place, now: Long): PrecipData? {
+class PrecipReader(private val bulletins: NbmTextRepository, private val points: PointForecastReader, private val nws: simplemodelview.NwsPointClient) {
+    /** The NWS grid first (one small request, no bulletin file to find); the National Blend's hourly bulletin when the grid has no precipitation chance for the place. */
+    suspend fun read(place: Place, now: Long): PrecipData? = (try { fromGrid(place, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) ?: fromBulletin(place, now)
+
+    private suspend fun fromGrid(place: Place, now: Long): PrecipData? {
+        val (url, zoneId) = NwsPlaceGrid.of(nws, place) ?: return null
+        val grid = nws.grid(url) ?: return null
+        val hours = simplemodelview.NwsPrecip.hours(grid, now, 24)
+        if (hours.isEmpty()) return null
+        val zone = try { ZoneId.of(zoneId) } catch (_: Exception) { ZoneId.systemDefault() }
+        return PrecipData("", place.name, zone, "updated " + java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(grid.updated * 1000)).lowercase(Locale.getDefault()), hours, source = "NWS")
+    }
+
+    private suspend fun fromBulletin(place: Place, now: Long): PrecipData? {
         val files = coroutineScope { listOf("NBH", "NBE", "NBS").map { kind -> async { kind to bulletins.newest(kind, now) } }.map { it.await() }.toMap() }
         val hourly = files["NBH"] ?: return null
         val saved = points.stationOf(place, files["NBE"] ?: files["NBS"] ?: hourly) ?: return null
@@ -83,7 +95,7 @@ internal fun PrecipCard(data: PrecipData?, note: String?, busy: Boolean, placeNa
     ExpandCard(
         "precip", "🌧️", "Rain and snow at ${placeName ?: "your place"}",
         summary = {
-            if (data == null || up.isEmpty()) Text(note ?: if (busy) "Reading the National Blend…" else "No precipitation forecast could be read.", fontSize = 14.sp)
+            if (data == null || up.isEmpty()) Text(note ?: if (busy) "Reading the forecast…" else "No precipitation forecast could be read.", fontSize = 14.sp)
             else {
                 val w = windows.firstOrNull()
                 Text(PrecipTiming.headline(up, windows, now, ::clock), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (w != null && w.peak >= PrecipTiming.LIKELY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -113,7 +125,8 @@ internal fun PrecipCard(data: PrecipData?, note: String?, busy: Boolean, placeNa
             for (d in daily) DayRain(days.zone, d, d.day == today)
         } else if (days != null) Text("The next ${days.days.size} days look dry too.", fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         Text(
-            "Model guidance (the National Blend of Models hourly bulletin, ${data.run} run, ${data.stationName}). The chance is that of 0.01 inch or more in the hour; the amount is what the blend expects, so a storm can drop more.",
+            if (data.source == "NWS") "NWS gridded forecast (api.weather.gov, ${data.run}). The chance is that of the forecast period (a block of hours later on) and the amount is spread over it, so it is coarser than the hourly National Blend bulletin, which is used when the grid has none."
+            else "Model guidance (the National Blend of Models hourly bulletin, ${data.run} run, ${data.stationName}). The chance is that of 0.01 inch or more in the hour; the amount is what the blend expects, so a storm can drop more.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("The full table (Extended)") }

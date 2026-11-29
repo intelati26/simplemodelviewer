@@ -58,10 +58,70 @@ data class ThunderData(
     val next4: Chance,
     val rest: Chance,
     val severe: List<SevereChance> = emptyList(), val severeRun: String? = null,   // the next 4 hours by type (GREFS)
+    val source: String = "REFS",                // "NWS": the gridded forecast of api.weather.gov (no model layer read); "REFS": the model's chunks
 )
 
 /** One severe type's chance at the place for the 4-hour period, and what the previous run said. */
 data class SevereChance(val name: String, val percent: Double, val earlier: Double?)
+
+/** A place's NWS grid link and time zone, asked of api.weather.gov once and kept (the link the Extended page keeps for the place is used when it has one). */
+object NwsPlaceGrid {
+    suspend fun of(nws: simplemodelview.NwsPointClient, place: Place): Pair<String, String>? {
+        val prefs = AppContainer.prefs
+        prefs.getString("point_station_${place.lat}_${place.lon}", null)?.split("|")?.takeIf { it.size == 4 && it[2].startsWith("http") }?.let { return it[2] to it[3] }
+        val key = "nws_grid_${place.lat}_${place.lon}"
+        prefs.getString(key, null)?.split("|")?.takeIf { it.size == 2 && it[0].startsWith("http") }?.let { return it[0] to it[1] }
+        val point = nws.point(place.lat, place.lon)?.takeIf { it.gridUrl.startsWith("http") } ?: return null
+        prefs.edit().putString(key, point.gridUrl + "|" + point.timeZone).apply()
+        return point.gridUrl to point.timeZone
+    }
+}
+
+/**
+ * The thunder chance of a place from the NWS gridded forecast: one small request for the place's grid (its link is kept per place), no model layer. Null when the NWS has no thunder
+ * chance for the place, so the caller can use [ThunderReader].
+ */
+class NwsThunderReader(private val nws: simplemodelview.NwsPointClient) {
+    private suspend fun gridUrl(place: Place): String? = NwsPlaceGrid.of(nws, place)?.first
+
+    suspend fun read(place: Place, now: Long): ThunderData? {
+        val grid = nws.grid(gridUrl(place) ?: return null) ?: return null
+        val day = simplemodelview.NwsThunder.hours(grid, now, 24)
+        val hours = day.take(12)
+        if (hours.isEmpty()) return null
+        val to = simplemodelview.NwsThunder.convectiveDayEnd(now)
+        fun peak(list: List<HourChance>) = list.maxOfOrNull { it.percent }
+        return ThunderData(
+            run = "updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(grid.updated * 1000)).lowercase(Locale.getDefault()),
+            hours = hours, earlierHours = emptyMap(),
+            nextHour = Chance(hours.first().percent, null),
+            next4 = Chance(peak(hours.take(4)), null),
+            rest = Chance(peak(day.filter { it.valid <= to }), null),
+            source = "NWS",
+        )
+    }
+}
+
+/**
+ * The thunder chance from the NBM's hourly text bulletin at the place's station (the one the precipitation card reads: a few kilobytes, no model layer): the second source, when the
+ * NWS grid has no thunder chance for the place.
+ */
+class NbmThunderReader(private val bulletins: simplemodelview.NbmTextRepository, private val points: PointForecastReader) {
+    suspend fun read(place: Place, now: Long): ThunderData? {
+        val file = bulletins.newest("NBH", now) ?: return null
+        val saved = points.stationOf(place, file) ?: return null
+        val table = try { bulletins.station(file, saved[0]) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return null
+        val day = simplemodelview.NbmThunder.hours(table, now, 24)
+        val hours = day.take(12)
+        if (hours.isEmpty()) return null
+        val to = simplemodelview.NwsThunder.convectiveDayEnd(now)
+        fun peak(list: List<HourChance>) = list.maxOfOrNull { it.percent }
+        return ThunderData(
+            run = "NBM ${simplemodelview.formatUtc(table.cycleEpoch).takeLast(3)}", hours = hours, earlierHours = emptyMap(),
+            nextHour = Chance(hours.first().percent, null), next4 = Chance(peak(hours.take(4)), null), rest = Chance(peak(day.filter { it.valid <= to }), null), source = "NBM",
+        )
+    }
+}
 
 /**
  * Reads SPC's REFSCT thunder probability (percent, on a 40.6 km grid) at a place from the newest run that has its first hour, and the same hours from the run before it, so the card can say
@@ -171,7 +231,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
     ExpandCard(
         "thunder", "\u26C8\uFE0F", "Thunder at ${placeName ?: "your place"}" + if (next12) " \u00B7 next 12 hours" else "",
         summary = {
-            if (data == null || summary == null) Text(note ?: if (busy) "Reading the model…" else "No thunder chance could be read.", fontSize = 14.sp)
+            if (data == null || summary == null) Text(note ?: if (busy) "Reading the thunder chance…" else "No thunder chance could be read.", fontSize = 14.sp)
             else {
                 Text(shortHeadline(summary), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (over) Color(0xFFB3261E) else MaterialTheme.colorScheme.onSurface)
                 MiniStrip(data.hours.map { shade(it.percent) to (it.percent >= line) })
@@ -240,6 +300,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
             }
             if (top != null && top.percent >= 1.0) Text("Highest at your place: ${top.name.lowercase()}", fontSize = 12.sp)
         }
-        Text("Model guidance (SPC REFS thunder probability, ${data.run} run), not a forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (data.source == "NBM") "NBM hourly bulletin (${data.run}, thunder chance of the hour), not a warning. Used when the NWS grid has none; the SPC REFS model is the last fallback."
+            else if (data.source == "NWS") "NWS gridded forecast (api.weather.gov, ${data.run}), not a warning. Falls back to the SPC REFS model when the NWS has none." else "Model guidance (SPC REFS thunder probability, ${data.run} run), not a forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 }
