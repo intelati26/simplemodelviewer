@@ -64,3 +64,31 @@ internal suspend fun readSettingsFile(resolver: ContentResolver, uri: Uri): Sett
 
 /** The folder an export is written to (emptied: only the latest export is kept there). */
 internal fun exportDir(context: android.content.Context): File = File(context.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+
+/**
+ * Saves an export into the phone's Photos / Gallery (Pictures or Movies, in a "simplemodelview" folder) with no share sheet and no permission (Android 10 and later; older ones return false,
+ * and the caller shares instead). The name carries the date and time, so nothing is overwritten.
+ */
+internal fun saveToGallery(context: android.content.Context, file: File, mime: String): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 29) return false
+    return try {
+        val video = mime.startsWith("video")
+        val ext = if (video) "mp4" else if (mime == "image/jpeg") "jpg" else "png"
+        val name = "simplemodelview-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + "." + ext
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, (if (video) android.os.Environment.DIRECTORY_MOVIES else android.os.Environment.DIRECTORY_PICTURES) + "/simplemodelview")
+            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = if (video) android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val resolver = context.contentResolver
+        val uri = resolver.insert(collection, values) ?: return false
+        try {
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: throw java.io.IOException("no output")
+            resolver.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) { resolver.delete(uri, null, null); return false }
+        true
+    } catch (e: Exception) { false }
+}

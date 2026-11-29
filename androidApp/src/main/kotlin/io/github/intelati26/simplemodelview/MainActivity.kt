@@ -237,7 +237,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit) {
                 MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
             }
             if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, s.member, vm::pickMember)
-            if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor)
+            if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind)
 
             s.newerCycle?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -325,7 +325,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit) {
         }
     }
 
-    if (s.contactPrompt) ContactDialog(onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt)
+    if (s.contactPrompt) ContactDialog(onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt,
+        onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
     if (picker) ProductPicker(simplemodelview.Catalog.forPicker(s.products), vm.activeProduct(s)?.takeIf { !simplemodelview.WindProducts.isWind(it.id) } ?: s.products.firstOrNull { it.id == simplemodelview.WindProducts.CHOOSER_ID }, s.favorites, onToggle = vm::toggleFavorite, onPick = { picker = false; vm.pickProduct(it) }, onDismiss = { picker = false }, simpleIds = simplemodelview.SimpleProducts.refs)
     if (outlookDialog) OutlookDialog(outlookState.type, onPick = { outlookDialog = false; AppContainer.outlook.setType(it) }, onDismiss = { outlookDialog = false })
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
@@ -468,12 +469,14 @@ private fun RowScope.CycleMenu(current: Cycle?, cycles: List<Cycle>, onPick: (Cy
 
 /** The Heights & Winds product's two choices: the level (500 / 700 / 850 mb) and what is in color under its height contours and barbs. */
 @Composable
-internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, onLevel: (Int) -> Unit, onColor: (String) -> Unit) {
+internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, onLevel: (Int) -> Unit, onColor: (String) -> Unit, onSevere: (() -> Unit)? = null) {
     val ids = products.map { it.id }.toSet()
     val levels = (simplemodelview.WindProducts.levels + simplemodelview.WindProducts.STACK).filter { l -> simplemodelview.WindProducts.id(l) in ids }
     fun levelName(l: Int) = if (l == simplemodelview.WindProducts.STACK) "500 mb height, 850/700/500 winds" else "$l mb"
     val colors = simplemodelview.WindProducts.colors.filter { c -> simplemodelview.WindProducts.id(level, c) in ids }
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // the severe-weather setup in one tap: 500 mb height with the 850 / 700 / 500 mb jets (barbs) over the 2-m dewpoint
+        if (onSevere != null) AssistChip(onClick = onSevere, label = { Text("Severe: jets + Td") })
         var levelOpen by remember { mutableStateOf(false) }
         Box {
             AssistChip(onClick = { levelOpen = true }, label = { Text(levelName(level) + " \u25BE") })
@@ -841,7 +844,16 @@ private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange:
     }
 }
 
+/** Saves [file] to Photos with no dialog; false when it could not (the caller may share instead). Says where it went. */
+internal fun saveFile(context: android.content.Context, file: java.io.File, mime: String): Boolean {
+    val ok = saveToGallery(context, file, mime)
+    android.widget.Toast.makeText(context, if (ok) "Saved to ${if (mime.startsWith("video")) "Movies" else "Pictures"}/simplemodelview" else "Could not save it here: use Share", android.widget.Toast.LENGTH_LONG).show()
+    return ok
+}
+
+/** Shares [file] with the share sheet, or (when the Share dialog's "Save to Photos" switch is on) saves it to Photos with no dialog. */
 internal fun shareFile(context: android.content.Context, file: java.io.File, mime: String, title: String) {
+    if (AppContainer.prefs.getBoolean("export_save", false) && saveFile(context, file, mime)) return
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = mime
@@ -866,6 +878,7 @@ internal fun ShareDialog(
     var renders by remember { mutableStateOf(false) }
     val jobs by AppContainer.renders.jobs.collectAsStateWithLifecycle()
     if (renders) RendersDialog { renders = false }
+    var saveToPhotos by remember { mutableStateOf(AppContainer.prefs.getBoolean("export_save", false)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Share") },
@@ -895,6 +908,13 @@ internal fun ShareDialog(
                             FilterChip(size == option, { size = option }, label = { Text(if (canLoop) "${option.label} ~${if (mb < 10) fixed(mb, 1) else mb.toInt().toString()} MB" else "${option.label} ${option.width} px") })
                         }
                     }
+                }
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Save to Photos", style = MaterialTheme.typography.labelLarge)
+                        Text("No share sheet: the picture or video goes to Pictures / Movies in a simplemodelview folder (Android 10+).", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(saveToPhotos, { saveToPhotos = it; AppContainer.prefs.edit().putBoolean("export_save", it).apply() })
                 }
                 Disclaimer(Modifier.padding(top = 8.dp), disclaimer)
             }
@@ -930,7 +950,7 @@ private fun Disclaimer(modifier: Modifier = Modifier, text: String = DISCLAIMER)
 
 /** Asks for a contact address. Optional, but it comes back at every launch until one is saved; "Not now" closes it. */
 @Composable
-internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provider: String = "the Storm Prediction Center", server: String = "SPC's server") {
+internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provider: String = "the Storm Prediction Center", server: String = "SPC's server", onImport: (() -> Unit)? = null) {
     var email by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onNotNow,
@@ -950,6 +970,8 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // a new install (or a new alpha / beta app) can take everything over from a settings file saved from another: the address is in it
+                if (onImport != null) TextButton(onClick = onImport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) { Text("Import settings from a file") }
             }
         },
         confirmButton = { TextButton(onClick = { onSave(email.trim()) }, enabled = isValidEmail(email)) { Text("Save") } },

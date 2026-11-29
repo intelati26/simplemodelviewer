@@ -243,6 +243,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     if (s.contactPrompt) ContactDialog(
         onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt,
         provider = "NOAA", server = "NOAA's servers",
+        onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
     if (picker) ProductPicker(
         products, products.firstOrNull { it.id == vm.activeProduct(s).id }, s.favorites, onToggle = vm::toggleFavorite,

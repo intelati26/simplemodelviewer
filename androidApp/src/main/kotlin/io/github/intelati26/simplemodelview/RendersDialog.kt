@@ -59,6 +59,7 @@ internal fun RendersDialog(onDismiss: () -> Unit) {
                             if (job.state == RenderState.Done && job.mime == "video/mp4" && ready.size > 1) Checkbox(job.id in picked, { on -> if (on) picked += job.id else picked -= job.id })
                             if (job.active) TextButton(onClick = { manager.cancel(job.id) }) { Text("Stop") }
                             if (job.state == RenderState.Done) job.file?.let { f -> TextButton(onClick = { shareFile(context, f, job.mime, "Share") }) { Text("Share") } }
+                            if (job.state == RenderState.Done) job.file?.let { f -> TextButton(onClick = { saveFile(context, f, job.mime) }) { Text("Save") } }
                             if (!job.active) TextButton(onClick = { manager.remove(job.id) }) { Text(if (job.state == RenderState.Done) "Delete" else "Remove") }
                         }
                     }

@@ -219,6 +219,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     if (s.contactPrompt) ContactDialog(
         onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt,
         provider = "NOAA", server = "NOAA's servers",
+        onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
     if (picker) ProductPicker(
         products, products.firstOrNull { it.id == family.first.pickerId }, s.favorites, onToggle = vm::toggleFavorite,
