@@ -482,8 +482,14 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 for (a in g.alerts) {
                     Column(Modifier.fillMaxWidth().clickable { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).background(tierColor(a.tier)))
-                            Text("  " + a.event + if (a.note.isNotEmpty()) " · ${a.note}" else "", fontWeight = if (a.tier >= 2) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
+                            Box(Modifier.align(Alignment.Top).padding(top = 6.dp).size(10.dp).background(tierColor(a.tier)))
+                            Text("  " + a.event + if (a.note.isNotEmpty()) " · ${a.note}" else "", fontWeight = if (a.tier >= 2) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            // one tap to the radar behind it, without opening the row first
+                            if (a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(
+                                onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) { Text("Radar \u203A", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                         }
                         Text(
                             listOfNotNull(
@@ -494,7 +500,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                         )
                         if (open === a && a.description.isNotEmpty()) Text(a.description.trim().replace(Regex("(?<!\n)\n(?!\n)"), " ").take(1500), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         // the radar behind it: the MRMS page on the region it lies in, with the warning outlines on
-                        if (open === a && a.rings.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) { Text("Radar for this area (MRMS)") }
+                        if (open === a && a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Radar for this area (MRMS)", fontWeight = FontWeight.SemiBold) }
                     }
                 }
                 if (g.more > 0) Text("and ${g.more} more", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))

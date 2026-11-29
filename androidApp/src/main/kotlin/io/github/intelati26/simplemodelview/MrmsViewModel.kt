@@ -481,8 +481,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var lastDiscussionRead = 0L
 
     /** Turns the alert layers on or off (all off by default); the chosen ones are read at once and refreshed while the page is on screen. */
-    /** Opened from an alert (the Overview's): the region it lies in, with the warning layer on so its outline is there on the radar. */
+    /** Opened from an alert (the Overview's): the composite reflectivity over the region the alert lies in, with the earlier overlays and the warning layer on so its outline is there. */
     fun showAlertArea(sector: Sector) {
+        // the composite reflectivity, with the overlays that were chosen before (they stay on when the product changes): the radar behind the alert, not whatever was shown last
+        val composite = MrmsCatalog.byId("MergedReflectivityQCComposite_00.50")
+        val cur = _state.value
+        if (composite != null && (cur.product.id != composite.id || cur.rainSince != null || cur.compare)) {
+            if (cur.compare) setCompare(false)
+            pickProduct(composite)
+        }
         pickSector(sector)
         if (AlertKind.Warning !in _state.value.alertKinds) setAlertKinds(_state.value.alertKinds + AlertKind.Warning)
     }
