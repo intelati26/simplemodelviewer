@@ -26,8 +26,9 @@ import java.util.concurrent.TimeUnit
 /** Home-screen widget: the newest picture of the product and sector the app showed last. Refreshes about hourly and when added. */
 class RefsWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        WidgetUpdater.show(context, manager, ids, null, "Loading SPC REFS...")
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WidgetWorker>().build())
+        val missing = WidgetUpdater.restore(context, manager, ids)
+        if (missing.isNotEmpty()) WidgetUpdater.show(context, manager, missing.toIntArray(), null, "Loading SPC REFS...")
+        if (missing.isNotEmpty() || WidgetUpdater.due("refs_widget_time")) WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WidgetWorker>().build())
     }
 
     override fun onEnabled(context: Context) {
@@ -43,11 +44,40 @@ class RefsWidgetProvider : AppWidgetProvider() {
 }
 
 object WidgetUpdater {
+    /**
+     * Whether a render is due: the last good one (its time kept under [key], epoch seconds) is older than [minAgeSeconds]. The system calls a provider's onUpdate again and again for
+     * reasons that are not the user's (a package change, which WorkManager itself causes when it switches one of its receivers), so onUpdate must not put "Loading" over a picture
+     * or start a render each time: that was a loop.
+     */
+    fun due(key: String, minAgeSeconds: Long = 120): Boolean = System.currentTimeMillis() / 1000 - AppContainer.prefs.getLong(key, 0L) >= minAgeSeconds
+
+    fun stamp(key: String) { AppContainer.prefs.edit().putLong(key, System.currentTimeMillis() / 1000).apply() }
+
     fun ids(context: Context, provider: Class<*> = RefsWidgetProvider::class.java): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, provider))
 
     /** Puts [picture] (or [message]) on the widgets [ids]; a tap opens the app, on [page] when it is given. */
-    fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null) {
+    private fun cacheFile(context: Context, id: Int) = java.io.File(context.cacheDir, "widget_$id.png")
+
+    fun hasPicture(context: Context, id: Int) = cacheFile(context, id).exists()
+
+    fun forget(context: Context, id: Int) { cacheFile(context, id).delete() }
+
+    /**
+     * Puts each widget's last picture back (from the file kept when it was drawn: no network) and returns the ids that have none yet. An app update, or a launcher, can reset a
+     * widget to its placeholder, and the system calls onUpdate for reasons of its own; this answers those at once, and a render is started only when one is due.
+     */
+    fun restore(context: Context, manager: AppWidgetManager, ids: IntArray, page: String? = null): List<Int> {
+        val missing = ArrayList<Int>()
+        for (id in ids) {
+            val bitmap = try { cacheFile(context, id).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } } catch (_: Exception) { null }
+            if (bitmap == null) missing += id else show(context, manager, intArrayOf(id), bitmap, null, page, save = false)
+        }
+        return missing
+    }
+
+    fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null, save: Boolean = true) {
+        if (picture != null && save) for (id in ids) try { cacheFile(context, id).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) {}
         val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).apply { if (page != null) putExtra("page", page) }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget)
@@ -68,6 +98,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return try {
             val picture = render()
             WidgetUpdater.show(applicationContext, manager, ids, picture, null)
+            WidgetUpdater.stamp("refs_widget_time")
             Result.success()
         } catch (e: Exception) {
             WidgetUpdater.show(applicationContext, manager, ids, null, "Could not load SPC REFS: ${e.message}")

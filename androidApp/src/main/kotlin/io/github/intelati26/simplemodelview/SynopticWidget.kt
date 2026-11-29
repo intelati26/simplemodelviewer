@@ -37,10 +37,12 @@ import java.util.concurrent.TimeUnit
  */
 class SynopticWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        WidgetUpdater.show(context, manager, ids, null, "Loading radar + 500 mb…", "mrms")
+        // the system calls this again for reasons that are not the user's (see WidgetUpdater.due): a picture that is there stays, and a render is not started every time
+        val missing = WidgetUpdater.restore(context, manager, ids, "mrms")
+        if (missing.isNotEmpty()) WidgetUpdater.show(context, manager, missing.toIntArray(), null, "Loading radar + 500 mb…", "mrms")
         // not before there is a network (a refresh asked for at the moment the widget is added, or after a restart, often has none yet)
         val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<SynopticWidgetWorker>().setConstraints(connected).build())
+        if (missing.isNotEmpty() || WidgetUpdater.due("synoptic_widget_time")) WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<SynopticWidgetWorker>().setConstraints(connected).build())
     }
 
     override fun onEnabled(context: Context) {
