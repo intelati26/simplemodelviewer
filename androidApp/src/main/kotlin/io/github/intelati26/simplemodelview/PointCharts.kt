@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import simplemodelview.NbmTextElements
 import simplemodelview.PointTable
 import simplemodelview.pointDays
+import simplemodelview.pointHourLabel
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -44,6 +45,50 @@ private fun DrawScope.frame(c: Chart) {
 
 private fun x(c: Chart, i: Int) = (i + 0.5f) * c.colPx
 
+/** One piece of a smooth curve: from [a] to [b] with the two control points of a cubic. */
+private class Piece(val a: Offset, val c1: Offset, val c2: Offset, val b: Offset)
+
+/**
+ * A smooth curve through [pts] (left to right): a monotone cubic (Fritsch and Carlson), so it passes through every point and never swings above or below its neighbors: a run of
+ * 12-hourly points reads as a curve, not a zigzag, and a peak stays at the point's own value.
+ */
+private fun smoothPieces(pts: List<Offset>): List<Piece> {
+    val n = pts.size
+    if (n < 2) return emptyList()
+    val d = FloatArray(n - 1) { (pts[it + 1].y - pts[it].y) / (pts[it + 1].x - pts[it].x) }
+    val m = FloatArray(n)
+    m[0] = d[0]; m[n - 1] = d[n - 2]
+    for (i in 1 until n - 1) m[i] = if (d[i - 1] * d[i] <= 0f) 0f else (d[i - 1] + d[i]) / 2f
+    for (i in 0 until n - 1) {
+        if (d[i] == 0f) { m[i] = 0f; m[i + 1] = 0f; continue }
+        val a = m[i] / d[i]; val b = m[i + 1] / d[i]
+        val h = a * a + b * b
+        if (h > 9f) { val k = 3f / kotlin.math.sqrt(h); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i] }
+    }
+    return (0 until n - 1).map { i ->
+        val w = pts[i + 1].x - pts[i].x
+        Piece(pts[i], Offset(pts[i].x + w / 3f, pts[i].y + m[i] * w / 3f), Offset(pts[i + 1].x - w / 3f, pts[i + 1].y - m[i + 1] * w / 3f), pts[i + 1])
+    }
+}
+
+/** The runs of consecutive columns that have a value, as points: a missing column breaks the line. */
+private fun runsOf(c: Chart, values: List<Float?>, y: (Float) -> Float): List<List<Offset>> {
+    val runs = ArrayList<List<Offset>>(); var cur = ArrayList<Offset>()
+    values.forEachIndexed { i, v -> if (v == null) { if (cur.isNotEmpty()) { runs += cur; cur = ArrayList() } } else cur += Offset(x(c, i), y(v)) }
+    if (cur.isNotEmpty()) runs += cur
+    return runs
+}
+
+private fun DrawScope.smoothLine(runs: List<List<Offset>>, color: Color, dashed: Boolean) {
+    val p = Path()
+    for (run in runs) {
+        if (run.size == 1) { p.moveTo(run[0].x, run[0].y); p.lineTo(run[0].x + 0.1f, run[0].y); continue }
+        p.moveTo(run[0].x, run[0].y)
+        for (piece in smoothPieces(run)) p.cubicTo(piece.c1.x, piece.c1.y, piece.c2.x, piece.c2.y, piece.b.x, piece.b.y)
+    }
+    drawPath(p, color, style = Stroke(width = 3f, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) else null))
+}
+
 @Composable
 private fun ChartBox(table: PointTable, colW: Dp, height: Dp, selected: Int?, onPick: (Int) -> Unit, draw: DrawScope.(Chart) -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
@@ -62,7 +107,7 @@ private fun ChartBox(table: PointTable, colW: Dp, height: Dp, selected: Int?, on
 
 /** Temperature (the line), dewpoint (the dashed line) and the temperature's spread (a band of one standard deviation each side: it widens with the lead time). */
 @Composable
-internal fun TemperatureChart(table: PointTable, colW: Dp, height: Dp, selected: Int?, onPick: (Int) -> Unit) {
+internal fun TemperatureChart(table: PointTable, colW: Dp, height: Dp, selected: Int?, zone: java.time.ZoneId, onPick: (Int) -> Unit) {
     val measurer = rememberTextMeasurer()
     val hot = Color(0xFFD84315)
     val cool = Color(0xFF2E7D32)
@@ -74,6 +119,37 @@ internal fun TemperatureChart(table: PointTable, colW: Dp, height: Dp, selected:
         var hi = -Float.MAX_VALUE
         temps.forEachIndexed { i, t -> if (t != null) { lo = min(lo, t - spread[i].toFloat()); hi = max(hi, t + spread[i].toFloat()) } }
         dews.forEachIndexed { i, d -> if (d != null) { lo = min(lo, d.toFloat()); hi = max(hi, d.toFloat()) } }
+        // the bulletin's own highs (the 00Z column: the 18-hour maximum) and lows (the 12Z column: the minimum): the chart's columns are the evening and the early morning, so these are what they miss
+        // The bulletin gives the value, not the hour: a maximum is the highest of its 18 hours (06Z to 00Z), a minimum the lowest (18Z to 12Z). The hour is taken as a typical one, 3 pm and half
+        // past 6 in the morning at the place, kept inside the period; the curve goes through the point there.
+        class Extreme(val x: Float, val value: Int, val high: Boolean)
+        fun xAtTime(t: Long): Float {
+            val cols = table.columns
+            val idx = cols.indexOfLast { it.valid <= t }
+            if (idx < 0) return x(c, 0)
+            if (idx >= cols.size - 1) return x(c, cols.size - 1)
+            return x(c, idx) + (t - cols[idx].valid).toFloat() / (cols[idx + 1].valid - cols[idx].valid) * c.colPx
+        }
+        fun typicalTime(end: Long, high: Boolean): Long {
+            val target = if (high) 15 * 60 else 6 * 60 + 30                       // minutes into the local day
+            var best = end; var bestGap = Int.MAX_VALUE
+            var t = end - 18 * 3600L
+            while (t <= end) {
+                val local = java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(t), zone)
+                val gap = kotlin.math.abs(local.hour * 60 + local.minute - target)
+                if (gap < bestGap) { bestGap = gap; best = t }
+                t += 900L
+            }
+            return best
+        }
+        val extremes = table.columns.mapNotNull { col ->
+            val v = col.value(NbmTextElements.MAX_MIN) ?: return@mapNotNull null
+            val label = pointHourLabel(col)
+            if (label != "00Z" && label != "12Z") return@mapNotNull null
+            val high = label == "00Z"
+            Extreme(xAtTime(typicalTime(col.valid, high)), v, high)
+        }
+        extremes.forEach { e -> lo = min(lo, e.value.toFloat()); hi = max(hi, e.value.toFloat()) }
         if (lo > hi) return@ChartBox
         lo = floor(lo / 10f) * 10f - 0f
         hi = ceil(hi / 10f) * 10f
@@ -92,9 +168,14 @@ internal fun TemperatureChart(table: PointTable, colW: Dp, height: Dp, selected:
         var run = ArrayList<Int>()
         fun band() {
             if (run.size >= 2) {
+                // the two edges of the band as smooth curves (the upper one forward, the lower one back)
+                val upper = smoothPieces(run.map { i -> Offset(x(c, i), y(temps[i]!! + spread[i].toFloat())) })
+                val lower = smoothPieces(run.map { i -> Offset(x(c, i), y(temps[i]!! - spread[i].toFloat())) })
                 val p = Path()
-                run.forEachIndexed { k, i -> val v = y(temps[i]!! + spread[i].toFloat()); if (k == 0) p.moveTo(x(c, i), v) else p.lineTo(x(c, i), v) }
-                run.asReversed().forEach { i -> p.lineTo(x(c, i), y(temps[i]!! - spread[i].toFloat())) }
+                p.moveTo(upper.first().a.x, upper.first().a.y)
+                for (piece in upper) p.cubicTo(piece.c1.x, piece.c1.y, piece.c2.x, piece.c2.y, piece.b.x, piece.b.y)
+                p.lineTo(lower.last().b.x, lower.last().b.y)
+                for (piece in lower.asReversed()) p.cubicTo(piece.c2.x, piece.c2.y, piece.c1.x, piece.c1.y, piece.a.x, piece.a.y)
                 p.close()
                 drawPath(p, hot.copy(alpha = 0.18f))
             }
@@ -102,17 +183,30 @@ internal fun TemperatureChart(table: PointTable, colW: Dp, height: Dp, selected:
         }
         table.columns.forEachIndexed { i, col -> if (temps[i] != null && col.value(NbmTextElements.TEMP_SPREAD) != null) run.add(i) else band() }
         band()
-        fun line(values: List<Int?>, color: Color, dashed: Boolean) {
-            val p = Path()
-            var started = false
-            values.forEachIndexed { i, v ->
-                if (v == null) { started = false; return@forEachIndexed }
-                if (!started) { p.moveTo(x(c, i), y(v.toFloat())); started = true } else p.lineTo(x(c, i), y(v.toFloat()))
-            }
-            drawPath(p, color, style = Stroke(width = 3f, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) else null))
-        }
+        fun line(values: List<Int?>, color: Color, dashed: Boolean) = smoothLine(runsOf(c, values.map { it?.toFloat() }, ::y), color, dashed)
         line(dews, cool, true)
-        line(temps, hot, false)
+        // the temperature curve goes through the column values and through each high and low at its typical hour
+        val tempRuns = runsOf(c, temps.map { it?.toFloat() }, ::y).map { run ->
+            val x0 = run.first().x; val x1 = run.last().x
+            val inside = extremes.filter { it.x in x0..x1 }.map { Offset(it.x, y(it.value.toFloat())) }
+            // (a column value very near an extreme is left out: the extreme is the better number there)
+            val kept = run.filter { p -> inside.none { kotlin.math.abs(it.x - p.x) < c.colPx * 0.12f } }
+            (kept + inside).sortedBy { it.x }
+        }
+        smoothLine(tempRuns, hot, false)
+        // a triangle at each high (up, warm) and low (down, cool), where the curve passes through it
+        val tri = 7f * density
+        for (e in extremes) {
+            val cx = e.x; val cy = y(e.value.toFloat()); val isHigh = e.high; val v = e.value
+            val path = Path().apply {
+                if (isHigh) { moveTo(cx, cy - tri); lineTo(cx - tri * 0.8f, cy + tri * 0.5f); lineTo(cx + tri * 0.8f, cy + tri * 0.5f) }
+                else { moveTo(cx, cy + tri); lineTo(cx - tri * 0.8f, cy - tri * 0.5f); lineTo(cx + tri * 0.8f, cy - tri * 0.5f) }
+                close()
+            }
+            drawPath(path, if (isHigh) Color(0xFFB3261E) else Color(0xFF1565C0))
+            drawPath(path, Color.White.copy(alpha = 0.8f), style = Stroke(width = 1.5f))
+            drawText(measurer, v.toString(), Offset(cx + tri, cy - (if (isHigh) tri * 1.1f else -tri * 0.1f) - 6f), TextStyle(fontSize = 9.sp, color = c.ink.copy(alpha = 0.85f)))
+        }
     }
 }
 
@@ -136,15 +230,7 @@ internal fun WindChart(table: PointTable, colW: Dp, height: Dp, selected: Int?, 
             drawText(measurer, level.toInt().toString(), Offset(3f, y(level) - 14f), TextStyle(fontSize = 9.sp, color = c.ink.copy(alpha = 0.6f)))
             level += 10f
         }
-        fun line(values: List<Int?>, color: Color, dashed: Boolean) {
-            val p = Path()
-            var started = false
-            values.forEachIndexed { i, v ->
-                if (v == null) { started = false; return@forEachIndexed }
-                if (!started) { p.moveTo(x(c, i), y(v.toFloat())); started = true } else p.lineTo(x(c, i), y(v.toFloat()))
-            }
-            drawPath(p, color, style = Stroke(width = 3f, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) else null))
-        }
+        fun line(values: List<Int?>, color: Color, dashed: Boolean) = smoothLine(runsOf(c, values.map { it?.toFloat() }, ::y), color, dashed)
         line(gusts, gustColor, true)
         line(speeds, speedColor, false)
         // the direction is the one the wind comes FROM (tens of degrees, 36 = north): the arrow points the other way

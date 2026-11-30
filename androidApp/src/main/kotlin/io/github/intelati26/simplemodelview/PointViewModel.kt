@@ -186,9 +186,9 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
 internal const val REFS_HOURS = 60
 
 /** The newest REFS run that has [valid] (epoch seconds) among its frames, or null: the Extended and the Overview pages open the synoptic set up of a time with it. */
-internal suspend fun refsRunWith(valid: Long): Cycle? {
+internal suspend fun refsRunWith(valid: Long, pastHours: Int = 1): Cycle? {
     val now = System.currentTimeMillis() / 1000
-    if (valid < now - 3600 || valid > now + (REFS_HOURS + 6) * 3600L) return null           // nothing of REFS is that far ahead (or behind): no need to ask
+    if (valid < now - pastHours * 3600L || valid > now + (REFS_HOURS + 6) * 3600L) return null           // nothing of REFS is that far ahead (or behind): no need to ask
     for (cycle in AppContainer.repo.findCycles(now)) {
         val start = cycle.epochSeconds
         if (valid < start || valid > start + REFS_HOURS * 3600L) continue

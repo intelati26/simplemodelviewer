@@ -309,6 +309,24 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
             if (!compact) line(shown.mapNotNull { p -> p.dewF?.let { p.t to it } }, if (classic) Color(0xFF8888FF) else if (onLight) Color(0xFF007C7C) else dewTeal, true, ::yt)
             line(warm.map { it.t to it.tempF!! }, if (classic) Color(0xFFA5C8FF) else ink, false, ::yt)
             if (!compact) label("temperature", Offset(3.dp.toPx(), top2 + 2.dp.toPx()), mutedLow)
+            // the temperature's range at any size: the highest, the middle and the lowest value on the curve, on small pills at the right edge (a short strip has no axis numbers of its own)
+            if (temps.isNotEmpty() && (compact || lowH < 45.dp.toPx())) {
+                val tHi = temps.max(); val tLo = temps.min()
+                val spread = tHi - tLo
+                val rows = if (spread >= 6f) listOf(tHi, (tHi + tLo) / 2f, tLo) else listOf((tHi + tLo) / 2f)       // (a flat stretch: one number)
+                var lastY = -1000f
+                for (v in rows) {
+                    val text = "${v.roundToInt()}°"
+                    val layout = measurer.measure(text, TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
+                    val py = (yt(v) - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height - axisBand)
+                    if (py - lastY < layout.size.height + 1f) continue          // (never two on top of each other)
+                    lastY = py
+                    val pad = 2.dp.toPx()
+                    val px = w - layout.size.width - 2 * pad - 2.dp.toPx()
+                    drawRect(if (classic) Color(0xCC1A1C1E) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(px, py), Size(layout.size.width + 2 * pad, layout.size.height.toFloat()))
+                    drawText(layout, topLeft = Offset(px + pad, py))
+                }
+            }
         }
         drawLine(faint, Offset(0f, topH), Offset(w, topH), 1f); drawLine(faint, Offset(0f, axisY), Offset(w, axisY), 1f)
         if (nowT in t0..t1) drawLine(Color(0xFFE53935), Offset(x(nowT), 0f), Offset(x(nowT), axisY), 2f)

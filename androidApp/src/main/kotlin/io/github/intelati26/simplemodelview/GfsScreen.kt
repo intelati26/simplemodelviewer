@@ -63,7 +63,7 @@ private const val GFS_DISCLAIMER = "Data: NOAA/NWS Global Forecast System. Exper
 /** The GFS page: the Global Forecast System to 16 days, the upper air first. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit) {
+internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long, String, Boolean, String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -148,7 +148,8 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit) {
                         }
                     }
                 }
-                vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(windProducts, ap.level, ap.color, vm::pickLevel, vm::pickColor) }
+                vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(windProducts, ap.level, ap.color, vm::pickLevel, vm::pickColor, vorticity = s.vorticity, onVorticity = vm::setVorticity,
+                otherLabel = "REFS, same time", onOther = s.file?.valid?.let { valid -> { onRefs(valid, ap.color, s.vorticity || ap.color == "absv", s.sector.name) } }) }
                 s.notice?.let {
                     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)

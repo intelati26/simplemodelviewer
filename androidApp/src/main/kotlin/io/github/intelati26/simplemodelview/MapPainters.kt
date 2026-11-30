@@ -115,7 +115,7 @@ internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color
  * points, the 500 mb one on top, with a key in the corner.
  */
 /** How the wind of a product is drawn: barbs (the default) or streamlines. Set from the display settings when they are read or saved. */
-internal object WindDraw { @Volatile var streamlines = false }
+internal object WindDraw { @Volatile var streamlines = false; @Volatile var vorticity = false }
 
 /**
  * Streamlines of the wind in the picture's own pixels (a flat map of [view]): lines that follow the wind, started from a regular spread of points and grown both ways

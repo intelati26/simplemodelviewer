@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,7 +188,14 @@ class MainActivity : ComponentActivity() {
                     }
                     if (page == "today") TodayScreen(todayViewModel, go)
                     else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)
-                    else if (page == "gfs") GfsScreen(gfsViewModel, go)
+                    else if (page == "gfs") GfsScreen(gfsViewModel, go) { valid, color, vort, sector ->
+                        // the REFS page on the same view, when a REFS run has that time (it reaches about 60 hours); its 500 mb view with the same color and vorticity switch
+                        lifecycleScope.launch {
+                            val run = refsRunWith(valid, pastHours = 24)
+                            if (run == null) android.widget.Toast.makeText(applicationContext, "REFS does not reach that time", android.widget.Toast.LENGTH_SHORT).show()
+                            else { viewModel.prepareWind(color, vort, Sector.all.firstOrNull { it.name == sector }); viewModel.showValid(valid, run); go("spc") }
+                        }
+                    }
                     else if (page == "analysis") AnalysisScreen(analysisViewModel, go)
                     else if (page == "compare") CompareScreen(compareViewModel, go)
                     else if (page == "outlook") OutlookScreen(outlookViewModel, go)
@@ -200,7 +208,11 @@ class MainActivity : ComponentActivity() {
                     else if (page == "mrms") MrmsScreen(mrmsViewModel, go)
                     else {
                         LaunchedEffect(dark) { viewModel.setDark(dark) }
-                        RefsScreen(viewModel, go)
+                        RefsScreen(viewModel, go) { valid, level, color, vort, sector ->
+                            // the GFS page on the same view: area, then the time (which opens 500 mb), then the level, color and vorticity switch
+                            gfsViewModel.showView(valid, level, color, vort, GFS_SECTORS.firstOrNull { it.name == sector })
+                            go("gfs")
+                        }
                     }
                 }
             }
@@ -210,7 +222,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit) {
+private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long, Int, String, Boolean, String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -259,7 +271,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit) {
                 MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
             }
             if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, s.member, vm::pickMember)
-            if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind)
+            if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
+                otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
 
             s.newerCycle?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -491,12 +504,13 @@ private fun RowScope.CycleMenu(current: Cycle?, cycles: List<Cycle>, onPick: (Cy
 
 /** The Heights & Winds product's two choices: the level (500 / 700 / 850 mb) and what is in color under its height contours and barbs. */
 @Composable
-internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, onLevel: (Int) -> Unit, onColor: (String) -> Unit, onSevere: (() -> Unit)? = null) {
+internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, onLevel: (Int) -> Unit, onColor: (String) -> Unit, onSevere: (() -> Unit)? = null, vorticity: Boolean = false, onVorticity: ((Boolean) -> Unit)? = null, otherLabel: String? = null, onOther: (() -> Unit)? = null) {
     val ids = products.map { it.id }.toSet()
     val levels = (simplemodelview.WindProducts.levels + simplemodelview.WindProducts.STACK).filter { l -> simplemodelview.WindProducts.id(l) in ids }
     fun levelName(l: Int) = if (l == simplemodelview.WindProducts.STACK) "500 mb height, 850/700/500 winds" else "$l mb"
     val colors = simplemodelview.WindProducts.colors.filter { c -> simplemodelview.WindProducts.id(level, c) in ids }
-    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // the severe-weather setup in one tap: 500 mb height with the 850 / 700 / 500 mb jets (barbs) over the 2-m dewpoint
         if (onSevere != null) AssistChip(onClick = onSevere, label = { Text("Severe: jets + Td") })
         var levelOpen by remember { mutableStateOf(false) }
@@ -506,6 +520,10 @@ internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, 
                 for (l in levels) DropdownMenuItem(text = { Text(levelName(l)) }, onClick = { levelOpen = false; onLevel(l) })
             }
         }
+        // vorticity as a switch beside the winds: on, it is the color under the height lines and barbs; off, the color that was there before comes back (the GFS has it; REFS has no such field)
+        // the other model's page on the same view: the level, color, vorticity switch, area and valid time go with it
+        if (onOther != null && otherLabel != null) AssistChip(onClick = onOther, label = { Text(otherLabel) })
+        if (onVorticity != null) FilterChip(selected = vorticity || colorKey == "absv", onClick = { if (colorKey == "absv") onColor("speed") else onVorticity(!vorticity) }, label = { Text("Vorticity") })
         var colorOpen by remember { mutableStateOf(false) }
         Box {
             AssistChip(onClick = { colorOpen = true }, label = { Text("Color: " + (colors.firstOrNull { it.key == colorKey }?.title ?: "Wind speed") + " \u25BE") })

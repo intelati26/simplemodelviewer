@@ -65,6 +65,7 @@ data class GfsState(
     val product: String = "hw",                       // "hw": heights and winds (level and color below), else the id of a surface field
     val level: Int = 500,
     val color: String = "speed",
+    val vorticity: Boolean = false,                   // the absolute vorticity as a translucent layer over the heights and winds (and whatever color is under them)
     val sector: Sector = GFS_SECTORS[0],
     val map: Bitmap? = null,
     val style: Style? = null,
@@ -205,6 +206,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             product = (prefs.getString("gfs_product", "hw") ?: "hw").let { if (it == GfsHistory.SINCE_ID) "hw" else it },      // the since product needs a start time, which is not kept
             level = prefs.getInt("gfs_level", 500).takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: 500,
             color = prefs.getString("gfs_color", "speed")?.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed",
+            vorticity = prefs.getBoolean("gfs_vorticity", false),
             sector = GFS_SECTORS.firstOrNull { it.name == prefs.getString("gfs_sector", null) } ?: GFS_SECTORS[0],
             settings = readSettings(),
             loopSpanHours = prefs.getInt("gfs_loop_hours", 24),      // a day of hourly frames: enough to see the movement
@@ -318,6 +320,23 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
+    /**
+     * The heights and winds view of the REFS page, at its valid time: area, level, color, vorticity switch and time in one step. Nothing is redrawn until the frames are listed (a redraw
+     * started now would cancel the page's first load, which runs on the same job); the load then honors the time asked for.
+     */
+    fun showView(valid: Long, level: Int, colorKey: String, vorticity: Boolean, sector: Sector?) {
+        stopPlaying()
+        val lvl = level.takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: 500
+        val color = colorKey.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed"
+        prefs.edit().putString("gfs_product", "hw").putInt("gfs_level", lvl).putString("gfs_color", color).putBoolean("gfs_vorticity", vorticity).apply().also { if (sector != null) prefs.edit().putString("gfs_sector", sector.name).apply() }
+        update { it.copy(product = "hw", level = lvl, color = color, vorticity = vorticity, sector = sector ?: it.sector, globe = false, polar = null, crosshair = null, readout = null, tapLatLon = null) }
+        val frames = _state.value.frames
+        if (frames.isEmpty()) { wantedValid = valid; return }
+        wantedValid = null
+        update { it.copy(index = frames.indices.minByOrNull { i -> kotlin.math.abs(frames[i].valid - valid) } ?: 0) }
+        showFrame()
+    }
+
     // ---- what is shown ----
     /** In a compare with the pane below selected: [pick] replaces that pane only (the time and zoom stay). True when it did. */
     private fun forPaneB(pick: (GfsPick) -> GfsPick): Boolean {
@@ -358,6 +377,26 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun pickSurface(id: String) { if (forPaneB { it.copy(product = id) }) return; prefs.edit().putString("gfs_product", id).apply(); update { it.copy(product = id) }; showFrame() }
     fun pickLevel(level: Int) { if (forPaneB { it.copy(product = "hw", level = level) }) return; prefs.edit().putInt("gfs_level", level).apply(); update { it.copy(level = level, product = "hw") }; showFrame() }
     fun pickColor(key: String) { if (forPaneB { it.copy(product = "hw", color = key) }) return; prefs.edit().putString("gfs_color", key).apply(); update { it.copy(color = key, product = "hw") }; showFrame() }
+
+    fun setVorticity(on: Boolean) { prefs.edit().putBoolean("gfs_vorticity", on).apply(); update { it.copy(vorticity = on) }; showFrame() }
+
+    /**
+     * The absolute vorticity at the level of the heights and winds, drawn translucent over the picture (under the height lines and barbs): the strong values (a trough, a shortwave, a
+     * jet streak) in color, the rest clear. At the same pixels as the picture, so it is smooth between the cells. Null when it is not wanted, or cannot be read (the picture is then as before).
+     */
+    private suspend fun vorticityLayer(st: GfsState, file: NbmFile, target: Grid, view: View): Overlay? {
+        if (!st.vorticity || st.product != "hw" || st.color == "absv") return null
+        val level = if (st.level == WindProducts.STACK) 500 else st.level
+        val style = GfsCatalog.colorStyle("absv").copy(opacity = 0.75)
+        val product = simplemodelview.GfsProduct("absv_layer", "Absolute vorticity", GfsCatalog.SURFACE, style, simplemodelview.FloatMap { it * 1e5f }, simplemodelview.GfsMessage("ABSV", "$level mb"))
+        val key = "${file.url}|absv|$level|${st.sector.name}"
+        val values = try {
+            computed[key] ?: withContext(Dispatchers.Default) { repo.loadField(file, product, target, statusHandler(), regionFor(st), st.settings.gfsCrop) }.also { computed[key] = it }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        val argb = IntArray(view.pixelWidth * view.pixelHeight)
+        withContext(Dispatchers.Default) { core.render(values, view, style, IntArray(10), argb) }
+        return Overlay(android.graphics.Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, android.graphics.Bitmap.Config.ARGB_8888), android.graphics.RectF(0f, 0f, view.pixelWidth.toFloat(), view.pixelHeight.toFloat()), bold = false)
+    }
 
     fun pickSector(sector: Sector) {
         prefs.edit().putString("gfs_sector", sector.name).apply()
@@ -625,8 +664,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val scale = (1400 / target.columns).coerceIn(2, 8)
         val view = View(st.sector.name, 0, 0, target.columns, target.rows, scale, 1, target)
         outlook.want(file.valid, file.run)
+        val vort = vorticityLayer(st, file, target, view)
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, alerts = outlookDraws(core, outlook, view, file.valid, file.run), contours = st.settings.contours, counties = st.settings.counties, barbDensity = st.settings.barbDensity)
+            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vort), alerts = outlookDraws(core, outlook, view, file.valid, file.run), contours = st.settings.contours, counties = st.settings.counties, barbDensity = st.settings.barbDensity)
         }
         shown = Triple(product, values, view)
         update { it.copy(map = bitmap, style = product.style, title = title, busy = false, loadStatus = null, detail = null, focus = handoff.takeFocus(view)) }

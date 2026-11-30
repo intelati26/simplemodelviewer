@@ -133,7 +133,7 @@ internal fun PointScreen(vm: PointViewModel, onOpen: (String) -> Unit, onSynopti
         "The NBM's text bulletins (NBS to 72 h every 3 hours, NBE to 192 h and NBX to 264 h every 12 hours) for the nearest station of the place, in front of them the NWS's " +
             "gridded forecast for the first hours. Each time has a temperature spread: it grows with the lead time and shows how far to trust the later days. The first time you " +
             "pick a place, its coordinates are sent to api.weather.gov to find the station and the grid; the answer is kept on this device.\n\nTap a time to pick it, then open " +
-            "the heights and winds for that time on the REFS page when a REFS run has that time (up to about 2 days ahead), otherwise the GFS page at the nearest frame.\n\n$POINT_DISCLAIMER",
+            "the heights and winds for that time on the REFS page when a REFS run has that time (up to about 2 days ahead), otherwise the GFS page at the nearest frame.\n\nThe triangles on the temperature graph are the bulletin's highest and lowest value of its 18-hour period; the bulletin does not say at what hour, so the curve is drawn through them at a typical one (3 pm and half past 6 in the morning, local).\n\n$POINT_DISCLAIMER",
     )
 }
 
@@ -163,7 +163,7 @@ private fun PointBody(table: PointTable, upper: Map<Long, UpperAir>, zone: ZoneI
     }
     rows += RowDef("UTC", 22.dp) { valueRow(text = { pointHourLabel(it) }, color = { if (it.source == "API") apiColor else Color.Unspecified }) }
     rows += RowDef(localName(zone), 22.dp) { valueRow(text = { localHour(zone, it.valid) }, color = { Color.Gray }) }
-    rows += RowDef("°F", 140.dp) { TemperatureChart(table, COLUMN_WIDTH, 140.dp, selected, onSelect) }
+    rows += RowDef("°F", 140.dp) { TemperatureChart(table, COLUMN_WIDTH, 140.dp, selected, zone, onSelect) }
     rows += RowDef("Temp", 22.dp) { valueRow(text = { it.value(NbmTextElements.TEMP)?.toString() }, color = { Color(0xFFD84315) }) }
     rows += RowDef("± spread", 22.dp) { valueRow(text = { it.value(NbmTextElements.TEMP_SPREAD)?.let { v -> "±$v" } }) }
     rows += RowDef("Dewpt", 22.dp) { valueRow(text = { it.value(NbmTextElements.DEW)?.toString() }, color = { Color(0xFF2E7D32) }) }

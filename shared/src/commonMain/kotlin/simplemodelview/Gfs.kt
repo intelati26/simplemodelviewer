@@ -96,6 +96,7 @@ object GfsCatalog {
         "td2m" -> GfsMessage("DPT", "2 m above ground")
         "rh2m" -> GfsMessage("RH", "2 m above ground")
         "rhlev" -> GfsMessage("RH", "$level mb")
+        "absv" -> GfsMessage("ABSV", "$level mb")
         else -> null
     }
 
@@ -103,6 +104,7 @@ object GfsCatalog {
     fun colorConvert(colorKey: String): FloatMap = when (colorKey) {
         "t2m", "td2m" -> FloatMap { kelvinToF(it) }
         "tlev" -> FloatMap { kelvinToC(it) }
+        "absv" -> FloatMap { it * 1e5f }          // 1/s to 10^-5 /s
         else -> FloatMap { it }
     }
 
@@ -111,6 +113,8 @@ object GfsCatalog {
         "tlev" -> if (level != null && level <= 300) Style(Kind.Blended, Palettes.rainbow(-90.0, -20.0), units = "C", digits = 0) else Style(Kind.Blended, Palettes.temperature(false), units = "C", digits = 0)
         "t2m", "td2m" -> Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)
         "rh2m", "rhlev" -> Style(Kind.Banded, Palettes.relativeHumidity, units = "%", digits = 0)
+        // the spin of the air: the strong values (a trough, a shortwave, a jet streak) in yellow through orange and red to magenta and purple, the rest left clear
+        "absv" -> Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0)
         else -> Style(Kind.Banded, Palettes.upperWind, hideBelow = 10.0, units = "kt", digits = 0)
     }
 

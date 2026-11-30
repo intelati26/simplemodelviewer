@@ -83,6 +83,21 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(overlay.bitmap, null, r, paint)
             }
         }
+        // REFS: the absolute vorticity of the wind at the level, worked out from its u and v (a translucent layer under the lines and barbs); the GFS page has its own, from the model's field
+        if (fieldPart && WindDraw.vorticity && product.grid == simplemodelview.Grid.REFS) WindProducts.planeLevel(product.id)?.let { level ->
+            if (WindProducts.hasPlanes(values, product.grid.cells)) Timings.timed("vorticity") {
+                val cells = product.grid.cells
+                val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
+                val uv = if (stack) WindProducts.stackU(WindProducts.stackLevels.lastIndex) to WindProducts.stackV(WindProducts.stackLevels.lastIndex) else WindProducts.U to WindProducts.V
+                val u = values.copyOfRange(cells * uv.first, cells * (uv.first + 1)); val v = values.copyOfRange(cells * uv.second, cells * (uv.second + 1))
+                val grid = product.grid
+                val zeta = simplemodelview.Vorticity.absolute(u, v, grid.columns, grid.rows, 3000.0) { c, r -> core.gridToLatLon(grid, c, r)[0] }
+                val vstyle = Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0, opacity = 0.75)
+                val argb = IntArray(view.pixelWidth * view.pixelHeight)
+                core.render(zeta, view, vstyle, IntArray(10), argb)
+                canvas.drawBitmap(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), 0f, 0f, null)
+            }
+        }
         if (overPart) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec), spec.color, dark, w) } }
         if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->

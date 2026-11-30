@@ -46,6 +46,7 @@ object WindProducts {
         Color("td2m", "2-m dewpoint", "td2m_mean"),
         Color("rh2m", "2-m relative humidity", "rh2m_mean"),
         Color("rhlev", "Relative humidity at the level", "rh%d_mean"),
+        Color("absv", "Absolute vorticity", "absv%d_mean"),            // (the GFS only: REFS has no such array, so its page never offers it)
     )
 
     /** The id of the virtual product of [level] drawn over [color]: `wind500_mean` for the speed, `wind500_t2m_mean` and so on for the others. */

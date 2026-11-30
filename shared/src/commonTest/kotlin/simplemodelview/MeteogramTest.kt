@@ -94,4 +94,20 @@ class MeteogramTest {
         assertEquals(null, m.cloudsAt(from + 30 * hour))                                                                          // far past the last reading: none
         assertEquals(40f, m.cloudsAt(from + 8 * hour)!!.low!!, 1e-4f)                                                              // just past the end: the last reading
     }
+
+    @Test fun vorticityFromAWindFieldHasTheRightSignAndSize() {
+        // solid-body rotation counterclockwise about the middle (northern hemisphere cyclone): u = -w y, v = w x, relative vorticity 2 w everywhere
+        val n = 41; val cell = 3000.0
+        val w = 1.0e-4                                               // per second
+        val knot = 0.514444
+        val u = FloatArray(n * n); val v = FloatArray(n * n)
+        for (r in 0 until n) for (c in 0 until n) {
+            val x = (c - 20) * cell; val y = (r - 20) * cell
+            u[r * n + c] = (-w * y / knot).toFloat(); v[r * n + c] = (w * x / knot).toFloat()
+        }
+        val zeta = Vorticity.absolute(u, v, n, n, cell, smoothing = 1) { _, _ -> 0.0 }        // (latitude 0: no Coriolis term)
+        assertEquals(20f, zeta[20 * n + 20], 0.2f)                                             // 2 w = 2e-4 per second = 20 (10^-5 per second)
+        val north = Vorticity.absolute(FloatArray(n * n), FloatArray(n * n), n, n, cell, smoothing = 1) { _, _ -> 90.0 }
+        assertEquals(14.58f, north[20 * n + 20], 0.1f)                                         // f at the pole: 2 Omega = 1.458e-4
+    }
 }
