@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -206,8 +208,8 @@ internal fun ZoomableMap(
         // the pan lock: always there (a locked drag places the crosshair too), so it is on the minimal layout as well
         if (panLockButton) androidx.compose.material3.FilledTonalIconToggleButton(
             checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(40.dp),
-        ) { androidx.compose.material3.Text(if (PanLock.on) "\uD83D\uDD12" else "\uD83D\uDD13") }
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(40.dp).semantics { contentDescription = if (PanLock.on) "Pan lock on: drag moves the crosshair" else "Pan lock off" },
+        ) { LockIcon(PanLock.on) }
     }
 }
 
