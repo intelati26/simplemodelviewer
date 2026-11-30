@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 internal fun LockIcon(locked: Boolean, modifier: Modifier = Modifier) {
     val open by animateFloatAsState(if (locked) 0f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "lock")
     val body by animateColorAsState(if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, label = "lockColor")
+    val hole = MaterialTheme.colorScheme.surface
     Canvas(modifier.size(24.dp)) {
         val u = size.width / 24f
         val stroke = Stroke(width = 2.2f * u, cap = StrokeCap.Round)
@@ -37,6 +39,6 @@ internal fun LockIcon(locked: Boolean, modifier: Modifier = Modifier) {
         }
         rotate(degrees = -32f * open, pivot = Offset(8f * u, 11f * u)) { drawPath(shackle, body, style = stroke) }
         drawRoundRect(body, Offset(5f * u, 11f * u), Size(14f * u, 10f * u), CornerRadius(2.5f * u))
-        drawCircle(MaterialTheme.colorScheme.surface, 1.6f * u, Offset(12f * u, 15.5f * u))      // the keyhole
+        drawCircle(hole, 1.6f * u, Offset(12f * u, 15.5f * u))      // the keyhole
     }
 }
