@@ -320,7 +320,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                         Text(s.error!!, color = MaterialTheme.colorScheme.error)
                         Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
                     }
-                    s.map != null || s.globe -> if (s.globe) GlobeView(s, vm) else MapView(s, vm, with(density) { topPx.toDp() }, with(density) { bottomPx.toDp() })
+                    s.map != null || s.globe -> if (s.globe) GlobeView(s, vm) else MapView(s, vm, (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() }))
                     else -> BusySpinner(big = true)
                 }
             }

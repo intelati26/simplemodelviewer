@@ -33,6 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -88,3 +93,13 @@ internal fun BoxScope.MinimalChrome(
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { menu() }
     }
 }
+
+/**
+ * The room a compare's two panes leave in the minimal layout: below the top row of buttons and above the navigation bar, nothing else (the strips of the normal layout are not
+ * there, and their last measured heights must not be used: they left the two panes squeezed into the middle of the screen).
+ */
+@Composable
+internal fun minimalCompareTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp
+
+@Composable
+internal fun minimalCompareBottom(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
