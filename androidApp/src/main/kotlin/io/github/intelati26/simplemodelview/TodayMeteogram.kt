@@ -175,7 +175,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     val span = (t1 - t0).toFloat().coerceAtLeast(1f)
     val offset = zone.rules.getOffset(Instant.ofEpochSecond(t0)).totalSeconds
     val barHours = if (window != null) 1 else meteogramBar(hours)
-    val bars = m.bars(t0, t1, barHours, offset)
+    // a long graph draws the rain at the data's own resolution (6 hours from the NWS grid, 12 from the bulletins; the bar's height is the rate, its area the amount)
+    val native = window == null && barHours > 1
+    val bars = if (native) m.nativeBars(t0, t1) else m.bars(t0, t1, barHours, offset)
+    fun amount(b: MeteoRain) = if (native) b.inches * 3600f / (b.end - b.start) else b.inches
     val shown = m.points.filter { it.t in t0..t1 }
     val nowT = System.currentTimeMillis() / 1000
     run {
@@ -245,10 +248,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
             up.close()
             drawPath(up, if (classic) Color(0xFF8E8E8E) else if (onLight) Color(0xFF5F6670).copy(alpha = 0.4f) else Color(0xFF8A8F98).copy(alpha = 0.55f))
         }
-        val barMax = max(0.25f, bars.maxOfOrNull { it.inches } ?: 0f)
+        val barMax = if (native) max(0.1f, bars.maxOfOrNull { amount(it) } ?: 0f) else max(0.25f, bars.maxOfOrNull { it.inches } ?: 0f)
         for (b in bars) {
             val left = x(max(b.start, t0)); val right = x(min(b.end, t1))
-            val h = (b.inches / barMax) * topH * 0.58f
+            val h = (amount(b) / barMax) * topH * 0.58f
             drawRect((if (classic) Color(0xFF00539A) else rainBlue).copy(alpha = 0.9f), Offset(left + 0.5f, topH - h), Size(max(1f, right - left - 1f), h))
         }
         val windMax = max(20f, (shown.mapNotNull { it.gustMph ?: it.windMph }.maxOrNull() ?: 20f).let { (kotlin.math.ceil(it / 10f) * 10f) })
@@ -269,7 +272,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         line(shown.mapNotNull { p -> p.windMph?.let { p.t to it } }, windInk, false, ::yw)
         line(shown.mapNotNull { p -> p.gustMph?.let { p.t to it } }, windInk.copy(alpha = 0.8f), true, ::yw)
         for (v in listOf(windMax / 2f, windMax)) { drawLine(faintTop, Offset(0f, yw(v)), Offset(w, yw(v)), 1f); if (!compact && topH >= 45.dp.toPx()) label("${v.roundToInt()}", Offset(w - 18.dp.toPx(), yw(v) + 1f), mutedTop) }
-        if (legend) label("rain bars: ${"%.2f".format(barMax)} in per ${if (barHours == 1) "hour" else "$barHours h"} at full height", Offset(w - 170.dp.toPx(), 2.dp.toPx()), if (classic) Color(0xFF00396B) else rainBlue)
+        if (legend) label("rain bars: ${"%.2f".format(barMax)} in per ${if (barHours == 1 || native) "hour" else "$barHours h"} at full height", Offset(w - 170.dp.toPx(), 2.dp.toPx()), if (classic) Color(0xFF00396B) else rainBlue)
         // the temperature again over the top panel, on a scale of its own: only the pattern, to read against the rain, cloud and wind
         if (!compact) shown.filter { it.tempF != null }.let { tp ->
             if (tp.size >= 2) {

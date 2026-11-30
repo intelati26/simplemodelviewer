@@ -111,3 +111,16 @@ class MeteogramTest {
         assertEquals(14.58f, north[20 * n + 20], 0.1f)                                         // f at the pole: 2 Omega = 1.458e-4
     }
 }
+
+class MeteogramNativeBarsTest {
+    private val h = 3600L
+    @Test fun sixHourAmountsStayOneBarAndTheHourlyShapeIsKept() {
+        // 0.3 in spread evenly over six hours (as the grid gives it), then a separate heavier hour, then a 12-hour bulletin amount
+        val rain = (0 until 6).map { MeteoRain(it * h, (it + 1) * h, 0.05f) } + MeteoRain(6 * h, 7 * h, 0.2f) + MeteoRain(24 * h, 36 * h, 0.6f)
+        val m = Meteogram(0, 48 * h, emptyList(), rain)
+        val bars = m.nativeBars(0, 48 * h)
+        assertEquals(listOf(0L to 6 * h, 6 * h to 7 * h, 24 * h to 36 * h), bars.map { it.start to it.end })
+        assertEquals(0.3f, bars[0].inches, 0.001f)
+        assertEquals(0.6f, bars[2].inches, 0.001f)
+    }
+}

@@ -79,6 +79,22 @@ class Meteogram(
         return sums.entries.filter { it.key + width > start && it.key < end }.map { MeteoRain(it.key, it.key + width, it.value) }
     }
 
+    /**
+     * The rain at the resolution the data really has: each rain interval overlapping (start, end) as it came (an hour, 6 hours of the NWS grid, 12 of the bulletins), with
+     * neighbours of the same rate merged (the grid spreads a 6-hour amount evenly over its hours, which would otherwise be six identical thin bars). Bars with none are left out.
+     */
+    fun nativeBars(start: Long, end: Long): List<MeteoRain> {
+        val out = ArrayList<MeteoRain>()
+        for (r in rain.sortedBy { it.start }) {
+            if (r.end <= start || r.start >= end || r.inches <= 0f) continue
+            val last = out.lastOrNull()
+            fun perHour(b: MeteoRain) = b.inches * 3600f / (b.end - b.start)
+            if (last != null && last.end == r.start && abs(perHour(last) - perHour(r)) < 0.0005f) out[out.lastIndex] = MeteoRain(last.start, r.end, last.inches + r.inches)
+            else out += r
+        }
+        return out
+    }
+
     /** The warmest and coolest temperature (F) between [a] and [b], and the rain (in) that falls in the span; null temperatures where there are none. */
     fun summary(a: Long, b: Long): Triple<Int?, Int?, Float> {
         val temps = points.filter { it.t in a..b }.mapNotNull { it.tempF }
