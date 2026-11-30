@@ -284,6 +284,25 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         line(shown.mapNotNull { p -> p.gustMph?.let { p.t to it } }, windInk.copy(alpha = 0.8f), true, ::yw)
         for (v in listOf(windMax / 2f, windMax)) { drawLine(faintTop, Offset(0f, yw(v)), Offset(w, yw(v)), 1f); if (!compact && topH >= 45.dp.toPx()) label("${v.roundToInt()}", Offset(w - 18.dp.toPx(), yw(v) + 1f), mutedTop) }
         if (legend) label("rain bars: ${"%.2f".format(barMax)} in per ${if (barHours == 1 || native) "hour" else "$barHours h"} at full height", Offset(w - 170.dp.toPx(), 2.dp.toPx()), if (classic) Color(0xFF00396B) else rainBlue)
+        // a one-row strip has no axis for the rain and the wind: the wettest bar and the strongest gust are tagged with their values, on small pills like the temperature's
+        if (compact) {
+            fun tag(text: String, cx: Float, cy: Float, above: Boolean, color: Color) {
+                val tl = measurer.measure(text, TextStyle(fontSize = 9.sp, color = color))
+                val pad = 2.dp.toPx()
+                val tx = (cx - tl.size.width / 2f - pad).coerceIn(1f, w - tl.size.width - 2 * pad - 1f)
+                val ty = (if (above) cy - tl.size.height - 2.dp.toPx() else cy + 2.dp.toPx()).coerceIn(0f, topH - tl.size.height)
+                drawRect(if (classic) Color(0xCCFFBF22) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(tx, ty), Size(tl.size.width + 2 * pad, tl.size.height.toFloat()))
+                drawText(tl, topLeft = Offset(tx + pad, ty))
+            }
+            bars.maxByOrNull { it.inches }?.takeIf { it.inches >= 0.05f }?.let { b ->
+                val top = topH - (amount(b) / barMax) * topH * 0.58f
+                tag("%.2f in".format(b.inches), (x(max(b.start, t0)) + x(min(b.end, t1))) / 2f, top, true, if (classic) Color(0xFF00396B) else rainBlue)
+            }
+            shown.filter { (it.gustMph ?: it.windMph) != null }.maxByOrNull { it.gustMph ?: it.windMph!! }?.let { pk ->
+                val v = pk.gustMph ?: pk.windMph!!
+                if (v >= 15f) tag("${v.roundToInt()} mph", x(pk.t), yw(v), false, if (classic) Color(0xFF1A781F) else windGreen)
+            }
+        }
         // the temperature again over the top panel, on a scale of its own: only the pattern, to read against the rain, cloud and wind
         if (!compact) shown.filter { it.tempF != null }.let { tp ->
             if (tp.size >= 2) {
