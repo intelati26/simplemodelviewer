@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
@@ -118,7 +119,7 @@ internal fun ZoomableMap(
                     offset = Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
                 }
                 if (!lockedPan) detectTransformGestures { centroid, pan, zoom, _ -> transform(centroid, pan, zoom) }
-                else androidx.compose.foundation.gestures.awaitEachGesture {
+                else awaitEachGesture {
                     // pan lock: one finger moves the crosshair (once it is past the touch slop, so a tap is still a tap), two fingers pinch and pan
                     val first = awaitFirstDown(requireUnconsumed = false)
                     var scrubbing = false
