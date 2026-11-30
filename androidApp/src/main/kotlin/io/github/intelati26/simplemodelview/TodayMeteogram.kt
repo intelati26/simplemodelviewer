@@ -179,7 +179,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     // a long graph draws the rain at the data's own resolution (6 hours from the NWS grid, 12 from the bulletins; the bar's height is the rate, its area the amount)
     val native = window == null && barHours > 1
     val bars = if (native) m.nativeBars(t0, t1) else m.bars(t0, t1, barHours, offset)
-    fun amount(b: MeteoRain) = if (native) b.inches * 3600f / (b.end - b.start) else b.inches
+    fun amount(b: simplemodelview.MeteoRain) = if (native) b.inches * 3600f / (b.end - b.start) else b.inches
     val shown = m.points.filter { it.t in t0..t1 }
     val nowT = System.currentTimeMillis() / 1000
     run {

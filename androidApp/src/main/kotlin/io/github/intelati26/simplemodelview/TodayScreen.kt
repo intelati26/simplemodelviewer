@@ -309,7 +309,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         val rainData = rainMap.await()
         // the 25-mile look around the place: the categorical map and each hazard map, only areas above what is at the place itself
         val nearby = buildList {
-            fun near(d: OutlookData?, label: String? = null) { d?.let { nearestWithin(it.shapes, p.lat, p.lon, aboveRank = outlookAt(it.shapes, p.lat, p.lon)?.rank ?: Int.MIN_VALUE) }?.let { add((label?.let { l -> "$l ${it.text()}" } ?: it.text())) } }
+            fun near(d: OutlookData?, label: String? = null) { d?.let { simplemodelview.nearestWithin(it.shapes, p.lat, p.lon, aboveRank = outlookAt(it.shapes, p.lat, p.lon)?.rank ?: Int.MIN_VALUE) }?.let { add((label?.let { l -> "$l ${it.text()}" } ?: it.text())) } }
             near(catData)
             if (day <= 2) for (d in hazardData) near(d)
             near(severeData)
