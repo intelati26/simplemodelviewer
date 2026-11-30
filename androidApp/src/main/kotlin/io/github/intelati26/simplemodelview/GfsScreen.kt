@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
+import simplemodelview.Sector
 import simplemodelview.formatUtc
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -175,6 +176,12 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     }
                     var sectorMenu by remember { mutableStateOf(false) }
                     var sectorPage by remember { mutableStateOf(0) }
+                    var regionPicker by remember { mutableStateOf(false) }
+                    // the regions are the same on every page (the shared area chooser with its map)
+                    if (regionPicker) SectorPicker(
+                        if (s.globe) "Globe" else s.sector.name, Sector.all, onGlobe = null, onMapHere = null,
+                        onPick = { regionPicker = false; vm.pickSector(it) }, onDismiss = { regionPicker = false },
+                    )
                     Box {
                         TextButton(onClick = { sectorMenu = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text((if (s.polar != null) (if (s.polar?.north == true) "N polar" else "S polar") else if (s.globe) "Globe" else s.sector.name) + " ▾", maxLines = 1) }
                         DropdownMenu(expanded = sectorMenu, onDismissRequest = { sectorMenu = false; sectorPage = 0 }) {
@@ -187,16 +194,15 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                                     DropdownMenuItem(text = { Text("North polar map") }, onClick = { sectorMenu = false; sectorPage = 0; vm.setPolar(true) })
                                     DropdownMenuItem(text = { Text("South polar map") }, onClick = { sectorMenu = false; sectorPage = 0; vm.setPolar(false) })
                                 }
-                                2 -> {
-                                    DropdownMenuItem(text = { Text("‹ Views") }, onClick = { sectorPage = 0 })
-                                    for (sector in GFS_SECTORS.drop(4)) DropdownMenuItem(text = { Text(sector.name) }, onClick = { sectorMenu = false; sectorPage = 0; vm.pickSector(sector) })
-                                }
                                 else -> {
                                     if (s.globe && s.polar == null) DropdownMenuItem(text = { Text("Map of this view") }, onClick = { sectorMenu = false; vm.showMapHere() })
                                     DropdownMenuItem(text = { Text("Globe") }, onClick = { sectorMenu = false; vm.setGlobe(true) })
                                     DropdownMenuItem(text = { Text("Poles ›") }, onClick = { sectorPage = 1 })
-                                    for (sector in wide) DropdownMenuItem(text = { Text(sector.name) }, onClick = { sectorMenu = false; vm.pickSector(sector) })
-                                    DropdownMenuItem(text = { Text("Regions ›") }, onClick = { sectorPage = 2 })
+                                    // the country opens the shared area chooser (CONUS and its regions); the wide views are picked here
+                                    for (sector in wide) {
+                                        if (sector.name == "CONUS") DropdownMenuItem(text = { Text("CONUS ›") }, onClick = { sectorMenu = false; regionPicker = true })
+                                        else DropdownMenuItem(text = { Text(sector.name) }, onClick = { sectorMenu = false; vm.pickSector(sector) })
+                                    }
                                 }
                             }
 }
