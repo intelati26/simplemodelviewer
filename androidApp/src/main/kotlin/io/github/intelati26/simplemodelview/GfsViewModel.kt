@@ -384,7 +384,17 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * The absolute vorticity at the level of the heights and winds, drawn translucent over the picture (under the height lines and barbs): the strong values (a trough, a shortwave, a
      * jet streak) in color, the rest clear. At the same pixels as the picture, so it is smooth between the cells. Null when it is not wanted, or cannot be read (the picture is then as before).
      */
+    private var shownVort: Pair<FloatArray, GfsStyleHolder>? = null          // the vorticity of the picture shown, for the finer redraw of a zoomed-in part
+    private class GfsStyleHolder(val style: Style)
+
+    private fun vorticityOverlay(values: FloatArray, style: Style, view: View): Overlay {
+        val argb = IntArray(view.pixelWidth * view.pixelHeight)
+        core.render(values, view, style, IntArray(10), argb)
+        return Overlay(android.graphics.Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, android.graphics.Bitmap.Config.ARGB_8888), android.graphics.RectF(0f, 0f, view.pixelWidth.toFloat(), view.pixelHeight.toFloat()), bold = false)
+    }
+
     private suspend fun vorticityLayer(st: GfsState, file: NbmFile, target: Grid, view: View): Overlay? {
+        shownVort = null
         if (!st.vorticity || st.product != "hw" || st.color == "absv") return null
         val level = if (st.level == WindProducts.STACK) 500 else st.level
         val style = GfsCatalog.colorStyle("absv").copy(opacity = 0.75)
@@ -393,9 +403,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val values = try {
             computed[key] ?: withContext(Dispatchers.Default) { repo.loadField(file, product, target, statusHandler(), regionFor(st), st.settings.gfsCrop) }.also { computed[key] = it }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        val argb = IntArray(view.pixelWidth * view.pixelHeight)
-        withContext(Dispatchers.Default) { core.render(values, view, style, IntArray(10), argb) }
-        return Overlay(android.graphics.Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, android.graphics.Bitmap.Config.ARGB_8888), android.graphics.RectF(0f, 0f, view.pixelWidth.toFloat(), view.pixelHeight.toFloat()), bold = false)
+        shownVort = values to GfsStyleHolder(style)
+        return withContext(Dispatchers.Default) { vorticityOverlay(values, style, view) }
     }
 
     fun pickSector(sector: Sector) {
@@ -691,8 +700,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                 val settings = _state.value.settings
                 val valid = _state.value.file?.valid
                 val run = _state.value.file?.run
+                val vort = shownVort
                 val bitmap = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), alerts = outlookDraws(core, outlook, window.view, valid, run), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
                 }
                 if (shown?.second === values) update { it.copy(detail = DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 25.0)) }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
