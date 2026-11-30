@@ -420,9 +420,8 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         summary = {
                             if (s.place == null) Text("Save a place to see what the outlook says for it.", fontSize = 14.sp)
                             else if (o == null) Text(if (s.busy) "Reading the outlook…" else "No outlook could be read.", fontSize = 14.sp)
-                            else if (o.nothing && o.nearby.isEmpty()) Text("Nothing here, and nothing within ${simplemodelview.NEARBY_MILES.toInt()} miles: SPC has no severe" + (if (o.rainRead) ", thunder or flash-flood" else " or thunder") + " risk drawn around this place.", fontSize = 15.sp)
                             else {
-                                Text(TodayText.sentence(o.level, thunder = o.thunder), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
+                                Text(TodayText.sentence(o.level, thunder = o.thunder) + (if (o.nothing && o.nearby.isEmpty()) " or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else ""), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     val colors = listOf(Color(0xFF97C459), Color(0xFFEF9F27), Color(0xFFD85A30), Color(0xFFE24B4A), Color(0xFF993556))
                                     // the first block is the general-thunderstorm area (10% or more): lit when the place is in it with no severe level
