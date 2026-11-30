@@ -23,8 +23,9 @@ internal object Palettes {
         listOf(0.01, 0.02, 0.03, 0.04, 0.05, 0.09, 0.13, 0.17, 0.21, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0),
         listOf(0xdcdcdc, 0xbebebe, 0x9f9f9f, 0x808080, 0xedc4cc, 0xefabb0, 0xf09296, 0xf2797a, 0xf3605f, 0xc0536e, 0xab516e, 0x974f6f,
             0x824c6f, 0x59407b, 0x443d74, 0x2f3b6c, 0x1a3866, 0x04355e, 0x004b59))
+    // the REFS viewer's probability colors (its tables for thunder, snow, QPF and the rest all use this one), so a probability looks the same on every page
     val probability = bands(listOf(10, 20, 30, 40, 50, 60, 70, 80, 90),
-        listOf(0xc6dbef, 0x6baed6, 0x2171b5, 0x08306b, 0xc7e9c0, 0x74c476, 0x238b45, 0xfee391, 0xfe9929))
+        listOf(0x80b3ff, 0x4d73d9, 0x1a33b3, 0x80ff80, 0x46b346, 0x0d660d, 0xffff66, 0xd28c33, 0xa61a00))
     val updraftHelicity = bands(listOf(25, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500),
         listOf(0xbebebe, 0x787878, 0x96bef0, 0x5a8ce6, 0x96dc96, 0x3caa50, 0x007800, 0xfff078, 0xf0c828, 0xe69600, 0xd296e6, 0x9646b4, 0x641482))
     val helicity = bands(listOf(50, 100, 150, 200, 300, 400, 500), listOf(0xa1d99b, 0xffff66, 0xfdae61, 0xf46d43, 0xd7191c, 0x9e0142, 0x542788))
