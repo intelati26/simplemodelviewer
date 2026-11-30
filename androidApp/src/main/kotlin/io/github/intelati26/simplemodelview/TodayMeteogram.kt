@@ -184,7 +184,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     val nowT = System.currentTimeMillis() / 1000
     run {
         val w = size.width
-        val axisBand = (if (compact) 18 else 26).dp.toPx(); val stripsH = if (strips) 50.dp.toPx() else 0f; val avail = size.height - axisBand - stripsH
+        // a long graph has too little room for "Mon 11/30" on a line: the date goes small under the name (the band is taller then)
+        val perDay = w / ((t1 - t0).toFloat().coerceAtLeast(1f) / 86400f)
+        val stacked = !compact && (t1 - t0) > 36 * 3600L && perDay >= 30.dp.toPx() && perDay < 58.dp.toPx()
+        val axisBand = (if (compact) 18 else if (stacked) 36 else 26).dp.toPx(); val stripsH = if (strips) 50.dp.toPx() else 0f; val avail = size.height - axisBand - stripsH
         // a one-row strip is one panel: the temperature (with its change from a day earlier) is drawn in the same space as the clouds, rain and wind
         val topH = if (compact) avail else avail * 0.585f; val gap = if (compact) 0f else 4.dp.toPx(); val lowH = if (compact) topH else avail - topH - gap; val axisY = if (compact) topH else topH + gap + lowH
         fun x(t: Long) = (t - t0) / span * w
@@ -203,6 +206,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                 val width = measurer.measure(text, TextStyle(fontSize = (if (compact) 9 else 11).sp)).size.width
                 val cx = x(noon).coerceIn(width / 2f + 1f, w - width / 2f - 1f)
                 label(text, Offset(cx - width / 2f, axisY + (if (compact) 2 else 4).dp.toPx()), if (classic) lowInk else ink, if (compact) 9f else 11f)
+                if (stacked) {
+                    val date = clockText(zone, noon, "M/d"); val dw = measurer.measure(date, TextStyle(fontSize = 8.sp)).size.width
+                    label(date, Offset((x(noon).coerceIn(dw / 2f + 1f, w - dw / 2f - 1f)) - dw / 2f, axisY + 18.dp.toPx()), (if (classic) lowInk else ink).copy(alpha = 0.7f), 8f)
+                }
             }
             noon += 86400L
         }
