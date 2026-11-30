@@ -54,9 +54,9 @@ object Contours {
         id.startsWith("z200") || id.startsWith("z100") -> ContourSpec(120.0, boldEvery = 600.0, labelDivisor = 10.0)
         id.startsWith("z50") || id.startsWith("z30") || id.startsWith("z10") -> ContourSpec(200.0, boldEvery = 1000.0, labelDivisor = 10.0)   // the stratosphere: the heights are 20 to 30 km
         id.startsWith("z700") -> ContourSpec(30.0, boldEvery = 150.0, labelDivisor = 10.0)
-        id.startsWith("z850") -> ContourSpec(30.0, boldEvery = 150.0, labelDivisor = 10.0)
+        id.startsWith("z850") || id.startsWith("z925") -> ContourSpec(30.0, boldEvery = 150.0, labelDivisor = 10.0)
         id.startsWith("pmsl") -> ContourSpec(4.0, boldEvery = 20.0)                              // hPa
-        id.startsWith("t850") || id.startsWith("t700") || id.startsWith("t500") ->
+        id.startsWith("t925") || id.startsWith("t850") || id.startsWith("t700") || id.startsWith("t500") ->
             if (units == "F") ContourSpec(10.0, boldEvery = 1000.0, boldBase = 32.0) else ContourSpec(5.0, boldEvery = 1000.0)
         id.startsWith("t2m") || id.startsWith("td2m") ->
             if (units == "F") ContourSpec(10.0, boldEvery = 1000.0, boldBase = 32.0) else ContourSpec(5.0, boldEvery = 1000.0)

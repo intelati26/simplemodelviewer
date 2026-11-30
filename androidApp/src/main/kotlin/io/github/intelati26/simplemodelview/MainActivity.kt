@@ -540,7 +540,7 @@ private fun RowScope.CycleMenu(current: Cycle?, cycles: List<Cycle>, onPick: (Cy
     }
 }
 
-/** The Heights & Winds product's two choices: the level (500 / 700 / 850 mb) and what is in color under its height contours and barbs. */
+/** The Heights & Winds product's two choices: the level (500 / 700 / 850 mb, and 925 mb on the GFS) and what is in color under its height contours and barbs. */
 @Composable
 internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, onLevel: (Int) -> Unit, onColor: (String) -> Unit, onSevere: (() -> Unit)? = null, vorticity: Boolean = false, onVorticity: ((Boolean) -> Unit)? = null, otherLabel: String? = null, onOther: (() -> Unit)? = null) {
     val ids = products.map { it.id }.toSet()
