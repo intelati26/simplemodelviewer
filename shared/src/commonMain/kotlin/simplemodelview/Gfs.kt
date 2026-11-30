@@ -111,7 +111,8 @@ object GfsCatalog {
     fun colorStyle(colorKey: String, level: Int? = null): Style = when (colorKey) {
         // the air up high is far colder than the palette of the lower levels covers: its own range
         "tlev" -> if (level != null && level <= 300) Style(Kind.Blended, Palettes.rainbow(-90.0, -20.0), units = "C", digits = 0) else Style(Kind.Blended, Palettes.temperature(false), units = "C", digits = 0)
-        "t2m", "td2m" -> Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)
+        "t2m" -> Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)
+        "td2m" -> siteStyle("td2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0))      // the dewpoint in the REFS viewer's own colors, so the two pages read alike
         "rh2m", "rhlev" -> Style(Kind.Banded, Palettes.relativeHumidity, units = "%", digits = 0)
         // the spin of the air: the strong values (a trough, a shortwave, a jet streak) in yellow through orange and red to magenta and purple, the rest left clear
         "absv" -> Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0)
@@ -124,7 +125,7 @@ object GfsCatalog {
     /** The surface fields (single messages) with their conversions. */
     val surface: List<GfsProduct> = listOf(
         GfsProduct("t2m_gfs", "2-m Temperature", SURFACE, Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0), FloatMap { kelvinToF(it) }, GfsMessage("TMP", "2 m above ground")),
-        GfsProduct("td2m_gfs", "2-m Dewpoint", SURFACE, Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0), FloatMap { kelvinToF(it) }, GfsMessage("DPT", "2 m above ground")),
+        GfsProduct("td2m_gfs", "2-m Dewpoint", SURFACE, siteStyle("td2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)), FloatMap { kelvinToF(it) }, GfsMessage("DPT", "2 m above ground")),
         GfsProduct("pmsl_gfs", "Mean Sea-Level Pressure", SURFACE, Style(Kind.Blended, Palettes.rainbow(985.0, 1035.0), units = "hPa", digits = 0), { it / 100f }, GfsMessage("PRMSL", "mean sea level")),
         GfsProduct("pwat_gfs", "Precipitable Water", SURFACE, Style(Kind.Banded, Palettes.precipitableWater, hideBelow = 0.0, units = "in", digits = 2), { it / 25.4f }, GfsMessage("PWAT", "entire atmosphere (considered as a single layer)")),
         // accumulations: the file holds the amount of the last 6 hours (3 after day 5) and the total since the run began, under their own time texts
