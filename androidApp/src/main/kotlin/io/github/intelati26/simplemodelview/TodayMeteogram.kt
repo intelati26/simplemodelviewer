@@ -201,14 +201,17 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         while (!shortSpan && day < t1) { if (classic) { drawLine(faintTop, Offset(x(day), 0f), Offset(x(day), topH), 1f); drawLine(faintLow, Offset(x(day), topH), Offset(x(day), axisY), 1f) } else drawLine(faint, Offset(x(day), 0f), Offset(x(day), axisY), 1f); day += 86400L }
         var noon = (Math.floorDiv(t0 + offset, 86400L)) * 86400L - offset + 43200L
         while (!shortSpan && noon < t1 + 43200L) {
-            if (noon > t0 - 43200L && (x(noon) > 24.dp.toPx() || !compact)) {      // (a short strip skips the partly shown first day: its name would run into the next one)
+            if (noon > t0 - 43200L) {
                 val text = when { widthPerDay >= 58.dp.toPx() -> clockText(zone, noon, "EEE M/d"); widthPerDay >= 30.dp.toPx() -> clockText(zone, noon, "EEE"); else -> clockText(zone, noon, "E").take(1) }
                 val width = measurer.measure(text, TextStyle(fontSize = (if (compact) 9 else 11).sp)).size.width
-                val cx = x(noon).coerceIn(width / 2f + 1f, w - width / 2f - 1f)
-                label(text, Offset(cx - width / 2f, axisY + (if (compact) 2 else 4).dp.toPx()), if (classic) lowInk else ink, if (compact) 9f else 11f)
+                // (a partly shown first day is skipped when its name would not fit inside the graph: the graph now starts at midnight, so today has its label)
+                if (x(noon) - width / 2f >= 1f || !compact) {
+                    val cx = x(noon).coerceIn(width / 2f + 1f, w - width / 2f - 1f)
+                    label(text, Offset(cx - width / 2f, axisY + (if (compact) 2 else 4).dp.toPx()), if (classic) lowInk else ink, if (compact) 9f else 11f)
                 if (stacked) {
                     val date = clockText(zone, noon, "M/d"); val dw = measurer.measure(date, TextStyle(fontSize = 8.sp)).size.width
                     label(date, Offset((x(noon).coerceIn(dw / 2f + 1f, w - dw / 2f - 1f)) - dw / 2f, axisY + 18.dp.toPx()), (if (classic) lowInk else ink).copy(alpha = 0.7f), 8f)
+                }
                 }
             }
             noon += 86400L
