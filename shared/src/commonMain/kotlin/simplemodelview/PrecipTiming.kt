@@ -72,6 +72,9 @@ object PrecipTiming {
         else -> "${fixed(inches, 1)} in"
     }
 
+    /** Every hour at a literal zero: no chance and no amount. */
+    fun dry(hours: List<HourPrecip>): Boolean = hours.isNotEmpty() && hours.all { it.chance == 0 && it.hundredths == 0 && it.snowTenths == 0 }
+
     fun word(kind: String) = when (kind) { "snow" -> "Snow"; "mix" -> "Wintry mix"; else -> "Rain" }
 
     /** The headline: the first window ("Rain likely 3 pm to 9 pm, about 0.45 in") or that nothing is expected through the last hour. [clock] writes an hour in the user's own time. */
@@ -80,6 +83,7 @@ object PrecipTiming {
         if (w == null) {
             val peak = hours.maxByOrNull { it.chance } ?: return "No precipitation forecast could be read"
             val last = hours.maxOf { it.valid }
+            if (dry(hours)) return "No rain or snow through ${clock(last)}: 0% every hour"
             return "No rain expected through ${clock(last)} (highest chance ${peak.chance}% around ${clock(peak.valid)})"
         }
         val likely = if (w.peak >= LIKELY) "likely" else "possible"

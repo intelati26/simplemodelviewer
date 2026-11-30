@@ -78,6 +78,7 @@ data class PlaceOutlook(
     val top: Pair<String, Int>?,
     val map: simplemodelview.OutlookData? = null,         // the categorical outlook's areas, for the small picture
     val panels: List<Pair<String, simplemodelview.OutlookData>> = emptyList(),   // the day's maps for the discussion card: categorical, then tornado / wind / hail (Day 3: severe)
+    val nearby: List<String> = emptyList(),                // areas more severe than what is at the place, within 25 miles of it: "Slight Risk 18 mi NW"
 ) {
     /** Nothing at all drawn over the place: no severe level, no thunder area, no hazard chance, no excessive-rain area. */
     val nothing: Boolean get() = level == 0 && !thunder && (tornado ?: 0) == 0 && (wind ?: 0) == 0 && (hail ?: 0) == 0 && (severeChance ?: 0) == 0 && rain == null
@@ -306,8 +307,15 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         val (t, w, h) = hazardData.map { d -> pct(d) }.let { if (it.size == 3) Triple(it[0], it[1], it[2]) else Triple(null, null, null) }
         val panels = listOf("Categorical" to catData) + (if (day <= 2) listOf("Tornado", "Wind", "Hail").zip(hazardData) else listOf("Severe" to severeData)).map { (n, d) -> n to d }
         val rainData = rainMap.await()
+        // the 25-mile look around the place: the categorical map and each hazard map, only areas above what is at the place itself
+        val nearby = buildList {
+            fun near(d: OutlookData?, label: String? = null) { d?.let { nearestWithin(it.shapes, p.lat, p.lon, aboveRank = outlookAt(it.shapes, p.lat, p.lon)?.rank ?: Int.MIN_VALUE) }?.let { add((label?.let { l -> "$l ${it.text()}" } ?: it.text())) } }
+            near(catData)
+            if (day <= 2) for (d in hazardData) near(d)
+            near(severeData)
+        }
         val rain = rainData?.let { atPoint(it, p)?.title?.substringBefore(" rainfall") }
-        PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } })
+        PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } }, nearby)
     }
 
     private suspend fun readDiscussion(day: Int): SpcDiscussion? {
@@ -412,7 +420,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         summary = {
                             if (s.place == null) Text("Save a place to see what the outlook says for it.", fontSize = 14.sp)
                             else if (o == null) Text(if (s.busy) "Reading the outlook…" else "No outlook could be read.", fontSize = 14.sp)
-                            else if (o.nothing) Text("Nothing here: SPC has no severe" + (if (o.rainRead) ", thunder or flash-flood" else " or thunder") + " risk drawn over this place.", fontSize = 15.sp)
+                            else if (o.nothing && o.nearby.isEmpty()) Text("Nothing here, and nothing within ${simplemodelview.NEARBY_MILES.toInt()} miles: SPC has no severe" + (if (o.rainRead) ", thunder or flash-flood" else " or thunder") + " risk drawn around this place.", fontSize = 15.sp)
                             else {
                                 Text(TodayText.sentence(o.level, thunder = o.thunder), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -421,6 +429,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                                     Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(2.dp)).background(if (o.thunder && o.level == 0) Color(0xFFB7D7B0) else Color(0xFFB7D7B0).copy(alpha = 0.25f)))
                                     for (i in 1..5) Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(2.dp)).background(if (i == o.level) colors[i - 1] else colors[i - 1].copy(alpha = 0.25f)))
                                 }
+                                if (o.nearby.isNotEmpty()) Text("Within ${simplemodelview.NEARBY_MILES.toInt()} mi: " + o.nearby.joinToString(" \u00B7 "), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%" + (if (o.rainRead) "   \uD83C\uDF27\uFE0F ${o.rain ?: "no"} rain risk" else ""), fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
                                 else {
                                     o.severeChance?.let { Text("Severe chance here: $it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

@@ -81,3 +81,13 @@ class PrecipTimingTest {
         assertNull(PrecipTiming.windows(h).firstOrNull())
     }
 }
+
+class PrecipDryTest {
+    private fun h(t: Long, chance: Int) = HourPrecip(t, chance, 0, 0, 0, 0, 0)
+    @Test fun literalZeroIsOneSentence() {
+        val hours = listOf(h(3600, 0), h(7200, 0))
+        assertTrue(PrecipTiming.dry(hours))
+        assertEquals("No rain or snow through X: 0% every hour", PrecipTiming.headline(hours, emptyList(), 0) { "X" })
+        assertTrue(!PrecipTiming.dry(listOf(h(3600, 0), h(7200, 3))))
+    }
+}

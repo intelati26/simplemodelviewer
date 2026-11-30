@@ -99,8 +99,8 @@ internal fun PrecipCard(data: PrecipData?, note: String?, busy: Boolean, placeNa
             else {
                 val w = windows.firstOrNull()
                 Text(PrecipTiming.headline(up, windows, now, ::clock), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (w != null && w.peak >= PrecipTiming.LIKELY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                MiniStrip(onSharedAxis(up.map { hourColor(it) to (it.hundredths >= 10) }))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (!PrecipTiming.dry(up)) MiniStrip(onSharedAxis(up.map { hourColor(it) to (it.hundredths >= 10) }))
+                if (!PrecipTiming.dry(up)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(clock(up.first().valid), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val total = PrecipTiming.totalInches(up)
                     Text(if (total >= 0.05) "${up.size} h total about ${PrecipTiming.amount(total)}" else "little or no rain", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -228,10 +228,13 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
     var menu by remember { mutableStateOf(false) }
     val summary = data?.let { ThunderTiming.summarize(it.hours, line) }
     val over = summary?.firstOver != null
+    // a literal zero in every hour (and no severe type): one sentence, no strip
+    val none = data != null && data.hours.isNotEmpty() && data.hours.all { Math.round(it.percent) == 0L } && data.severe.none { it.percent >= 0.5 }
     ExpandCard(
         "thunder", "\u26C8\uFE0F", "Thunder at ${placeName ?: "your place"}" + if (next12) " \u00B7 next ${data?.hours?.size ?: 12} hours" else "",
         summary = {
             if (data == null || summary == null) Text(note ?: if (busy) "Reading the thunder chance…" else "No thunder chance could be read.", fontSize = 14.sp)
+            else if (none) Text("No chance of thunder through ${clockLabel(data.hours.last().valid)}: 0% every hour", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             else {
                 Text(shortHeadline(summary), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (over) Color(0xFFB3261E) else MaterialTheme.colorScheme.onSurface)
                 MiniStrip(onSharedAxis(data.hours.map { shade(it.percent) to (it.percent >= line) }))
