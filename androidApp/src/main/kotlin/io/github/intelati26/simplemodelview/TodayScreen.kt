@@ -78,7 +78,10 @@ data class PlaceOutlook(
     val top: Pair<String, Int>?,
     val map: simplemodelview.OutlookData? = null,         // the categorical outlook's areas, for the small picture
     val panels: List<Pair<String, simplemodelview.OutlookData>> = emptyList(),   // the day's maps for the discussion card: categorical, then tornado / wind / hail (Day 3: severe)
-)
+) {
+    /** Nothing at all drawn over the place: no severe level, no thunder area, no hazard chance, no excessive-rain area. */
+    val nothing: Boolean get() = level == 0 && !thunder && (tornado ?: 0) == 0 && (wind ?: 0) == 0 && (hail ?: 0) == 0 && (severeChance ?: 0) == 0 && rain == null
+}
 
 data class TodayState(
     val place: Place? = null,
@@ -401,9 +404,6 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
 
-                // ---- the combined graph: rain, clouds, wind and temperature along one time axis
-                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic, s.day) { onOpen("point") }
-
                 // ---- the outlook at the place
                 run {
                     val o = s.outlook
@@ -412,6 +412,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         summary = {
                             if (s.place == null) Text("Save a place to see what the outlook says for it.", fontSize = 14.sp)
                             else if (o == null) Text(if (s.busy) "Reading the outlook…" else "No outlook could be read.", fontSize = 14.sp)
+                            else if (o.nothing) Text("Nothing here: SPC has no severe" + (if (o.rainRead) ", thunder or flash-flood" else " or thunder") + " risk drawn over this place.", fontSize = 15.sp)
                             else {
                                 Text(TodayText.sentence(o.level, thunder = o.thunder), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -439,6 +440,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { onOpen("outlook") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("See the national outlook") }
                     }
                 }
+
+                // ---- the combined graph: rain, clouds, wind and temperature along one time axis
+                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic, s.day) { onOpen("point") }
 
                 // ---- the general forecast at the nearest station
                 PointCard(s.point, s.pointNote, s.pointBusy, s.place?.name) { onOpen("point") }
