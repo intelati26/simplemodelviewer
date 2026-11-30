@@ -87,7 +87,7 @@ class PrecipDryTest {
     @Test fun literalZeroIsOneSentence() {
         val hours = listOf(h(3600, 0), h(7200, 0))
         assertTrue(PrecipTiming.dry(hours))
-        assertEquals("No rain or snow through X: 0% every hour", PrecipTiming.headline(hours, emptyList(), 0) { "X" })
+        assertEquals("No rain or snow through X", PrecipTiming.headline(hours, emptyList(), 0) { "X" })
         assertTrue(!PrecipTiming.dry(listOf(h(3600, 0), h(7200, 3))))
     }
 }

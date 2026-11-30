@@ -234,7 +234,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
         "thunder", "\u26C8\uFE0F", "Thunder at ${placeName ?: "your place"}" + if (next12) " \u00B7 next ${data?.hours?.size ?: 12} hours" else "",
         summary = {
             if (data == null || summary == null) Text(note ?: if (busy) "Reading the thunder chance…" else "No thunder chance could be read.", fontSize = 14.sp)
-            else if (none) Text("No chance of thunder through ${clockLabel(data.hours.last().valid)}: 0% every hour", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            else if (none) Text("No chance of thunder through ${clockLabel(data.hours.last().valid)}", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             else {
                 Text(shortHeadline(summary), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (over) Color(0xFFB3261E) else MaterialTheme.colorScheme.onSurface)
                 MiniStrip(onSharedAxis(data.hours.map { shade(it.percent) to (it.percent >= line) }))

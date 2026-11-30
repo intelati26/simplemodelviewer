@@ -83,7 +83,7 @@ object PrecipTiming {
         if (w == null) {
             val peak = hours.maxByOrNull { it.chance } ?: return "No precipitation forecast could be read"
             val last = hours.maxOf { it.valid }
-            if (dry(hours)) return "No rain or snow through ${clock(last)}: 0% every hour"
+            if (dry(hours)) return "No rain or snow through ${clock(last)}"
             return "No rain expected through ${clock(last)} (highest chance ${peak.chance}% around ${clock(peak.valid)})"
         }
         val likely = if (w.peak >= LIKELY) "likely" else "possible"
