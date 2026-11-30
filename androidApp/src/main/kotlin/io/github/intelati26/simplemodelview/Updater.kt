@@ -85,7 +85,8 @@ object Updater {
             val info = Updates.latest(AppContainer.http, channel(context))
             val now = System.currentTimeMillis()
             AppContainer.prefs.edit().putLong("update_checked", now).apply()
-            _state.value = if (info != null && Updates.isNewer(installedCode(context), info)) State.Available(info) else State.UpToDate(now)
+            if (info != null && Updates.isNewer(installedCode(context), info)) { _state.value = State.Available(info); UpdateNotifier.offer(context, info) }
+            else { _state.value = State.UpToDate(now); UpdateNotifier.clear(context) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -155,6 +156,53 @@ object Updater {
 
     /** The system's page where this app is allowed to install apps (the first update asks for it once). */
     fun permissionIntent(context: Context) = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
+}
+
+/**
+ * The notification for a waiting update: one per build (tapping it opens the Overview, where the banner has the Update button), posted only when the user has allowed
+ * notifications, and taken down once the app is up to date. A background job looks twice a day, so it arrives without the app being opened.
+ */
+object UpdateNotifier {
+    private const val CHANNEL = "updates"
+    private const val NOTE = 43
+    private const val WORK = "update_check"
+
+    fun offer(context: Context, info: UpdateInfo) {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (AppContainer.prefs.getLong("update_notified", 0L) == info.versionCode.toLong()) return
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.createNotificationChannel(android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java).putExtra("page", "overview").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val lines = info.changes.take(4)
+        val note = androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Update available")
+            .setContentText("${info.versionName} (build ${info.versionCode})")
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText((listOf("${info.versionName} (build ${info.versionCode})") + lines.map { "• $it" }).joinToString("\n")))
+            .setAutoCancel(true).setContentIntent(open).build()
+        manager.notify(NOTE, note)
+        AppContainer.prefs.edit().putLong("update_notified", info.versionCode.toLong()).apply()
+    }
+
+    fun clear(context: Context) { context.getSystemService(android.app.NotificationManager::class.java).cancel(NOTE) }
+
+    /** The look twice a day, in the background, on any network (kept if already scheduled). */
+    fun schedule(context: Context) {
+        val connected = androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()
+        androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            WORK, androidx.work.ExistingPeriodicWorkPolicy.KEEP, androidx.work.PeriodicWorkRequestBuilder<UpdateCheckWorker>(12, TimeUnit.HOURS).setConstraints(connected).build(),
+        )
+    }
+}
+
+class UpdateCheckWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Updater.check(applicationContext)      // (posts the notification itself when there is a newer build)
+        return Result.success()
+    }
 }
 
 /** The installer's answer: the confirmation page when the system wants a tap, else the result (the app is replaced and restarted on success). */
