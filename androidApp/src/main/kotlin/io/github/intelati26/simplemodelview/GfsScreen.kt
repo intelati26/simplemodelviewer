@@ -130,6 +130,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         }
                     }
                     PageMenu("gfs", onOpen)
+                    PanLockButton()
                     var more by remember { mutableStateOf(false) }
                     Box {
                         TextButton(onClick = { more = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }

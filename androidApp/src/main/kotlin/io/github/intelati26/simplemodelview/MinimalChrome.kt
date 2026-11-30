@@ -59,6 +59,8 @@ internal fun BoxScope.MinimalChrome(
             modifier = Modifier.size(44.dp).semantics { contentDescription = "Menu" },
         ) { Box(contentAlignment = Alignment.Center) { Text("☰", style = MaterialTheme.typography.titleLarge) } }
         if (page != null && onOpenPage != null) Surface(shape = RoundedCornerShape(16.dp), color = panel, shadowElevation = 2.dp) { PageMenu(page, onOpenPage) }
+        // the pan lock stays on the map in the minimal layout, where the header is folded into the sheet
+        if (page != null) Surface(shape = CircleShape, color = panel, shadowElevation = 2.dp) { Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { PanLockButton() } }
         if (summary.isNotEmpty() || busy) Surface(shape = RoundedCornerShape(16.dp), color = panel) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (busy) BusySpinner(size = 14.dp)

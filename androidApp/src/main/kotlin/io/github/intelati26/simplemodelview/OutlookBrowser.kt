@@ -197,6 +197,7 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
                 if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
                 TextButton(onClick = vm::refresh, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 PageMenu("outlook", onOpen)
+                PanLockButton()
                 SettingsMenuButton()
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

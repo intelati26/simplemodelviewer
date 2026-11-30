@@ -73,8 +73,8 @@ internal fun ZoomableMap(
     layers: List<android.graphics.Bitmap>? = null, layersBackground: Color = Color.Unspecified, zoom: ZoomState? = null, reportViewport: Boolean = true,
     /** How far the picture can be zoomed (a page with a finer redraw of what is zoomed into can allow more). */
     maxZoom: Float = 12f,
-    /** The pan lock button and its behavior (a page whose map has no crosshair to move leaves them off). */
-    panLock: Boolean = true, panLockButton: Boolean = panLock,      // (the second pane of a compare has the behavior but not a second button)
+    /** The pan lock's behavior (a page whose map has no crosshair to move leaves it off); its button is [PanLockButton]. */
+    panLock: Boolean = true,      // (the button is in each page's header, or in the minimal layout's top row: PanLockButton)
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -205,11 +205,6 @@ internal fun ZoomableMap(
                 }
             }
         }
-        // the pan lock: always there (a locked drag places the crosshair too), so it is on the minimal layout as well
-        if (panLockButton) androidx.compose.material3.FilledTonalIconToggleButton(
-            checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(40.dp).semantics { contentDescription = if (PanLock.on) "Pan lock on: drag moves the crosshair" else "Pan lock off" },
-        ) { LockIcon(PanLock.on) }
     }
 }
 
@@ -239,7 +234,7 @@ internal fun ComparePanes(
             if (active == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
         val paneB: @Composable (Modifier) -> Unit = { m -> Box(m) {
-            ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, panLockButton = false, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
+            ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
             label(titleB, active == 1)
             if (active == 1) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }

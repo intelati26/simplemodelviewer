@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -41,4 +43,13 @@ internal fun LockIcon(locked: Boolean, modifier: Modifier = Modifier) {
         drawRoundRect(body, Offset(5f * u, 11f * u), Size(14f * u, 10f * u), CornerRadius(2.5f * u))
         drawCircle(hole, 1.6f * u, Offset(12f * u, 15.5f * u))      // the keyhole
     }
+}
+
+/** The pan lock's button, for a page's header (or the minimal layout's top row): the animated padlock on a 32 dp toggle. */
+@Composable
+internal fun PanLockButton(modifier: Modifier = Modifier) {
+    androidx.compose.material3.IconToggleButton(
+        checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
+        modifier = modifier.size(32.dp).semantics { contentDescription = if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Pan lock off" },
+    ) { LockIcon(PanLock.on) }
 }

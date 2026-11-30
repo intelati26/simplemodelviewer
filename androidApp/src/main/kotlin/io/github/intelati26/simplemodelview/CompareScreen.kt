@@ -112,6 +112,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                 )
                 TextButton(onClick = vm::load, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 PageMenu("compare", onOpen)
+                PanLockButton()
                 SettingsMenuButton()
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
