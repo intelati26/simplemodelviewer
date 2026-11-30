@@ -50,7 +50,7 @@ object NbmCatalog {
     private val wind = Style(Kind.Banded, Palettes.windSpeed(1.0), hideBelow = 10.0, units = "kt", digits = 0)
     private val probability = Style(Kind.Banded, Palettes.probability, hideBelow = 10.0, units = "%", digits = 0)
     private val rain = Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2)
-    private val snow = siteStyle("snow_12h_acc_mean", Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1))
+    private val snow = snowSiteStyle("snow_12h_acc_mean", Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1))
     private val cape = siteStyle("sbcape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0))
     private val cloud = Style(Kind.Blended, Palettes.cloud(0x4a4a4a), hideBelow = 10.0, units = "%", digits = 0)
     private val humidity = Style(Kind.Banded, Palettes.relativeHumidity, units = "%", digits = 0)

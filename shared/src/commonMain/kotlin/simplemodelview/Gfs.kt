@@ -133,7 +133,7 @@ object GfsCatalog {
             GfsMessage("APCP", "surface", "bucket") { lead -> "${lead - (if (lead % 6 == 0) 6 else lead % 6)}-$lead hour acc fcst" }),
         GfsProduct("apcptot_gfs", "Precipitation, total since the run began", SURFACE, Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2), { it / 25.4f },
             GfsMessage("APCP", "surface", "total") { lead -> if (lead > 0 && lead % 24 == 0) "0-${lead / 24} day acc fcst" else "0-$lead hour acc fcst" }),
-        GfsProduct("snod_gfs", "Snow depth", SURFACE, siteStyle("snow_12h_acc_mean", Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1)), { it / 0.0254f }, GfsMessage("SNOD", "surface")),
+        GfsProduct("snod_gfs", "Snow depth", SURFACE, snowSiteStyle("snow_12h_acc_mean", Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1)), { it / 0.0254f }, GfsMessage("SNOD", "surface")),
         GfsProduct("cape_gfs", "Surface-Based CAPE", SURFACE, siteStyle("sbcape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)), { it }, GfsMessage("CAPE", "surface")),
         GfsProduct("mlcape_gfs", "Mixed-Layer CAPE (lowest 180 mb)", SURFACE, siteStyle("sbcape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)), { it }, GfsMessage("CAPE", "180-0 mb above ground")),
         GfsProduct("mucape_gfs", "Most-Unstable CAPE (lowest 255 mb)", SURFACE, siteStyle("mucape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)), { it }, GfsMessage("CAPE", "255-0 mb above ground")),
