@@ -450,7 +450,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             }
             s.note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
             Box(Modifier.fillMaxWidth().then(s.map?.let { Modifier.aspectRatio(it.width.toFloat() / it.height).heightIn(max = 480.dp) } ?: Modifier.height(300.dp)).background(if (dark) Color(0xFF202428) else Color(0xFFEDEFF2))) {
-                s.map?.let { ZoomableMap(it, null, "Overview map", onViewport = { _, _, _, _ -> }, onTap = vm::onTap) }
+                s.map?.let { ZoomableMap(it, null, "Overview map", onViewport = { _, _, _, _ -> }, onTap = vm::onTap, panLock = false) }
             }
             // like the Extended page: the time of the tab, and the model's heights and winds of it (REFS, else GFS)
             val valid = vm.validOf(s.tab)

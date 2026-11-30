@@ -70,6 +70,8 @@ internal fun ZoomableMap(
     layers: List<android.graphics.Bitmap>? = null, layersBackground: Color = Color.Unspecified, zoom: ZoomState? = null, reportViewport: Boolean = true,
     /** How far the picture can be zoomed (a page with a finer redraw of what is zoomed into can allow more). */
     maxZoom: Float = 12f,
+    /** The pan lock button and its behavior (a page whose map has no crosshair to move leaves them off). */
+    panLock: Boolean = true, panLockButton: Boolean = panLock,      // (the second pane of a compare has the behavior but not a second button)
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -103,8 +105,8 @@ internal fun ZoomableMap(
     Box(
         Modifier.fillMaxSize().clipToBounds().onSizeChanged { size = it }
             // keyed to the picture's size like the zoom state above: a handler started for the previous picture would keep driving that picture's (old) state
-            .pointerInput(shape, PanLock.on && crosshair != null) {
-                val lockedPan = PanLock.on && crosshair != null
+            .pointerInput(shape, PanLock.on && panLock) {
+                val lockedPan = PanLock.on && panLock
                 fun transform(centroid: Offset, pan: Offset, zoom: Float) {
                     val newScale = (scale * zoom).coerceIn(1f, maxZoom)
                     // keep the point under the fingers fixed, then pan
@@ -200,8 +202,8 @@ internal fun ZoomableMap(
                 }
             }
         }
-        // the pan lock, only while there is a crosshair to move
-        if (crosshair != null) androidx.compose.material3.FilledTonalIconToggleButton(
+        // the pan lock: always there (a locked drag places the crosshair too), so it is on the minimal layout as well
+        if (panLockButton) androidx.compose.material3.FilledTonalIconToggleButton(
             checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(40.dp),
         ) { androidx.compose.material3.Text(if (PanLock.on) "\uD83D\uDD12" else "\uD83D\uDD13") }
@@ -234,7 +236,7 @@ internal fun ComparePanes(
             if (active == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
         val paneB: @Composable (Modifier) -> Unit = { m -> Box(m) {
-            ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
+            ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, panLockButton = false, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
             label(titleB, active == 1)
             if (active == 1) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
