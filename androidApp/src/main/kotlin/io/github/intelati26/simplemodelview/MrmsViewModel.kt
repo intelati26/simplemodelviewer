@@ -122,6 +122,7 @@ data class MrmsState(
     val overlays: List<OverlayLayer> = emptyList(),   // other products drawn over the first, in order (the last on top)
     val overlayFiles: Map<String, List<MrmsFile>> = emptyMap(),   // per overlay product directory: the files in the span of the radar frames
     val overlayStyles: List<Style> = emptyList(),     // as drawn (units, minimum, opacity), for the legend
+    val underMarks: List<Float> = emptyList(),        // the coldest and warmest of the surface temperature shown, in the legend's unit: lines on its color bar
     val overlayInfo: String? = null,                  // which overlay files are on the picture, or why one is missing
     val underTemp: Boolean = false,                   // the surface temperature drawn under the radar (a translucent fill)
     val underDew: Boolean = false,                    // surface dewpoint lines over the picture
@@ -753,7 +754,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (layers.isEmpty()) return null
         if (results.isEmpty()) return "No ${overlayName(layers)} data near this time"
         val note = if (results.size < layers.size) "  (${layers.size - results.size} without data)" else ""
-        return results.joinToString("  \u00B7  ") { it.info } + note
+        // (the lightning windows are not listed: they are about the time of the radar scan)
+        return results.filter { !it.shown.product.id.startsWith("NLDN") }.joinToString("  \u00B7  ") { it.info }.let { if (it.isEmpty()) null else it + note }
     }
 
     // ---- under the radar: the surface analysis (RTMA, every 15 minutes; NBM when there is none), temperature as a fill and dewpoint as lines ----
@@ -1093,13 +1095,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The coldest and warmest of a temperature field (given in C) in the chosen unit: " · T 12 to 68 F"; empty when there is none. */
-    private fun tempRange(values: FloatArray): String {
+    private fun tempMarks(values: FloatArray): List<Float> {
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (v in values) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
-        if (lo > hi) return ""
+        if (lo > hi) return emptyList()
         val c = _state.value.units.celsius
-        fun f(x: Float) = Math.round(if (c) x else x * 9f / 5f + 32f)
-        return " \u00B7 ${f(lo)}\u2013${f(hi)} ${if (c) "C" else "F"}"
+        fun f(x: Float) = (if (c) x else x * 9f / 5f + 32f)
+        return listOf(f(lo), f(hi))
     }
 
     private fun joinInfo(overlays: String?, under: List<String>): String? =
@@ -1273,6 +1275,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         shown = synthetic to window.values
         var ov: List<OverlayResult> = emptyList()
         var fill: Overlay? = null
+        var marks: List<Float> = emptyList()
         var lines: List<FieldLines> = emptyList()
         var plots: List<StationPlot> = emptyList()
         val under = ArrayList<ShownOverlay>()
@@ -1287,7 +1290,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { tempStyle() })
-                update { it.copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
@@ -1299,7 +1302,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (t == null) underInfo += "No surface temperature near this time"
             else {
                 under += tempShown(t)
-                underInfo += t.pick.label + tempRange(t.values)
+                underInfo += t.pick.label; marks = tempMarks(t.values)
                 if (st.underTemp) { fill = underFill(t, rectOn(t.grid, v)); dirty = true }
             }
             dirty = true      // (the read-out note changes too)

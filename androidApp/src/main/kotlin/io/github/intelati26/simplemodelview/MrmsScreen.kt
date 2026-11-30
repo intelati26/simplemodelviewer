@@ -197,7 +197,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, listOfNotNull("T".takeIf { s.underTemp }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty()) {
-                Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList())       // (the legend is of the top layer, at full strength)
+                Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList(), marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
             } }
             s.overlayInfo?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             TimingsLine(s.settings.showTimings)

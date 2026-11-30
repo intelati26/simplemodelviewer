@@ -428,8 +428,20 @@ private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBot
     ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied)
 }
 
+/** How far along a color bar (0 to 1) a value falls: each stop owns an equal part of the bar, from its value to the next stop's (the last to [top], else as far as the one before it). */
+internal fun legendPosition(stops: List<simplemodelview.Stop>, top: Double?, value: Float): Float {
+    if (stops.isEmpty()) return 0f
+    val n = stops.size
+    val i = stops.indexOfLast { it.value <= value }
+    if (i < 0) return 0.001f
+    val lo = stops[i].value
+    val hi = if (i + 1 < n) stops[i + 1].value else top ?: (lo + (if (n > 1) lo - stops[n - 2].value else 1.0))
+    val inside = if (hi > lo) ((value - lo) / (hi - lo)).coerceIn(0.0, 1.0).toFloat() else 0f
+    return ((i + inside) / n).coerceIn(0.001f, 1f)
+}
+
 @Composable
-internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = false) {
+internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
         if (style.kind == Kind.Paintball || withMembers) {
             Row(Modifier.fillMaxWidth()) {
@@ -465,8 +477,19 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
             val showTop = top != null && last <= stops.size - 2 * every
             Column(Modifier.fillMaxWidth()) {
                 if (style.units.isNotEmpty()) Text(style.units, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                Row(Modifier.fillMaxWidth()) {
-                    for (stop in stops) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb)))
+                // the range of what is drawn (the surface temperature's coldest and warmest) as a line across the bar, its number over it
+                if (marks.isNotEmpty()) Box(Modifier.fillMaxWidth().height(12.dp)) {
+                    for (m in marks) Box(Modifier.fillMaxWidth(legendPosition(stops, style.top, m)), contentAlignment = Alignment.CenterEnd) {
+                        Text(Math.round(m).toString(), Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
+                Box(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth()) {
+                        for (stop in stops) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb)))
+                    }
+                    for (m in marks) Box(Modifier.fillMaxWidth(legendPosition(stops, style.top, m)).height(7.dp), contentAlignment = Alignment.CenterEnd) {
+                        Box(Modifier.width(3.dp).fillMaxHeight().background(Color.White)); Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black))
+                    }
                 }
                 Box(Modifier.fillMaxWidth().height(14.dp)) {
                     Row(Modifier.fillMaxWidth()) {
