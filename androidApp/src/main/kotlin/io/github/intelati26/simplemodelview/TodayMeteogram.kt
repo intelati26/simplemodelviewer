@@ -361,15 +361,27 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                 val spread = tHi - tLo
                 val rows = if (spread >= 6f) listOf(tHi, (tHi + tLo) / 2f, tLo) else listOf((tHi + tLo) / 2f)       // (a flat stretch: one number)
                 var lastY = -1000f
+                val usedY = ArrayList<Pair<Float, Float>>()
                 for (v in rows) {
                     val text = "${v.roundToInt()}°"
                     val layout = measurer.measure(text, TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
                     val py = (yt(v) - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height - axisBand)
                     if (py - lastY < layout.size.height + 1f) continue          // (never two on top of each other)
                     lastY = py
+                    usedY += py to layout.size.height.toFloat()
                     val pad = 2.dp.toPx()
                     val px = w - layout.size.width - 2 * pad - 2.dp.toPx()
                     drawRect(if (classic) Color(0xCC1A1C1E) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(px, py), Size(layout.size.width + 2 * pad, layout.size.height.toFloat()))
+                    drawText(layout, topLeft = Offset(px + pad, py))
+                }
+                // the scale's own ends (the strip's bottom and top are not always the coolest and warmest values: the scale is rounded out to tens): where the curve stops short of the edge, the edge is marked
+                if (compact) for ((v, data) in listOf(hi to tHi, lo to tLo)) {
+                    if (kotlin.math.abs(v - data) < 4f) continue
+                    val layout = measurer.measure("${v.roundToInt()}\u00B0", TextStyle(fontSize = 8.sp, color = (if (classic) lowInk else ink).copy(alpha = 0.7f)))
+                    val py = (yt(v) - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height - axisBand)
+                    if (usedY.any { (y0, h0) -> kotlin.math.abs(y0 - py) < h0 + 1f }) continue
+                    val pad = 2.dp.toPx(); val px = w - layout.size.width - 2 * pad - 2.dp.toPx()
+                    drawLine((if (classic) lowInk else ink).copy(alpha = 0.3f), Offset(0f, yt(v)), Offset(px, yt(v)), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
                     drawText(layout, topLeft = Offset(px + pad, py))
                 }
             }
