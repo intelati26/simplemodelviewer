@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import simplemodelview.Meteogram
 import simplemodelview.NbmTextRepository
@@ -78,6 +79,33 @@ class MeteogramReader(private val bulletins: NbmTextRepository, private val poin
         }
         val m = Meteogram.build(grid, table, observed, now) ?: return null
         return MeteogramData(m, zone, if (table != null && table.columns.isNotEmpty()) "NWS grid, then NBM bulletins" else "NWS grid", saved?.get(0).orEmpty())
+    }
+}
+
+/**
+ * The second pass of the graph: the GFS's low, middle and high cloud cover at the place, a point per time (every 3 hours for two days, 6 hours to five, 12 hours to ten), asked
+ * of NOMADS a few at a time once the graph is up. Null when the GFS cannot be reached; the first pass (the total cover) stays.
+ */
+internal suspend fun readCloudLayers(place: Place, from: Long, until: Long, report: (List<simplemodelview.CloudLayers>) -> Unit) {
+    val gfs = AppContainer.gfs
+    val now = System.currentTimeMillis() / 1000
+    val runs = gfs.listCycles(now).take(2).map { it to gfs.listFrames(it, "gfs") }
+    val frames = (runs.firstOrNull { it.second.size >= 100 } ?: runs.maxByOrNull { it.second.size })?.second.orEmpty()
+    if (frames.isEmpty()) return
+    val wanted = listOf(simplemodelview.GfsMessage("LCDC", "low cloud layer"), simplemodelview.GfsMessage("MCDC", "middle cloud layer"), simplemodelview.GfsMessage("HCDC", "high cloud layer"))
+    val times = ArrayList<Long>()
+    var t = (from / 10800 + 1) * 10800
+    while (t < until) { times += t; t += if (t - from < 48 * 3600L) 3 * 3600L else if (t - from < 120 * 3600L) 6 * 3600L else 12 * 3600L }
+    val done = java.util.concurrent.ConcurrentHashMap<Long, simplemodelview.CloudLayers>()
+    coroutineScope {
+        for (time in times) {
+            val frame = frames.minByOrNull { kotlin.math.abs(it.valid - time) }?.takeIf { kotlin.math.abs(it.valid - time) <= 5400 } ?: continue
+            launch {
+                val v = try { gfs.pointValues(frame, wanted, place.lat, place.lon) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@launch }
+                done[time] = simplemodelview.CloudLayers(time, v["LCDC:low cloud layer"]?.coerceIn(0f, 100f), v["MCDC:middle cloud layer"]?.coerceIn(0f, 100f), v["HCDC:high cloud layer"]?.coerceIn(0f, 100f))
+                report(done.values.toList())
+            }
+        }
     }
 }
 
@@ -153,7 +181,8 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     run {
         val w = size.width
         val axisBand = (if (compact) 18 else 26).dp.toPx(); val stripsH = if (strips) 50.dp.toPx() else 0f; val avail = size.height - axisBand - stripsH
-        val topH = avail * (if (compact) 0.5f else 0.585f); val gap = 4.dp.toPx(); val lowH = avail - topH - gap; val axisY = topH + gap + lowH
+        // a one-row strip is one panel: the temperature (with its change from a day earlier) is drawn in the same space as the clouds, rain and wind
+        val topH = if (compact) avail else avail * 0.585f; val gap = if (compact) 0f else 4.dp.toPx(); val lowH = if (compact) topH else avail - topH - gap; val axisY = if (compact) topH else topH + gap + lowH
         fun x(t: Long) = (t - t0) / span * w
         if (classic) { drawRect(Color(0xFFFFBF22), Offset(0f, 0f), Size(w, topH)); drawRect(Color(0xFF1A1C1E), Offset(0f, topH), Size(w, size.height - topH)) }
         fun label(text: String, at: Offset, color: Color = muted, size: Float = 9f) = drawText(measurer, text, at, TextStyle(fontSize = size.sp, color = color))
@@ -165,7 +194,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         while (!shortSpan && day < t1) { if (classic) { drawLine(faintTop, Offset(x(day), 0f), Offset(x(day), topH), 1f); drawLine(faintLow, Offset(x(day), topH), Offset(x(day), axisY), 1f) } else drawLine(faint, Offset(x(day), 0f), Offset(x(day), axisY), 1f); day += 86400L }
         var noon = (Math.floorDiv(t0 + offset, 86400L)) * 86400L - offset + 43200L
         while (!shortSpan && noon < t1 + 43200L) {
-            if (noon > t0 - 43200L) {
+            if (noon > t0 - 43200L && (x(noon) > 24.dp.toPx() || !compact)) {      // (a short strip skips the partly shown first day: its name would run into the next one)
                 val text = when { widthPerDay >= 58.dp.toPx() -> clockText(zone, noon, "EEE M/d"); widthPerDay >= 30.dp.toPx() -> clockText(zone, noon, "EEE"); else -> clockText(zone, noon, "E").take(1) }
                 val width = measurer.measure(text, TextStyle(fontSize = (if (compact) 9 else 11).sp)).size.width
                 val cx = x(noon).coerceIn(width / 2f + 1f, w - width / 2f - 1f)
@@ -187,8 +216,28 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         }
 
         // ---- top panel: clouds (a gray band), rain bars, wind and gusts
+        val layered = m.clouds.size >= 2
+        if (layered) {
+            // the GFS's three layers, each its own stripe (high above, middle, low below), as thick as the cover: the second pass's more exact reading of the cloud
+            val rowH = topH * 0.13f; val top0 = 1.dp.toPx() + (if (title != null) 9.dp.toPx() else 0f)
+            val inks = if (classic) listOf(Color(0xFF9AA0AA), Color(0xFF7C828C), Color(0xFF5A5F69)) else if (onLight) listOf(Color(0xFF9FB7D6), Color(0xFF8A94A3), Color(0xFF59606B)) else listOf(Color(0xFFB8CCE8), Color(0xFF9AA3B2), Color(0xFF6C7380))
+            for (row in 0..2) {
+                val mid = top0 + rowH * (row + 0.5f)
+                val pick: (simplemodelview.CloudLayers) -> Float? = when (row) { 0 -> { c -> c.high }; 1 -> { c -> c.mid }; else -> { c -> c.low } }
+                val pts = ArrayList<Pair<Float, Float>>()
+                var tt = t0
+                while (tt <= t1) { m.cloudsAt(tt)?.let(pick)?.let { v -> pts += x(tt) to (v / 100f) * rowH * 0.5f }; tt += 3600L * max(1L, ((t1 - t0) / 3600L) / 60L) }
+                if (pts.size >= 2) {
+                    val band = Path()
+                    pts.forEachIndexed { i, (px, h) -> if (i == 0) band.moveTo(px, mid - h) else band.lineTo(px, mid - h) }
+                    pts.asReversed().forEach { (px, h) -> band.lineTo(px, mid + h) }
+                    band.close()
+                    drawPath(band, inks[row].copy(alpha = 0.8f))
+                }
+            }
+        }
         val skyPts = shown.filter { it.sky != null }
-        if (skyPts.size >= 2) {
+        if (!layered && skyPts.size >= 2) {
             val mid = topH * 0.28f
             val up = Path(); val down = Path()
             skyPts.forEachIndexed { i, p -> val h = (p.sky!! / 100f) * topH * 0.26f; if (i == 0) { up.moveTo(x(p.t), mid - h) } else up.lineTo(x(p.t), mid - h) }
@@ -219,28 +268,35 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         val windInk = if (classic) Color(0xFF1A781F) else windGreen
         line(shown.mapNotNull { p -> p.windMph?.let { p.t to it } }, windInk, false, ::yw)
         line(shown.mapNotNull { p -> p.gustMph?.let { p.t to it } }, windInk.copy(alpha = 0.8f), true, ::yw)
-        for (v in listOf(windMax / 2f, windMax)) { drawLine(faintTop, Offset(0f, yw(v)), Offset(w, yw(v)), 1f); if (topH >= 45.dp.toPx()) label("${v.roundToInt()}", Offset(w - 18.dp.toPx(), yw(v) + 1f), mutedTop) }
+        for (v in listOf(windMax / 2f, windMax)) { drawLine(faintTop, Offset(0f, yw(v)), Offset(w, yw(v)), 1f); if (!compact && topH >= 45.dp.toPx()) label("${v.roundToInt()}", Offset(w - 18.dp.toPx(), yw(v) + 1f), mutedTop) }
         if (legend) label("rain bars: ${"%.2f".format(barMax)} in per ${if (barHours == 1) "hour" else "$barHours h"} at full height", Offset(w - 170.dp.toPx(), 2.dp.toPx()), if (classic) Color(0xFF00396B) else rainBlue)
         // the temperature again over the top panel, on a scale of its own: only the pattern, to read against the rain, cloud and wind
-        shown.filter { it.tempF != null }.let { tp ->
+        if (!compact) shown.filter { it.tempF != null }.let { tp ->
             if (tp.size >= 2) {
                 val tlo = tp.minOf { it.tempF!! }; val thi = max(tlo + 10f, tp.maxOf { it.tempF!! })
                 line(tp.map { it.t to it.tempF!! }, if (classic) Color(0xFF7A3000).copy(alpha = 0.9f) else if (onLight) Color(0xFFD8431A).copy(alpha = 0.85f) else tempOverlay, false) { v -> topH - 4.dp.toPx() - (v - tlo) / (thi - tlo) * (topH - 12.dp.toPx()) }
             }
         }
-        label(title ?: "clouds", Offset(3.dp.toPx(), 2.dp.toPx()), mutedTop)
+        title?.let { t ->
+            // the title on a small pill of the background's own color, so it reads over the lines
+            val layout = measurer.measure(t, TextStyle(fontSize = 9.sp))
+            val pad = 2.dp.toPx()
+            val titleY = 1.dp.toPx()
+            drawRect(if (classic) Color(0xCCFFBF22) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(1.dp.toPx(), titleY), Size(layout.size.width + 2 * pad, layout.size.height + pad))
+            drawText(layout.let { measurer.measure(t, TextStyle(fontSize = 9.sp, color = if (classic) Color(0xFF202124) else ink)) }, topLeft = Offset(1.dp.toPx() + pad, titleY + pad / 2f))
+        } ?: label("clouds", Offset(3.dp.toPx(), 2.dp.toPx()), mutedTop)
         if (legend) label("wind / gusts (mph)", Offset(w - 170.dp.toPx(), 13.dp.toPx()), if (classic) Color(0xFF0F4F13) else windGreen)
 
         // ---- bottom panel: temperature and dewpoint, the change from a day earlier as a fill between the line and that day's value
-        val top2 = topH + gap
+        val top2 = if (compact) 0f else topH + gap
         val temps = shown.mapNotNull { it.tempF }; val bases = shown.mapNotNull { p -> m.tempDayBefore(p.t) }; val dews = shown.mapNotNull { it.dewF }
-        val all = temps + bases + dews
+        val all = temps + bases + (if (compact) emptyList() else dews)          // (a one-row strip has no dewpoint: its scale is the temperature's)
         if (all.isNotEmpty()) {
             val lo = (kotlin.math.floor((all.min() - 2f) / 10f) * 10f); val hi = max(lo + 20f, kotlin.math.ceil((all.max() + 2f) / 10f) * 10f)
             fun yt(v: Float) = top2 + lowH - 3.dp.toPx() - (v - lo) / (hi - lo) * (lowH - 12.dp.toPx())
             var lv = lo
             val labelStep = if (lowH < 70.dp.toPx()) 20f else 10f
-            while (lv <= hi) { drawLine(faintLow, Offset(0f, yt(lv)), Offset(w, yt(lv)), 1f); if (lowH >= 45.dp.toPx() && (lv - lo) % labelStep == 0f) label("${lv.roundToInt()}", Offset(w - 20.dp.toPx(), yt(lv) - 12.dp.toPx()), mutedLow); lv += 10f }
+            while (!compact && lv <= hi) { drawLine(faintLow, Offset(0f, yt(lv)), Offset(w, yt(lv)), 1f); if (lowH >= 45.dp.toPx() && (lv - lo) % labelStep == 0f) label("${lv.roundToInt()}", Offset(w - 20.dp.toPx(), yt(lv) - 12.dp.toPx()), mutedLow); lv += 10f }
             if (32f in lo..hi) drawLine(if (classic) Color(0xFF8888FF) else Color(0xFF8E7CF0), Offset(0f, yt(32f)), Offset(w, yt(32f)), 1.5f.dp.toPx() / 1.5f)
             val warm = shown.filter { it.tempF != null }
             for (i in 0 until warm.size - 1) {
@@ -250,7 +306,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                 val q = Path().apply { moveTo(x(a.t), yt(a.tempF)); lineTo(x(b.t), yt(b.tempF)); lineTo(x(b.t), yt(bb)); lineTo(x(a.t), yt(ba)); close() }
                 drawPath(q, (if (up) warmColor else coldColor).copy(alpha = fillAlpha))
             }
-            line(shown.mapNotNull { p -> p.dewF?.let { p.t to it } }, if (classic) Color(0xFF8888FF) else if (onLight) Color(0xFF007C7C) else dewTeal, true, ::yt)
+            if (!compact) line(shown.mapNotNull { p -> p.dewF?.let { p.t to it } }, if (classic) Color(0xFF8888FF) else if (onLight) Color(0xFF007C7C) else dewTeal, true, ::yt)
             line(warm.map { it.t to it.tempF!! }, if (classic) Color(0xFFA5C8FF) else ink, false, ::yt)
             if (!compact) label("temperature", Offset(3.dp.toPx(), top2 + 2.dp.toPx()), mutedLow)
         }
@@ -338,7 +394,7 @@ internal fun MeteogramCard(data: MeteogramData?, note: String?, busy: Boolean, p
             Text("blue bars rain · gray cloud · green wind, dashed gusts · orange line the temperature again (its own scale)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text("Temperature: orange where it is warmer than the same hour a day before, blue where cooler; the dashed teal line is the dewpoint, a purple line freezing.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Source: ${data.source}. Tap the graph to read a time. Cloud is the total cover (the National Blend has no low, middle and high layers).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Source: ${data.source}. Tap the graph to read a time. Cloud is the total cover at first (the National Blend has no layers); once the GFS answers it becomes three stripes: high, middle and low cloud.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("The full table (Extended)") }
     }
 }

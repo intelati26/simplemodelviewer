@@ -144,7 +144,7 @@ object SynopticWidgetRefresh {
             upper = "500 mb +${z.lead} h"
         }
         val map = MapRenderer(core, AppContainer.lines).render(picture, picture.style, frame.window.values, emptyList(), view, dark = true, contours = false, halo = mrmsHasHalo(product), underlay = fill, fieldLines = lines)
-        return caption(cropTo(map, aspect), "${formatClock(file.validTime)}" + (if (surface.isNotEmpty()) " · ${surface.replace("RTMA ", "RTMA\u00A0")}" else "") + range + (if (upper.isNotEmpty()) " · $upper" else ""))
+        return caption(cropTo(map, aspect), zulu(file.validTime) + (if (surface.isNotEmpty()) " · ${surface.replace("RTMA ", "RTMA\u00A0")}" else "") + range + (if (upper.isNotEmpty()) " · $upper" else ""))
     }
 
     /** Width over height of the first widget (from its size in dp), or null when the launcher does not say. */
@@ -163,6 +163,9 @@ object SynopticWidgetRefresh {
     }
 
     /** [map] scaled to at most 900 pixels wide, with [text] over its bottom edge on a translucent dark band (the picture keeps all the room). */
+    /** A time as Zulu on the clock only: "22:00Z" (the map widgets start their captions with it). */
+    internal fun zulu(epoch: Long): String = java.time.format.DateTimeFormatter.ofPattern("HH:mm'Z'").withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochSecond(epoch))
+
     internal fun caption(map: Bitmap, text: String): Bitmap {
         val width = minOf(map.width, 900)
         val out = (if (map.width > width) Bitmap.createScaledBitmap(map, width, map.height * width / map.width, true) else map).copy(Bitmap.Config.ARGB_8888, true)

@@ -18,12 +18,16 @@ fun gfsCropSpec(message: GfsMessage): GfsCropSpec? {
         "HGT" -> 3 to 5; "UGRD" -> 2 to 2; "VGRD" -> 2 to 3; "TMP" -> 0 to 0; "RH" -> 1 to 1; "DPT" -> 0 to 6
         "PRMSL" -> 3 to 1; "PWAT" -> 1 to 3; "CAPE" -> 7 to 6; "CIN" -> 7 to 7
         "CRAIN" -> 1 to 192; "CFRZR" -> 1 to 193; "CICEP" -> 1 to 194; "CSNOW" -> 1 to 195      // (the precipitation type flags)
-        "REFC" -> 16 to 196; "REFD" -> 16 to 195                                              // (simulated reflectivity)
+        "REFC" -> 16 to 196; "REFD" -> 16 to 195
+        "LCDC" -> 6 to 3; "MCDC" -> 6 to 4; "HCDC" -> 6 to 5                                       // (low, middle and high cloud cover)                                              // (simulated reflectivity)
         else -> return null
     }
     val level = message.level
     return when {
         level.endsWith(" mb") -> level.removeSuffix(" mb").toIntOrNull()?.let { GfsCropSpec(message.variable, "lev_${it}_mb", category, number, 100, it * 100) }
+        level == "low cloud layer" -> GfsCropSpec(message.variable, "lev_low_cloud_layer", category, number, 214, 0)
+        level == "middle cloud layer" -> GfsCropSpec(message.variable, "lev_middle_cloud_layer", category, number, 224, 0)
+        level == "high cloud layer" -> GfsCropSpec(message.variable, "lev_high_cloud_layer", category, number, 234, 0)
         level == "1000 m above ground" -> GfsCropSpec(message.variable, "lev_1000_m_above_ground", category, number, 103, 1000)
         level == "180-0 mb above ground" -> GfsCropSpec(message.variable, "lev_180-0_mb_above_ground", category, number, 108, 18000)
         level == "255-0 mb above ground" -> GfsCropSpec(message.variable, "lev_255-0_mb_above_ground", category, number, 108, 25500)

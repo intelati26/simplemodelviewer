@@ -17,7 +17,29 @@ class MeteoRain(val start: Long, val end: Long, val inches: Float)
  * The series behind the combined forecast graph: hourly from the NWS grid (the National Blend's own near-term guidance) and, past where the grid ends, the National Blend's
  * extended bulletins (12-hourly). [past] are the station's observed temperatures (F) of the last day, so the first 24 hours of the "difference from 24 hours earlier" have a base.
  */
-class Meteogram(val from: Long, val until: Long, val points: List<MeteoPoint>, val rain: List<MeteoRain>, val past: List<Pair<Long, Float>> = emptyList()) {
+/** Low, middle and high cloud cover (%) at a time, from the GFS at the place: a second reading, after the graph is up. Any may be null. */
+class CloudLayers(val t: Long, val low: Float?, val mid: Float?, val high: Float?)
+
+class Meteogram(
+    val from: Long, val until: Long, val points: List<MeteoPoint>, val rain: List<MeteoRain>, val past: List<Pair<Long, Float>> = emptyList(),
+    val clouds: List<CloudLayers> = emptyList(),
+) {
+    /** The same series with the cloud layers of the GFS added. */
+    fun withClouds(layers: List<CloudLayers>) = Meteogram(from, until, points, rain, past, layers.sortedBy { it.t })
+
+    /** The layers at [t], between the two readings around it (the nearest one when [t] is past an end by less than [slack] seconds); null when there are none. */
+    fun cloudsAt(t: Long, slack: Long = 5 * 3600L): CloudLayers? {
+        val before = clouds.lastOrNull { it.t <= t }; val after = clouds.firstOrNull { it.t >= t }
+        fun mix(a: Float?, b: Float?, f: Float) = if (a != null && b != null) a + (b - a) * f else a ?: b
+        if (before != null && after != null) {
+            if (after.t == before.t) return before
+            if (after.t - before.t > 14 * 3600L) return null
+            val f = (t - before.t).toFloat() / (after.t - before.t)
+            return CloudLayers(t, mix(before.low, after.low, f), mix(before.mid, after.mid, f), mix(before.high, after.high, f))
+        }
+        return listOfNotNull(before, after).minByOrNull { kotlin.math.abs(it.t - t) }?.takeIf { kotlin.math.abs(it.t - t) <= slack }
+    }
+
     /** The temperature at [t]: between the two points around it, or the one point nearest (within [slack] seconds) when [t] is at an end; null when there is none. */
     fun tempAt(t: Long, slack: Long = 5400): Float? {
         val warm = points.filter { it.tempF != null }

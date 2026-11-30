@@ -85,4 +85,13 @@ class MeteogramTest {
         assertEquals(2f, code[3]); assertEquals(3f, code[4]); assertTrue(code[5].isNaN())     // freezing rain, ice pellets, no data
         assertEquals(0f, PrecipType.combine(List(4) { floatArrayOf(0.1f) })[0])               // too little of any: none
     }
+
+    @Test fun theCloudLayersAreReadBetweenTheirReadings() {
+        val from = 1_800_000_000L / hour * hour
+        val m = Meteogram(from, from + 48 * hour, emptyList(), emptyList()).withClouds(listOf(CloudLayers(from + 6 * hour, 40f, 20f, 0f), CloudLayers(from, 0f, 0f, 100f)))
+        val mid = assertNotNull(m.cloudsAt(from + 3 * hour))
+        assertEquals(20f, mid.low!!, 1e-4f); assertEquals(10f, mid.mid!!, 1e-4f); assertEquals(50f, mid.high!!, 1e-4f)         // halfway between the two (readings sort by time)
+        assertEquals(null, m.cloudsAt(from + 30 * hour))                                                                          // far past the last reading: none
+        assertEquals(40f, m.cloudsAt(from + 8 * hour)!!.low!!, 1e-4f)                                                              // just past the end: the last reading
+    }
 }

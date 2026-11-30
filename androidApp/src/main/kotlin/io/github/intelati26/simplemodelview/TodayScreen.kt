@@ -184,6 +184,12 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val data = meteoReader.read(place, System.currentTimeMillis() / 1000)
                 update { it.copy(meteo = data, meteoNote = if (data == null) "The forecast graph is not available for this place." else null, meteoBusy = false) }
+                // the second pass: the GFS's low, middle and high cloud at the place, laid over the graph as they come in (the total cover stays until there are enough)
+                if (data != null) try {
+                    readCloudLayers(place, data.meteogram.from, data.meteogram.until) { layers ->
+                        update { s -> s.meteo?.takeIf { it.meteogram.from == data.meteogram.from }?.let { cur -> s.copy(meteo = MeteogramData(cur.meteogram.withClouds(layers), cur.zone, cur.source, cur.station)) } ?: s }
+                    }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { /* the total cover stays */ }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(meteo = null, meteoNote = e.message ?: "The forecast graph could not be read.", meteoBusy = false) }
             }
