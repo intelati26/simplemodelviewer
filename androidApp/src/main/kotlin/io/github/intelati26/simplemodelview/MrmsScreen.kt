@@ -120,7 +120,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         // and thin translucent strips float over the empty bands above and below it
         val wide = maxWidth >= 720.dp && maxWidth > maxHeight
         LaunchedEffect(wide) { if (wide) { topPx = 0; bottomPx = 0 } }
-        Box(Modifier.fillMaxSize().padding(start = if (wide && !s.settings.minimalUi) 380.dp else 0.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().padding(start = if (wide && !MinimalUi.on) 380.dp else 0.dp), contentAlignment = Alignment.Center) {
             val bitmap = s.map
             when {
                 s.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -233,7 +233,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
-        if (s.settings.minimalUi) MinimalChrome(
+        if (MinimalUi.on) MinimalChrome(
             s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
             s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "mrms", onOpenPage = onOpen,
         ) else if (wide) {

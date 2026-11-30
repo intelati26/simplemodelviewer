@@ -88,7 +88,7 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
         // landscape and tablets: the controls are a column on the left and the map fills the rest
         val wide = maxWidth >= 720.dp && maxWidth > maxHeight
         LaunchedEffect(wide) { if (wide) { topPx = 0; bottomPx = 0 } }
-        Box(Modifier.fillMaxSize().padding(start = if (wide && !s.settings.minimalUi) 380.dp else 0.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().padding(start = if (wide && !MinimalUi.on) 380.dp else 0.dp), contentAlignment = Alignment.Center) {
             val bitmap = s.map
             when {
                 s.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -184,7 +184,7 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
-        if (s.settings.minimalUi) MinimalChrome(
+        if (MinimalUi.on) MinimalChrome(
             s.frame?.let { frameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "analysis", onOpenPage = onOpen,
         ) else if (wide) {
             Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); readoutBlock(); controlsBlock() }

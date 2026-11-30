@@ -3,9 +3,20 @@ package io.github.intelati26.simplemodelview
 import android.content.ContentResolver
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import simplemodelview.BackupPlace
 import simplemodelview.Place
 import simplemodelview.SettingsBackup
+
+/**
+ * The minimal layout is one choice for every map page and every product on them (the cards pages, Today and Overview, have no such layout): this is the one place the
+ * pages read it from, so a change in any page's Settings applies to all of them at once, with no page waiting to be re-opened.
+ */
+object MinimalUi {
+    var on by androidx.compose.runtime.mutableStateOf(AppContainer.prefs.getBoolean("minimal_ui", false))
+        internal set
+}
 
 /** The settings every page reads, saves, exports and imports the same way (one place; the preference keys are the ones always used). */
 object PageSettings {
@@ -15,6 +26,7 @@ object PageSettings {
     ).withDisplayPrefs(prefs)
 
     fun save(prefs: SharedPreferences, settings: Settings) {
+        MinimalUi.on = settings.minimalUi
         prefs.edit().putBoolean("wifi_only", settings.wifiOnlyLoop).putBoolean("data_saver", settings.dataSaver)
             .putInt("cache_mb", settings.cacheMegabytes).putString("contact_email", settings.contactEmail.trim()).putBoolean("contours", settings.contours)
             .putBoolean("minimal_ui", settings.minimalUi).putDisplay(settings).apply()
