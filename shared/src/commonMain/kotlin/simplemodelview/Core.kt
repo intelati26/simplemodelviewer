@@ -149,6 +149,8 @@ data class Sector(val name: String, val west: Double, val south: Double, val eas
             Sector("Northwest", -119.3, 40.0, -106.1, 49.2),
             Sector("Great Lakes", -92.5, 39.4, -79.3, 48.6),
             Sector("Intermountain West", -117.2, 36.4, -104.0, 45.6),
+            Sector("Pacific Northwest", -125.0, 40.4, -111.8, 49.6),
+            Sector("California", -124.9, 31.8, -111.7, 41.0),
         )
     }
 }

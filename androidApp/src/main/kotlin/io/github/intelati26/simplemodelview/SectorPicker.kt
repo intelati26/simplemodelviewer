@@ -41,13 +41,13 @@ import simplemodelview.Sector
 
 /** The short mark on a region's dot: compass letters for the corners (NW, NE, SW, SE, MW), else the initials ("Great Lakes" is GL, "Intermountain West" IW). */
 internal fun sectorMark(name: String): String = when (name) {
-    "Northwest" -> "NW"; "Northeast" -> "NE"; "Southwest" -> "SW"; "Southeast" -> "SE"; "Midwest" -> "MW"
+    "Northwest" -> "NW"; "Northeast" -> "NE"; "Southwest" -> "SW"; "Southeast" -> "SE"; "Midwest" -> "MW"; "California" -> "CA"
     else -> name.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.uppercase().take(3)
 }
 
 /** A color for each region (in the order of the list), distinct enough to tell overlapping boxes apart; the line pattern repeats solid, dashed, dotted as well. */
 private val regionColors = listOf(
-    0xFFD81B60, 0xFF1E88E5, 0xFF43A047, 0xFFF4511E, 0xFF8E24AA, 0xFF00ACC1, 0xFF6D4C41, 0xFFFB8C00, 0xFF3949AB, 0xFF00897B, 0xFF7CB342,
+    0xFFD81B60, 0xFF1E88E5, 0xFF43A047, 0xFFF4511E, 0xFF8E24AA, 0xFF00ACC1, 0xFF6D4C41, 0xFFFB8C00, 0xFF3949AB, 0xFF00897B, 0xFF7CB342, 0xFF607D8B, 0xFF8D6E00,
 ).map { Color(it) }
 
 private fun colorOfRegion(regions: List<Sector>, s: Sector) = regionColors[regions.indexOf(s).coerceAtLeast(0) % regionColors.size]
