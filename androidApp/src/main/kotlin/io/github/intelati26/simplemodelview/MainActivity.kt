@@ -851,9 +851,10 @@ internal fun SettingsDialog(
                         FilterChip(units.kilometers, { onUnits(units.copy(kilometers = true)) }, label = { Text("km") })
                     }
                 }
-                SectionTitle("Updates")
+                CollapsibleSection("Updates", "build " + androidx.compose.ui.platform.LocalContext.current.let { Updater.installedCode(it) }) {
                 UpdateSettings()
-                SectionTitle("Widgets")
+                }
+                CollapsibleSection("Widgets", "") {
                 Column {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
@@ -868,8 +869,9 @@ internal fun SettingsDialog(
                         try { launcher.launch(intent) } catch (_: Exception) { }
                     }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
+                }
                 if (onExport != null && onImport != null) {
-                SectionTitle("Backup")
+                CollapsibleSection("Backup", "") {
                 Column {
                     Text("Back up or move your settings")
                     Text("Favorites, saved places, these options, the display choices (units, barbs, contours, loops, each page's product, area and level) and the sources (LightningCast and ProbSevere links, the GFS crop switch), as a JSON file you choose where to save. Importing restarts the app.", style = MaterialTheme.typography.bodySmall)
@@ -896,6 +898,7 @@ internal fun SettingsDialog(
                         TextButton(onClick = onImport) { Text("Import") }
                     }
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
                 }
                 }
                 var advanced by remember { mutableStateOf(false) }
@@ -934,6 +937,18 @@ internal fun SettingsDialog(
             }
         },
     )
+}
+
+/** A section of Settings that opens on a tap (the long ones stay shut until wanted); [summary] sits beside its title. */
+@Composable
+private fun CollapsibleSection(title: String, summary: String = "", content: @Composable () -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        if (summary.isNotEmpty() && !open) Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+        Text(if (open) "\u25B4" else "\u25BE", color = MaterialTheme.colorScheme.primary)
+    }
+    if (open) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 
 @Composable
