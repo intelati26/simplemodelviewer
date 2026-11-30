@@ -126,8 +126,8 @@ internal fun OverlayTreeDialog(
                         }
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Lightning", fontWeight = FontWeight.Bold)
-                                Text("Strikes as crosses by recency: yellow the last minute, orange 5 minutes, red 15, purple 30", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Lightning (cloud-to-ground)", fontWeight = FontWeight.Bold)
+                                Text("Cloud-to-ground strikes only (NLDN; in-cloud flashes are not in this data), as crosses by recency: yellow the last minute, orange 5 minutes, red 15, purple 30", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = lightningOn, onCheckedChange = { onRadarCombo(rotation, hail, it) })
                         }

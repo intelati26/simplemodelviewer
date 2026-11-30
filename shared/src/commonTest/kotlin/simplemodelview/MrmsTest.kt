@@ -275,7 +275,7 @@ class MrmsTest {
         assertEquals(listOf(30, 15, 5, 1), nest.map { Regex("""(\d+)min""").find(it.id)!!.groupValues[1].toInt() })
         for (spec in nest) assertTrue(MrmsCatalog.byId(spec.id) != null, spec.id)       // every layer is a real catalog product
         val layers = nest.map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }
-        assertEquals("Lightning nest", overlayName(layers))
+        assertEquals("CG lightning nest", overlayName(layers))
         assertEquals("Rotation Track, 1 h (0-2 km)", overlayName(listOf(OverlayLayer(MrmsCatalog.byId("RotationTrack60min_00.50")!!, 3))))
         assertEquals("", overlayName(emptyList()))
         assertEquals(nest, OverlayPresets.specs(OverlayPresets.LIGHTNING_NEST))
@@ -327,9 +327,9 @@ class MrmsTest {
         assertTrue((OverlayPresets.rotationChoices + OverlayPresets.hailChoices).all { MrmsCatalog.byId(it) != null })
         assertEquals(OverlayPresets.Combo(null, "MESH_00.50", false), OverlayPresets.comboOf(listOf("MESH_00.50")))
         assertNull(OverlayPresets.comboOf(listOf("PrecipRate_00.00")))
-        assertEquals("Rotation + hail + lightning", overlayName(OverlayPresets.combo(OverlayPresets.DEFAULT_ROTATION, OverlayPresets.DEFAULT_HAIL, true).map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }))
-        assertEquals("Hail + lightning", overlayName(OverlayPresets.combo(null, OverlayPresets.DEFAULT_HAIL, true).map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }))
-        assertEquals("Rotation + lightning", overlayName(stack.map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }))
+        assertEquals("Rotation + hail + CG lightning", overlayName(OverlayPresets.combo(OverlayPresets.DEFAULT_ROTATION, OverlayPresets.DEFAULT_HAIL, true).map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }))
+        assertEquals("Hail + CG lightning", overlayName(OverlayPresets.combo(null, OverlayPresets.DEFAULT_HAIL, true).map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }))
+        assertEquals("Rotation + CG lightning", overlayName(stack.map { OverlayLayer(MrmsCatalog.byId(it.id)!!, 0, it.opacity) }))
         assertEquals(stack, OverlayPresets.specs(OverlayPresets.ROTATION_LIGHTNING))
     }
 

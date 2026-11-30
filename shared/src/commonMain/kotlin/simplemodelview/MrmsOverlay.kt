@@ -91,12 +91,12 @@ object OverlayPresets {
     fun specs(name: String): List<OverlaySpec>? = when (name) { LIGHTNING_NEST -> lightningNest; ROTATION_LIGHTNING -> rotationLightning; else -> null }
 }
 
-/** The overlay as shown to the user: "Lightning nest" for that preset, otherwise the layers' titles. */
+/** The overlay as shown to the user: "CG lightning nest" for that preset (cloud-to-ground strikes only), otherwise the layers' titles. */
 fun overlayName(layers: List<OverlayLayer>): String = when {
     layers.isEmpty() -> ""
-    layers.map { it.product.id } == OverlayPresets.lightningNest.map { it.id } -> "Lightning nest"
+    layers.map { it.product.id } == OverlayPresets.lightningNest.map { it.id } -> "CG lightning nest"
     layers.size > 1 && OverlayPresets.comboOf(layers.map { it.product.id }) != null -> OverlayPresets.comboOf(layers.map { it.product.id })!!.let { (r, h, l) ->
-        listOfNotNull(if (r != null) "Rotation" else null, if (h != null) "Hail" else null, if (l) "Lightning" else null).mapIndexed { i, p -> if (i == 0) p else p.lowercase() }.joinToString(" + ")
+        listOfNotNull(if (r != null) "Rotation" else null, if (h != null) "Hail" else null, if (l) "CG lightning" else null).mapIndexed { i, p -> if (i == 0 || p.startsWith("CG")) p else p.lowercase() }.joinToString(" + ")
     }
     else -> layers.joinToString(" + ") { it.product.displayTitle }
 }
