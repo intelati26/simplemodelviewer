@@ -360,6 +360,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             MinimalChrome(
                 listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
                 s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "spc", onOpenPage = onOpen,
+                onStep = { d -> vm.pickTime(s.timeIndex + d) }, canBack = s.timeIndex > 0, canForward = s.timeIndex < s.times.size - 1,
             )
         } else if (wide) {
             Row(Modifier.fillMaxSize()) {
