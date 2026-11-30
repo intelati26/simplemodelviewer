@@ -1,0 +1,85 @@
+package simplemodelview
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * The version code of a release name, worked out the way the build does it (androidApp/build.gradle.kts, `versionCodeOf`; keep them alike, the test pins values):
+ * major * 1,000,000 + minor * 10,000 + patch * 100 + stage, the stage being 99 for a plain release and N for "-beta.N". 0.5.2 is 50,299; 1.1.0-beta.1 is 1,010,001.
+ */
+object UpdateVersion {
+    fun code(name: String): Int? {
+        val clean = name.removePrefix("v")
+        val nums = clean.substringBefore('-').split('.').map { it.toIntOrNull() ?: return null }
+        if (nums.size != 3) return null
+        val stage = Regex("""-beta\.(\d+)""").find(clean)?.groupValues?.get(1)?.toIntOrNull() ?: 99
+        return nums[0] * 1_000_000 + nums[1] * 10_000 + nums[2] * 100 + stage
+    }
+}
+
+/** A build the updater found on GitHub: its number (what is compared), the name to show, the APK's address and checksum, and the one-line-per-family changes. */
+data class UpdateInfo(val versionCode: Int, val versionName: String, val apkUrl: String, val apkName: String, val sha256: String?, val changes: List<String>, val commit: String?)
+
+/** Where an app finds its updates: the releases of the project, either one fixed tag (the rolling alpha) or the newest "v" release (the beta line). */
+data class UpdateChannel(val title: String, val tag: String?) {
+    companion object {
+        const val REPO = "intelati26/simplemodelviewer"
+        val ALPHA = UpdateChannel("alpha", "alpha")
+        val BETA = UpdateChannel("beta", null)
+        fun forPackage(packageName: String) = if (packageName.endsWith(".alpha")) ALPHA else BETA
+    }
+}
+
+object Updates {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** The newest build of [channel], or null when there is none (or it could not be read). A failure to reach the server throws. */
+    suspend fun latest(http: Http, channel: UpdateChannel): UpdateInfo? {
+        val release: JsonObject = if (channel.tag != null) {
+            val r = http.get("https://api.github.com/repos/${UpdateChannel.REPO}/releases/tags/${channel.tag}")
+            if (r.status == 404) return null
+            if (r.status != 200) error("could not read the releases (HTTP ${r.status})")
+            json.parseToJsonElement(r.body.decodeToString()).jsonObject
+        } else {
+            val r = http.get("https://api.github.com/repos/${UpdateChannel.REPO}/releases?per_page=15")
+            if (r.status != 200) error("could not read the releases (HTTP ${r.status})")
+            val all = json.parseToJsonElement(r.body.decodeToString()).jsonArray
+            newestRelease(all) ?: return null
+        }
+        val assets = (release["assets"] as? JsonArray).orEmpty().map { it.jsonObject }
+        fun asset(match: (String) -> Boolean) = assets.firstOrNull { match(it["name"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+        val apk = asset { it.endsWith(".apk") } ?: return null
+        val apkUrl = apk["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: return null
+        val apkName = apk["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val info = asset { it == "latest.json" }?.get("browser_download_url")?.jsonPrimitive?.contentOrNull?.let { url ->
+            val r = http.get(url)
+            if (r.status == 200) parseLatest(r.body.decodeToString(), apkUrl, apkName) else null
+        }
+        // a release made before latest.json existed: the number is worked out from the tag
+        return info ?: UpdateVersion.code(tag)?.let { UpdateInfo(it, tag.removePrefix("v"), apkUrl, apkName, null, emptyList(), null) }
+    }
+
+    /** The release of the beta line to offer: the newest by version code among the published (not draft) "v" releases. */
+    internal fun newestRelease(all: JsonArray): JsonObject? = all.map { it.jsonObject }
+        .filter { it["draft"]?.jsonPrimitive?.contentOrNull != "true" && it["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty().startsWith("v") }
+        .maxByOrNull { UpdateVersion.code(it["tag_name"]!!.jsonPrimitive.content) ?: -1 }
+
+    internal fun parseLatest(text: String, apkUrl: String, apkName: String): UpdateInfo? = try {
+        val o = json.parseToJsonElement(text).jsonObject
+        UpdateInfo(
+            o["versionCode"]!!.jsonPrimitive.int, o["versionName"]!!.jsonPrimitive.content, apkUrl, apkName,
+            o["sha256"]?.jsonPrimitive?.contentOrNull?.takeIf { it.length == 64 }, (o["changes"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
+            o["commit"]?.jsonPrimitive?.contentOrNull,
+        )
+    } catch (_: Exception) { null }
+
+    /** True when [info] is a newer build than the installed one (compared by number: two alphas are both "0.5.2-next"). */
+    fun isNewer(installedCode: Int, info: UpdateInfo) = info.versionCode > installedCode
+}

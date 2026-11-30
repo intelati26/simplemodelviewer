@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }      # (the changes since the last release are read from the history)
       - name: Check the version
         run: grep -q "versionName = \"${{ inputs.version }}\"" androidApp/build.gradle.kts
       - uses: actions/setup-java@v6
@@ -32,6 +33,11 @@ jobs:
           # the mapping turns a crash trace back into readable names; as text it is about 9 times the app, and compresses to about 3 %
           command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
           7z a -mx=9 simplemodelview-${{ inputs.version }}-mapping.7z androidApp/build/outputs/mapping/release/mapping.txt
+      - name: Write latest.json (the build number, the checksum and one line per family of change; the updater reads it)
+        run: |
+          code="$($ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/aapt2 dump badging simplemodelview-${{ inputs.version }}.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
+          prev="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          python3 .github/scripts/release_info.py simplemodelview-${{ inputs.version }}.apk "$code" "${{ inputs.version }}" latest.json "$prev"
       - name: Tag and publish the release
         uses: softprops/action-gh-release@v3
         with:
@@ -43,3 +49,4 @@ jobs:
           files: |
             simplemodelview-${{ inputs.version }}.apk
             simplemodelview-${{ inputs.version }}-mapping.7z
+            latest.json

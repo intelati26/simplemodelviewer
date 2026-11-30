@@ -7,6 +7,15 @@ plugins {
 
 base { archivesName.set("simplemodelview") }
 
+// The version code is worked out from the version name (never typed), so a beta is above the last stable and below its own stable, and Android never refuses an update:
+// major * 1,000,000 + minor * 10,000 + patch * 100 + stage, where the stage is 99 for a plain release and N for "-beta.N" (1 to 98). 0.5.2 is 50,299, 1.1.0-beta.1 is 1,010,001.
+// (UpdateVersion in the shared module does the same sum for the updater: keep them alike; its test pins the values.)
+fun versionCodeOf(name: String): Int {
+    val parts = name.substringBefore('-').split('.').map { it.toInt() }
+    val stage = Regex("""-beta\.(\d+)""").find(name)?.groupValues?.get(1)?.toInt() ?: 99
+    return parts[0] * 1_000_000 + parts[1] * 10_000 + parts[2] * 100 + stage
+}
+
 android {
     namespace = "io.github.intelati26.simplemodelview"
     compileSdk = 35
@@ -15,8 +24,8 @@ android {
         applicationId = "io.github.intelati26.simplemodelview"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
         versionName = "0.5.2"
+        versionCode = versionCodeOf(versionName!!)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
@@ -49,7 +58,7 @@ android {
         debug {
             // the alpha app: a separate app next to the release (beta) one, for the builds of the Actions; both can be installed, and neither replaces the other
             applicationIdSuffix = ".alpha"
-            versionNameSuffix = "-alpha"
+            versionNameSuffix = "-next"        // "0.5.2-next": a build after the last release; which one is its version code (below)
             signingConfigs.findByName("dev")?.let { signingConfig = it }
         }
         release {
@@ -69,6 +78,14 @@ android {
 
     // the platform-independent Kotlin (catalog, Zarr metadata, repository) is shared with the iOS target, so compile it in directly
     sourceSets["main"].kotlin.srcDir("../shared/src/commonMain/kotlin")
+}
+
+// The alpha app's version code is the Actions run number (ALPHA_BUILD) above a fixed 1,000, so every build is newer than the last (a plain local build gets 1,000: install it with -d over a newer one).
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val build = System.getenv("ALPHA_BUILD")?.toIntOrNull() ?: 0
+        variant.outputs.forEach { it.versionCode.set(1000 + build) }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

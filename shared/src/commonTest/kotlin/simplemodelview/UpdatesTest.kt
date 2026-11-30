@@ -1,0 +1,47 @@
+package simplemodelview
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class UpdatesTest {
+    @Test fun versionCodes() {
+        assertEquals(50_299, UpdateVersion.code("0.5.2"))
+        assertEquals(50_299, UpdateVersion.code("v0.5.2"))
+        assertEquals(1_000_099, UpdateVersion.code("1.0.0"))
+        assertEquals(1_010_001, UpdateVersion.code("1.1.0-beta.1"))
+        assertNull(UpdateVersion.code("alpha"))
+        // a beta is above the stable before it and below its own stable; an old installed code (21) is below everything the sum gives
+        assertTrue(UpdateVersion.code("1.1.0-beta.1")!! > UpdateVersion.code("1.0.0")!!)
+        assertTrue(UpdateVersion.code("1.1.0-beta.9")!! < UpdateVersion.code("1.1.0")!!)
+        assertTrue(21 < UpdateVersion.code("0.5.2")!!)
+    }
+
+    @Test fun latestJson() {
+        val sha = "a".repeat(64)
+        val text = """{"versionCode":1048,"versionName":"0.5.2-next","sha256":"$sha","commit":"abc","apk":"x.apk","changes":["GFS: a","Widgets: b"]}"""
+        val info = assertNotNull(Updates.parseLatest(text, "https://x/y.apk", "y.apk"))
+        assertEquals(1048, info.versionCode)
+        assertEquals(listOf("GFS: a", "Widgets: b"), info.changes)
+        assertEquals(sha, info.sha256)
+        assertNull(Updates.parseLatest("not json", "u", "n"))
+    }
+
+    @Test fun sameNameNewerBuild() {
+        val info = UpdateInfo(1048, "0.5.2-next", "u", "n", null, emptyList(), null)
+        assertTrue(Updates.isNewer(1047, info))
+        assertFalse(Updates.isNewer(1048, info))
+        assertFalse(Updates.isNewer(1049, info))
+    }
+
+    @Test fun betaLinePicksTheNewestPublishedRelease() {
+        val all = Json.parseToJsonElement("""[
+            {"tag_name":"alpha","draft":false}, {"tag_name":"v0.5.2","draft":false}, {"tag_name":"v0.5.3","draft":true}, {"tag_name":"v0.5.1","draft":false}]""").jsonArray
+        assertEquals("v0.5.2", Updates.newestRelease(all)!!["tag_name"].toString().trim('"'))
+    }
+}

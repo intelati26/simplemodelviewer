@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch { Updater.checkIfDue(applicationContext) }      // (at most once a day)
         if (savedInstanceState == null) widgetIntent.value = intent          // (not again after a rotation)
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
         // which page opens: an intent extra (`--es page mrms`, used by the emulator scripts), else Today
@@ -811,6 +812,8 @@ internal fun SettingsDialog(
                         FilterChip(units.kilometers, { onUnits(units.copy(kilometers = true)) }, label = { Text("km") })
                     }
                 }
+                SectionTitle("Updates")
+                UpdateSettings()
                 SectionTitle("Widgets")
                 Column {
                     val context = androidx.compose.ui.platform.LocalContext.current
