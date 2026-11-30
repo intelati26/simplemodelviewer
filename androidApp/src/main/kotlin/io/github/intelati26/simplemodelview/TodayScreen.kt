@@ -391,6 +391,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 TextButton(onClick = vm::refresh, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 TextButton(onClick = { AppMode.set(!AppMode.simple) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (AppMode.simple) "Simple" else "Advanced", fontSize = 13.sp) }
                 PageMenu("today", onOpen)
+                SettingsMenuButton()
             }
             if (AppMode.undecided) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { AppMode.set(true) },

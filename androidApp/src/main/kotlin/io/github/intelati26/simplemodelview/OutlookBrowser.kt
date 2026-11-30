@@ -197,6 +197,7 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
                 if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
                 TextButton(onClick = vm::refresh, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 PageMenu("outlook", onOpen)
+                SettingsMenuButton()
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (d in 1..8) FilterChip(selected = s.day == d, onClick = { vm.pickDay(d) }, label = { Text("Day $d") })

@@ -358,7 +358,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             mapArea(Modifier.fillMaxSize())
             MinimalChrome(
                 listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
-                s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() },
+                s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "spc", onOpenPage = onOpen,
             )
         } else if (wide) {
             Row(Modifier.fillMaxSize()) {
@@ -786,7 +786,7 @@ private fun EditPlaceDialog(place: Place, marked: Pair<Double, Double>?, onUseMi
 
 @Composable
 internal fun SettingsDialog(
-    settings: Settings, onChange: (Settings) -> Unit, onExport: () -> Unit, onImport: () -> Unit,
+    settings: Settings, onChange: (Settings) -> Unit, onExport: (() -> Unit)?, onImport: (() -> Unit)?,
     units: simplemodelview.Units? = null, onUnits: (simplemodelview.Units) -> Unit = {}, disclaimer: String = DISCLAIMER, showContours: Boolean = false, showBarbs: Boolean = false, showCrop: Boolean = false, onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -866,6 +866,7 @@ internal fun SettingsDialog(
                         try { launcher.launch(intent) } catch (_: Exception) { }
                     }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
+                if (onExport != null && onImport != null) {
                 SectionTitle("Backup")
                 Column {
                     Text("Back up or move your settings")
@@ -893,6 +894,7 @@ internal fun SettingsDialog(
                         TextButton(onClick = onImport) { Text("Import") }
                     }
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
                 }
                 var advanced by remember { mutableStateOf(false) }
                 TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Advanced ▴" else "Advanced ▾") }

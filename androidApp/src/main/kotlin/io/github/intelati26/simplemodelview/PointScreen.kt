@@ -86,6 +86,7 @@ private const val POINT_DISCLAIMER = "Data: NOAA / NWS National Blend of Models 
 internal fun PointScreen(vm: PointViewModel, onOpen: (String) -> Unit, onSynoptic: (valid: Long, refs: Cycle?) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     var about by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { vm.reloadFromPrefs(); vm.refreshIfStale(); onPauseOrDispose { } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -103,6 +104,7 @@ internal fun PointScreen(vm: PointViewModel, onOpen: (String) -> Unit, onSynopti
                 TextButton(onClick = { more = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     DropdownMenuItem(text = { Text("Refresh") }, onClick = { more = false; vm.load() })
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; settings = true })
                     DropdownMenuItem(text = { Text("About") }, onClick = { more = false; about = true })
                 }
             }
@@ -129,6 +131,7 @@ internal fun PointScreen(vm: PointViewModel, onOpen: (String) -> Unit, onSynopti
             }
         }
     }
+    if (settings) GlobalSettingsDialog { settings = false }
     if (about) AboutDialog("About the extended view", { about = false },
         "The NBM's text bulletins (NBS to 72 h every 3 hours, NBE to 192 h and NBX to 264 h every 12 hours) for the nearest station of the place, in front of them the NWS's " +
             "gridded forecast for the first hours. Each time has a temperature spread: it grows with the lead time and shows how far to trust the later days. The first time you " +

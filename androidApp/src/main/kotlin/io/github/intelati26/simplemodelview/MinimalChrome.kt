@@ -46,6 +46,8 @@ internal fun BoxScope.MinimalChrome(
     summary: String, busy: Boolean, panel: Color,
     readout: @Composable ColumnScope.() -> Unit,
     menu: @Composable ColumnScope.() -> Unit,
+    /** The page on show and the way to another one: a button beside the menu button, so a page can be switched without opening the sheet. */
+    page: String? = null, onOpenPage: ((String) -> Unit)? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -56,6 +58,7 @@ internal fun BoxScope.MinimalChrome(
             onClick = { open = true }, shape = CircleShape, color = panel, shadowElevation = 2.dp,
             modifier = Modifier.size(44.dp).semantics { contentDescription = "Menu" },
         ) { Box(contentAlignment = Alignment.Center) { Text("☰", style = MaterialTheme.typography.titleLarge) } }
+        if (page != null && onOpenPage != null) Surface(shape = RoundedCornerShape(16.dp), color = panel, shadowElevation = 2.dp) { PageMenu(page, onOpenPage) }
         if (summary.isNotEmpty() || busy) Surface(shape = RoundedCornerShape(16.dp), color = panel) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (busy) BusySpinner(size = 14.dp)

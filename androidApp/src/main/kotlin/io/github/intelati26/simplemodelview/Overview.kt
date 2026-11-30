@@ -443,6 +443,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 SectorMenu(s.sector.name, onGlobe = null, onPick = vm::pickSector, sectors = Sector.all.filter { it.name == Sector.all[0].name || it.name in s.hazardAreas || it.name == s.sector.name })
                 TextButton(onClick = vm::refresh, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 PageMenu("overview", onOpen)
+                SettingsMenuButton()
             }
             UpdateBanner()
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
