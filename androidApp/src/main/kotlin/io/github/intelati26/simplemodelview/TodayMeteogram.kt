@@ -75,9 +75,10 @@ class MeteogramReader(private val bulletins: NbmTextRepository, private val poin
                 files.map { (kind, file) -> async { kind to file?.let { f -> try { bulletins.station(f, id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } } }.map { it.await() }.toMap()
             }
             table = try { buildPointTable(id, null, null, tables["NBE"], tables["NBX"], fromEpoch = now) } catch (_: Exception) { null }
-            observed = try { AppContainer.metars.history(id, 30, now).mapNotNull { m -> m.tempC?.let { m.time to (it * 9 / 5 + 32).toFloat() } } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            observed = try { AppContainer.metars.history(id, 48, now).mapNotNull { m -> m.tempC?.let { m.time to (it * 9 / 5 + 32).toFloat() } } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
         }
-        val m = Meteogram.build(grid, table, observed, now) ?: return null
+        val dayStart = java.time.Instant.ofEpochSecond(now).atZone(zone).toLocalDate().atStartOfDay(zone).toEpochSecond()
+        val m = Meteogram.build(grid, table, observed, now, dayStart) ?: return null
         return MeteogramData(m, zone, if (table != null && table.columns.isNotEmpty()) "NWS grid, then NBM bulletins" else "NWS grid", saved?.get(0).orEmpty())
     }
 }
@@ -145,8 +146,8 @@ internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier 
     val measurer = rememberTextMeasurer()
     val ink = MaterialTheme.colorScheme.onSurface
     var picked by rememberSaveable { mutableStateOf<Long?>(null) }
-    val t0 = window?.first ?: data.meteogram.from
-    val t1 = window?.second ?: min(data.meteogram.until, t0 + hours * 3600L)
+    val t0 = window?.first ?: data.meteogram.start
+    val t1 = window?.second ?: min(data.meteogram.until, data.meteogram.from + hours * 3600L)
     Canvas(
         modifier.fillMaxWidth().height(if (strips) 282.dp else 232.dp).pointerInput(t0, t1, strips) {
             detectTapGestures { p -> val t = t0 + ((p.x / size.width) * (t1 - t0)).toLong(); picked = if (picked != null) null else t }
@@ -170,8 +171,8 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     val lowInk = if (classic) Color(0xFFE8E8E8) else ink
     val mutedTop = topInk.copy(alpha = 0.7f); val mutedLow = lowInk.copy(alpha = 0.7f)
     val faintTop = if (classic) topInk.copy(alpha = 0.18f) else faint; val faintLow = if (classic) lowInk.copy(alpha = 0.18f) else faint
-    val t0 = window?.first ?: m.from
-    val t1 = window?.second ?: min(m.until, t0 + hours * 3600L)
+    val t0 = window?.first ?: m.start
+    val t1 = window?.second ?: min(m.until, m.from + hours * 3600L)
     val span = (t1 - t0).toFloat().coerceAtLeast(1f)
     val offset = zone.rules.getOffset(Instant.ofEpochSecond(t0)).totalSeconds
     val barHours = if (window != null) 1 else meteogramBar(hours)

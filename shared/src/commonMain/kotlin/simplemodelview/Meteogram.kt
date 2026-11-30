@@ -23,9 +23,11 @@ class CloudLayers(val t: Long, val low: Float?, val mid: Float?, val high: Float
 class Meteogram(
     val from: Long, val until: Long, val points: List<MeteoPoint>, val rain: List<MeteoRain>, val past: List<Pair<Long, Float>> = emptyList(),
     val clouds: List<CloudLayers> = emptyList(),
+    /** The left edge of the graph: local midnight when the station's observations fill the hours since then (they are the first points, temperature only), else [from]. */
+    val start: Long = from,
 ) {
     /** The same series with the cloud layers of the GFS added. */
-    fun withClouds(layers: List<CloudLayers>) = Meteogram(from, until, points, rain, past, layers.sortedBy { it.t })
+    fun withClouds(layers: List<CloudLayers>) = Meteogram(from, until, points, rain, past, layers.sortedBy { it.t }, start)
 
     /** The layers at [t], between the two readings around it (the nearest one when [t] is past an end by less than [slack] seconds); null when there are none. */
     fun cloudsAt(t: Long, slack: Long = 5 * 3600L): CloudLayers? {
@@ -157,7 +159,7 @@ class Meteogram(
          * The series from the NWS [grid] hour by hour from [now] to where its temperature ends, then [extended] (the bulletins' table, 12-hourly) past that. [extended] may be null.
          * [observed] are (time, F) pairs of the last day.
          */
-        fun build(grid: NwsGridData, extended: PointTable?, observed: List<Pair<Long, Float>>, now: Long): Meteogram? {
+        fun build(grid: NwsGridData, extended: PointTable?, observed: List<Pair<Long, Float>>, now: Long, dayStart: Long? = null): Meteogram? {
             val temps = grid.elements["temperature"].orEmpty()
             if (temps.isEmpty()) return null
             val from = now / 3600 * 3600
@@ -188,7 +190,10 @@ class Meteogram(
                 }
                 until = c.valid
             }
-            return Meteogram(from, until, withSmoothedTail(points, gridEnd), rain, observed)
+            // the day so far: the observed temperatures from local midnight to the first forecast hour lead the series (nothing else is known for them)
+            val today = if (dayStart == null || dayStart >= from) emptyList() else observed.filter { it.first in dayStart until from }.sortedBy { it.first }.map { MeteoPoint(it.first, it.second, null, null, null, null) }
+            val series = today + withSmoothedTail(points, gridEnd)
+            return Meteogram(from, until, series, rain, observed, start = if (today.isEmpty()) from else dayStart!!)
         }
     }
 }

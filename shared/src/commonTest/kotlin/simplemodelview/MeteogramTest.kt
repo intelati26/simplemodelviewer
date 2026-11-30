@@ -124,3 +124,21 @@ class MeteogramNativeBarsTest {
         assertEquals(0.6f, bars[2].inches, 0.001f)
     }
 }
+
+class MeteogramDayStartTest {
+    private val h = 3600L
+    @Test fun theDaySoFarLeadsTheSeriesFromMidnight() {
+        val midnight = 100 * 86400L
+        val now = midnight + 15 * h + 600
+        val from = now / 3600 * 3600
+        val grid = NwsGridData(now, mapOf("temperature" to listOf(NwsInterval(from, from + 6 * h, 10.0))))
+        val observed = (0..14).map { midnight + it * h + 900 to (40f + it) } + (midnight - 3 * h to 30f)       // the last one is yesterday: not drawn
+        val m = assertNotNull(Meteogram.build(grid, null, observed, now, midnight))
+        assertEquals(midnight, m.start)
+        assertEquals(from, m.from)
+        assertEquals(15 + 6, m.points.size)
+        assertEquals(40f, m.points.first().tempF!!, 0.01f)
+        assertEquals(null, m.points.first().dewF)
+        assertEquals(from, assertNotNull(Meteogram.build(grid, null, emptyList(), now, midnight)).start)         // no observations: starts at the first forecast hour
+    }
+}
