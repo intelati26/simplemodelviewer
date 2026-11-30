@@ -313,6 +313,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             near(catData)
             if (day <= 2) for (d in hazardData) near(d)
             near(severeData)
+            near(rainData, "\uD83C\uDF27\uFE0F")
         }
         val rain = rainData?.let { atPoint(it, p)?.title?.substringBefore(" rainfall") }
         PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } }, nearby)
@@ -421,7 +422,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                             if (s.place == null) Text("Save a place to see what the outlook says for it.", fontSize = 14.sp)
                             else if (o == null) Text(if (s.busy) "Reading the outlook…" else "No outlook could be read.", fontSize = 14.sp)
                             else {
-                                Text(TodayText.sentence(o.level, thunder = o.thunder) + (if (o.nothing && o.nearby.isEmpty()) " or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else ""), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2) warn else MaterialTheme.colorScheme.onSurface)
+                                val flash = o.rain?.takeIf { o.rainRead }?.let { " \u00B7 $it flash-flood risk" }.orEmpty()      // (the WPC's excessive rainfall outlook, in the same line as SPC's)
+                                val clear = o.nothing && o.nearby.isEmpty()
+                                Text(if (clear && o.rainRead) "No severe or flash-flood risk here or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else TodayText.sentence(o.level, thunder = o.thunder) + (if (clear) " or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else "") + flash, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2 || o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurface)
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     val colors = listOf(Color(0xFF97C459), Color(0xFFEF9F27), Color(0xFFD85A30), Color(0xFFE24B4A), Color(0xFF993556))
                                     // the first block is the general-thunderstorm area (10% or more): lit when the place is in it with no severe level
@@ -429,10 +432,16 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                                     for (i in 1..5) Box(Modifier.weight(1f).height(BAR_HEIGHT.dp).clip(RoundedCornerShape(2.dp)).background(if (i == o.level) colors[i - 1] else colors[i - 1].copy(alpha = 0.25f)))
                                 }
                                 if (o.nearby.isNotEmpty()) Text("Within ${simplemodelview.NEARBY_MILES.toInt()} mi: " + o.nearby.joinToString(" \u00B7 "), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%" + (if (o.rainRead) "   \uD83C\uDF27\uFE0F ${o.rain ?: "no"} rain risk" else ""), fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%" , fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
                                 else {
                                     o.severeChance?.let { Text("Severe chance here: $it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                    if (o.rainRead) Text("\uD83C\uDF27\uFE0F Excessive rain risk: ${o.rain ?: "none"}", fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (o.rainRead) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    // the WPC's excessive rainfall outlook (flash flooding): Marginal, Slight, Moderate, High, the level at the place lit
+                                    val level = simplemodelview.EroColors.names.indexOf(o.rain) + 1
+                                    Text("\uD83C\uDF27\uFE0F", fontSize = 12.sp)
+                                    for (i in 1..4) Box(Modifier.weight(1f).height((BAR_HEIGHT * 0.6f).dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF000000 or simplemodelview.EroColors.color[i - 1].toLong()).copy(alpha = if (i == level) 1f else 0.25f)))
+                                    Text(o.rain?.let { "$it rain risk" } ?: "no rain risk", fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
                                 }
                             }
                         },
