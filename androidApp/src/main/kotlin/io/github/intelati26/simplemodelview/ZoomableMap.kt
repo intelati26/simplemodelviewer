@@ -7,7 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +42,16 @@ import kotlin.math.roundToInt
 import simplemodelview.GlobeCamera
 import simplemodelview.globeForward
 import simplemodelview.visibleFractions
+
+/**
+ * "Pan lock", for reading values with the crosshair: while it is on, a one-finger drag moves the crosshair (the read-out follows) instead of panning the map. Two fingers
+ * still pinch and pan, and a double tap still zooms. One setting for every map page, remembered.
+ */
+internal object PanLock {
+    var on by mutableStateOf(AppContainer.prefs.getBoolean("pan_lock", false))
+        private set
+    fun toggle() { on = !on; AppContainer.prefs.edit().putBoolean("pan_lock", on).apply() }
+}
 
 /** The zoom and pan of a map, so that two panes of a compare can share them. */
 internal class ZoomState { var scale by mutableStateOf(1f); var offset by mutableStateOf(Offset.Zero) }
@@ -87,8 +103,9 @@ internal fun ZoomableMap(
     Box(
         Modifier.fillMaxSize().clipToBounds().onSizeChanged { size = it }
             // keyed to the picture's size like the zoom state above: a handler started for the previous picture would keep driving that picture's (old) state
-            .pointerInput(shape) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
+            .pointerInput(shape, PanLock.on && crosshair != null) {
+                val lockedPan = PanLock.on && crosshair != null
+                fun transform(centroid: Offset, pan: Offset, zoom: Float) {
                     val newScale = (scale * zoom).coerceIn(1f, maxZoom)
                     // keep the point under the fingers fixed, then pan
                     val center = Offset(size.width / 2f, size.height / 2f)
@@ -97,6 +114,34 @@ internal fun ZoomableMap(
                     val maxX = size.width * (scale - 1f) / 2f
                     val maxY = size.height * (scale - 1f) / 2f
                     offset = Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
+                }
+                if (!lockedPan) detectTransformGestures { centroid, pan, zoom, _ -> transform(centroid, pan, zoom) }
+                else androidx.compose.foundation.gestures.awaitEachGesture {
+                    // pan lock: one finger moves the crosshair (once it is past the touch slop, so a tap is still a tap), two fingers pinch and pan
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    var scrubbing = false
+                    do {
+                        val event = awaitPointerEvent()
+                        val down = event.changes.filter { it.pressed }
+                        if (down.size >= 2) {
+                            scrubbing = false
+                            transform(event.calculateCentroid(), event.calculatePan(), event.calculateZoom())
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        } else if (down.size == 1) {
+                            val c = down[0]
+                            if (!scrubbing && (c.position - first.position).getDistance() > viewConfiguration.touchSlop) scrubbing = true
+                            if (scrubbing) {
+                                // the finger's place on the screen, back through the zoom and pan to a fraction of the picture
+                                val aspect = bitmap.width.toFloat() / bitmap.height
+                                val fitW = if (size.width.toFloat() / size.height > aspect) size.height * aspect else size.width.toFloat()
+                                val fitH = fitW / aspect
+                                val fx = ((c.position.x - size.width / 2f - offset.x) / scale / fitW + 0.5f).coerceIn(0f, 1f)
+                                val fy = ((c.position.y - size.height / 2f - offset.y) / scale / fitH + 0.5f).coerceIn(0f, 1f)
+                                onScrub(fx, fy)
+                                c.consume()
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         contentAlignment = Alignment.Center,
@@ -155,6 +200,11 @@ internal fun ZoomableMap(
                 }
             }
         }
+        // the pan lock, only while there is a crosshair to move
+        if (crosshair != null) androidx.compose.material3.FilledTonalIconToggleButton(
+            checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(40.dp),
+        ) { androidx.compose.material3.Text(if (PanLock.on) "\uD83D\uDD12" else "\uD83D\uDD13") }
     }
 }
 
