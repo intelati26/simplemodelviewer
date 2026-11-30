@@ -129,12 +129,13 @@ object AnalysisCatalog {
     private fun es(c: Double) = 6.112 * exp(17.67 * c / (c + 243.5))
     private fun nbm(id: String, fallback: Style) = NbmCatalog.byId(id)?.style ?: fallback
 
-    private val temperature = Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)
+    private val temperature = siteStyle("t2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0))      // (the REFS viewer's colors)
+    private val dewpoint = siteStyle("td2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0))
 
     // ids starting t2m / td2m get the usual temperature contour lines (every 10 F, 32 F heavier)
     val all: List<AnalysisProduct> = listOf(
         AnalysisProduct("t2m_anl", "Temperature", temperature, listOf("TMP")) { (t) -> map(t, ::kToF) },
-        AnalysisProduct("td2m_anl", "Dewpoint", nbm("dewpoint", temperature), listOf("DPT")) { (d) -> map(d, ::kToF) },
+        AnalysisProduct("td2m_anl", "Dewpoint", nbm("dewpoint", dewpoint), listOf("DPT")) { (d) -> map(d, ::kToF) },
         AnalysisProduct("rh_anl", "Relative humidity", Style(Kind.Banded, Palettes.relativeHumidity, units = "%", digits = 0), listOf("TMP", "DPT")) { (t, d) ->
             FloatArray(t.size) { i -> if (t[i].isNaN() || d[i].isNaN()) Float.NaN else (100.0 * es(d[i] - 273.15) / es(t[i] - 273.15)).toFloat().coerceIn(0f, 100f) }
         },

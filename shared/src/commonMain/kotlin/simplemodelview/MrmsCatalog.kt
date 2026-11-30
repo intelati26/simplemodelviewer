@@ -101,7 +101,7 @@ object MrmsCatalog {
 
     private val quality = banded(listOf(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), ramp(10, 0xd02020, 0xffe14a, 0x2e9e2e), "", 2)
     private val heightKft = Style(Kind.Blended, Palettes.rainbow(0.0, 20.0), factor = KFT_PER_KM / 1000.0, units = "kft", digits = 1, hideBelow = 0.05)
-    private val temperature = Style(Kind.Blended, Palettes.temperature(true), factor = 1.8, offset = 32.0, units = "F", digits = 0)
+    private val temperature = siteStyle("t2m_mean", Style(Kind.Blended, Palettes.temperature(true), factor = 1.8, offset = 32.0, units = "F", digits = 0))
 
     /** Surface precipitation type: the seven categories of NSSL's own legend (codes 96, 91, 10, 7, 6, 3, 1); 0 is "none" and stays transparent. */
     private val precipType = Style(

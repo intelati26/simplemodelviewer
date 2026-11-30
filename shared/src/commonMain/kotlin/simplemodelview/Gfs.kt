@@ -111,7 +111,7 @@ object GfsCatalog {
     fun colorStyle(colorKey: String, level: Int? = null): Style = when (colorKey) {
         // the air up high is far colder than the palette of the lower levels covers: its own range
         "tlev" -> if (level != null && level <= 300) Style(Kind.Blended, Palettes.rainbow(-90.0, -20.0), units = "C", digits = 0) else Style(Kind.Blended, Palettes.temperature(false), units = "C", digits = 0)
-        "t2m" -> Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)
+        "t2m" -> siteStyle("t2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0))
         "td2m" -> siteStyle("td2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0))      // the dewpoint in the REFS viewer's own colors, so the two pages read alike
         "rh2m", "rhlev" -> Style(Kind.Banded, Palettes.relativeHumidity, units = "%", digits = 0)
         // the spin of the air: the strong values (a trough, a shortwave, a jet streak) in yellow through orange and red to magenta and purple, the rest left clear
@@ -124,19 +124,19 @@ object GfsCatalog {
 
     /** The surface fields (single messages) with their conversions. */
     val surface: List<GfsProduct> = listOf(
-        GfsProduct("t2m_gfs", "2-m Temperature", SURFACE, Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0), FloatMap { kelvinToF(it) }, GfsMessage("TMP", "2 m above ground")),
+        GfsProduct("t2m_gfs", "2-m Temperature", SURFACE, siteStyle("t2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)), FloatMap { kelvinToF(it) }, GfsMessage("TMP", "2 m above ground")),
         GfsProduct("td2m_gfs", "2-m Dewpoint", SURFACE, siteStyle("td2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)), FloatMap { kelvinToF(it) }, GfsMessage("DPT", "2 m above ground")),
         GfsProduct("pmsl_gfs", "Mean Sea-Level Pressure", SURFACE, Style(Kind.Blended, Palettes.rainbow(985.0, 1035.0), units = "hPa", digits = 0), { it / 100f }, GfsMessage("PRMSL", "mean sea level")),
-        GfsProduct("pwat_gfs", "Precipitable Water", SURFACE, Style(Kind.Banded, Palettes.precipitableWater, hideBelow = 0.0, units = "in", digits = 2), { it / 25.4f }, GfsMessage("PWAT", "entire atmosphere (considered as a single layer)")),
+        GfsProduct("pwat_gfs", "Precipitable Water", SURFACE, siteStyle("pwat_mean", Style(Kind.Banded, Palettes.precipitableWater, hideBelow = 0.0, units = "in", digits = 2)), { it / 25.4f }, GfsMessage("PWAT", "entire atmosphere (considered as a single layer)")),
         // accumulations: the file holds the amount of the last 6 hours (3 after day 5) and the total since the run began, under their own time texts
         GfsProduct("apcp6_gfs", "Precipitation, last 6 h (3 h after day 5)", SURFACE, Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2), { it / 25.4f },
             GfsMessage("APCP", "surface", "bucket") { lead -> "${lead - (if (lead % 6 == 0) 6 else lead % 6)}-$lead hour acc fcst" }),
         GfsProduct("apcptot_gfs", "Precipitation, total since the run began", SURFACE, Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2), { it / 25.4f },
             GfsMessage("APCP", "surface", "total") { lead -> if (lead > 0 && lead % 24 == 0) "0-${lead / 24} day acc fcst" else "0-$lead hour acc fcst" }),
         GfsProduct("snod_gfs", "Snow depth", SURFACE, Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1), { it / 0.0254f }, GfsMessage("SNOD", "surface")),
-        GfsProduct("cape_gfs", "Surface-Based CAPE", SURFACE, Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0), { it }, GfsMessage("CAPE", "surface")),
-        GfsProduct("mlcape_gfs", "Mixed-Layer CAPE (lowest 180 mb)", SURFACE, Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0), { it }, GfsMessage("CAPE", "180-0 mb above ground")),
-        GfsProduct("mucape_gfs", "Most-Unstable CAPE (lowest 255 mb)", SURFACE, Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0), { it }, GfsMessage("CAPE", "255-0 mb above ground")),
+        GfsProduct("cape_gfs", "Surface-Based CAPE", SURFACE, siteStyle("sbcape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)), { it }, GfsMessage("CAPE", "surface")),
+        GfsProduct("mlcape_gfs", "Mixed-Layer CAPE (lowest 180 mb)", SURFACE, siteStyle("sbcape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)), { it }, GfsMessage("CAPE", "180-0 mb above ground")),
+        GfsProduct("mucape_gfs", "Most-Unstable CAPE (lowest 255 mb)", SURFACE, siteStyle("mucape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)), { it }, GfsMessage("CAPE", "255-0 mb above ground")),
         // CIN is stored negative (the energy that has to be overcome): shown as the amount, the stronger the darker
         GfsProduct("cin_gfs", "Surface-Based CIN", SURFACE, Style(Kind.Banded, Palettes.cin, hideBelow = 25.0, units = "J/kg", digits = 0), FloatMap { -it }, GfsMessage("CIN", "surface")),
         GfsProduct("mlcin_gfs", "Mixed-Layer CIN (lowest 180 mb)", SURFACE, Style(Kind.Banded, Palettes.cin, hideBelow = 25.0, units = "J/kg", digits = 0), FloatMap { -it }, GfsMessage("CIN", "180-0 mb above ground")),

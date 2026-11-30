@@ -39,21 +39,22 @@ object NbmCatalog {
 
     val groups = listOf(TEMPERATURE, WIND, PRECIP, SKY, STORMS, PROBABILITY, OTHER)
 
-    private val dewpoint = Style(
+    // the colors are the REFS viewer's (SpcColormaps), so the same field looks the same on every page
+    private val dewpoint = siteStyle("td2m_mean", Style(
         Kind.Blended,
         listOf(-20 to 0x6b4423, 0 to 0x9c6b30, 20 to 0xc9a66b, 32 to 0xe6dcb4, 45 to 0xb5e08a, 55 to 0x66c25a, 65 to 0x1f9e63, 70 to 0x0f7f8c, 75 to 0x3a5fcd, 80 to 0x6a2c91)
             .map { Stop(it.first.toDouble(), it.second) },
         units = "F", digits = 0,
-    )
-    private val temperature = Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)
+    ))
+    private val temperature = siteStyle("t2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0))
     private val wind = Style(Kind.Banded, Palettes.windSpeed(1.0), hideBelow = 10.0, units = "kt", digits = 0)
     private val probability = Style(Kind.Banded, Palettes.probability, hideBelow = 10.0, units = "%", digits = 0)
     private val rain = Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2)
     private val snow = Style(Kind.Banded, Palettes.snow, hideBelow = 0.1, units = "in", digits = 1)
-    private val cape = Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0)
+    private val cape = siteStyle("sbcape_mean", Style(Kind.Banded, Palettes.cape, hideBelow = 100.0, units = "J/kg", digits = 0))
     private val cloud = Style(Kind.Blended, Palettes.cloud(0x4a4a4a), hideBelow = 10.0, units = "%", digits = 0)
     private val humidity = Style(Kind.Banded, Palettes.relativeHumidity, units = "%", digits = 0)
-    private val pwat = Style(Kind.Banded, Palettes.precipitableWater, hideBelow = 0.0, units = "in", digits = 2)
+    private val pwat = siteStyle("pwat_mean", Style(Kind.Banded, Palettes.precipitableWater, hideBelow = 0.0, units = "in", digits = 2))
     private val visibility = Style(
         Kind.Banded, bands(listOf(0, 0.25, 0.5, 1, 2, 3, 5, 7), listOf(0xd01010, 0xff4a00, 0xffa000, 0xffe14a, 0xa7e03a, 0x4fc34f, 0x9cc7f2, 0xdfeaf6)),
         top = 10.0, units = "mi", digits = 1,
