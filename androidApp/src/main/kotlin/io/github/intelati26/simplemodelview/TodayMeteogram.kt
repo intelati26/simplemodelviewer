@@ -320,6 +320,19 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
             if (!compact) line(shown.mapNotNull { p -> p.dewF?.let { p.t to it } }, if (classic) Color(0xFF8888FF) else if (onLight) Color(0xFF007C7C) else dewTeal, true, ::yt)
             line(warm.map { it.t to it.tempF!! }, if (classic) Color(0xFFA5C8FF) else ink, false, ::yt)
             if (!compact) label("temperature", Offset(3.dp.toPx(), top2 + 2.dp.toPx()), mutedLow)
+            // a one-row strip: the period's high and low are marked on the curve itself (a dot and the value beside it), so you can see which day the high is, not only how high it is
+            if (compact && warm.size >= 2) {
+                val hiP = warm.maxByOrNull { it.tempF!! }!!; val loP = warm.minByOrNull { it.tempF!! }!!
+                if (hiP.tempF!! - loP.tempF!! >= 3f) for ((pt, above) in listOf(hiP to true, loP to false)) {
+                    val cx = x(pt.t); val cy = yt(pt.tempF!!)
+                    drawCircle(if (classic) Color(0xFF1A1C1E) else Color.Black.copy(alpha = 0.6f), 4.dp.toPx(), Offset(cx, cy))
+                    drawCircle(Color.White, 2.5f.dp.toPx(), Offset(cx, cy))
+                    val tl = measurer.measure("${pt.tempF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
+                    val tx = (cx - tl.size.width / 2f).coerceIn(1f, w - tl.size.width - 1f)
+                    val ty = if (above) cy - tl.size.height - 4.dp.toPx() else cy + 4.dp.toPx()
+                    drawText(tl, topLeft = Offset(tx, ty.coerceIn(0f, size.height - axisBand - tl.size.height)))
+                }
+            }
             // the temperature's range at any size: the highest, the middle and the lowest value on the curve, on small pills at the right edge (a short strip has no axis numbers of its own)
             if (temps.isNotEmpty() && (compact || lowH < 45.dp.toPx())) {
                 val tHi = temps.max(); val tLo = temps.min()
