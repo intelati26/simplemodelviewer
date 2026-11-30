@@ -475,8 +475,9 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
             val every = kotlin.math.ceil(stops.size * labelWidth.value / maxWidth.value).toInt().coerceAtLeast(1)
             val last = (stops.size - 1) / every * every
             val showTop = top != null && last <= stops.size - 2 * every
-            Column(Modifier.fillMaxWidth()) {
-                if (style.units.isNotEmpty()) Text(style.units, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            // (the units sit to the right of the bar, not on a line of their own)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+              Column(Modifier.weight(1f)) {
                 // the range of what is drawn (the surface temperature's coldest and warmest) as a line across the bar, its number over it
                 if (marks.isNotEmpty()) Box(Modifier.fillMaxWidth().height(12.dp)) {
                     for (m in marks) Box(Modifier.fillMaxWidth(legendPosition(stops, style.top, m)), contentAlignment = Alignment.CenterEnd) {
@@ -499,6 +500,8 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
                     }
                     if (showTop) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
+              }
+              if (style.units.isNotEmpty()) Text(style.units, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             }
         }
     }

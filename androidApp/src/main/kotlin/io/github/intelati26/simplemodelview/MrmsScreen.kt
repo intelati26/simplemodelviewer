@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.asImageBitmap
@@ -199,7 +200,9 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty()) {
                 Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList(), marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
             } }
-            s.overlayInfo?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            // the file times: one line (a tap opens all of it)
+            var infoOpen by remember { mutableStateOf(false) }
+            s.overlayInfo?.let { Text(it, Modifier.fillMaxWidth().clickable { infoOpen = !infoOpen }.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis) }
             TimingsLine(s.settings.showTimings)
             // rotation as the main picture: nothing below the minimum is drawn, so the scale starts there, and the minimum is chosen here
             if (s.product.group == simplemodelview.MrmsCatalog.ROTATION) s.style?.let { st ->
