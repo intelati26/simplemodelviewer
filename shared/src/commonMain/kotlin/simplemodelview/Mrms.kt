@@ -221,6 +221,25 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         }.filterNotNull().distinctBy { it.key }
     }
 
+    /**
+     * The scans of [product] at its own cadence from [start] to [end] (epoch seconds), oldest first: a window around a time picked on the time picker. An analysis
+     * field has a file every quarter hour from the start of the rapid update (2017-12-13) and every hour before it, none later than the newest analysis posted.
+     */
+    suspend fun listWindow(product: MrmsProduct, start: Long, end: Long, nowEpochSeconds: Long): List<MrmsFile> {
+        if (product.analysisId != null) {
+            val repo = analysis ?: return emptyList()
+            val last = if (end > nowEpochSeconds - 2 * 3600L) minOf(end, repo.newestQuarterHour(nowEpochSeconds) ?: return emptyList()) else end
+            val out = ArrayList<MrmsFile>()
+            var t = maxOf(start, AnalysisBuckets.FIRST_RTMA).let { it + floorMod(-it, 900L) }          // (the first quarter hour at or after the start)
+            while (t <= last) {
+                if (t >= AnalysisBuckets.FIRST_RU || floorMod(t, 3600L) == 0L) out += MrmsFile("$ANALYSIS_KEY${product.id}/$t", t, null, 0L)
+                t += 900L
+            }
+            return out
+        }
+        return listFilesSince(product, start, minOf(end, nowEpochSeconds)).filter { it.validTime <= end }
+    }
+
     suspend fun listFiles(product: MrmsProduct, nowEpochSeconds: Long): List<MrmsFile> {
         if (product.analysisId != null) return analysisFiles(product, nowEpochSeconds, nowEpochSeconds - (product.frames + 3L) * 900L).takeLast(product.frames)
         for (extraHours in listOf(0L, 24L)) {

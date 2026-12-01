@@ -7,6 +7,9 @@ package simplemodelview
  */
 object MrmsCatalog {
     const val BUCKET = "https://noaa-mrms-pds.s3.amazonaws.com"
+
+    /** The first day of the archive of the radar products (one directory per day, from 2020-10-14). */
+    val ARCHIVE_START: Long = epochOf(2020, 10, 14, 0, 0, 0)
     const val REFLECTIVITY = "Reflectivity"
     const val TOPS = "Echo tops and VIL"
     const val ROTATION = "Rotation"

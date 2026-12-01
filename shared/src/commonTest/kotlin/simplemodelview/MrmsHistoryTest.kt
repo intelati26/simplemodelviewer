@@ -51,4 +51,13 @@ class MrmsHistoryTest {
         assertNull(repo.fileNear(analysis, day + 450 + 3600, 100))
         assertTrue(seen.isEmpty())
     }
+
+    @Test fun aWindowIsEveryScanBetweenTwoTimes() = runTest {
+        val seen = ArrayList<String>()
+        val repo = MrmsRepository(bucket(seen), StubCore)
+        val files = repo.listWindow(product, day + 3600, day + 3600 + 20 * 120, day + 90 * 86400L)
+        assertTrue(files.size in 20..22 && files.zipWithNext().all { (a, b) -> b.validTime - a.validTime == 120L })
+        assertTrue(files.first().validTime >= day + 3600 - 120 && files.last().validTime <= day + 3600 + 20 * 120)
+        assertEquals(1, seen.size)
+    }
 }

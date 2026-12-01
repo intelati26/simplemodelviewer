@@ -43,6 +43,10 @@ internal fun floorMod(a: Long, b: Long): Long = a - floorDiv(a, b) * b
 
 private fun two(n: Int) = n.toString().padStart(2, '0')
 
+/** The steps (minutes) the time picker moves a time by, for a product with a scan every [cadenceMinutes]: its own cadence and the usual 2 min to 1 day that it divides. */
+fun timeSteps(cadenceMinutes: Int): List<Int> =
+    (listOf(cadenceMinutes) + listOf(2, 4, 10, 15, 30, 60, 360, 1440)).filter { it >= cadenceMinutes && it % cadenceMinutes == 0 }.distinct().sorted()
+
 /** "19:56Z" for an epoch second count (UTC). When [now] is given and the date differs from today's, the date is added: "10-01 19:56Z". */
 fun formatClock(epochSeconds: Long, now: Long? = null): String {
     val secs = floorMod(epochSeconds, 86400L)

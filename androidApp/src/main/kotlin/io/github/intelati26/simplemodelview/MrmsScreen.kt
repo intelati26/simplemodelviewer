@@ -89,6 +89,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     var soundingStations by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var pickDates by remember { mutableStateOf(false) }
+    var timePicker by remember { mutableStateOf(false) }
     var bigLoop by remember { mutableStateOf(0) }          // the frames of a history loop waiting for a yes
     var savingPlace by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
@@ -172,7 +173,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Modifier.weight(1f).clickable { timePicker = true }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
                     SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null)
@@ -276,6 +277,18 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
     if (pickDates) HistoryDatesDialog(onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
+    if (timePicker) {
+        val analysis = s.product.analysisId != null
+        TimePickerDialog(
+            initial = s.file?.validTime ?: (System.currentTimeMillis() / 1000),
+            cadenceMinutes = if (analysis) 15 else s.product.cadenceMinutes,
+            minTime = if (analysis) simplemodelview.AnalysisBuckets.FIRST_RTMA else MrmsCatalog.ARCHIVE_START,
+            hourlyBefore = if (analysis) simplemodelview.AnalysisBuckets.FIRST_RU else 0L,
+            onShow = { timePicker = false; vm.goToTime(it) },
+            onNow = { timePicker = false; vm.goToTime(System.currentTimeMillis() / 1000) },
+            onDismiss = { timePicker = false },
+        )
+    }
     if (bigLoop > 0) AlertDialog(
         onDismissRequest = { bigLoop = 0 },
         title = { Text("Play $bigLoop frames?") },

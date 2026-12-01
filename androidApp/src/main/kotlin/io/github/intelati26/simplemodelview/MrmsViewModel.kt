@@ -122,6 +122,7 @@ data class MrmsState(
     val hailChoice: String = OverlayPresets.DEFAULT_HAIL,   // the product of the Hail switch
     val overlays: List<OverlayLayer> = emptyList(),   // other products drawn over the first, in order (the last on top)
     val history: Pair<Long, Long>? = null,            // a span of the past (epoch seconds) in hourly frames, in place of the newest scans
+    val historyNative: Boolean = false,               // ... or, from the time picker, the scans of the span at the product's own cadence
     val overlayFiles: Map<String, List<MrmsFile>> = emptyMap(),   // per overlay product directory: the files in the span of the radar frames
     val overlayStyles: List<Style> = emptyList(),     // as drawn (units, minimum, opacity), for the legend
     val underMarks: List<Float> = emptyList(),        // the coldest and warmest of the surface temperature shown, in the legend's unit: lines on its color bar
@@ -307,14 +308,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val past = _state.value.history
                     val now = System.currentTimeMillis() / 1000
-                    val files = if (past != null) repo.listHistory(_state.value.product, past.first, past.second, now) else repo.listFiles(_state.value.product, now)
+                    val files = if (past == null) repo.listFiles(_state.value.product, now)
+                        else if (_state.value.historyNative) repo.listWindow(_state.value.product, past.first, past.second, now)
+                        else repo.listHistory(_state.value.product, past.first, past.second, now)
                     if (files.isEmpty()) throw IllegalStateException(if (past != null) "No ${_state.value.product.title} files in that span." else "No recent ${_state.value.product.title} files on the MRMS server.")
                     lastLoad = System.currentTimeMillis()
                     // another product picked while looking at a scan: the one nearest that time (the newest when none is close)
                     // (a time before the newest listing, an old widget picture: that scan itself is looked up and put in front)
                     val wanted = keepTime
                     val listed = if (wanted != null && past == null && files.first().validTime - wanted > 600) listOfNotNull(repo.fileNear(_state.value.product, wanted, 600)) + files else files
-                    val near = wanted?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) }?.takeIf { kotlin.math.abs(listed[it].validTime - t) <= 600 } }
+                    val tolerance = maxOf(600L, _state.value.product.cadenceMinutes * 60L)
+                    val near = wanted?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) }?.takeIf { kotlin.math.abs(listed[it].validTime - t) <= tolerance } }
                     keepTime = null
                     update { it.copy(files = listed, index = near ?: (listed.size - 1)) }
                     refreshOverlayFiles()
@@ -763,13 +767,37 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Shows the hourly frames of a span of the past (null: back to the newest scans). Rainfall totals added up to now have no history: the radar takes their place. */
-    fun setHistory(range: Pair<Long, Long>?) {
+    fun setHistory(range: Pair<Long, Long>?, native: Boolean = false, at: Long? = null) {
         stopPlaying()
         frameJob?.cancel()
         keepTime = null
         val product = _state.value.product.takeIf { it.rainDays == 0 } ?: MrmsCatalog.default
-        update { it.copy(history = range, product = product, rainSince = null, rainInfo = null, files = emptyList(), index = 0, overlayFiles = emptyMap(), crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(history = range, historyNative = native && range != null, product = product, rainSince = null, rainInfo = null, files = emptyList(), index = 0, overlayFiles = emptyMap(), crosshair = null, readout = null, tapLatLon = null) }
+        keepTime = at          // (the scan nearest this time is the one shown)
         load()
+    }
+
+    /**
+     * The time picker: shows the scan nearest [t]. One already listed (the newest scans, or the window of an earlier pick) is just selected; else a window of
+     * scans at the product's own cadence around [t] is read from the archive (about a page of frames, half before and half after). A time that is now or later
+     * goes back to the newest scans.
+     */
+    fun goToTime(t: Long) {
+        val st = _state.value
+        val now = System.currentTimeMillis() / 1000
+        val product = st.product.takeIf { it.rainDays == 0 } ?: MrmsCatalog.default
+        val cadence = if (product.analysisId != null) 900L else product.cadenceMinutes * 60L
+        if (t >= now - cadence) { if (st.history != null || st.rainSince != null) setHistory(null) else pickIndex(st.files.lastIndex); return }
+        val files = st.files
+        if (st.rainSince == null && (st.history == null || st.historyNative) && files.isNotEmpty() && t >= files.first().validTime - cadence && t <= files.last().validTime + cadence) {
+            pickIndex(files.indices.minByOrNull { kotlin.math.abs(files[it].validTime - t) } ?: return)
+            return
+        }
+        val count = product.frames.coerceIn(6, 60)
+        var start = t - (count / 2) * cadence
+        var end = start + (count - 1) * cadence
+        if (end > now) { start -= end - now; end = now }
+        setHistory(start to end, native = true, at = t)
     }
 
     /** A layer of the shown picture for the read-out: its values are not kept (they are as big as the picture), [values] gets them again when a tap needs them. */
