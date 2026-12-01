@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -229,6 +230,20 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
             }
         }
 
+        // behind a label over the sky, and behind a temperature (light words on the classic look, so a dark edge)
+        val skyHalo = if (classic) Color(0xFFFFBF22) else if (onLight) Color.White else Color(0xFF202428)
+        val tempHalo = if (classic) Color(0xFF1A1C1E) else skyHalo
+        /** Words with a thin edge of [halo] around the letters: readable over anything, and covering only the letters. */
+        fun outlined(text: androidx.compose.ui.text.TextLayoutResult, at: Offset, halo: Color) {
+            drawText(text, color = halo, topLeft = at, drawStyle = Stroke(width = 2.5f.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            // (the fill is asked for by name: a text layout keeps the style it was last drawn with, so it would be drawn as an outline again)
+            drawText(text, color = text.layoutInput.style.color, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
+        }
+        // where labels already are, so the next one keeps clear (without boxes behind them, two on one spot are unreadable)
+        val taken = ArrayList<Rect>()
+        val last = ArrayList<() -> Unit>()          // labels that can be moved, placed after the ones that cannot (the high and low sit on their dots)
+        fun rect(text: androidx.compose.ui.text.TextLayoutResult, at: Offset) = Rect(at.x, at.y, at.x + text.size.width, at.y + text.size.height)
+        fun free(r: Rect) = taken.none { it.overlaps(r) }
         // ---- top panel: clouds (a gray band), rain bars, wind and gusts
         val layered = m.clouds.size >= 2
         if (layered) {
@@ -284,15 +299,21 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         line(shown.mapNotNull { p -> p.gustMph?.let { p.t to it } }, windInk.copy(alpha = 0.8f), true, ::yw)
         for (v in listOf(windMax / 2f, windMax)) { drawLine(faintTop, Offset(0f, yw(v)), Offset(w, yw(v)), 1f); if (!compact && topH >= 45.dp.toPx()) label("${v.roundToInt()}", Offset(w - 18.dp.toPx(), yw(v) + 1f), mutedTop) }
         if (legend) label("rain bars: ${"%.2f".format(barMax)} in per ${if (barHours == 1 || native) "hour" else "$barHours h"} at full height", Offset(w - 170.dp.toPx(), 2.dp.toPx()), if (classic) Color(0xFF00396B) else rainBlue)
-        // a one-row strip has no axis for the rain and the wind: the wettest bar and the strongest gust are tagged with their values, on small pills like the temperature's
+        // a one-row strip has no axis for the rain and the wind: the wettest bar and the strongest gust are tagged with their values, outlined like the temperature's
         if (compact) {
+            // above or below its point (as asked), else the other side, else beside it: the first place clear of the other labels
             fun tag(text: String, cx: Float, cy: Float, above: Boolean, color: Color) {
                 val tl = measurer.measure(text, TextStyle(fontSize = 9.sp, color = color))
-                val pad = 2.dp.toPx()
-                val tx = (cx - tl.size.width / 2f - pad).coerceIn(1f, w - tl.size.width - 2 * pad - 1f)
-                val ty = (if (above) cy - tl.size.height - 2.dp.toPx() else cy + 2.dp.toPx()).coerceIn(0f, topH - tl.size.height)
-                drawRect(if (classic) Color(0xCCFFBF22) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(tx, ty), Size(tl.size.width + 2 * pad, tl.size.height.toFloat()))
-                drawText(tl, topLeft = Offset(tx + pad, ty))
+                val pad = 2.dp.toPx(); val wide = tl.size.width.toFloat(); val tall = tl.size.height.toFloat()
+                last += {
+                    fun at(x0: Float, y0: Float) = Offset(x0.coerceIn(1f, w - wide - 1f), y0.coerceIn(0f, topH - tall))
+                    val over = cy - tall - pad; val under = cy + pad; val centered = cx - wide / 2f; val right = cx + 4 * pad; val left = cx - wide - 4 * pad
+                    val first = if (above) over else under; val other = if (above) under else over
+                    val places = listOf(at(centered, first), at(centered, other), at(right, first), at(left, first), at(right, other), at(left, other))
+                    val spot = places.firstOrNull { free(rect(tl, it)) } ?: places[0]
+                    taken += rect(tl, spot)
+                    outlined(tl, spot, skyHalo)
+                }
             }
             bars.maxByOrNull { it.inches }?.takeIf { it.inches >= 0.05f }?.let { b ->
                 val top = topH - (amount(b) / barMax) * topH * 0.58f
@@ -310,13 +331,13 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                 line(tp.map { it.t to it.tempF!! }, if (classic) Color(0xFF7A3000).copy(alpha = 0.9f) else if (onLight) Color(0xFFD8431A).copy(alpha = 0.85f) else tempOverlay, false) { v -> topH - 4.dp.toPx() - (v - tlo) / (thi - tlo) * (topH - 12.dp.toPx()) }
             }
         }
+        var titleEnd = Offset.Zero          // the corner the title reaches: the high's own label stays clear of it
         title?.let { t ->
-            // the title on a small pill of the background's own color, so it reads over the lines
-            val layout = measurer.measure(t, TextStyle(fontSize = 9.sp))
-            val pad = 2.dp.toPx()
-            val titleY = 1.dp.toPx()
-            drawRect(if (classic) Color(0xCCFFBF22) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(1.dp.toPx(), titleY), Size(layout.size.width + 2 * pad, layout.size.height + pad))
-            drawText(layout.let { measurer.measure(t, TextStyle(fontSize = 9.sp, color = if (classic) Color(0xFF202124) else ink)) }, topLeft = Offset(1.dp.toPx() + pad, titleY + pad / 2f))
+            // the title outlined in the background's color, so it reads over the lines and the clouds still show around it
+            val layout = measurer.measure(t, TextStyle(fontSize = 9.sp, color = if (classic) Color(0xFF202124) else ink))
+            outlined(layout, Offset(3.dp.toPx(), 2.dp.toPx()), skyHalo)
+            titleEnd = Offset(3.dp.toPx() + layout.size.width, 2.dp.toPx() + layout.size.height)
+            taken += rect(layout, Offset(3.dp.toPx(), 2.dp.toPx()))
         } ?: label("clouds", Offset(3.dp.toPx(), 2.dp.toPx()), mutedTop)
         if (legend) label("wind / gusts (mph)", Offset(w - 170.dp.toPx(), 13.dp.toPx()), if (classic) Color(0xFF0F4F13) else windGreen)
 
@@ -351,8 +372,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                     drawCircle(Color.White, 2.5f.dp.toPx(), Offset(cx, cy))
                     val tl = measurer.measure("${pt.tempF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
                     val tx = (cx - tl.size.width / 2f).coerceIn(1f, w - tl.size.width - 1f)
-                    val ty = if (above) cy - tl.size.height - 4.dp.toPx() else cy + 4.dp.toPx()
-                    drawText(tl, topLeft = Offset(tx, ty.coerceIn(0f, size.height - axisBand - tl.size.height)))
+                    var ty = (if (above) cy - tl.size.height - 4.dp.toPx() else cy + 4.dp.toPx()).coerceIn(0f, size.height - axisBand - tl.size.height)
+                    if (tx < titleEnd.x && ty < titleEnd.y) ty = (cy + 4.dp.toPx()).coerceAtLeast(titleEnd.y).coerceAtMost(size.height - axisBand - tl.size.height)      // (under the dot, not over the title)
+                    outlined(tl, Offset(tx, ty), tempHalo)
+                    taken += rect(tl, Offset(tx, ty)); taken += Rect(Offset(cx, cy), 4.dp.toPx())
                 }
             }
             // the temperature's range at any size: the highest, the middle and the lowest value on the curve, on small pills at the right edge (a short strip has no axis numbers of its own)
@@ -371,8 +394,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                     usedY += py to layout.size.height.toFloat()
                     val pad = 2.dp.toPx()
                     val px = w - layout.size.width - 2 * pad - 2.dp.toPx()
-                    drawRect(if (classic) Color(0xCC1A1C1E) else (if (onLight) Color(0xCCFFFFFF) else Color(0xCC202428)), Offset(px, py), Size(layout.size.width + 2 * pad, layout.size.height.toFloat()))
-                    drawText(layout, topLeft = Offset(px + pad, py))
+                    val spot = Offset(px + pad, py)
+                    if (!free(rect(layout, spot))) continue          // (the high or low is right there already)
+                    taken += rect(layout, spot)
+                    outlined(layout, spot, tempHalo)
                 }
                 // the scale's own ends (the strip's bottom and top are not always the coolest and warmest values: the scale is rounded out to tens): where the curve stops short of the edge, the edge is marked
                 if (compact) for ((v, data) in listOf(hi to tHi, lo to tLo)) {
@@ -381,11 +406,14 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                     val py = (yt(v) - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height - axisBand)
                     if (usedY.any { (y0, h0) -> kotlin.math.abs(y0 - py) < h0 + 1f }) continue
                     val pad = 2.dp.toPx(); val px = w - layout.size.width - 2 * pad - 2.dp.toPx()
+                    if (!free(rect(layout, Offset(px + pad, py)))) continue
+                    taken += rect(layout, Offset(px + pad, py))
                     drawLine((if (classic) lowInk else ink).copy(alpha = 0.3f), Offset(0f, yt(v)), Offset(px, yt(v)), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
-                    drawText(layout, topLeft = Offset(px + pad, py))
+                    outlined(layout, Offset(px + pad, py), tempHalo)
                 }
             }
         }
+        for (place in last) place()
         drawLine(faint, Offset(0f, topH), Offset(w, topH), 1f); drawLine(faint, Offset(0f, axisY), Offset(w, axisY), 1f)
         if (nowT in t0..t1) drawLine(Color(0xFFE53935), Offset(x(nowT), 0f), Offset(x(nowT), axisY), 2f)
 
