@@ -285,7 +285,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             minTime = if (analysis) simplemodelview.AnalysisBuckets.FIRST_RTMA else MrmsCatalog.ARCHIVE_START,
             hourlyBefore = if (analysis) simplemodelview.AnalysisBuckets.FIRST_RU else 0L,
             onShow = { timePicker = false; vm.goToTime(it) },
-            onNow = { timePicker = false; vm.goToTime(System.currentTimeMillis() / 1000) },
+            onNow = { timePicker = false; vm.goToNow() },
             onDismiss = { timePicker = false },
         )
     }

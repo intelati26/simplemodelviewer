@@ -46,4 +46,16 @@ class MrmsAnalysisTest {
         assertEquals(listOf(10, 15, 30, 60, 360, 1440), timeSteps(5).filter { it != 5 })
         assertEquals(listOf(60, 360, 1440), timeSteps(60))
     }
+
+    @Test fun aMissingAnalysisIsReplacedByTheClosestPostedOne() = runTest {
+        val posted = NbmCycle(2024, 6, 1, 6).epoch
+        val have = setOf(posted, posted + 1800).map { AnalysisBuckets.urls(AnalysisSource.RU, it).first() + ".idx" }.toSet()
+        val http = object : Http { override suspend fun get(url: String) = HttpResult(if (url in have) 200 else 404, ByteArray(0)) }
+        val repo = MrmsRepository(http, StubCore, AnalysisRepository(http, StubCore))
+        val now = posted + 90 * 86400L
+        assertEquals(posted, repo.closestAnalysis(posted, now))                    // there: itself
+        assertEquals(posted, repo.closestAnalysis(posted + 900, now))              // a quarter hour from two: the earlier
+        assertEquals(posted + 1800, repo.closestAnalysis(posted + 1800 + 900 + 900, now))
+        assertEquals(null, repo.closestAnalysis(posted + 20 * 3600L, now))          // nothing within two hours
+    }
 }

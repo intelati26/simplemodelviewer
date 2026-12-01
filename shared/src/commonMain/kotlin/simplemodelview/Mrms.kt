@@ -169,14 +169,32 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         return out
     }
 
+    /** Where the analysis of [valid] may be: an hour of the past from the analysis page's history sources (the later, fuller analysis first); a recent quarter hour from the rapid update. */
+    private fun analysisSources(valid: Long, now: Long): List<AnalysisSource> {
+        val onTheHour = floorMod(valid, 3600L) == 0L
+        return if (onTheHour && now - valid > 6 * 3600L) AnalysisBuckets.hourlySources(valid, now) + AnalysisSource.RU
+            else if (onTheHour) listOf(AnalysisSource.RU, AnalysisSource.RTMA) else listOf(AnalysisSource.RU)
+    }
+
+    /**
+     * The time nearest [time] that has an analysis on the server (within [maxSteps] steps of a quarter hour, or an hour before the rapid update), the earlier one first
+     * when two are as near; null when there is none. A picked time whose analysis is missing shows this one instead.
+     */
+    suspend fun closestAnalysis(time: Long, nowEpochSeconds: Long, maxSteps: Int = 8): Long? {
+        val repo = analysis ?: return null
+        val step = if (time < AnalysisBuckets.FIRST_RU) 3600L else 900L
+        val base = time - floorMod(time, step)
+        for (k in 0..maxSteps) for (t in listOf(base - k * step, base + k * step).distinct()) {
+            if (t < AnalysisBuckets.FIRST_RTMA || t > nowEpochSeconds) continue
+            if (repo.exists(AnalysisFrame(t, analysisSources(t, nowEpochSeconds)))) return t
+        }
+        return null
+    }
+
     private suspend fun analysisFrame(product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget): MrmsFrame {
         val repo = analysis ?: throw RefsException("no surface analysis here")
         val field = AnalysisCatalog.byId(product.analysisId) ?: throw RefsException("unknown analysis field ${product.analysisId}")
-        // an hour of the past: the analysis page's history sources (the later, fuller analysis first); a recent quarter hour: the rapid update
-        val onTheHour = floorMod(file.validTime, 3600L) == 0L
-        val sources = if (onTheHour && clock() - file.validTime > 6 * 3600L) AnalysisBuckets.hourlySources(file.validTime, clock()) + AnalysisSource.RU
-            else if (onTheHour) listOf(AnalysisSource.RU, AnalysisSource.RTMA) else listOf(AnalysisSource.RU)
-        val read = repo.load(AnalysisFrame(file.validTime, sources), field.needs, clock()) ?: throw RefsException("that analysis is not on the server")
+        val read = repo.load(AnalysisFrame(file.validTime, analysisSources(file.validTime, clock())), field.needs, clock()) ?: throw RefsException("that analysis is not on the server")
         // temperatures in C, as the radar's own temperature fields are (so the page's unit choice applies); everything else as the analysis shows it
         val values = if (product.quantity == Quantity.Temperature) read.fields[0].values.let { k -> FloatArray(k.size) { k[it] - 273.15f } } else field.make(read.fields.map { it.values })
         val source = read.fields[0].grid

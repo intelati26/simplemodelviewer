@@ -185,6 +185,15 @@ class AnalysisRepository(private val http: Http, private val core: Core, private
         return null
     }
 
+    /** Whether the analysis of [frame] is posted: the small index file of one of its files is there. */
+    suspend fun exists(frame: AnalysisFrame): Boolean {
+        for (source in frame.sources) for (url in AnalysisBuckets.urls(source, frame.valid)) {
+            val r = try { http.get("$url.idx") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (r?.status == 200) return true
+        }
+        return false
+    }
+
     /** What a frame was read from: the source and the file. */
     class Read(val source: AnalysisSource, val url: String, val fields: List<GridField>)
 

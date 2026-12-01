@@ -275,6 +275,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var keepTime: Long? = null
+    private var pickTime: Long? = null          // the time chosen on the time picker: the scan nearest it is the one shown when the frames are in
 
     /**
      * The view of the radar widget: the composite reflectivity of the scan at [valid] on [sector], over the surface temperature with the 500 mb height lines, as its
@@ -320,7 +321,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     val tolerance = maxOf(600L, _state.value.product.cadenceMinutes * 60L)
                     val near = wanted?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) }?.takeIf { kotlin.math.abs(listed[it].validTime - t) <= tolerance } }
                     keepTime = null
-                    update { it.copy(files = listed, index = near ?: (listed.size - 1)) }
+                    val picked = pickTime
+                    pickTime = null
+                    val pickedIndex = picked?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) } }
+                    update { it.copy(files = listed, index = pickedIndex ?: near ?: (listed.size - 1)) }
                     refreshOverlayFiles()
                     showCurrent()
                     return@launch
@@ -773,7 +777,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         keepTime = null
         val product = _state.value.product.takeIf { it.rainDays == 0 } ?: MrmsCatalog.default
         update { it.copy(history = range, historyNative = native && range != null, product = product, rainSince = null, rainInfo = null, files = emptyList(), index = 0, overlayFiles = emptyMap(), crosshair = null, readout = null, tapLatLon = null) }
-        keepTime = at          // (the scan nearest this time is the one shown)
+        pickTime = at          // (the scan nearest this time is the one shown)
         load()
     }
 
@@ -782,22 +786,46 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * scans at the product's own cadence around [t] is read from the archive (about a page of frames, half before and half after). A time that is now or later
      * goes back to the newest scans.
      */
+    fun goToNow() { val st = _state.value; if (st.history != null || st.rainSince != null) setHistory(null) else pickIndex(st.files.lastIndex) }
+
     fun goToTime(t: Long) {
         val st = _state.value
         val now = System.currentTimeMillis() / 1000
         val product = st.product.takeIf { it.rainDays == 0 } ?: MrmsCatalog.default
         val cadence = if (product.analysisId != null) 900L else product.cadenceMinutes * 60L
-        if (t >= now - cadence) { if (st.history != null || st.rainSince != null) setHistory(null) else pickIndex(st.files.lastIndex); return }
         val files = st.files
-        if (st.rainSince == null && (st.history == null || st.historyNative) && files.isNotEmpty() && t >= files.first().validTime - cadence && t <= files.last().validTime + cadence) {
-            pickIndex(files.indices.minByOrNull { kotlin.math.abs(files[it].validTime - t) } ?: return)
+        val inWindow = st.rainSince == null && files.isNotEmpty() && t >= files.first().validTime - cadence &&
+            (if (st.history == null) true else st.historyNative && t <= files.last().validTime + cadence)
+        if (inWindow && product.analysisId == null) {         // (a radar scan listed is a scan there is)
+            val i = files.indices.minByOrNull { kotlin.math.abs(files[it].validTime - t) } ?: return
+            pickIndex(i)
+            noteIfNotExact(product, t, files[i].validTime)
             return
         }
-        val count = product.frames.coerceIn(6, 60)
-        var start = t - (count / 2) * cadence
-        var end = start + (count - 1) * cadence
-        if (end > now) { start -= end - now; end = now }
-        setHistory(start to end, native = true, at = t)
+        viewModelScope.launch {
+            // the time asked for may have no file (a gap in the archive, an analysis not posted): the closest one that has is shown, and it is said
+            val target = try {
+                if (product.analysisId != null) repo.closestAnalysis(t, now) else repo.fileNear(product, t, minOf(maxOf(3600L, product.cadenceMinutes * 1200L), 6 * 3600L))?.validTime
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { t }
+            if (target == null) { reportNotice("No ${product.title} near ${formatClock(t, now)} on the server."); return@launch }
+            val at = files.indexOfFirst { it.validTime == target }
+            if (inWindow && at >= 0) pickIndex(at)
+            else {
+                val count = product.frames.coerceIn(6, 60)
+                var start = target - (count / 2) * cadence
+                var end = start + (count - 1) * cadence
+                if (end > now) { start -= end - now; end = now }
+                setHistory(start to end, native = true, at = target)
+            }
+            noteIfNotExact(product, t, target)
+        }
+    }
+
+    /** Said when the time picked has no scan of its own: a scan is in the minute it names (stamped a few seconds into it), an analysis is exactly on the time. */
+    private fun noteIfNotExact(product: MrmsProduct, wanted: Long, found: Long) {
+        if (found - wanted in -5L..59L) return
+        val now = System.currentTimeMillis() / 1000
+        reportNotice("No ${if (product.analysisId != null) "analysis" else "scan"} at ${formatClock(wanted, now)}: showing the closest, ${formatClock(found, now)}.")
     }
 
     /** A layer of the shown picture for the read-out: its values are not kept (they are as big as the picture), [values] gets them again when a tap needs them. */
