@@ -192,7 +192,20 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(widgetIntent.value) {
                         val i = widgetIntent.value ?: return@LaunchedEffect
                         widgetIntent.value = null
+                        // the page asked for (an app already open is not started again: it has to turn to it here)
+                        i.getStringExtra("page")?.takeIf { it in listOf("today", "spc", "mrms", "nbm", "gfs", "point", "analysis", "compare", "outlook", "overview") }?.let { go(it) }
                         i.getStringExtra("place")?.let { name -> go("today"); todayViewModel.showFromWidget(name, i.getStringExtra("hours")?.toIntOrNull()) }
+                        // a widget's view: the model page, on its product, area and time
+                        val widgetSector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
+                        val widgetValid = i.getStringExtra("valid")?.toLongOrNull()
+                        if (widgetValid != null) when (i.getStringExtra("view")) {
+                            "refs" -> i.getStringExtra("product")?.let { id -> go("spc"); viewModel.showWidgetView(id, widgetValid, widgetSector) }
+                            "mrms" -> { go("mrms"); mrmsViewModel.showWidgetView(widgetSector, widgetValid) }
+                            "gfsSevere" -> {          // the Jet + dew picture of the GFS: the 500 mb height with the three winds over the dewpoint
+                                go("gfs")
+                                gfsViewModel.showView(widgetValid, simplemodelview.WindProducts.STACK, "td2m", gfsViewModel.state.value.vorticity, GFS_SECTORS.firstOrNull { it.name == widgetSector.name })
+                            }
+                        }
                         if (i.getStringExtra("severe") == "1") {
                             val sector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
                             go("spc")

@@ -273,6 +273,27 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private var keepTime: Long? = null
 
+    /**
+     * The view of the radar widget: the composite reflectivity of the scan at [valid] on [sector], over the surface temperature with the 500 mb height lines, as its
+     * picture shows it. The overlays chosen on the page stay on.
+     */
+    fun showWidgetView(sector: Sector, valid: Long) {
+        val composite = MrmsCatalog.byId("MergedReflectivityQCComposite_00.50") ?: return
+        stopPlaying()
+        prefs.edit().putString("mrms_product", composite.id).putString("mrms_sector", sector.name)
+            .putBoolean("mrms_under_t", true).putString("mrms_under_field", Underlay.DEFAULT_FILL).putBoolean("mrms_under_z500", true)
+            .putBoolean("mrms_under_td", false).putBoolean("mrms_under_tl", false).putBoolean("mrms_under_rh", false).apply()
+        update {
+            it.copy(
+                product = composite, sector = sector, globe = false, history = null, rainSince = null, rainInfo = null, compare = false, paneB = null, files = emptyList(), index = 0,
+                underTemp = true, underFill = Underlay.DEFAULT_FILL, underHeight = true, underDew = false, underTLines = false, underRh = false,
+                crosshair = null, readout = null, tapLatLon = null,
+            )
+        }
+        keepTime = valid
+        load()
+    }
+
     /** (Re)reads the list of newest files and shows the latest one. */
     fun load() {
         stopPlaying()
@@ -288,9 +309,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     if (files.isEmpty()) throw IllegalStateException(if (past != null) "No ${_state.value.product.title} files in that span." else "No recent ${_state.value.product.title} files on the MRMS server.")
                     lastLoad = System.currentTimeMillis()
                     // another product picked while looking at a scan: the one nearest that time (the newest when none is close)
-                    val near = keepTime?.let { t -> files.indices.minByOrNull { kotlin.math.abs(files[it].validTime - t) }?.takeIf { kotlin.math.abs(files[it].validTime - t) <= 600 } }
+                    // (a time before the newest listing, an old widget picture: that scan itself is looked up and put in front)
+                    val wanted = keepTime
+                    val listed = if (wanted != null && past == null && files.first().validTime - wanted > 600) listOfNotNull(repo.fileNear(_state.value.product, wanted, 600)) + files else files
+                    val near = wanted?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) }?.takeIf { kotlin.math.abs(listed[it].validTime - t) <= 600 } }
                     keepTime = null
-                    update { it.copy(files = files, index = near ?: (files.size - 1)) }
+                    update { it.copy(files = listed, index = near ?: (listed.size - 1)) }
                     refreshOverlayFiles()
                     showCurrent()
                     return@launch
@@ -324,7 +348,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (files.isEmpty() || files.last().key == st.files.last().key || _state.value.product.id != st.product.id) return
             val atNewest = st.index == st.files.size - 1
             val keep = st.file?.key
-            update { it.copy(files = files, index = if (atNewest) files.size - 1 else files.indexOfFirst { f -> f.key == keep }.coerceAtLeast(0)) }
+            // an older scan being looked at that the new listing no longer reaches stays in front
+            val older = st.file?.takeIf { !atNewest && it.validTime < files.first().validTime }
+            val listed = listOfNotNull(older) + files
+            update { it.copy(files = listed, index = if (atNewest) listed.size - 1 else listed.indexOfFirst { f -> f.key == keep }.coerceAtLeast(0)) }
             refreshOverlayFiles()
             if (atNewest) showFrame()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check is not an error to show */ }

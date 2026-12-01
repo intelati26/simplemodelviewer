@@ -180,6 +180,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private var wantedValid: Long? = null
     private var wantWind = false
     private var wantSevere = false          // the stack over the 2-m dewpoint is wanted when a run opens (the Jet + dew widget's view)
+    private var wantedProduct: String? = null          // a product asked for by name (a widget's), opened as soon as a run is
     private var wantedCycle: Cycle? = null
 
     /**
@@ -211,6 +212,20 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("sector", sector.name).apply()
         update { it.copy(sector = sector, crosshair = null, readout = null, globe = false) }
         if (store != null && _state.value.products.isNotEmpty()) pickSevereWind() else wantSevere = true
+    }
+
+    /** The view of the REFS widget: its product on [sector], at the time step nearest [valid]. Done when a run is open, otherwise as soon as one is. */
+    fun showWidgetView(productId: String, valid: Long, sector: Sector) {
+        wantedValid = valid
+        wantWind = false; wantSevere = false
+        stopPlaying()
+        prefs.edit().putString("product", productId).putString("sector", sector.name).apply()
+        update { it.copy(sector = sector, crosshair = null, readout = null, globe = false, compare = false, paneB = null) }
+        val product = _state.value.products.firstOrNull { it.id == productId }
+        if (store != null && product != null) viewModelScope.launch {
+            update { it.copy(busy = true, error = null) }
+            try { selectProductInternal(product, keepHour = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, error = e.message) } }
+        } else wantedProduct = productId
     }
 
     init {
@@ -261,7 +276,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val color = WindProducts.colors.firstOrNull { it.key == _state.value.windColor } ?: WindProducts.colors.first()
             (opened.products.firstOrNull { it.id == WindProducts.id(WIND_LEVEL_FOR_SETUP, color) } ?: opened.products.firstOrNull { it.id == WindProducts.id(WIND_LEVEL_FOR_SETUP) }).also { if (it != null) wantWind = false }
         }
-        val product = wind ?: opened.products.firstOrNull { it.id == last }
+        val named = wantedProduct?.let { id -> opened.products.firstOrNull { it.id == id } }.also { if (it != null) wantedProduct = null }
+        val product = named ?: wind ?: opened.products.firstOrNull { it.id == last }
             ?: opened.products.firstOrNull { it.id == "cref" } ?: opened.products.firstOrNull { it.id == "cref_max" } ?: opened.products.first()   // (starts at F000 / F001, unlike the 4-h products)
         val members = repo.members(opened)
         // a (new) run always opens at its earliest time step: F000 / F001, not wherever the previous run's slider was
@@ -349,7 +365,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         if (wanted != null && times.isNotEmpty() && times.last() < wanted - 3599) {
             val older = _state.value.cycles.dropWhile { it != s.cycle }.drop(1).firstOrNull()
             if (older != null) {
-                if (WindProducts.parse(product.id)?.let { (level, color) -> level == WindProducts.STACK && color.key == "td2m" } == true) wantSevere = true else wantWind = true
+                wantedProduct = product.id                // the same product from the older run
                 openCycle(older)
                 return
             }

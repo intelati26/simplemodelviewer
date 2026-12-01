@@ -43,6 +43,12 @@ class RefsWidgetProvider : AppWidgetProvider() {
     }
 }
 
+/**
+ * A widget's tap handed to the app: an app already open gets it (and goes to the view asked for). Without these flags Android only brings the open app forward and
+ * drops what the tap asked for.
+ */
+internal fun Intent.forOpenApp(): Intent = addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
 object WidgetUpdater {
     /**
      * Whether a render is due: the last good one (its time kept under [key], epoch seconds) is older than [minAgeSeconds]. The system calls a provider's onUpdate again and again for
@@ -82,7 +88,7 @@ object WidgetUpdater {
 
     private fun targetIntent(context: Context, id: Int): Intent? {
         val parts = AppContainer.prefs.getString("widget_open_$id", null)?.split("|") ?: return null
-        return Intent(context, MainActivity::class.java).apply {
+        return Intent(context, MainActivity::class.java).forOpenApp().apply {
             putExtra("page", parts[0])
             for (p in parts.drop(1)) p.split("=", limit = 2).takeIf { it.size == 2 }?.let { putExtra(it[0], it[1]) }
         }
@@ -104,7 +110,7 @@ object WidgetUpdater {
     /** [clearBackground]: the widget's own backdrop is left clear, because the picture carries its own (a color with an opacity the user chose). */
     fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null, save: Boolean = true, clearBackground: Boolean = false) {
         if (picture != null && save) for (id in ids) try { cacheFile(context, id).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) {}
-        val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).apply { if (page != null) putExtra("page", page) }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).forOpenApp().apply { if (page != null) putExtra("page", page) }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget)
             if (picture != null) views.setImageViewBitmap(R.id.widget_image, picture)
@@ -125,7 +131,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val ids = WidgetUpdater.ids(applicationContext)
         if (ids.isEmpty()) return Result.success()
         return try {
-            val picture = render()
+            val picture = render(ids)
             WidgetUpdater.show(applicationContext, manager, ids, picture, null)
             WidgetUpdater.stamp("refs_widget_time")
             Result.success()
@@ -135,7 +141,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    private suspend fun render(): Bitmap {
+    private suspend fun render(ids: IntArray): Bitmap {
         val prefs = AppContainer.prefs
         val repo = AppContainer.repo
         val core = AppContainer.core
@@ -156,6 +162,8 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val header = "Run ${cycle.label}   Valid ${if (times.isEmpty()) "" else formatUtc(times[t])}  (f${hour.toString().padStart(2, '0')})"
         var picture = renderer.shareImage(map, product, style, header, repo.members(store))
         if (picture.width > 900) picture = Bitmap.createScaledBitmap(picture, 900, picture.height * 900 / picture.width, true)
+        // a tap opens the REFS page on what this picture shows: its product, area and time
+        for (id in ids) if (times.isNotEmpty()) WidgetUpdater.setTarget(id, "spc", "view" to "refs", "product" to product.id, "sector" to sector.name, "valid" to times[t].toString())
         return picture
     }
 }

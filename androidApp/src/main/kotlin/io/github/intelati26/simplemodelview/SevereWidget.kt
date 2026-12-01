@@ -158,7 +158,7 @@ object SevereFrames {
         val sector = AppContainer.prefs.getString("severe_sector_$id", null)
         val gfs = SevereWidgetSource.gfs(id)
         // the REFS page on the same view, or (for a GFS picture) the GFS page
-        val open = Intent(context, MainActivity::class.java).putExtra("page", if (gfs) "gfs" else "spc").apply { if (!gfs && valid != null && sector != null) { putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
+        val open = Intent(context, MainActivity::class.java).forOpenApp().putExtra("page", if (gfs) "gfs" else "spc").apply { if (valid != null && sector != null) { if (gfs) putExtra("view", "gfsSevere") else putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
         views.setOnClickPendingIntent(R.id.severe_open, PendingIntent.getActivity(context, 1000 + id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         views.setTextViewText(R.id.severe_open, (if (gfs) "GFS \u2197  " else "REFS \u2197  ") + "${k + 1}/$n" + if (AppContainer.prefs.getString("severe_note_$id", null) != null) " !" else "")
         manager.updateAppWidget(id, views)

@@ -82,7 +82,8 @@ object SynopticWidgetRefresh {
             // a connection that is not ready yet (just after boot, a radio waking up) fixes itself: try again a few times before giving up, as the app does
             for (attempt in 0..2) {
                 try {
-                    WidgetUpdater.show(context, manager, ids, render(aspectOf(manager, ids)), null, "mrms")
+                    val picture = render(aspectOf(manager, ids), ids)
+                    WidgetUpdater.show(context, manager, ids, picture, null, "mrms")
                     prefs.edit().putBoolean("synoptic_widget_shown", true).putLong("synoptic_widget_time", System.currentTimeMillis() / 1000).apply()
                     return true
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -105,7 +106,7 @@ object SynopticWidgetRefresh {
         return "Could not load the radar: $text$hint"
     }
 
-    private suspend fun render(aspect: Float?): Bitmap {
+    private suspend fun render(aspect: Float?, ids: IntArray): Bitmap {
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
         val product = MrmsCatalog.byId("MergedReflectivityQCComposite_00.50") ?: MrmsCatalog.default
@@ -144,6 +145,8 @@ object SynopticWidgetRefresh {
             upper = "500 mb +${z.lead} h"
         }
         val map = MapRenderer(core, AppContainer.lines).render(picture, picture.style, frame.window.values, emptyList(), view, dark = true, contours = false, halo = mrmsHasHalo(product), underlay = fill, fieldLines = lines)
+        // a tap opens the radar page on what this picture shows: the scan, its area, the temperature and the heights
+        for (id in ids) WidgetUpdater.setTarget(id, "mrms", "view" to "mrms", "sector" to sector.name, "valid" to file.validTime.toString())
         return caption(cropTo(map, aspect), zulu(file.validTime) + (if (surface.isNotEmpty()) " · ${surface.replace("RTMA ", "RTMA\u00A0")}" else "") + range + (if (upper.isNotEmpty()) " · $upper" else ""))
     }
 
