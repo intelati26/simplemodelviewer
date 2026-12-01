@@ -705,7 +705,7 @@ private fun MoreMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("\u22EE", fontSize = 22.sp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (!AppMode.simple) DropdownMenuItem(text = { Text(if (compare) "One picture" else if (onGlobe) "Compare (on the nearest region)" else "Compare with the previous product") }, enabled = compare || canCompare, onClick = { open = false; onCompare(!compare) })
+            if (!AppMode.simple) DropdownMenuItem(text = { Text(if (compare) "One picture" else if (onGlobe) "Compare (on the nearest region)" else "Compare two products") }, enabled = compare || canCompare, onClick = { open = false; onCompare(!compare) })
             if (compare && !AppMode.simple) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { open = false; onSwap() })
             if (!AppMode.simple) DropdownMenuItem(text = { Text(if (canSound) "Sounding stations near the crosshair" else "Sounding stations (tap the map first)") }, enabled = canSound, onClick = { open = false; onSounding() })
             DropdownMenuItem(text = { Text("Places") }, onClick = { open = false; onPlaces() })
@@ -921,7 +921,7 @@ internal fun SettingsDialog(
                 CollapsibleSection("Backup", "") {
                 Column {
                     Text("Back up or move your settings")
-                    Text("Favorites, saved places, starred sounding stations, these options, the display choices (units, barbs, contours, loops, each page's product, area and level) and the sources (LightningCast and ProbSevere links, the GFS crop switch), as a JSON file you choose where to save. Importing restarts the app.", style = MaterialTheme.typography.bodySmall)
+                    Text("Favorites, saved places, starred sounding stations, compare products, these options, the display choices (units, barbs, contours, loops, each page's product, area and level) and the sources (LightningCast and ProbSevere links, the GFS crop switch), as a JSON file you choose where to save. Importing restarts the app.", style = MaterialTheme.typography.bodySmall)
                     val rain = remember { RainHistory.summary() }
                     var withRain by remember { mutableStateOf(false) }
                     var rainNote by remember { mutableStateOf<String?>(null) }

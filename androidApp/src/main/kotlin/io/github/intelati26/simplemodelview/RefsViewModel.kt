@@ -159,6 +159,11 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     // the saved places are one list for every page: this page's copy follows it
     init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
 
+    private val compareMemory = CompareMemory("refs_compare")
+    init { compareMemory.follow(viewModelScope, _state) { s -> s.other?.takeIf { s.compare }?.id } }
+
+    private fun rememberedProduct(): Product? = compareMemory.saved?.let { id -> _state.value.products.firstOrNull { it.id == id } }
+
     private inline fun update(f: (UiState) -> UiState) { _state.value = f(_state.value) }
 
     /** The MRMS page may have changed favorites, places or settings while this page was away. */
@@ -264,6 +269,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val wanted = prefs.getString("member_name", DEFAULT_MEMBER)
         val memberIndex = members.indexOf(wanted).takeIf { it >= 0 } ?: members.indexOf(DEFAULT_MEMBER).takeIf { it >= 0 } ?: 0
         update { it.copy(cycle = cycle, products = opened.products, members = members, member = memberIndex, timeIndex = 0) }
+        // the second pane as it was last, ready for the compare (the products are known only once a run is open)
+        if (_state.value.other == null) rememberedProduct()?.takeIf { it.id != product.id }?.let { last -> update { it.copy(other = last) } }
         selectProductInternal(product, keepHour = false)
     }
 
@@ -364,7 +371,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0) }
+        val last = if (on) rememberedProduct()?.takeIf { it.id != _state.value.product?.id } else null      // the second pane as it was last
+        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { rerender() }
     }

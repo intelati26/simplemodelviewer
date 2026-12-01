@@ -33,14 +33,14 @@ internal object SettingsTransfer {
 
     /** [backup] with the display choices ("ui") and the sources filled in from [prefs]. */
     fun withPrefs(backup: SettingsBackup, prefs: SharedPreferences) =
-        backup.copy(ui = collect(prefs, BackupPrefs.ui), sources = collect(prefs, BackupPrefs.sources))
+        backup.copy(ui = collect(prefs, BackupPrefs.ui + prefs.all.keys.filter { it !in BackupPrefs.ui }.sorted().mapNotNull { k -> BackupPrefs.specFor(k)?.takeIf { k !in BackupPrefs.sources }?.let { k to it } }), sources = collect(prefs, BackupPrefs.sources))
 
     /** Writes the display choices and sources of [b] to [prefs]; how many were written. They are read when the app starts, so the app restarts to take them up. */
     fun apply(prefs: SharedPreferences, b: SettingsBackup): Int {
         val edit = prefs.edit()
         var n = 0
         for ((key, v) in b.ui + b.sources) {
-            val spec = BackupPrefs.ui[key] ?: BackupPrefs.sources[key] ?: continue
+            val spec = BackupPrefs.specFor(key) ?: continue
             if (spec.kind == BackupPrefs.Kind.LINES) {
                 (v as? JsonArray)?.let { list -> edit.putStringSet(key, list.mapNotNull { (it as? JsonPrimitive)?.content }.toSet()); n += 1 }
                 continue

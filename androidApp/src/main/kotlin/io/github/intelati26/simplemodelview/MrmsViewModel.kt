@@ -227,10 +227,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     // the saved places are one list for every page: this page's copy follows it
     init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
 
+    private val compareMemory = CompareMemory("mrms_compare")     // a product id (its height is kept with the product; a total from a chosen time is not kept)
+    init { compareMemory.follow(viewModelScope, _state) { s -> s.other?.takeIf { s.compare && it.since == null }?.product?.id } }
+
+    private fun rememberedPane(): PaneSpec? = MrmsCatalog.byId(compareMemory.saved)?.let { PaneSpec(withSavedLevel(it)) }
+
     private inline fun update(f: (MrmsState) -> MrmsState) { _state.value = f(_state.value) }
 
     private fun withSavedLevel(product: MrmsProduct) =
         if (product.levels.isEmpty()) product else product.copy(level = prefs.getInt("mrms_level_${product.id}", product.level).coerceIn(0, product.levels.size - 1))
+
+    init { rememberedPane()?.takeIf { it.product.id != _state.value.product.id }?.let { last -> update { it.copy(other = last) } } }
 
     private fun readSettings() = PageSettings.read(prefs)
 
@@ -354,7 +361,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0) }
+        val last = if (on) rememberedPane()?.takeIf { it != specOf(_state.value) } else null      // the second pane as it was last
+        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }

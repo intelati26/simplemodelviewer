@@ -113,6 +113,10 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
     // the saved places are one list for every page: this page's copy follows it
     init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
 
+    private val compareMemory = CompareMemory("analysis_compare")
+    init { compareMemory.follow(viewModelScope, _state) { s -> s.other?.takeIf { s.compare }?.id } }
+    init { AnalysisCatalog.byId(compareMemory.saved)?.takeIf { it.id != _state.value.product.id }?.let { last -> update { it.copy(other = last) } } }
+
     private inline fun update(f: (AnalysisState) -> AnalysisState) { _state.value = f(_state.value) }
 
     private fun readSettings() = PageSettings.read(prefs)
@@ -263,7 +267,8 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0) }
+        val last = if (on) AnalysisCatalog.byId(compareMemory.saved)?.takeIf { it.id != _state.value.product.id } else null      // the second pane as it was last
+        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }

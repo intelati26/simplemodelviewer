@@ -42,8 +42,22 @@ object BackupPrefs {
         "today_place" to text(), "today_gust_line" to int(0, 1000), "today_thunder_line" to int(0, 1000), "point_place" to text(), "app_mode" to text(),
         "today_meteo_hours" to int(-1, 1000), "today_meteo_classic" to bool(), "overview_sector" to text(), "mrms_rot_min" to number(0, 100),
         "wind_streamlines" to bool(), "refs_vorticity" to bool(), "gfs_vorticity" to bool(), "loop_bar_open" to bool(), "pan_lock" to bool(),
+        "refs_compare" to text(), "gfs_compare" to text(), "nbm_compare" to text(), "analysis_compare" to text(), "mrms_compare" to text(),     // each page's second compare pane
         "sounding_favorites" to lines(),                  // the starred sounding stations: "id, name, latitude, longitude" with tabs
     )
+
+    /** Choices kept once per product, under a key that starts like this: a 3D radar field's height, an overlay's minimum. */
+    val perProduct: Map<String, Spec> = linkedMapOf("mrms_level_" to int(0, 200), "mrms_overlay_idx_" to int(-1, 200))
+
+    /** What may be done with [key]: a named choice, a source, or a per-product one; null for a key a backup does not carry. */
+    fun specFor(key: String): Spec? = ui[key] ?: sources[key]
+        ?: perProduct.entries.firstOrNull { key.length in it.key.length + 1..120 && key.startsWith(it.key) }?.value
+
+    /** The "ui" entries of [map] that are allowed and valid: the named choices, then the per-product ones. */
+    fun cleanUi(map: Map<String, JsonElement>): Map<String, JsonElement> {
+        val each = map.keys.filter { it !in ui && perProduct.keys.any { start -> it.startsWith(start) } }.sorted().take(500)
+        return clean(ui + each.mapNotNull { key -> specFor(key)?.let { key to it } }, map)
+    }
 
     /** Where data comes from: the pasted placefile links (https only) and whether each is on, and the GFS crop switch (NOMADS cropped, else whole AWS files). */
     val sources: Map<String, Spec> = linkedMapOf(
@@ -118,7 +132,7 @@ data class SettingsBackup(
                     .distinctBy { it.name }.take(200),
                 product = raw.product?.takeIf { it.length <= 200 },
                 sector = raw.sector?.takeIf { s -> Sector.all.any { it.name == s } },
-                ui = BackupPrefs.clean(BackupPrefs.ui, raw.ui),
+                ui = BackupPrefs.cleanUi(raw.ui),
                 sources = BackupPrefs.clean(BackupPrefs.sources, raw.sources),
             )
         }

@@ -77,4 +77,13 @@ class SettingsBackupTest {
         assertEquals(2, (b.ui["sounding_favorites"] as kotlinx.serialization.json.JsonArray).size)       // blanks, non-text and repeats dropped
         assertEquals(b, SettingsBackup.decode(SettingsBackup.encode(b)))
     }
+
+    @Test fun comparePanesAndPerProductChoicesTravel() {
+        val text = """{"app":"simplemodelview","format":2,"ui":{
+            "gfs_compare":"hw|500|speed","mrms_compare":"EchoTop_18_00.50","mrms_level_MergedZdr":4,"mrms_overlay_idx_MESH_00.50":2,
+            "mrms_level_":3,"mrms_level_x":9999,"something_else":1}}"""
+        val b = assertNotNull(SettingsBackup.decode(text))
+        assertEquals(setOf("gfs_compare", "mrms_compare", "mrms_level_MergedZdr", "mrms_overlay_idx_MESH_00.50"), b.ui.keys)
+        assertEquals(b, SettingsBackup.decode(SettingsBackup.encode(b)))
+    }
 }

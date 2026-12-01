@@ -217,6 +217,18 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     // the saved places are one list for every page: this page's copy follows it
     init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
+
+    private val compareMemory = CompareMemory("gfs_compare")      // "product|level|color" (a precipitation-since total is not kept: its start is not)
+    init { compareMemory.follow(viewModelScope, _state) { s -> s.other?.takeIf { s.compare && it.since == null }?.let { "${it.product}|${it.level}|${it.color}" } } }
+
+    init { rememberedPick()?.let { last -> update { it.copy(other = last) } } }
+
+    private fun rememberedPick(): GfsPick? {
+        val parts = compareMemory.saved?.split('|') ?: return null
+        if (parts.size != 3 || parts[0] != "hw" && GfsCatalog.surfaceById(parts[0]) == null) return null
+        val level = parts[1].toIntOrNull()?.takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: return null
+        return GfsPick(parts[0], level, parts[2].takeIf { k -> WindProducts.colors.any { it.key == k } } ?: return null, null)
+    }
     private inline fun update(f: (GfsState) -> GfsState) { _state.value = f(_state.value) }
 
     private fun readSettings() = PageSettings.read(prefs)
@@ -653,7 +665,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0) }
+        val last = if (on) rememberedPick()?.takeIf { it != _state.value.let { s -> GfsPick(s.product, s.level, s.color, s.since) } } else null      // the second pane as it was last
+        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }
