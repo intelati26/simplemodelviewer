@@ -1299,7 +1299,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val dst = rectOn(t.grid, v)
         val field = if (st.underTemp) underFillField(st, t) else null
         val fill = field?.let { underFill(t.grid, it, dst) }
-        val key = field?.let { ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", it.style) }
+        val key = field?.let { ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", it.style, fillMarks(it)) }
         return UnderParts(fill, underLineSet(st, t, dst).lines, underWind(st, t), key)
     }
 
@@ -1984,7 +1984,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var fillKey: ColorKey? = null
         if (st.underAny) {
             underTemp(file, frame.window.grid)?.let { t ->
-                if (st.underTemp) underFillField(st, t)?.let { f -> underlay = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); fillKey = ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", f.style) }
+                if (st.underTemp) underFillField(st, t)?.let { f -> underlay = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); fillKey = ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", f.style, fillMarks(f)) }
                 if (st.underLines) fieldLines = underLineSet(st, t, null).lines
             }
         }

@@ -381,7 +381,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val bars = combineKeys(listOf(KeyBar(emptyList(), style, memberNames)) + colorKeys.map { KeyBar(listOf(it.name), it.style) })
+        val bars = combineKeys(listOf(KeyBar(emptyList(), style, memberNames)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) })
         val out = Bitmap.createBitmap(map.width, headerHeight + map.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
@@ -430,7 +430,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         for (bar in bars) {
             y += barGap(bar, titleSize)
             if (bar.names.isNotEmpty()) canvas.drawText(bar.names.joinToString(" \u00B7 "), x, y + h * 0.15f - titleSize * 0.25f, name)
-            drawLegend(canvas, bar.style, product, bar.members, x, y, w, h, titleSize * 0.7f)
+            drawLegend(canvas, bar.style, product, bar.members, x, y, w, h, titleSize * 0.7f, bar.marks)
             y += h
         }
         return y
@@ -485,7 +485,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val bars = combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style) })
+        val bars = combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) })
         val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
@@ -520,7 +520,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         return out
     }
 
-    private fun drawLegend(canvas: Canvas, style: Style, product: Product, members: List<String>, x: Float, y: Float, w: Float, h: Float, textSize: Float) {
+    private fun drawLegend(canvas: Canvas, style: Style, product: Product, members: List<String>, x: Float, y: Float, w: Float, h: Float, textSize: Float, marks: List<Float> = emptyList()) {
         val paint = Paint().apply { isAntiAlias = true; this.textSize = textSize; color = Color.BLACK }
         if (style.kind == Kind.Paintball) {
             val cell = w / 10f
@@ -555,8 +555,22 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         }
         paint.color = Color.BLACK
         val every = maxOf(1, (stops.size * textSize * 3.2f / w).toInt() + 1)
-        for ((i, stop) in stops.withIndex()) {
-            if (i % every == 0) canvas.drawText(label(stop, style), x + i * cell, y + h * 0.85f, paint)
+        if (marks.isEmpty()) {
+            for ((i, stop) in stops.withIndex()) {
+                if (i % every == 0) canvas.drawText(label(stop, style), x + i * cell, y + h * 0.85f, paint)
+            }
+        } else {
+            // the range of what is drawn (the surface fill's coldest and warmest): a line across the bar at each, and its number written bold in the number row, as on the screen
+            val white = Paint().apply { color = Color.WHITE; strokeWidth = maxOf(2f, textSize * 0.2f) }
+            val black = Paint().apply { color = Color.BLACK; strokeWidth = maxOf(1f, textSize * 0.07f) }
+            for (m in marks) {
+                val at = x + w * legendPosition(stops, style.top, m)
+                canvas.drawLine(at, y + h * 0.12f, at, y + h * 0.48f, white)
+                canvas.drawLine(at, y + h * 0.12f, at, y + h * 0.48f, black)
+            }
+            val f = textSize / 11f              // the screen's small labels are 11 sp: its dp are this many pixels here
+            val bold = Paint(paint).apply { isFakeBoldText = true }
+            for (n in markedLabels(stops, stops.map { label(it, style) }, style.top, marks, every, w / f)) canvas.drawText(n.text, x + n.x * f, y + h * 0.85f, if (n.mark) bold else paint)
         }
         canvas.drawText(style.units, x + w - textSize * (style.units.length + 1), y + h * 0.15f - 2f, paint)
     }

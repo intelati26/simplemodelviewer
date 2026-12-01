@@ -26,7 +26,7 @@ object ExportCaption {
 }
 
 /** A color bar of a picture: what it is called ([names] empty: the picture's own field, which the title names) and its colors. */
-class KeyBar(val names: List<String>, val style: Style, val members: List<String> = emptyList())
+class KeyBar(val names: List<String>, val style: Style, val members: List<String> = emptyList(), val marks: List<Float> = emptyList())
 
 /** True when every color of [small] is in [big] at the same value, in the same units and of the same kind: one bar reads for both. */
 private fun reads(big: Style, small: Style): Boolean =
@@ -48,7 +48,7 @@ fun combineKeys(bars: List<KeyBar>): List<KeyBar> {
         if (at < 0) { out += bar; continue }
         val had = out[at]
         val names = if (had.names.isEmpty() || bar.names.isEmpty()) emptyList() else (had.names + bar.names).distinct()
-        out[at] = KeyBar(names, if (bar.style.stops.size > had.style.stops.size) bar.style else had.style, had.members)
+        out[at] = KeyBar(names, if (bar.style.stops.size > had.style.stops.size) bar.style else had.style, had.members, (had.marks + bar.marks).distinct())
     }
     return out
 }

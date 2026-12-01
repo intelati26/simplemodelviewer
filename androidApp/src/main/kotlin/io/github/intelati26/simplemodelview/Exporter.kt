@@ -20,7 +20,7 @@ import java.io.File
 class ExportFrame(val header: () -> String, val hold: Int = 1)
 
 /** A color key of its own under an exported picture, for a layer that is not the picture's product (an overlay, the surface fill). */
-class ColorKey(val name: String, val style: Style)
+class ColorKey(val name: String, val style: Style, val marks: List<Float> = emptyList())     // [marks]: the range of what is drawn (the surface fill's coldest and warmest), as on the screen's bar
 
 /** What is drawn on a field apart from the field itself. */
 class RenderExtras(
