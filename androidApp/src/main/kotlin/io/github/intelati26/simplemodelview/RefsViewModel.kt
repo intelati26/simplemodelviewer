@@ -879,7 +879,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             ExportFrame({
                 val at = st.times.getOrNull(t)
                 val lead = at?.let { "  (f${((it - cycle.epochSeconds) / 3600).toString().padStart(2, '0')})" }.orEmpty()
-                "Run ${cycle.label}   Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead   Data: NOAA/NWS Storm Prediction Center (experimental)"
+                simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.SPC), "Run ${cycle.label}", "Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead")
             })
         }
         return ExportJob(

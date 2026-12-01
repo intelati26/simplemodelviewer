@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import simplemodelview.combineKeys
+import simplemodelview.KeyBar
 import simplemodelview.ContourLine
 import simplemodelview.ContourSpec
 import simplemodelview.Contours
@@ -379,9 +381,8 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val extraRow = legendHeight + (titleSize * 0.9f).toInt()
-        val gap = (titleSize * 0.4f).toInt()                 // room for the unit over the first bar
-        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + gap + legendHeight + extraRow * colorKeys.size + keyHeight, Bitmap.Config.ARGB_8888)
+        val bars = combineKeys(listOf(KeyBar(emptyList(), style, memberNames)) + colorKeys.map { KeyBar(listOf(it.name), it.style) })
+        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
@@ -390,8 +391,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         text.textSize = titleSize * 0.8f
         for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + (titles.size - 1) * 1.15f + i), text)
         canvas.drawBitmap(map, 0f, headerHeight.toFloat(), null)
-        drawLegend(canvas, style, product, memberNames, pad.toFloat(), (headerHeight + map.height + gap).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        val after = drawColorKeys(canvas, colorKeys, product, pad.toFloat(), (headerHeight + map.height + gap + legendHeight).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize)
+        val after = drawBars(canvas, bars, product, pad.toFloat(), (headerHeight + map.height).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize)
         drawLineKey(canvas, keyRows, pad.toFloat(), after + titleSize * 0.2f, titleSize * 0.7f)
         return out
     }
@@ -418,14 +418,19 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         return lines
     }
 
-    /** The extra color keys, one under the other from [top], each with its layer's name; returns where they end. */
-    private fun drawColorKeys(canvas: Canvas, keys: List<ColorKey>, product: Product, x: Float, top: Float, w: Float, h: Float, titleSize: Float): Float {
+    /** The room above a bar: for its name, or just for the unit over its right end. */
+    private fun barGap(bar: KeyBar, titleSize: Float) = (titleSize * if (bar.names.isEmpty()) 0.4f else 0.9f).toInt()
+
+    private fun barsHeight(bars: List<KeyBar>, height: Int, titleSize: Float) = bars.sumOf { barGap(it, titleSize) + height }
+
+    /** The color bars, one under the other from [top], each with its layers' names when they are not the picture's own; returns where they end. */
+    private fun drawBars(canvas: Canvas, bars: List<KeyBar>, product: Product, x: Float, top: Float, w: Float, h: Float, titleSize: Float): Float {
         var y = top
         val name = Paint().apply { isAntiAlias = true; textSize = titleSize * 0.7f; color = Color.BLACK; isFakeBoldText = true }
-        for (k in keys) {
-            y += titleSize * 0.9f
-            canvas.drawText(k.name, x, y + h * 0.15f - titleSize * 0.25f, name)
-            drawLegend(canvas, k.style, product, emptyList(), x, y, w, h, titleSize * 0.7f)
+        for (bar in bars) {
+            y += barGap(bar, titleSize)
+            if (bar.names.isNotEmpty()) canvas.drawText(bar.names.joinToString(" \u00B7 "), x, y + h * 0.15f - titleSize * 0.25f, name)
+            drawLegend(canvas, bar.style, product, bar.members, x, y, w, h, titleSize * 0.7f)
             y += h
         }
         return y
@@ -438,7 +443,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val rows = ArrayList<ArrayList<LineKeyItem>>()
         var used = 0f
         for (i in items) {
-            val w = textSize * 2.6f + paint.measureText(i.text) + textSize
+            val w = textSize * (2.3f * i.colors.size + 0.3f) + paint.measureText(i.text) + textSize
             if (rows.isEmpty() || used + w > width) { rows.add(ArrayList()); used = 0f }
             rows.last().add(i); used += w
         }
@@ -452,9 +457,18 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             var cx = x
             val base = y + textSize * 1.1f * (r + 1) - textSize * 0.15f
             for (i in row) {
-                line.color = i.color; canvas.drawLine(cx, base - textSize * 0.32f, cx + textSize * 2f, base - textSize * 0.32f, line)
-                paint.color = Color.BLACK; canvas.drawText(i.text, cx + textSize * 2.4f, base, paint)
-                cx += textSize * 2.6f + paint.measureText(i.text) + textSize
+                for ((k, c) in i.colors.withIndex()) {
+                    line.color = c; val from = cx + k * textSize * 2.3f
+                    canvas.drawLine(from, base - textSize * 0.32f, from + textSize * 2f, base - textSize * 0.32f, line)
+                }
+                val textAt = cx + textSize * (2.3f * i.colors.size + 0.1f)
+                // words too long for the picture are drawn narrower, not cut off
+                paint.color = Color.BLACK; paint.textScaleX = 1f
+                val room = canvas.width - textAt - textSize * 0.3f
+                val wide = paint.measureText(i.text)
+                if (wide > room && room > 0) paint.textScaleX = room / wide
+                canvas.drawText(i.text, textAt, base, paint)
+                cx = textAt + paint.measureText(i.text) + textSize * 1.2f
             }
         }
     }
@@ -469,11 +483,10 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val lines = headerLines(header, titleSize * 0.8f, w - 2f * pad)
         val titles = wrapWords("$titleA  vs  $titleB", Paint().apply { isAntiAlias = true; textSize = titleSize; isFakeBoldText = true }, w - 2f * pad)
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
-        val extraRow = legendHeight + (titleSize * 0.9f).toInt()
-        val gap = (titleSize * 0.4f).toInt()
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + gap * 2 + legendHeight * 2 + extraRow * colorKeys.size + keyHeight, Bitmap.Config.ARGB_8888)
+        val bars = combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style) })
+        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
@@ -491,10 +504,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         }
         pane(a, titleA, headerHeight)
         pane(bScaled, titleB, headerHeight + a.height)
-        val keysTop = (headerHeight + a.height + bScaled.height + gap).toFloat()
-        drawLegend(canvas, styleA, productA, emptyList(), pad.toFloat(), keysTop, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        drawLegend(canvas, styleB, productB, emptyList(), pad.toFloat(), keysTop + legendHeight + gap, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        val after = drawColorKeys(canvas, colorKeys, productA, pad.toFloat(), keysTop + legendHeight * 2 + gap, w - 2f * pad, legendHeight.toFloat(), titleSize)
+        val after = drawBars(canvas, bars, productA, pad.toFloat(), (headerHeight + a.height + bScaled.height).toFloat(), w - 2f * pad, legendHeight.toFloat(), titleSize)
         drawLineKey(canvas, keyRows, pad.toFloat(), after + titleSize * 0.2f, titleSize * 0.7f)
         if (maxWidth in 1 until out.width) return Bitmap.createScaledBitmap(out, maxWidth, (out.height.toLong() * maxWidth / out.width).toInt(), true)     // the chosen picture size
         return out

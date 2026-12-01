@@ -114,8 +114,9 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
             return renderer.shareImage(map, pf.product, pf.style, frame.header(), pf.members, lineKey, pf.keys)
         }
         val maps = ArrayList<Triple<Bitmap, PaneField, String>>()
-        var keyOfFirst: List<LineKeyItem> = emptyList()
-        var colorKeys: List<ColorKey> = emptyList()
+        // the keys of every pane: the composer combines what they share
+        val lines = ArrayList<simplemodelview.LineDesc>()
+        val colorKeys = ArrayList<ColorKey>()
         for ((k, pane) in job.panes.withIndex()) {
             val pf = pane.field(i)?.also { last[k] = it } ?: last[k] ?: return null
             val view = (pf.window ?: job.window)(pf.grid)
@@ -125,12 +126,14 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
                 renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, d.contours, extras.halo, d.barbDensity, d.counties,
                     underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations, surfaceWind = extras.surfaceWind)
             }
-            if (k == 0) { keyOfFirst = LineKey.of(pf.product, pf.style, d.contours, extras.fieldLines, dark = false); colorKeys = extras.keys }
+            lines += LineKey.lines(pf.product, pf.style, d.contours, extras.fieldLines, dark = false)
+            colorKeys += extras.keys
             maps += Triple(map, pf, pane.title)
         }
         val (a, pa, ta) = maps[0]
-        if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, keyOfFirst, colorKeys)
+        val lineKey = LineKey.items(lines)
+        if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, lineKey, colorKeys)
         val (b, pb, tb) = maps[1]
-        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys, keyOfFirst)
+        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys, lineKey)
     }
 }

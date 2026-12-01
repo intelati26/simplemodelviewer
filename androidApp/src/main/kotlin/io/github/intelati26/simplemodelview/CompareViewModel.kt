@@ -408,7 +408,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             st.times.getOrNull(st.timeIndex)?.let { append("   f%02d valid %s".format(st.hours.getOrElse(st.timeIndex) { 0 }, simplemodelview.formatStamp(it))) }
             st.obsTime?.let { append("   radar ${simplemodelview.formatStamp(it)}") }
             append(if (whole) "   whole map" else "   the area on screen")
-            append("   Data: NOAA/NSSL MRMS, NOAA/NWS Storm Prediction Center (experimental viewer)")
+            append("   " + simplemodelview.ExportCaption.credit(listOf(simplemodelview.ExportCaption.MRMS, simplemodelview.ExportCaption.SPC)))
         }
         val framed = renderer.shareImage(sheet, p.copy(title = "Radar vs REFS reflectivity, $mode", style = legendStyle), legendStyle, header, emptyList())
         // the scores of the members shown (the best six when one is)

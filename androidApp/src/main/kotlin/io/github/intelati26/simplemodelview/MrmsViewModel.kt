@@ -1917,10 +1917,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         ).joinToString(", ")
         val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
         val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny
-        val sources = listOfNotNull("NOAA/NSSL MRMS".takeIf { radar }, "NOAA/NWS surface analysis".takeIf { analysis }, "SPC REFS".takeIf { st.underHeight }).joinToString(", ")
+        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, simplemodelview.ExportCaption.ANALYSIS.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight })
         // (the date in full: a picture of a day of the past is looked at later)
-        return "Valid ${simplemodelview.formatStamp(file.validTime)}" + (if (name.isNotEmpty()) "   + $name" else "") + (if (surface.isNotEmpty()) "   $surface" else "") +
-            "   Data: $sources (experimental viewer)"
+        return simplemodelview.ExportCaption.header(sources, simplemodelview.ExportCaption.valid(file.validTime), if (name.isNotEmpty()) "+ $name" else null, surface)
     }
 
     private fun fileName(product: MrmsProduct, file: MrmsFile, extension: String): String {
@@ -1955,7 +1954,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             // the title says where the total starts: the line says where it ends and what it is made of
             val parts = info.split("  \u00B7  ")
             val through = parts.firstOrNull()?.substringAfter("\u2192 ", "")?.trim().orEmpty()
-            val line = (listOf("from ${simplemodelview.formatStamp(st.rainSince)}") + listOfNotNull("through $through".takeIf { through.isNotEmpty() }) + parts.drop(1) + "Data: NOAA/NSSL MRMS (experimental viewer)").joinToString("   ")
+            val line = simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.MRMS), "from ${simplemodelview.formatStamp(st.rainSince)}", "through $through".takeIf { through.isNotEmpty() }, *parts.drop(1).toTypedArray())
             val image = renderer.shareImage(map, p, p.style, line, emptyList())
             val out = File(exportDir(getApplication()), "mrms_rainfall_${simplemodelview.civilFromEpoch(st.rainSince).let { c -> "%04d%02d%02d%02d".format(c[0], c[1], c[2], c[3]) }}_to_${simplemodelview.civilFromEpoch(file.validTime).let { c -> "%04d%02d%02d%02d%02d".format(c[0], c[1], c[2], c[3], c[4]) }}.png")
             image.savePng(out)

@@ -969,7 +969,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             bitmap to PaneField(data.grid, data.values, product)
         } else null
         val frames = files.map { (_, file) ->
-            ExportFrame({ "Valid ${simplemodelview.formatStamp(file.valid)} " + (if (st.history) "(analysis)" else "(+${file.leadHours} h)   Run ${st.cycle?.label ?: ""}") + "   Data: NOAA/NWS Global Forecast System (experimental viewer)" })
+            ExportFrame({ simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.GFS), simplemodelview.ExportCaption.valid(file.valid, if (st.history) "(analysis)" else "(+${file.leadHours} h)"), if (st.history) null else "Run ${st.cycle?.label ?: ""}") })
         }
         return ExportJob(
             frames, panes, { g -> View(st.sector.name, 0, 0, g.columns, g.rows, (1400 / g.columns).coerceIn(2, 32), 1, g) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
