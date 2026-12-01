@@ -34,6 +34,8 @@ fun gfsCropSpec(message: GfsMessage): GfsCropSpec? {
         level == "2 m above ground" -> GfsCropSpec(message.variable, "lev_2_m_above_ground", category, number, 103, 2)
         level == "mean sea level" -> GfsCropSpec(message.variable, "lev_mean_sea_level", category, number, 101, 0)
         level == "surface" -> GfsCropSpec(message.variable, "lev_surface", category, number, 1, 0)
+        // (the composite reflectivity is on the "entire atmosphere" level, which is not the "single layer" one of precipitable water and cloud)
+        level == "entire atmosphere" -> GfsCropSpec(message.variable, "lev_entire_atmosphere", category, number, 10, 0)
         level.startsWith("entire atmosphere") -> GfsCropSpec(message.variable, "lev_entire_atmosphere_%28considered_as_a_single_layer%29", category, number, 200, 0)
         else -> null
     }
