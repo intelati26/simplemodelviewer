@@ -54,7 +54,7 @@ class SevereWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        AppContainer.prefs.edit().apply { for (id in ids) { remove(SevereWidgetArea.key(id)); WidgetUpdater.forget(context, id); SevereFrames.forget(context, id) } }.apply()
+        AppContainer.prefs.edit().apply { for (id in ids) { remove(SevereWidgetArea.key(id)); remove(SevereWidgetSource.key(id)); WidgetUpdater.forget(context, id); SevereFrames.forget(context, id) } }.apply()
     }
 
     override fun onEnabled(context: Context) {
@@ -83,6 +83,13 @@ object SevereWidgetArea {
         val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         WorkManager.getInstance(context).enqueueUniqueWork("severe_widget_now", androidx.work.ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<SevereWidgetWorker>().setConstraints(connected).build())      // (one render at a time: each holds about 60 MB)
     }
+}
+
+/** Which model a Jet + dew widget shows: the REFS (now, +6 h, +12 h) or the GFS (+12 h, +24 h). Chosen when the widget is added or reconfigured. */
+object SevereWidgetSource {
+    fun key(id: Int) = "severe_source_$id"
+    fun gfs(id: Int): Boolean = AppContainer.prefs.getString(key(id), "refs") == "gfs"
+    fun set(id: Int, gfs: Boolean) { AppContainer.prefs.edit().putString(key(id), if (gfs) "gfs" else "refs").apply() }
 }
 
 /**
@@ -147,9 +154,11 @@ object SevereFrames {
         views.setOnClickPendingIntent(R.id.severe_image, step)
         val valid = AppContainer.prefs.getString("severe_valids_$id", null)?.split(",")?.getOrNull(k)
         val sector = AppContainer.prefs.getString("severe_sector_$id", null)
-        val open = Intent(context, MainActivity::class.java).putExtra("page", "spc").apply { if (valid != null && sector != null) { putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
+        val gfs = SevereWidgetSource.gfs(id)
+        // the REFS page on the same view, or (for a GFS picture) the GFS page
+        val open = Intent(context, MainActivity::class.java).putExtra("page", if (gfs) "gfs" else "spc").apply { if (!gfs && valid != null && sector != null) { putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
         views.setOnClickPendingIntent(R.id.severe_open, PendingIntent.getActivity(context, 1000 + id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-        views.setTextViewText(R.id.severe_open, "REFS \u2197  ${k + 1}/$n" + if (AppContainer.prefs.getString("severe_note_$id", null) != null) " !" else "")
+        views.setTextViewText(R.id.severe_open, (if (gfs) "GFS \u2197  " else "REFS \u2197  ") + "${k + 1}/$n" + if (AppContainer.prefs.getString("severe_note_$id", null) != null) " !" else "")
         manager.updateAppWidget(id, views)
     }
 }
@@ -173,11 +182,69 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 
     /** One REFS hour (the stack over the dewpoint) and the SPC outlook are read once, then drawn for each widget in its own area and shape. */
-    private suspend fun renderAll(manager: AppWidgetManager, ids: IntArray) {
+    private suspend fun renderAll(manager: AppWidgetManager, all: IntArray) {
+        val gfsIds = all.filter { SevereWidgetSource.gfs(it) }.toIntArray()
+        val ids = all.filter { !SevereWidgetSource.gfs(it) }.toIntArray()
+        // (each kind of widget is drawn even when the other fails; the first failure is the worker's)
+        var failure: Exception? = null
+        if (gfsIds.isNotEmpty()) try { renderGfs(manager, gfsIds) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
+        if (ids.isNotEmpty()) try { renderRefs(manager, ids) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = failure ?: e }
+        failure?.let { throw it }
+        WidgetUpdater.stamp("severe_widget_time")
+    }
+
+    /** The GFS widgets: the hours 12 and 24 after now, from the newest run that reaches them, the stack over the 2-m dewpoint on each widget's own area, one frame held at a time. */
+    private suspend fun renderGfs(manager: AppWidgetManager, ids: IntArray) {
+        val gfs = AppContainer.gfs
+        val core = AppContainer.core
+        val now = System.currentTimeMillis() / 1000
+        val targets = listOf(12 * 3600L, 24 * 3600L).map { now + it }
+        var chosen: List<simplemodelview.NbmFile>? = null
+        for (cycle in gfs.listCycles(now)) {
+            val frames = try { gfs.listFrames(cycle, "gfs") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
+            val picked = targets.mapNotNull { t -> frames.minByOrNull { kotlin.math.abs(it.valid - t) }?.takeIf { kotlin.math.abs(it.valid - t) <= 3 * 3600L } }.distinct()
+            if (picked.size == targets.size) { chosen = picked; break }      // (a run that is still being written does not reach +24 h: the one before it does)
+            if (chosen == null || picked.size > chosen.size) chosen = picked
+        }
+        val files = chosen?.takeIf { it.isNotEmpty() } ?: error("no GFS run found")
+        val renderer = MapRenderer(core, AppContainer.lines)
+        val color = WindProducts.colors.first { it.key == "td2m" }
+        val valids = ArrayList<Long>()
+        for ((k, file) in files.withIndex()) {
+            try {
+                valids += file.valid
+                for (id in ids) {
+                    if (k == 0) SevereFrames.begin(applicationContext, id)
+                    val sector = SevereWidgetArea.of(id)
+                    val grid = core.planLambertBox(sector.west, sector.south, sector.east, sector.north, 25_000.0)
+                    val region = doubleArrayOf(maxOf(-180.0, sector.west - 3), maxOf(-90.0, sector.south - 3), minOf(180.0, sector.east + 3), minOf(90.0, sector.north + 3))
+                    val values = gfs.loadWind(file, WindProducts.STACK, "td2m", grid, {}, region, true)
+                    val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
+                    val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
+                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = emptyList(), contours = true, barbDensity = 4)
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${files.size}")
+                    SevereFrames.put(applicationContext, id, k, picture, valids, sector.name)
+                    if (k == 0) SevereFrames.show(applicationContext, manager, id)
+                    System.gc()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (k == 0) throw (e as? Exception ?: RuntimeException(e))
+                android.util.Log.w("SevereWidget", "GFS picture ${k + 1} failed", e)
+                for (id in ids) SevereFrames.note(id, "${e.javaClass.simpleName}: ${e.message}")
+                break
+            }
+        }
+        for (id in ids) SevereFrames.show(applicationContext, manager, id)
+    }
+
+    /** The REFS widgets (now, +6 h, +12 h). */
+    private suspend fun renderRefs(manager: AppWidgetManager, ids: IntArray) {
         val repo = AppContainer.repo
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        // the newest run that reaches far enough for all three pictures (the hour nearest now and two more at two-hour steps): a run that is still being written ends too soon, and the one before it is used
+        // the newest run that reaches far enough for all three pictures (the hour nearest now, then +6 h and +12 h): a run that is still being written ends too soon, and the one before it is used
         val wantedId = WindProducts.id(WindProducts.STACK, WindProducts.colors.first { c -> c.key == "td2m" })
         var best: Triple<simplemodelview.Cycle, simplemodelview.CycleStore, simplemodelview.Product>? = null
         var bestTimes: List<Long> = emptyList(); var bestSteps: List<Int> = emptyList()
@@ -186,7 +253,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             val pr = st.products.firstOrNull { it.id == wantedId } ?: continue
             val tm = try { repo.validTimes(st, pr) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val first = tm.indexOfFirst { it >= now }.let { if (it < 0) tm.lastIndex.coerceAtLeast(0) else it }
-            val st3 = (0 until SevereFrames.FRAMES).map { first + 2 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
+            val st3 = (0 until SevereFrames.FRAMES).map { first + 6 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
             if (best == null || st3.size > bestSteps.size) { best = Triple(candidate, st, pr); bestTimes = tm; bestSteps = st3 }
             if (st3.size >= SevereFrames.FRAMES) break
         }
@@ -234,7 +301,6 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             }
         }
         for (id in ids) SevereFrames.show(applicationContext, manager, id)
-        WidgetUpdater.stamp("severe_widget_time")
     }
 
     /**

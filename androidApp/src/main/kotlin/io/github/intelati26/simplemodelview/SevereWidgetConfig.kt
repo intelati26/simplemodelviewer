@@ -36,11 +36,18 @@ class SevereWidgetConfigActivity : ComponentActivity() {
         setResult(Activity.RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))       // backing out leaves no widget
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
         val current = SevereWidgetArea.of(id)
+        val startGfs = SevereWidgetSource.gfs(id)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.statusBarsPadding().padding(20.dp).verticalScroll(rememberScrollState())) {
-                        Text("Jet + dew: which area?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        var gfs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(startGfs) }
+                        Text("Jet + dew: which model?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        for ((isGfs, label) in listOf(false to "REFS: now, +6 h, +12 h", true to "GFS: +12 h, +24 h")) Row(Modifier.fillMaxWidth().clickable { gfs = isGfs; SevereWidgetSource.set(id, isGfs) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (gfs == isGfs) "\u25CF" else "\u25CB", Modifier.padding(end = 12.dp), fontSize = 18.sp)
+                            Text(label, fontSize = 16.sp, fontWeight = if (gfs == isGfs) FontWeight.Bold else FontWeight.Normal)
+                        }
+                        Text("Jet + dew: which area?", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("The whole area is always shown. The widget keeps this area until you reconfigure it.", Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         for (sector in Sector.all) {
                             Row(Modifier.fillMaxWidth().clickable { choose(id, sector) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
