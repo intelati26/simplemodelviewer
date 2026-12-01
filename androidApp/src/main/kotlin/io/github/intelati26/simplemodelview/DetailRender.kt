@@ -12,7 +12,7 @@ internal class DetailWindow(val view: View, val left: Float, val top: Float, val
  * can be drawn again, finer, after the zoom has settled (and only the part on screen, which is what keeps it quick). Null when little is zoomed or the base already has
  * the detail.
  */
-internal fun detailWindow(base: View, l: Float, t: Float, r: Float, b: Float, maxPixels: Int = 2400): DetailWindow? {
+internal fun detailWindow(base: View, l: Float, t: Float, r: Float, b: Float, maxPixels: Int = 2400, maxScale: Int = 8): DetailWindow? {
     if ((r - l) * (b - t) > 0.6f) return null
     val cMin = base.col0 + floor(l * base.cols).toInt().coerceIn(0, base.cols - 1)
     val cMax = base.col0 + (ceil(r * base.cols).toInt() - 1).coerceIn(0, base.cols - 1)
@@ -21,7 +21,7 @@ internal fun detailWindow(base: View, l: Float, t: Float, r: Float, b: Float, ma
     if (cMax <= cMin || rMax <= rMin) return null
     val cols = cMax - cMin + 1
     val rows = rMax - rMin + 1
-    val scale = (maxPixels / cols).coerceIn(1, 8)
+    val scale = (maxPixels / cols).coerceIn(1, maxScale)
     if (scale <= base.scale.toFloat() / base.step * 1.2f) return null
     val view = View("Detail", cMin, rMin, cols, rows, scale, 1, base.grid)
     return DetailWindow(

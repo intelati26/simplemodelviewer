@@ -697,7 +697,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         // whole region) several times too large until the finer redraw arrives.
         val sameArea = shown?.third == view
         val (l, t, r, b) = viewport.toList()
-        val window = if (st.playing || !sameArea) null else detailWindow(view, l, t, r, b)
+        val window = if (st.playing || !sameArea) null else zoomWindow(view, l, t, r, b)
         val detail = window?.let { w -> try { detailLayer(product, values, w, file.valid, file.run) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
         detailJob?.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
@@ -721,7 +721,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             delay(400)
             try { paneSource?.invoke() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
-        val window = if (st.globe || st.playing) null else detailWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
+        val window = if (st.globe || st.playing) null else zoomWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailJob = viewModelScope.launch {
             delay(400)
@@ -731,6 +731,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
+
+    /**
+     * What to redraw when zoomed in: the cells on screen, finer. A small region is already drawn at the usual finest scale, so it may go finer still: without a
+     * redraw its barbs, laid out for the whole region, show several times too large.
+     */
+    private fun zoomWindow(base: View, l: Float, t: Float, r: Float, b: Float): DetailWindow? = detailWindow(base, l, t, r, b, maxScale = 32)
 
     /** The cells of [window] drawn finer (contours, barbs and lines at that scale), with the vorticity layer when it is on. */
     private suspend fun detailLayer(product: Product, values: FloatArray, window: DetailWindow, valid: Long?, run: Long?): DetailLayer {
