@@ -435,10 +435,13 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
                 val bytes = cropDownload(file, wanted, region, status)
                 status("Source: NOMADS (cropped)")
                 status("Decoding\u2026")
-                val decoded = decodeAll(splitGribMessages(bytes))
+                val parts = splitGribMessages(bytes)
+                val decoded = decodeAll(parts)
                 return wanted.associate { m ->
                     val spec = gfsCropSpec(m)!!
-                    m.key to (decoded.firstOrNull { it.meta?.matches(spec) == true } ?: throw RefsException("NOMADS sent no ${m.variable} at ${m.level}"))
+                    val found = decoded.indices.filter { decoded[it].meta?.matches(spec) == true }
+                    if (found.isEmpty()) throw RefsException("NOMADS sent no ${m.variable} at ${m.level}")
+                    m.key to decoded[found[pickAccumulation(found.map { gribAccumulationHours(parts[it]) }, m.tag)]]
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

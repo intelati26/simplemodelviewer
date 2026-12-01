@@ -19,6 +19,7 @@ fun gfsCropSpec(message: GfsMessage): GfsCropSpec? {
         "PRMSL" -> 3 to 1; "PWAT" -> 1 to 3; "CAPE" -> 7 to 6; "CIN" -> 7 to 7
         "ABSV" -> 2 to 10; "CRAIN" -> 1 to 192; "CFRZR" -> 1 to 193; "CICEP" -> 1 to 194; "CSNOW" -> 1 to 195      // (the precipitation type flags)
         "REFC" -> 16 to 196; "REFD" -> 16 to 195
+        "APCP" -> 1 to 8; "SNOD" -> 1 to 11                                                        // (precipitation, both its totals, and snow depth)
         "LCDC" -> 6 to 3; "MCDC" -> 6 to 4; "HCDC" -> 6 to 5                                       // (low, middle and high cloud cover)                                              // (simulated reflectivity)
         else -> return null
     }
@@ -71,6 +72,33 @@ fun splitGribMessages(bytes: ByteArray): List<ByteArray> {
         at += length.toInt()
     }
     return out
+}
+
+/**
+ * The hours a GRIB2 accumulation covers (the length of the time range of product template 4.8), or null for a message that is no accumulation. A cropped file
+ * holds both precipitation totals under one name and level (the one since the last 6-hour mark and the one since the run began): only this tells them apart.
+ */
+fun gribAccumulationHours(message: ByteArray): Int? {
+    fun u(at: Int, n: Int): Long { var v = 0L; for (i in 0 until n) v = (v shl 8) or (message[at + i].toLong() and 255); return v }
+    var at = 16
+    while (at + 5 <= message.size) {
+        val length = u(at, 4).toInt()
+        if (length < 5) return null
+        if ((message[at + 4].toInt() and 255) == 4) {
+            if (at + 53 > message.size || u(at + 7, 2) != 8L) return null
+            val hours = u(at + 49, 4).toInt()
+            return when (message[at + 48].toInt() and 255) { 1 -> hours; 2 -> hours * 24; else -> null }
+        }
+        at += length
+    }
+    return null
+}
+
+/** Which of the [spans] (hours; null: no accumulation) of messages with one name and level is the one tagged [tag]: "total" the longest, "bucket" the shortest, else the first. */
+fun pickAccumulation(spans: List<Int?>, tag: String): Int = when (tag) {
+    "total" -> spans.indices.maxByOrNull { spans[it] ?: -1 } ?: 0
+    "bucket" -> spans.indices.minByOrNull { spans[it] ?: Int.MAX_VALUE } ?: 0
+    else -> 0
 }
 
 /** True when a decoded message is [spec]'s (parameter and level). */
