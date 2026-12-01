@@ -73,6 +73,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     val outlookState by AppContainer.outlook.state.collectAsStateWithLifecycle()
     var outlookDialog by remember { mutableStateOf(false) }
     var pickSince by remember { mutableStateOf(false) }
+    var intoPane by remember { mutableStateOf(0) }          // the product menu's 1 / 2 (set when it opens)
     var places by remember { mutableStateOf(false) }
     var rendersOpen by remember { mutableStateOf(false) }
     val renderJobs by AppContainer.renders.jobs.collectAsStateWithLifecycle()
@@ -122,10 +123,11 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     var productMenu by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
-                        AssistChip(onClick = { productMenu = true }, label = { Text((if (s.compare && s.activePane == 1) s.titleB.orEmpty().ifEmpty { s.title } else s.title).ifEmpty { "Product" }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        AssistChip(onClick = { intoPane = if (s.compare) s.activePane else 0; productMenu = true }, label = { Text((if (s.compare && s.activePane == 1) s.titleB.orEmpty().ifEmpty { s.title } else s.title).ifEmpty { "Product" }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
-                            DropdownMenuItem(text = { Text("Heights and winds (250 to 850 mb)") }, onClick = { productMenu = false; vm.pickHeightsAndWinds() })
-                            for (p in GfsCatalog.surface) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickSurface(p.id) })
+                            if (!AppMode.simple && !s.globe) PaneNumbers(intoPane) { intoPane = it }
+                            DropdownMenuItem(text = { Text("Heights and winds (250 to 850 mb)") }, onClick = { productMenu = false; vm.usePane(intoPane); vm.pickHeightsAndWinds() })
+                            for (p in GfsCatalog.surface) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.usePane(intoPane); vm.pickSurface(p.id) })
                             DropdownMenuItem(text = { Text("Precipitation since a date and time…") }, onClick = { productMenu = false; pickSince = true })
                         }
                     }
@@ -297,7 +299,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             confirmButton = {
                 TextButton(
                     enabled = state.selectedDateMillis != null,
-                    onClick = { val d = state.selectedDateMillis ?: return@TextButton; pickSince = false; vm.pickPrecipSince(d / 1000L + hour * 3600L) },
+                    onClick = { val d = state.selectedDateMillis ?: return@TextButton; pickSince = false; vm.usePane(intoPane); vm.pickPrecipSince(d / 1000L + hour * 3600L) },
                 ) { Text("Show") }
             },
             dismissButton = { TextButton(onClick = { pickSince = false }) { Text("Cancel") } },

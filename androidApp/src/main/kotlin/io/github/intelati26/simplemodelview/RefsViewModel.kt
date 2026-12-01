@@ -356,6 +356,12 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Shows the previous product under this one (or back to one picture). */
+    /** The pane the next product picked goes into (the picker's 1 / 2): the second one starts the compare when it is off. */
+    fun usePane(i: Int) {
+        if (AppMode.simple || i != 1 || _state.value.compare) { selectPane(i); return }
+        update { it.copy(compare = true, activePane = 1, other = it.other ?: it.product, paneB = null, titleB = null, styleB = null) }
+    }
+
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0) }

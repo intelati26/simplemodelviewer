@@ -109,11 +109,13 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
                     val at = AnalysisCatalog.all.indexOf(activeProduct)
                     ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
                     Box(Modifier.weight(1f)) {
+                        var intoPane by remember(productMenu) { mutableStateOf(if (s.compare) s.activePane else 0) }
                         AssistChip(onClick = { productMenu = true }, label = { Text(activeProduct.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
                         DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
+                            if (!AppMode.simple && !s.globe) PaneNumbers(intoPane) { intoPane = it }
                             for (p in AnalysisCatalog.all) DropdownMenuItem(
                                 text = { Text(p.title, fontWeight = if (p == activeProduct) FontWeight.Bold else FontWeight.Normal) },
-                                onClick = { productMenu = false; vm.pickProduct(p) },
+                                onClick = { productMenu = false; vm.usePane(intoPane); vm.pickProduct(p) },
                             )
                         }
                     }

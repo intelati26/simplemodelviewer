@@ -223,10 +223,12 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
         provider = "NOAA", server = "NOAA's servers",
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
+    var intoPane by remember(picker) { mutableStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
+    val paneRow: (@Composable () -> Unit)? = if (AppMode.simple || s.globe) null else ({ PaneNumbers(intoPane) { intoPane = it } })
     if (picker) ProductPicker(
         products, products.firstOrNull { it.id == family.first.pickerId }, s.favorites, onToggle = vm::toggleFavorite,
-        onPick = { picked -> picker = false; NbmCatalog.byPickerId(picked.id)?.let(vm::pickProduct) }, onDismiss = { picker = false },
-        groups = NbmCatalog.groups,
+        onPick = { picked -> picker = false; vm.usePane(intoPane); NbmCatalog.byPickerId(picked.id)?.let(vm::pickProduct) }, onDismiss = { picker = false },
+        groups = NbmCatalog.groups, topItem = paneRow,
     )
     if (outlookDialog) OutlookDialog(outlookState.type, onPick = { outlookDialog = false; AppContainer.outlook.setType(it) }, onDismiss = { outlookDialog = false })
     if (cyclePicker) {
