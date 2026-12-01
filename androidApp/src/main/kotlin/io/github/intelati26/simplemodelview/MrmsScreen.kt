@@ -184,8 +184,19 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Lines", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    for ((label, on, set) in listOf(Triple("T", s.underTLines, vm::setUnderTLines), Triple("Td", s.underDew, vm::setUnderDew), Triple("RH", s.underRh, vm::setUnderRh))) {
-                        androidx.compose.material3.FilterChip(selected = on, onClick = { set(!on) }, label = { Text(label) }, modifier = Modifier.height(30.dp))
+                    // (each button carries its lines' color: they are the key)
+                    val celsius = s.units.celsius
+                    for ((label, on, set, color) in listOf(
+                        LineButton("T", s.underTLines, vm::setUnderTLines, simplemodelview.Underlay.temperatureSpec(celsius).color),
+                        LineButton("Td", s.underDew, vm::setUnderDew, simplemodelview.Underlay.dewpointSpec(celsius).color),
+                        LineButton("RH", s.underRh, vm::setUnderRh, simplemodelview.Underlay.humiditySpec().color),
+                    )) {
+                        val tint = Color(0xFF000000.toInt() or color)
+                        androidx.compose.material3.FilterChip(
+                            selected = on, onClick = { set(!on) }, label = { Text(label) }, modifier = Modifier.height(30.dp),
+                            leadingIcon = { Box(Modifier.size(10.dp).background(tint, androidx.compose.foundation.shape.CircleShape)) },
+                            border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(true, on, borderColor = tint.copy(alpha = 0.5f), selectedBorderColor = tint, borderWidth = 1.dp, selectedBorderWidth = 2.dp),
+                        )
                     }
                 }
             }
@@ -407,6 +418,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             "follow official NWS products.",
     )
 }
+
+private data class LineButton(val label: String, val on: Boolean, val set: (Boolean) -> Unit, val color: Int)
 
 @Composable
 internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, onRain: (() -> Unit)? = null, compare: Boolean = false, canCompare: Boolean = false, onGlobe: Boolean = false, onCompare: ((Boolean) -> Unit)? = null, onSwap: (() -> Unit)? = null, canSound: Boolean = false, onSounding: (() -> Unit)? = null) {
