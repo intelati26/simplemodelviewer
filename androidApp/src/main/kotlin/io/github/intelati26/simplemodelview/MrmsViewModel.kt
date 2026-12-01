@@ -701,8 +701,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis() / 1000
         val lists = HashMap<String, List<MrmsFile>>()
         for (layer in st.overlays) {
-            lists[layer.product.directory] = try { repo.listFilesSince(layer.product, first.validTime - 120, now) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            // a listing that fails (a network that is not ready) is tried again; one that still fails leaves no entry, and each frame then looks its file up by itself
+            for (attempt in 0..2) {
+                try { lists[layer.product.directory] = repo.listFilesSince(layer.product, first.validTime - 120, now); break }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { if (attempt < 2) delay(1000L shl attempt) }
+            }
         }
         update { it.copy(overlayFiles = lists) }
     }
@@ -712,9 +715,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val pastOverlays = HashMap<String, MrmsFile?>()        // "directory|frame time" -> the overlay's scan for that frame of a history span
 
-    /** The overlay's file for a frame: from the listing of the newest scans, or in history looked up at the frame's time. */
+    /** The overlay's file for a frame: from the listing of the newest scans, or (in history, and when there is no listing) looked up at the frame's time. */
     private suspend fun overlayFile(layer: OverlayLayer, base: MrmsFile, st: MrmsState): MrmsFile? {
-        if (st.history == null) return overlayFileFor(layer, base)
+        if (st.history == null && layer.product.directory in _state.value.overlayFiles) return overlayFileFor(layer, base)
         val key = "${layer.product.directory}|${base.validTime}"
         synchronized(pastOverlays) { if (pastOverlays.containsKey(key)) return pastOverlays[key] }
         val found = try { repo.fileNear(layer.product, base.validTime, maxOf(600L, overlayToleranceSeconds(layer.product))) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
@@ -1107,7 +1110,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun dewLines(t: UnderTemp, td: FloatArray, dst: android.graphics.RectF?) =
-        FieldLines(td, t.grid, tempStyle(), Underlay.dewpointSpec(_state.value.units.celsius), "td|${t.pick.url}|${t.grid.id}", dst)
+        FieldLines(td, t.grid, tempStyle(), Underlay.dewpointSpec(_state.value.units.celsius), "td|${t.pick.url}|${t.grid.id}", dst, name = "Dewpoint")
 
     private fun tempShown(t: UnderTemp) =
         ShownOverlay("T", Product("surface_t", "Surface temperature", MrmsCatalog.MODEL, tempStyle(), hasMembers = false, timeDimension = null, grid = t.grid)) { t.values }
@@ -1130,7 +1133,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val lines = ArrayList<FieldLines>(); val shown = ArrayList<ShownOverlay>(); val missing = ArrayList<String>(); val info = ArrayList<String>()
         val td = if (st.underDew || st.underRh) underDew(t) else null
         if (st.underTLines) {
-            lines += FieldLines(t.values, t.grid, tempStyle(), Underlay.temperatureSpec(st.units.celsius), "tl|${t.pick.url}|${t.grid.id}", dst)
+            lines += FieldLines(t.values, t.grid, tempStyle(), Underlay.temperatureSpec(st.units.celsius), "tl|${t.pick.url}|${t.grid.id}", dst, name = "Temperature")
             shown += tempShown(t)
         }
         if (st.underDew) { if (td == null) missing += "dewpoint" else { lines += dewLines(t, td, dst); shown += dewShown(t, td) } }
@@ -1138,7 +1141,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (td == null) missing += "humidity"
             else {
                 val rh = withContext(Dispatchers.Default) { Underlay.relativeHumidity(t.values, td) }
-                lines += FieldLines(rh, t.grid, humidityStyle(), Underlay.humiditySpec(), "rh|${t.pick.url}|${t.grid.id}", dst)
+                lines += FieldLines(rh, t.grid, humidityStyle(), Underlay.humiditySpec(), "rh|${t.pick.url}|${t.grid.id}", dst, name = "Relative humidity")
                 shown += rhShown(t, rh)
             }
         }
@@ -1147,7 +1150,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (z == null) missing += "500 mb height"
             else {
                 val spec = Contours.specFor("z500", "m")!!
-                lines += FieldLines(z.values, z.grid, Style(), spec, "z5|${z.run}|${t.pick.valid / 3600}|${z.grid.id}", dst)
+                lines += FieldLines(z.values, z.grid, Style(), spec, "z5|${z.run}|${t.pick.valid / 3600}|${z.grid.id}", dst, name = "500 mb height")
                 info += "500 mb REFS ${z.run.takeLast(3)} +${z.lead} h"
                 shown += ShownOverlay("500 mb", Product("surface_z500", "500 mb height (REFS ${z.run}, +${z.lead} h)", MrmsCatalog.MODEL, Style(units = "m", digits = 0), hasMembers = false, timeDimension = null, grid = z.grid)) { z.values }
             }
@@ -1171,14 +1174,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The surface layers of one flat picture, all at once (a zoomed-in detail, an export). */
-    private class UnderParts(val fill: Overlay?, val lines: List<FieldLines>, val wind: SurfaceWind? = null)
+    private class UnderParts(val fill: Overlay?, val lines: List<FieldLines>, val wind: SurfaceWind? = null, val fillKey: ColorKey? = null)
 
     private suspend fun underParts(base: MrmsFile, v: View, st: MrmsState = _state.value): UnderParts {
         if (!st.underAny) return UnderParts(null, emptyList())
         val t = underTemp(base, underGridFor(v.grid)) ?: return UnderParts(null, emptyList())
         val dst = rectOn(t.grid, v)
-        val fill = if (st.underTemp) underFillField(st, t)?.let { underFill(t.grid, it, dst) } else null
-        return UnderParts(fill, underLineSet(st, t, dst).lines, underWind(st, t))
+        val field = if (st.underTemp) underFillField(st, t) else null
+        val fill = field?.let { underFill(t.grid, it, dst) }
+        val key = field?.let { ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", it.style) }
+        return UnderParts(fill, underLineSet(st, t, dst).lines, underWind(st, t), key)
     }
 
     /** The coldest and warmest of a temperature field (given in C) in the chosen unit: " · T 12 to 68 F"; empty when there is none. */
@@ -1813,6 +1818,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 RenderExtras(
                     overlays.map { it.layer }, outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime),
                     under.fill, under.lines, plots, halo = mrmsHasHalo(product), surfaceWind = under.wind,
+                    // a color key for every layer drawn that has one of its own (the strike crosses are colored by their age, not a scale)
+                    keys = st.overlays.filter { l -> !l.product.id.startsWith("NLDN") && overlays.any { it.shown.name == layerLabel(l, st.overlays.size) } }
+                        .map { l -> styleForLayer(l).let { style -> ColorKey(l.product.displayTitle, style.copy(stops = style.stops.filter { it.value >= style.hideBelow })) } } + listOfNotNull(under.fillKey),
                 )
             },
             window = { g -> View(viewName, 0, 0, g.columns, g.rows, exportScale(g.columns, g.rows), 1, g) },
@@ -1901,7 +1909,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun header(file: MrmsFile, st: MrmsState = _state.value): String {
         val name = overlayName(st.overlays)
-        return "Valid ${formatClock(file.validTime, 0)}" + (if (name.isNotEmpty()) "   + $name" else "") + "   Data: NOAA/NSSL MRMS (experimental viewer)"
+        val c = simplemodelview.civilFromEpoch(file.validTime)
+        fun two(n: Int) = n.toString().padStart(2, '0')
+        val surface = listOfNotNull(
+            "wind barbs (kt)".takeIf { st.underBarbs == "wind" }, "gust barbs (kt)".takeIf { st.underBarbs == "gust" },
+        ).joinToString(", ")
+        val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
+        val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny
+        val sources = listOfNotNull("NOAA/NSSL MRMS".takeIf { radar }, "NOAA/NWS surface analysis".takeIf { analysis }, "SPC REFS".takeIf { st.underHeight }).joinToString(", ")
+        // (the date in full: a picture of a day of the past is looked at later)
+        return "Valid ${c[0]}-${two(c[1])}-${two(c[2])} ${two(c[3])}:${two(c[4])}Z" + (if (name.isNotEmpty()) "   + $name" else "") + (if (surface.isNotEmpty()) "   $surface" else "") +
+            "   Data: $sources (experimental viewer)"
     }
 
     private fun fileName(product: MrmsProduct, file: MrmsFile, extension: String): String {

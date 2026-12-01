@@ -19,10 +19,14 @@ import java.io.File
 /** One time step of an export: its header line (asked for once the panes' fields are extracted), and for a video how many base steps it is held. */
 class ExportFrame(val header: () -> String, val hold: Int = 1)
 
+/** A color key of its own under an exported picture, for a layer that is not the picture's product (an overlay, the surface fill). */
+class ColorKey(val name: String, val style: Style)
+
 /** What is drawn on a field apart from the field itself. */
 class RenderExtras(
     val overlays: List<Overlay> = emptyList(), val alerts: List<AlertDraw> = emptyList(), val underlay: Overlay? = null,
     val fieldLines: List<FieldLines> = emptyList(), val stations: List<StationPlot> = emptyList(), val halo: Boolean = false, val surfaceWind: SurfaceWind? = null,
+    val keys: List<ColorKey> = emptyList(),
 )
 
 /** What an extractor gives for one pane at one time step: the field on its grid, the product (for the legend), and the page's extras for the window it is drawn on. */
@@ -91,6 +95,7 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
         }
         val maps = ArrayList<Triple<Bitmap, PaneField, String>>()
         var keyOfFirst: List<LineKeyItem> = emptyList()
+        var colorKeys: List<ColorKey> = emptyList()
         for ((k, pane) in job.panes.withIndex()) {
             val pf = pane.field(i)?.also { last[k] = it } ?: last[k] ?: return null
             val view = (pf.window ?: job.window)(pf.grid)
@@ -100,12 +105,12 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
                 renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, d.contours, extras.halo, d.barbDensity, d.counties,
                     underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations, surfaceWind = extras.surfaceWind)
             }
-            if (k == 0) keyOfFirst = LineKey.of(pf.product, pf.style, d.contours, extras.fieldLines, dark = false)
+            if (k == 0) { keyOfFirst = LineKey.of(pf.product, pf.style, d.contours, extras.fieldLines, dark = false); colorKeys = extras.keys }
             maps += Triple(map, pf, pane.title)
         }
         val (a, pa, ta) = maps[0]
-        if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, keyOfFirst)
+        if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, keyOfFirst, colorKeys)
         val (b, pb, tb) = maps[1]
-        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth)
+        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys)
     }
 }

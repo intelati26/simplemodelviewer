@@ -370,25 +370,53 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The picture to share: a header (product / run / valid time), the map and a color key. */
-    fun shareImage(map: Bitmap, product: Product, style: Style, header: String, memberNames: List<String>, lineKey: List<LineKeyItem> = emptyList()): Bitmap {
+    fun shareImage(map: Bitmap, product: Product, style: Style, header: String, memberNames: List<String>, lineKey: List<LineKeyItem> = emptyList(), colorKeys: List<ColorKey> = emptyList()): Bitmap {
         val pad = maxOf(12, map.width / 90)
         val titleSize = maxOf(18f, map.width / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
-        val headerHeight = (titleSize * 3.2f).toInt()
+        val lines = headerLines(header, titleSize * 0.8f, map.width - 2f * pad)
+        val headerHeight = (titleSize * (3.2f + (lines.size - 1))).toInt()
         val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + legendHeight + keyHeight, Bitmap.Config.ARGB_8888)
+        val extraRow = legendHeight + (titleSize * 0.9f).toInt()
+        val gap = (titleSize * 0.4f).toInt()                 // room for the unit over the first bar
+        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + gap + legendHeight + extraRow * colorKeys.size + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
         canvas.drawText(product.title, pad.toFloat(), titleSize * 1.3f, text)
         text.isFakeBoldText = false
         text.textSize = titleSize * 0.8f
-        canvas.drawText(header, pad.toFloat(), titleSize * 2.4f, text)
+        for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + i), text)
         canvas.drawBitmap(map, 0f, headerHeight.toFloat(), null)
-        drawLegend(canvas, style, product, memberNames, pad.toFloat(), (headerHeight + map.height).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        drawLineKey(canvas, keyRows, pad.toFloat(), (headerHeight + map.height + legendHeight).toFloat() + titleSize * 0.2f, titleSize * 0.7f)
+        drawLegend(canvas, style, product, memberNames, pad.toFloat(), (headerHeight + map.height + gap).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
+        val after = drawColorKeys(canvas, colorKeys, product, pad.toFloat(), (headerHeight + map.height + gap + legendHeight).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize)
+        drawLineKey(canvas, keyRows, pad.toFloat(), after + titleSize * 0.2f, titleSize * 0.7f)
         return out
+    }
+
+    /** The header's parts (set apart by three spaces) on as many lines as [width] needs. */
+    private fun headerLines(header: String, textSize: Float, width: Float): List<String> {
+        val paint = Paint().apply { isAntiAlias = true; this.textSize = textSize }
+        val lines = ArrayList<String>()
+        for (part in header.split("   ").filter { it.isNotBlank() }) {
+            val joined = if (lines.isEmpty()) part else lines.last() + "   " + part
+            if (lines.isNotEmpty() && paint.measureText(joined) <= width) lines[lines.size - 1] = joined else lines += part
+        }
+        return lines.ifEmpty { listOf("") }
+    }
+
+    /** The extra color keys, one under the other from [top], each with its layer's name; returns where they end. */
+    private fun drawColorKeys(canvas: Canvas, keys: List<ColorKey>, product: Product, x: Float, top: Float, w: Float, h: Float, titleSize: Float): Float {
+        var y = top
+        val name = Paint().apply { isAntiAlias = true; textSize = titleSize * 0.7f; color = Color.BLACK; isFakeBoldText = true }
+        for (k in keys) {
+            y += titleSize * 0.9f
+            canvas.drawText(k.name, x, y + h * 0.15f - titleSize * 0.25f, name)
+            drawLegend(canvas, k.style, product, emptyList(), x, y, w, h, titleSize * 0.7f)
+            y += h
+        }
+        return y
     }
 
     /** The line key broken into rows that fit [width]. */
@@ -420,21 +448,23 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The picture to share from a compare: both panes one above the other, each with its name on it and its own color key. */
-    fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0): Bitmap {
+    fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0, colorKeys: List<ColorKey> = emptyList()): Bitmap {
         val w = a.width
         val bScaled = if (b.width == w) b else Bitmap.createScaledBitmap(b, w, (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1), true)
         val pad = maxOf(12, w / 90)
         val titleSize = maxOf(18f, w / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
-        val headerHeight = (titleSize * 3.2f).toInt()
-        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + legendHeight * 2, Bitmap.Config.ARGB_8888)
+        val lines = headerLines(header, titleSize * 0.8f, w - 2f * pad)
+        val headerHeight = (titleSize * (3.2f + (lines.size - 1))).toInt()
+        val extraRow = legendHeight + (titleSize * 0.9f).toInt()
+        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + legendHeight * 2 + extraRow * colorKeys.size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
         canvas.drawText("$titleA  vs  $titleB", pad.toFloat(), titleSize * 1.3f, text)
         text.isFakeBoldText = false
         text.textSize = titleSize * 0.8f
-        canvas.drawText(header, pad.toFloat(), titleSize * 2.4f, text)
+        for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + i), text)
         fun pane(map: Bitmap, title: String, top: Int) {
             canvas.drawBitmap(map, 0f, top.toFloat(), null)
             val chip = Paint().apply { color = 0xB0000000.toInt() }
@@ -448,6 +478,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val keysTop = (headerHeight + a.height + bScaled.height).toFloat()
         drawLegend(canvas, styleA, productA, emptyList(), pad.toFloat(), keysTop, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
         drawLegend(canvas, styleB, productB, emptyList(), pad.toFloat(), keysTop + legendHeight, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
+        drawColorKeys(canvas, colorKeys, productA, pad.toFloat(), keysTop + legendHeight * 2, w - 2f * pad, legendHeight.toFloat(), titleSize)
         if (maxWidth in 1 until out.width) return Bitmap.createScaledBitmap(out, maxWidth, (out.height.toLong() * maxWidth / out.width).toInt(), true)     // the chosen picture size
         return out
     }
