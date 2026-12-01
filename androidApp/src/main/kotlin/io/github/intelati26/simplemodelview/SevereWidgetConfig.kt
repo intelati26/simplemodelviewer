@@ -45,7 +45,7 @@ class SevereWidgetConfigActivity : ComponentActivity() {
                     Column(Modifier.statusBarsPadding().padding(20.dp).verticalScroll(rememberScrollState())) {
                         var gfs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(startGfs) }
                         Text("Jet + dew: which model?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        for ((isGfs, label) in listOf(false to "REFS: now, +6 h, +12 h", true to "GFS: +12 h, +24 h")) Row(Modifier.fillMaxWidth().clickable { gfs = isGfs; SevereWidgetSource.set(id, isGfs) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        for ((isGfs, label) in listOf(false to "REFS: now, +6 h, +12 h", true to "GFS: now, +12 h, +24 h")) Row(Modifier.fillMaxWidth().clickable { gfs = isGfs; SevereWidgetSource.set(id, isGfs) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (gfs == isGfs) "\u25CF" else "\u25CB", Modifier.padding(end = 12.dp), fontSize = 18.sp)
                             Text(label, fontSize = 16.sp, fontWeight = if (gfs == isGfs) FontWeight.Bold else FontWeight.Normal)
                         }

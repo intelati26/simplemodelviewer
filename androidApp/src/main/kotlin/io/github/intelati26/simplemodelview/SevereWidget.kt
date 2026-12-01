@@ -85,7 +85,7 @@ object SevereWidgetArea {
     }
 }
 
-/** Which model a Jet + dew widget shows: the REFS (now, +6 h, +12 h) or the GFS (+12 h, +24 h). Chosen when the widget is added or reconfigured. */
+/** Which model a Jet + dew widget shows: the REFS (now, +6 h, +12 h) or the GFS (now, +12 h, +24 h). Chosen when the widget is added or reconfigured. */
 object SevereWidgetSource {
     fun key(id: Int) = "severe_source_$id"
     fun gfs(id: Int): Boolean = AppContainer.prefs.getString(key(id), "refs") == "gfs"
@@ -193,17 +193,17 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         WidgetUpdater.stamp("severe_widget_time")
     }
 
-    /** The GFS widgets: the hours 12 and 24 after now, from the newest run that reaches them, the stack over the 2-m dewpoint on each widget's own area, one frame held at a time. */
+    /** The GFS widgets: now, then 12 and 24 hours after it, from the newest run that reaches +24 h, the stack over the 2-m dewpoint on each widget's own area, one frame held at a time. */
     private suspend fun renderGfs(manager: AppWidgetManager, ids: IntArray) {
         val gfs = AppContainer.gfs
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        val targets = listOf(12 * 3600L, 24 * 3600L).map { now + it }
+        val targets = listOf(0L, 12 * 3600L, 24 * 3600L).map { now + it }      // now, half a day on, the next day
         var chosen: List<simplemodelview.NbmFile>? = null
         for (cycle in gfs.listCycles(now)) {
             val frames = try { gfs.listFrames(cycle, "gfs") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val picked = targets.mapNotNull { t -> frames.minByOrNull { kotlin.math.abs(it.valid - t) }?.takeIf { kotlin.math.abs(it.valid - t) <= 3 * 3600L } }.distinct()
-            if (picked.size == targets.size) { chosen = picked; break }      // (a run that is still being written does not reach +24 h: the one before it does)
+            if (picked.size == targets.size) { chosen = picked; break }      // (a run that is still being written does not reach +24 h: the one before it does; "now" is the hour of the run nearest the present)
             if (chosen == null || picked.size > chosen.size) chosen = picked
         }
         val files = chosen?.takeIf { it.isNotEmpty() } ?: error("no GFS run found")
