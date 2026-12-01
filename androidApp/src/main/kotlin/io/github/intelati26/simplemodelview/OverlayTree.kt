@@ -86,7 +86,7 @@ internal fun OverlayTreeDialog(
     probSevere: ProbSevereState = ProbSevereState(), onProbSevere: (Boolean) -> Unit = {}, onProbSevereLink: () -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
-    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
+    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
     /** METAR station plots (MRMS page only; null: not offered). */
     stations: Boolean? = null, onStations: (Boolean) -> Unit = {}, stationDensity: Int = 2, onStationDensity: (Int) -> Unit = {},
     onDismiss: () -> Unit,
@@ -235,14 +235,22 @@ internal fun OverlayTreeDialog(
                     }
                     // the surface under the radar
                     if (underTemp != null) {
-                        val summary = listOfNotNull("T".takeIf { underTemp }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }).joinToString(" + ").ifEmpty { "off" }
+                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, "$underBarbs barbs".takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }).joinToString(" + ").ifEmpty { "off" }
                         TreeNode("Surface", summary, "surface" in open, { toggle("surface") }) {
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Temperature fill", fontWeight = FontWeight.Bold)
-                                    Text("The 2 m temperature of NOAA's surface analysis (RTMA, every 15 minutes), translucent, under the radar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Fill", fontWeight = FontWeight.Bold)
+                                    FillChoice(underFill, onUnderFill)
+                                    Text("A field of NOAA's surface analysis (RTMA, every 15 minutes), translucent, under the radar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Switch(checked = underTemp, onCheckedChange = onUnderTemp)
+                            }
+                            Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp)) {
+                                Text("Barbs", fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for ((kind, name) in simplemodelview.Underlay.BARBS) FilterChip(underBarbs == kind, { onUnderBarbs(kind) }, label = { Text(name) })
+                                }
+                                Text("The analysis' 10 m wind, or its gust along the wind's direction, over the radar (knots)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -319,6 +327,26 @@ internal fun OverlayTreeDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/** The short name of a fill field, for the summaries. */
+internal fun surfaceFillName(id: String): String = when (id) {
+    "t2m_anl" -> "T"; "td2m_anl" -> "Td fill"
+    else -> simplemodelview.AnalysisCatalog.byId(id)?.title ?: "fill"
+}
+
+/** The fill's field: its name, and a menu of every analysis field. */
+@Composable
+private fun FillChoice(selected: String, onPick: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
+            Text((simplemodelview.AnalysisCatalog.byId(selected)?.title ?: selected) + " \u25BE", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (p in simplemodelview.AnalysisCatalog.all) DropdownMenuItem(text = { Text(p.title, fontWeight = if (p.id == selected) FontWeight.Bold else FontWeight.Normal) }, onClick = { menu = false; onPick(p.id) })
         }
     }
 }

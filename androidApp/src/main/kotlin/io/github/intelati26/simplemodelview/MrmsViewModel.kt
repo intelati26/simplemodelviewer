@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import simplemodelview.AnalysisCatalog
 import simplemodelview.Underlay
 import simplemodelview.Contours
 import simplemodelview.SurfacePick
@@ -124,7 +125,9 @@ data class MrmsState(
     val overlayStyles: List<Style> = emptyList(),     // as drawn (units, minimum, opacity), for the legend
     val underMarks: List<Float> = emptyList(),        // the coldest and warmest of the surface temperature shown, in the legend's unit: lines on its color bar
     val overlayInfo: String? = null,                  // which overlay files are on the picture, or why one is missing
-    val underTemp: Boolean = false,                   // the surface temperature drawn under the radar (a translucent fill)
+    val underTemp: Boolean = false,                   // a surface analysis field drawn under the radar (a translucent fill): [underFill] says which
+    val underFill: String = Underlay.DEFAULT_FILL,    // the analysis field of that fill (an id of the analysis page's products)
+    val underBarbs: String = "off",                   // barbs of the analysis over the picture: "off", "wind" or "gust"
     val underDew: Boolean = false,                    // surface dewpoint lines over the picture
     val underTLines: Boolean = false,                 // surface temperature lines over the picture
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
@@ -154,7 +157,7 @@ data class MrmsState(
     /** Any surface line layer (dewpoint, temperature, humidity) is on. */
     val underLines: Boolean get() = underDew || underTLines || underRh || underHeight
     /** Any surface layer at all is on: the fill or a line. */
-    val underAny: Boolean get() = underTemp || underLines
+    val underAny: Boolean get() = underTemp || underLines || underBarbs != "off"
     val overlayName: String get() = overlayName(overlays)
     val file: MrmsFile? get() = files.getOrNull(index)
 }
@@ -206,6 +209,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             units = readUnits(),
             loopLength = prefs.getInt("mrms_loop_frames", 0),
             underTemp = prefs.getBoolean("mrms_under_t", false),
+            underFill = AnalysisCatalog.byId(prefs.getString("mrms_under_field", null))?.id ?: Underlay.DEFAULT_FILL,
+            underBarbs = prefs.getString("mrms_under_barbs", null)?.takeIf { v -> Underlay.BARBS.any { it.first == v } } ?: "off",
             underDew = prefs.getBoolean("mrms_under_td", false),
             underTLines = prefs.getBoolean("mrms_under_tl", false),
             underRh = prefs.getBoolean("mrms_under_rh", false),
@@ -925,6 +930,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setUnderTemp(on: Boolean) = setUnder { it.copy(underTemp = on) }
+    fun setUnderFill(id: String) = setUnder { it.copy(underFill = id, underTemp = true) }      // (choosing a field turns the fill on)
+    fun setUnderBarbs(kind: String) = setUnder { it.copy(underBarbs = kind) }
     fun setUnderDew(on: Boolean) = setUnder { it.copy(underDew = on) }
     fun setUnderTLines(on: Boolean) = setUnder { it.copy(underTLines = on) }
     fun setUnderRh(on: Boolean) = setUnder { it.copy(underRh = on) }
@@ -946,12 +953,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The radar over the synoptic picture in one step: the temperature fill and the 500 mb height lines, and no other surface lines. */
-    fun setSynoptic() = setUnder { it.copy(underTemp = true, underHeight = true, underDew = false, underTLines = false, underRh = false) }
+    fun setSynoptic() = setUnder { it.copy(underTemp = true, underFill = Underlay.DEFAULT_FILL, underHeight = true, underDew = false, underTLines = false, underRh = false) }
 
     private fun setUnder(change: (MrmsState) -> MrmsState) {
         update(change)
         val st = _state.value
-        prefs.edit().putBoolean("mrms_under_t", st.underTemp).putBoolean("mrms_under_td", st.underDew).putBoolean("mrms_under_tl", st.underTLines).putBoolean("mrms_under_rh", st.underRh).putBoolean("mrms_under_z500", st.underHeight).apply()
+        prefs.edit().putBoolean("mrms_under_t", st.underTemp).putBoolean("mrms_under_td", st.underDew).putBoolean("mrms_under_tl", st.underTLines).putBoolean("mrms_under_rh", st.underRh).putBoolean("mrms_under_z500", st.underHeight).putString("mrms_under_field", st.underFill).putString("mrms_under_barbs", st.underBarbs).apply()
         if (shown != null && !_state.value.playing) showFrame()
     }
 
@@ -1010,13 +1017,56 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun tempStyle() = MrmsCatalog.byId(Underlay.TEMP_STYLE)?.let { styleOf(it) } ?: Style()
 
-    /** The temperature as a picture of its own grid, translucent, stretched over [dst] of the picture. */
-    private suspend fun underFill(t: UnderTemp, dst: android.graphics.RectF): Overlay {
-        val g = t.grid
-        val one = View("under", 0, 0, g.columns, g.rows, 1, 1, g)
-        val argb = IntArray(g.cells)
-        withContext(Dispatchers.Default) { core.render(t.values, one, tempStyle().copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) }
-        return Overlay(Bitmap.createBitmap(argb, g.columns, g.rows, Bitmap.Config.ARGB_8888), dst, bold = false)
+    /** The field of the fill: its values on the surface grid, how they are colored, and its name in the read-out; [celsius] says they are temperatures in C. */
+    private class UnderFill(val values: FloatArray, val style: Style, val title: String, val celsius: Boolean)
+
+    /** The chosen fill for [t]'s analysis, or null when its field cannot be had. The temperature and dewpoint follow the page's units; the others are the analysis page's. */
+    private suspend fun underFillField(st: MrmsState, t: UnderTemp): UnderFill? {
+        if (st.underFill == Underlay.DEFAULT_FILL) return UnderFill(t.values, tempStyle(), "T", true)
+        if (st.underFill == "td2m_anl") return underDew(t)?.let { UnderFill(it, tempStyle(), "Td", true) }
+        val product = AnalysisCatalog.byId(st.underFill) ?: return null
+        val key = "${t.pick.url}|${product.id}|${t.grid.id}"
+        val cached = synchronized(underValues) { underValues[key] }
+        val values = cached ?: try {
+            val raw = withContext(Dispatchers.IO) { product.needs.map { surface.raw(t.pick, it) } }
+            withContext(Dispatchers.Default) { core.reproject(product.make(raw.map { it.values }), raw[0].grid, t.grid) }
+                .also { v -> synchronized(underValues) { underValues[key] = v; while (underValues.size > 6) underValues.remove(underValues.keys.first()) } }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
+        return UnderFill(values, product.style, product.title, false)
+    }
+
+    private val underWinds = LinkedHashMap<String, SurfaceWind>(4, 0.75f, true)
+
+    /** The barbs of [t]'s analysis (the wind, or the gust along the wind's direction), or null when they are off or cannot be had. */
+    private suspend fun underWind(st: MrmsState, t: UnderTemp): SurfaceWind? {
+        if (st.underBarbs == "off") return null
+        val key = "${t.pick.url}|${st.underBarbs}"
+        synchronized(underWinds) { underWinds[key] }?.let { return it }
+        val wind = try {
+            val (from, speed) = withContext(Dispatchers.IO) { surface.raw(t.pick, "WDIR") to surface.raw(t.pick, if (st.underBarbs == "gust") "GUST" else "WIND") }
+            withContext(Dispatchers.Default) { SurfaceWind(from.grid, Underlay.windPlanes(from.values, speed.values)) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
+        synchronized(underWinds) { underWinds[key] = wind; while (underWinds.size > 3) underWinds.remove(underWinds.keys.first()) }
+        return wind
+    }
+
+    private fun fillShown(t: UnderTemp, f: UnderFill) =
+        ShownOverlay(f.title, Product("surface_fill", "Surface ${f.title}", MrmsCatalog.MODEL, f.style, hasMembers = false, timeDimension = null, grid = t.grid)) { f.values }
+
+    /** The coldest and warmest (lowest and highest) of a fill, in the unit its legend shows. */
+    private fun fillMarks(f: UnderFill): List<Float> {
+        if (f.celsius) return tempMarks(f.values)
+        var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+        for (v in f.values) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
+        return if (lo > hi) emptyList() else listOf(lo, hi)
+    }
+
+    /** The fill as a picture of its own grid, translucent, stretched over [dst] of the picture. */
+    private suspend fun underFill(grid: Grid, f: UnderFill, dst: android.graphics.RectF): Overlay {
+        val one = View("under", 0, 0, grid.columns, grid.rows, 1, 1, grid)
+        val argb = IntArray(grid.cells)
+        withContext(Dispatchers.Default) { core.render(f.values, one, f.style.copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) }
+        return Overlay(Bitmap.createBitmap(argb, grid.columns, grid.rows, Bitmap.Config.ARGB_8888), dst, bold = false)
     }
 
     private fun dewLines(t: UnderTemp, td: FloatArray, dst: android.graphics.RectF?) =
@@ -1084,14 +1134,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The surface layers of one flat picture, all at once (a zoomed-in detail, an export). */
-    private class UnderParts(val fill: Overlay?, val lines: List<FieldLines>)
+    private class UnderParts(val fill: Overlay?, val lines: List<FieldLines>, val wind: SurfaceWind? = null)
 
     private suspend fun underParts(base: MrmsFile, v: View, st: MrmsState = _state.value): UnderParts {
         if (!st.underAny) return UnderParts(null, emptyList())
         val t = underTemp(base, underGridFor(v.grid)) ?: return UnderParts(null, emptyList())
         val dst = rectOn(t.grid, v)
-        val fill = if (st.underTemp) underFill(t, dst) else null
-        return UnderParts(fill, underLineSet(st, t, dst).lines)
+        val fill = if (st.underTemp) underFillField(st, t)?.let { underFill(t.grid, it, dst) } else null
+        return UnderParts(fill, underLineSet(st, t, dst).lines, underWind(st, t))
     }
 
     /** The coldest and warmest of a temperature field (given in C) in the chosen unit: " · T 12 to 68 F"; empty when there is none. */
@@ -1252,7 +1302,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val t = stage { underTemp(file, grid) }
                 if (t != null) {
                     under += tempShown(t)
-                    if (st.underTemp) { globeUnder = GlobeOverlay(t.grid, t.values, tempStyle().copy(opacity = Underlay.FILL_OPACITY)); dirty = true }
+                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); under += fillShown(t, f); dirty = true }
                     if (st.underLines) stage { underLineSet(st, t, null) }.let { set ->
                         globeLines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
                     }
@@ -1276,6 +1326,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var ov: List<OverlayResult> = emptyList()
         var fill: Overlay? = null
         var marks: List<Float> = emptyList()
+        var fillStyle: Style = tempStyle()
+        var wind: SurfaceWind? = null
         var lines: List<FieldLines> = emptyList()
         var plots: List<StationPlot> = emptyList()
         val under = ArrayList<ShownOverlay>()
@@ -1286,10 +1338,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun paint(final: Boolean) {
             if (dirty) {
                 dirty = false
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, fieldLines = lines, stations = plots) } }
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
-                val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { tempStyle() })
+                val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
                 update { it.copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
@@ -1302,8 +1354,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (t == null) underInfo += "No surface temperature near this time"
             else {
                 under += tempShown(t)
-                underInfo += t.pick.label; marks = tempMarks(t.values)
-                if (st.underTemp) { fill = underFill(t, rectOn(t.grid, v)); dirty = true }
+                underInfo += t.pick.label
+                if (st.underTemp) {
+                    val f = stage { underFillField(st, t) }
+                    if (f == null) underInfo += "no ${AnalysisCatalog.byId(st.underFill)?.title?.lowercase() ?: "fill"}"
+                    else { fill = underFill(t.grid, f, rectOn(t.grid, v)); fillStyle = f.style; marks = fillMarks(f); under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
+                }
             }
             dirty = true      // (the read-out note changes too)
         }
@@ -1317,9 +1373,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underInfo += set.info
             lines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
         }
+        if (st.underBarbs != "off" && t != null) {
+            wind = stage { underWind(st, t) }
+            if (wind == null) underInfo += "no ${st.underBarbs} barbs"
+            dirty = true
+        }
         paint(final = true)
         if (cmp != null) {
-            over = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, emptyList(), alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime), counties = _state.value.settings.counties, fieldLines = lines, stations = plots, part = RenderPart.Over) } }
+            over = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, emptyList(), alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime), counties = _state.value.settings.counties, surfaceWind = wind, fieldLines = lines, stations = plots, part = RenderPart.Over) } }
             val b = try { paneBFor(cmp, file.validTime, 600, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             update { it.copy(paneB = b?.first, titleB = b?.second, styleB = b?.third, notice = if (b == null) "No ${specTitle(cmp)} near this time to compare." else it.notice) }
         } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
@@ -1484,7 +1545,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val synthetic = synthetic(product, g2)
         val bitmap = withMemory { withContext(Dispatchers.Default) {
             val alertShapes = alertShapesFor(file)
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = under.fill, fieldLines = under.lines, stations = plots)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = under.fill, surfaceWind = under.wind, fieldLines = under.lines, stations = plots)
         } }
         val cols = v.grid.columns.toFloat(); val rows = v.grid.rows.toFloat()
         return DetailLayer(bitmap, (w.colMin / cols).toFloat(), (1.0 - (w.rowMax + 1.0) / rows).toFloat(), ((w.colMax + 1.0) / cols).toFloat(), (1.0 - w.rowMin / rows).toFloat(), frame.window.sourceCellDegrees * step * 111.0)
@@ -1712,7 +1773,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val plots = plotsFor(file, box, gridCoverBox(core, box.grid), st)
                 RenderExtras(
                     overlays.map { it.layer }, outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime),
-                    under.fill, under.lines, plots, halo = mrmsHasHalo(product),
+                    under.fill, under.lines, plots, halo = mrmsHasHalo(product), surfaceWind = under.wind,
                 )
             },
             window = { g -> View(viewName, 0, 0, g.columns, g.rows, exportScale(g.columns, g.rows), 1, g) },
@@ -1754,7 +1815,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var fieldLines: List<FieldLines> = emptyList()
         if (st.underAny) {
             underTemp(file, frame.window.grid)?.let { t ->
-                if (st.underTemp) underlay = GlobeOverlay(t.grid, t.values, tempStyle().copy(opacity = Underlay.FILL_OPACITY))
+                if (st.underTemp) underFillField(st, t)?.let { f -> underlay = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)) }
                 if (st.underLines) fieldLines = underLineSet(st, t, null).lines
             }
         }

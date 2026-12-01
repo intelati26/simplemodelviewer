@@ -49,12 +49,15 @@ internal fun barbsAcross(barbDensity: Int): Float = when (barbDensity) { 1 -> 10
 /** What [MapRenderer.render] draws: the whole picture, or (for a compare) only the product's own part on a see-through bitmap, or only what lies over it (lines, stations, alerts). */
 enum class RenderPart { All, Field, Over }
 
+/** The surface analysis' wind (or gust) for barbs over a picture: planes in the wind products' layout (true east and north, knots) on the analysis' own grid. */
+class SurfaceWind(val grid: simplemodelview.Grid, val planes: FloatArray)
+
 class MapRenderer(private val core: Core, private val lines: MapLines) {
     fun render(product: Product, style: Style, values: FloatArray, memberNames: List<String>, view: View, dark: Boolean, overlays: List<Overlay> = emptyList(), alerts: List<AlertDraw> = emptyList(), contours: Boolean = false, halo: Boolean = false, barbDensity: Int = DEFAULT_BARB_DENSITY, counties: Int = 0, barbZoom: Float = 1f,
                /** A field under the data (the MRMS temperature): stretched over the whole picture, smoothly, before the data is drawn. */
                underlay: Overlay? = null, fieldLines: List<FieldLines> = emptyList(), stations: List<StationPlot> = emptyList(),
                /** The color behind the data (default: the map's own grays); white for a picture that is laid out with others on white. */
-               background: Int? = null, part: RenderPart = RenderPart.All): Bitmap {
+               background: Int? = null, part: RenderPart = RenderPart.All, surfaceWind: SurfaceWind? = null): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
@@ -104,6 +107,10 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, w, contours, barbDensity, barbZoom)
         }
         if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, w) }
+        if (overPart && surfaceWind != null) Timings.timed("barbs") {      // laid out for what is on screen, like the wind products' barbs
+            val lineWidth = (maxOf(1.2f, w / 1300f) * barbZoom).coerceAtLeast(0.6f)
+            drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, w * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom)
+        }
         if (overPart && alerts.isNotEmpty()) drawAlerts(canvas, alerts, w)
         if (overPart && stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, w) }
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)

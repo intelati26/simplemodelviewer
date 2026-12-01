@@ -22,7 +22,7 @@ class ExportFrame(val header: () -> String, val hold: Int = 1)
 /** What is drawn on a field apart from the field itself. */
 class RenderExtras(
     val overlays: List<Overlay> = emptyList(), val alerts: List<AlertDraw> = emptyList(), val underlay: Overlay? = null,
-    val fieldLines: List<FieldLines> = emptyList(), val stations: List<StationPlot> = emptyList(), val halo: Boolean = false,
+    val fieldLines: List<FieldLines> = emptyList(), val stations: List<StationPlot> = emptyList(), val halo: Boolean = false, val surfaceWind: SurfaceWind? = null,
 )
 
 /** What an extractor gives for one pane at one time step: the field on its grid, the product (for the legend), and the page's extras for the window it is drawn on. */
@@ -98,7 +98,7 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
             val d = pf.drawing ?: job.drawing
             val map = withContext(Dispatchers.Default) {
                 renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, d.contours, extras.halo, d.barbDensity, d.counties,
-                    underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations)
+                    underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations, surfaceWind = extras.surfaceWind)
             }
             if (k == 0) keyOfFirst = LineKey.of(pf.product, pf.style, d.contours, extras.fieldLines, dark = false)
             maps += Triple(map, pf, pane.title)

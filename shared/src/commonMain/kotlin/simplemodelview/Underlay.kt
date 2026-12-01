@@ -20,6 +20,29 @@ object Underlay {
     /** How far back from a radar scan an analysis is looked for (15-minute steps). */
     const val LOOKBACK_SECONDS = 3600L
 
+    /** What the barbs over the radar show: nothing, the 10 m wind, or the gust (from the wind's direction). */
+    val BARBS = listOf("off" to "Off", "wind" to "Wind", "gust" to "Gust")
+
+    /** The analysis fields the fill can be: every one of the analysis page ([AnalysisCatalog]), the temperature first. */
+    const val DEFAULT_FILL = "t2m_anl"
+
+    /**
+     * A wind planes array (the layout of the wind products: [WindProducts.U] eastward, [WindProducts.V] northward, in knots) from the analysis'
+     * direction (degrees the wind blows from, clockwise from true north) and speed (m/s: the wind's, or the gust's). Missing where either is.
+     */
+    fun windPlanes(fromDegrees: FloatArray, metersPerSecond: FloatArray): FloatArray {
+        val cells = minOf(fromDegrees.size, metersPerSecond.size)
+        val out = FloatArray(cells * WindProducts.PLANES) { Float.NaN }
+        for (i in 0 until cells) {
+            val kt = metersPerSecond[i] * 1.9438445f
+            val from = fromDegrees[i] * (kotlin.math.PI / 180.0)
+            if (kt.isNaN() || from.isNaN()) continue
+            out[cells * WindProducts.U + i] = (-kt * kotlin.math.sin(from)).toFloat()
+            out[cells * WindProducts.V + i] = (-kt * kotlin.math.cos(from)).toFloat()
+        }
+        return out
+    }
+
     /** The dewpoint lines: every 10 F (5 C), the 60 F (15 C) line heavier (the moisture that matters for storms), in green. */
     fun dewpointSpec(celsius: Boolean) =
         if (celsius) ContourSpec(5.0, boldEvery = 1000.0, boldBase = 15.0, color = 0x0E6B2A, smoothing = 4) else ContourSpec(10.0, boldEvery = 1000.0, boldBase = 60.0, color = 0x0E6B2A, smoothing = 4)
@@ -83,6 +106,7 @@ class SurfacePick(val url: String, val valid: Long, val index: List<GribIndexEnt
  * dewpoint: only those messages are downloaded (byte ranges, from the file's index), kept in [store] like the other GRIB messages, and decoded on demand.
  */
 class SurfaceRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore()) {
+    private val LAST_MESSAGE_BYTES = 16L * 1024 * 1024
     private val lock = Mutex()
     private val indexes = LinkedHashMap<String, List<GribIndexEntry>>(32, 0.75f, true)
     private val missing = HashMap<String, Long>()          // url -> when its index was not there (tried again after a while: it may just not be posted yet)
@@ -124,6 +148,16 @@ class SurfaceRepository(private val http: Http, private val core: Core, private 
     /** The 2 m dewpoint (C) of [pick] on its own grid. */
     suspend fun dewpoint(pick: SurfacePick): GridField = field(pick, dpt)
 
+    /**
+     * The message [name] of [pick] ("WDIR", "GUST", "VIS", ...) as it is in the file (kelvins, m/s, meters), on its grid. Only an analysis has them: the
+     * forecast that stands in when there is none gives the temperature and dewpoint alone.
+     */
+    suspend fun raw(pick: SurfacePick, name: String): GridField {
+        if (!pick.rtma) throw RefsException("no $name without an analysis (the forecast standing in has only the temperature and dewpoint)")
+        val bytes = message(pick, GribField(name, ""))
+        return try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the $name message: ${e.message}") }
+    }
+
     /** Downloads both messages of [pick] (a loop's prefetch), without decoding them. */
     suspend fun prefetch(pick: SurfacePick) { message(pick, tmp); message(pick, dpt) }
 
@@ -139,12 +173,13 @@ class SurfaceRepository(private val http: Http, private val core: Core, private 
         val name = f.variable
         store.get(pick.url, name)?.let { return it }
         val time = if (pick.rtma) "anl" else "${pick.lead} hour fcst"
-        val at = pick.index.indexOfFirst { it.variable == f.variable && it.level == f.level && it.time == time && it.extra.isEmpty() }
-        val next = pick.index.getOrNull(at + 1) ?: throw RefsException("no $name message in ${pick.label}")
+        val at = pick.index.indexOfFirst { it.variable == f.variable && (f.level.isEmpty() || it.level == f.level) && it.time == time && it.extra.isEmpty() }
+        if (at < 0) throw RefsException("no $name message in ${pick.label}")
         val first = pick.index[at].offset
-        val last = next.offset - 1
+        val next = pick.index.getOrNull(at + 1)
+        val last = if (next != null) next.offset - 1 else first + LAST_MESSAGE_BYTES - 1      // (the file's last message: asked for generously, the server stops at the end)
         val part = http.getRange(pick.url, first, last)
-        if ((part.status != 200 && part.status != 206) || part.body.size.toLong() != last - first + 1) throw RefsException("the $name message could not be downloaded (HTTP ${part.status})")
+        if ((part.status != 200 && part.status != 206) || (next != null && part.body.size.toLong() != last - first + 1)) throw RefsException("the $name message could not be downloaded (HTTP ${part.status})")
         store.put(pick.url, name, part.body)
         return part.body
     }
