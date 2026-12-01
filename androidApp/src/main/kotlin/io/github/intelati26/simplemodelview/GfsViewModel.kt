@@ -644,15 +644,29 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** The compare's second picture: the other product at this same frame, as its own field only, with the lines and alerts over it once. */
     private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
+    /** What a compare's lower picture holds, for the tapped read-out. */
+    private var secondShown: SecondShown? = null
+
+    /** The part of the picture's width on screen, and what the lower pane was last drawn from and for: its barbs are sized to the zoom. */
+    private fun zoomNow() = (viewport[2] - viewport[0]).coerceIn(0.1f, 1f)
+    private var paneZoom = 1f
+    private var paneSource: (suspend () -> Unit)? = null
+    private var paneJob: Job? = null
+
     private suspend fun computePaneB(product: Product, values: FloatArray, view: View, file: NbmFile, target: Grid) {
+        secondShown = null
+        paneSource = { computePaneB(product, values, view, file, target) }
+        paneZoom = zoomNow()
+        val barbZoom = paneZoom
         val st = _state.value
         val b = st.other
         showSecondPane(st.compare && !st.playing && b != null, st.paneB != null, SECOND) {
             val (valuesB, productB, titleB) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), file, target)
             val settings = st.settings
+            secondShown = SecondShown(productB, valuesB)
             withContext(Dispatchers.Default) {
                 SecondPane(
-                    renderer.render(productB, productB.style, valuesB, emptyList(), view, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
+                    renderer.render(productB, productB.style, valuesB, emptyList(), view, dark, contours = settings.contours, barbDensity = settings.barbDensity, barbZoom = barbZoom, part = RenderPart.Field),
                     renderer.render(product, product.style, values, emptyList(), view, dark, alerts = outlookDraws(core, outlook, view, file.valid, file.run), counties = settings.counties, part = RenderPart.Over),
                     titleB, productB.style,
                 )
@@ -701,6 +715,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         detailJob?.cancel()
         val st = _state.value
         val (product, values, base) = shown ?: return
+        // the compare's lower picture has no finer redraw: drawn again when the zoom has changed, so its barbs stay the size of the upper one's
+        paneJob?.cancel()
+        if (st.compare && !st.playing && !st.globe && kotlin.math.abs(zoomNow() - paneZoom) > paneZoom * 0.15f) paneJob = viewModelScope.launch {
+            delay(400)
+            try { paneSource?.invoke() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
         val window = if (st.globe || st.playing) null else detailWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailJob = viewModelScope.launch {
@@ -728,7 +748,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row) + belowText(core, secondShown.takeIf { _state.value.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }

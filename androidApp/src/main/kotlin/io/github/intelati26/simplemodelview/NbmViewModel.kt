@@ -373,6 +373,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             val fieldB = decode(fb)
             val settings = st.settings
             val syn = synthetic(b, fieldB.grid)
+            secondShown = SecondShown(syn, fieldB.values)
             withContext(Dispatchers.Default) {
                 val bv = if (fieldB.grid == field.grid) v else viewFor(st.sector, fieldB.grid)
                 SecondPane(
@@ -383,6 +384,9 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** What a compare's lower picture holds, for the tapped read-out. */
+    private var secondShown: SecondShown? = null
 
     private fun synthetic(product: NbmProduct, grid: Grid) =
         Product(product.pickerId, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = grid)
@@ -421,7 +425,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row) + belowText(core, secondShown.takeIf { _state.value.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }

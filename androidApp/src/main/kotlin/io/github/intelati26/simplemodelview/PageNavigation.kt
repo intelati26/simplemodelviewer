@@ -11,6 +11,13 @@ import simplemodelview.View
 import simplemodelview.placeLabel
 import simplemodelview.readout
 
+/** What a compare's lower picture holds, kept for the tapped read-out. */
+internal class SecondShown(val product: Product, val values: FloatArray, val members: List<String> = emptyList())
+
+/** The lower picture's value at a tapped place, to follow the upper one's in the read-out; empty when there is no compare. */
+internal fun belowText(core: Core, second: SecondShown?, lat: Double, lon: Double): String =
+    second?.let { "   \u00B7 Below: " + readAtPlace(core, it.product, it.values, it.members, lat, lon, outside = "outside its area").substringAfter("   ") }.orEmpty()
+
 /** A page's shown value at a place as a line of text (without moving the map or the crosshair), or where the place lies outside the picture. */
 internal fun readAtPlace(
     core: Core, product: Product, values: FloatArray, members: List<String>, lat: Double, lon: Double,

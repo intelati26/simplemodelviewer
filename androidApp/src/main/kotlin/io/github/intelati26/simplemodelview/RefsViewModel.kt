@@ -380,6 +380,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Default) {
                 val bv = if (b.grid == product.grid) v else if (sector.name == "CONUS") View.whole(b.grid) else sector.view(core, b.grid)
                 val style = withAutoStops(b.style, frame.values)
+                secondShown = SecondShown(b, frame.values, st.members)
                 SecondPane(
                     renderer.render(b, style, frame.values, st.members, bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, data, st.members, v, dark, alerts = outlookDraws(core, outlook, v, valid!!), counties = settings.counties, part = RenderPart.Over),
@@ -390,6 +391,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The product [delta] places along in the picker's order (the arrows beside the product chip). */
+    /** What a compare's lower picture holds, for the tapped read-out. */
+    private var secondShown: SecondShown? = null
+
     /** The product the controls are working on: the one above, or in a compare the one of the selected pane. */
     fun activeProduct(st: UiState = _state.value): Product? = if (st.compare && st.activePane == 1) st.other ?: st.product else st.product
 
@@ -582,7 +586,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val column = view.col0 + floor(fx * view.cols).toInt().coerceIn(0, view.cols - 1)
         val row = view.row0 + view.rows - 1 - floor(fy * view.rows).toInt().coerceIn(0, view.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = readout(core, product, data, it.members, column, row) + (outlook.readoutAt(lat, lon, _state.value.times.getOrNull(_state.value.timeIndex))?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = readout(core, product, data, it.members, column, row) + belowText(core, secondShown.takeIf { _ -> it.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.times.getOrNull(_state.value.timeIndex))?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }

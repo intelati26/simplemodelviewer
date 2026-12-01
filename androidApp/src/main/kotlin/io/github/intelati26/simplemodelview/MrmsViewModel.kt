@@ -372,12 +372,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The compare's second picture: [spec] drawn as its own field only (see-through), with the lines and stations [over] it once. */
+    /** What a compare's lower picture holds, for the tapped read-out. */
+    private var secondShown: SecondShown? = null
+
     private suspend fun paneBFor(spec: PaneSpec, validTime: Long, tolerance: Long, sector: Sector, over: Bitmap?): Triple<List<Bitmap>, String, Style>? {
         if (over == null) return null
         val f = fieldOf(spec, validTime, tolerance, sector) ?: return null
         val g = f.grid
         val bv = View(sector.name, 0, 0, g.columns, g.rows, pixelScale(g), 1, g)
         val field = withMemory { withContext(Dispatchers.Default) { renderer.render(f.product, f.product.style, f.values, emptyList(), bv, dark, halo = f.halo, part = RenderPart.Field) } }
+        secondShown = SecondShown(f.product, f.values)
         return Triple(listOf(field, over), specTitle(spec), f.product.style)
     }
 
@@ -1434,7 +1438,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val column = floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        var text = readout(core, product, values, emptyList(), column, row)
+        var text = readout(core, product, values, emptyList(), column, row) + belowText(core, secondShown.takeIf { _state.value.compare }, lat, lon)
         outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "   \u00B7 $it" }
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()

@@ -284,12 +284,16 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
     /** The compare's second picture: the other product of the same frame, as its own field only, with the lines over it once. */
     private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
+    /** What a compare's lower picture holds, for the tapped read-out. */
+    private var secondShown: SecondShown? = null
+
     private suspend fun computePaneB(product: Product, values: FloatArray, v: View, frame: AnalysisFrame) {
         val st = _state.value
         val b = st.other
         showSecondPane(st.compare && !st.playing && b != null, st.paneB != null, SECOND) {
             val (gridB, valuesB, _) = field(frame, b!!) ?: throw NoSecondPane("No ${b.title} analysis for this time.")
             val syn = synthetic(b, gridB)
+            secondShown = SecondShown(syn, valuesB)
             val settings = st.settings
             withContext(Dispatchers.Default) {
                 val bv = if (gridB == product.grid) v else viewFor(st.sector, gridB)
@@ -342,7 +346,7 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
         val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row) + belowText(core, secondShown.takeIf { _ -> it.compare }, lat, lon), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }
