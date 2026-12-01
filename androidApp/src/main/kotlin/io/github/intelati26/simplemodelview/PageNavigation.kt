@@ -14,9 +14,12 @@ import simplemodelview.readout
 /** What a compare's lower picture holds, kept for the tapped read-out. */
 internal class SecondShown(val product: Product, val values: FloatArray, val members: List<String> = emptyList())
 
-/** The lower picture's value at a tapped place, to follow the upper one's in the read-out; empty when there is no compare. */
-internal fun belowText(core: Core, second: SecondShown?, lat: Double, lon: Double): String =
-    second?.let { "   \u00B7 Below: " + readAtPlace(core, it.product, it.values, it.members, lat, lon, outside = "outside its area").substringAfter("   ") }.orEmpty()
+/** The read-out of a tapped place: [first] as it is, or in a compare the place and then each pane's value on its own line, numbered as the panes are. */
+internal fun paneReadout(first: String, core: Core, second: SecondShown?, lat: Double, lon: Double): String {
+    if (second == null) return first
+    val other = readAtPlace(core, second.product, second.values, second.members, lat, lon, outside = "outside its area").substringAfter("   ")
+    return first.substringBefore("   ") + "\n1:  " + first.substringAfter("   ") + "\n2:  " + other
+}
 
 /** A page's shown value at a place as a line of text (without moving the map or the crosshair), or where the place lies outside the picture. */
 internal fun readAtPlace(

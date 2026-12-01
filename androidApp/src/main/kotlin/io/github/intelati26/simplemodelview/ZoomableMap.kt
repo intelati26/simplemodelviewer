@@ -230,12 +230,12 @@ internal fun ComparePanes(
         )
         val paneA: @Composable (Modifier) -> Unit = { m -> Box(m) {
             ZoomableMap(a, crosshair, "First product", detail = detail, onViewport = onViewport, onTap = { x, y -> onSelect(0); onTap(x, y) }, onScrub = onScrub, focus = focus, onFocusApplied = onFocusApplied, zoom = zoom)
-            label(titleA, active == 0)
+            label("1 \u00B7 $titleA", active == 0)
             if (active == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
         val paneB: @Composable (Modifier) -> Unit = { m -> Box(m) {
             ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
-            label(titleB, active == 1)
+            label("2 \u00B7 $titleB", active == 1)
             if (active == 1) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
         if (side) androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) { paneA(Modifier.weight(1f).fillMaxHeight()); paneB(Modifier.weight(1f).fillMaxHeight()) }

@@ -1438,7 +1438,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val column = floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        var text = readout(core, product, values, emptyList(), column, row) + belowText(core, secondShown.takeIf { _state.value.compare }, lat, lon)
+        var text = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon)
         outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "   \u00B7 $it" }
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()

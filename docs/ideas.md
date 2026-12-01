@@ -13,6 +13,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Open from earlier work
 
+- Compare panes are numbered 1 and 2 (built). Possibly more to it: choosing what goes in which pane.
 - Forecast graph: the card and the widget set up separately ([sketch](forecast-graph-settings.md)).
 - MRMS temperature bar: range lines for dewpoint and relative humidity too.
 - Settings: shorter explanations in Display.

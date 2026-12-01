@@ -586,7 +586,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val column = view.col0 + floor(fx * view.cols).toInt().coerceIn(0, view.cols - 1)
         val row = view.row0 + view.rows - 1 - floor(fy * view.rows).toInt().coerceIn(0, view.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = readout(core, product, data, it.members, column, row) + belowText(core, secondShown.takeIf { _ -> it.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.times.getOrNull(_state.value.timeIndex))?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = paneReadout(readout(core, product, data, it.members, column, row), core, secondShown.takeIf { _ -> it.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.times.getOrNull(_state.value.timeIndex))?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }
