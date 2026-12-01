@@ -198,12 +198,13 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             // one line: what is over the map (a tap opens the overlay tree) and, to its right, the file times (a tap opens all of them)
             var infoOpen by remember { mutableStateOf(false) }
             val info = s.overlayInfo
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(32.dp).then(if (info != null) Modifier.widthIn(max = 170.dp) else Modifier), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            // (without the 48 dp a button reserves around itself: it left a band of empty space above and below the line)
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(28.dp).then(if (info != null) Modifier.widthIn(max = 170.dp) else Modifier), contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, listOfNotNull("T".takeIf { s.underTemp }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (info != null) Text(info, Modifier.weight(1f).clickable { infoOpen = !infoOpen }.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
-            }
+            } }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty()) {
                 Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList(), marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
             } }
@@ -225,7 +226,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
             if (s.files.size > 1) {
                 if (!AppMode.simple) LoopRangeBar(s.files.map { it.validTime }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
-                TimeBar(s.index, s.files.size, s.playing, vm::togglePlay, vm::pickIndex, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength)
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { TimeBar(s.index, s.files.size, s.playing, vm::togglePlay, vm::pickIndex, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength) }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }

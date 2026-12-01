@@ -344,7 +344,7 @@ private fun thresholdLabel(value: Double, style: Style) = "${MapRenderer.label(S
 @Composable
 private fun TreeNode(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (expanded) "▾" else "▸", Modifier.padding(end = 10.dp), fontSize = 16.sp)
             Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text(summary, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

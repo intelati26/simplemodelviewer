@@ -491,12 +491,7 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
             // (the units sit to the right of the bar, not on a line of their own)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
               Column(Modifier.weight(1f)) {
-                // the range of what is drawn (the surface temperature's coldest and warmest) as a line across the bar, its number over it
-                if (marks.isNotEmpty()) Box(Modifier.fillMaxWidth().height(12.dp)) {
-                    for (m in marks) Box(Modifier.fillMaxWidth(legendPosition(stops, style.top, m)), contentAlignment = Alignment.CenterEnd) {
-                        Text(Math.round(m).toString(), Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                }
+                // the range of what is drawn (the surface temperature's coldest and warmest) as lines across the bar; the numbers are beside the units
                 Box(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth()) {
                         for (stop in stops) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb)))
@@ -508,13 +503,17 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
                 Box(Modifier.fillMaxWidth().height(14.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         for (i in stops.indices) Box(Modifier.weight(1f)) {
-                            if (i % every == 0) Text(labels[i], Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            if (i % every == 0 && !(marks.isNotEmpty() && i == stops.lastIndex)) Text(labels[i], Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                         }
                     }
-                    if (showTop) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                    if (showTop && marks.isEmpty()) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
               }
-              if (style.units.isNotEmpty()) Text(style.units, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+              val range = marks.joinToString("\u2013") { Math.round(it).toString() }
+              if (range.isNotEmpty() || style.units.isNotEmpty()) Text(
+                  listOf(range, style.units).filter { it.isNotEmpty() }.joinToString(" "), Modifier.padding(start = if (range.isNotEmpty()) 8.dp else 4.dp), style = MaterialTheme.typography.labelSmall,
+                  fontWeight = if (range.isNotEmpty()) FontWeight.Bold else null, maxLines = 1, softWrap = false,
+              )
             }
         }
     }
