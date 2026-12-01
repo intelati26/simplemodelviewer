@@ -1463,9 +1463,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- taps and read-outs ----
     /** A tap on the flat picture, given as fractions of its width and height. */
-    fun onScrub(fx: Float, fy: Float) = onTap(fx, fy, openStations = false)
+    fun onScrub(fx: Float, fy: Float) = onTap(fx, fy)
 
-    fun onTap(fx: Float, fy: Float, openStations: Boolean = true) {
+    /**
+     * A tap of the finger on the map: the read-out, and the station under it opens. Only this opens one: the page re-reads the crosshair itself after every redraw
+     * (each newer scan), after a place is chosen and as the live position moves, and a station popping up then covered whatever was open (a model sounding).
+     */
+    fun onMapTap(fx: Float, fy: Float) = onTap(fx, fy, openStations = true)
+
+    fun onTap(fx: Float, fy: Float, openStations: Boolean = false) {
         val (product, values) = shown ?: return
         val v = view ?: return
         if (fx !in 0f..1f || fy !in 0f..1f) { clearTap(); return }
