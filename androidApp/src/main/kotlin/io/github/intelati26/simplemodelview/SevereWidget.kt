@@ -85,7 +85,7 @@ object SevereWidgetArea {
     }
 }
 
-/** Which model a Jet + dew widget shows: the REFS (now, +6 h, +12 h) or the GFS (now, +12, +18, +24, +36 h). Chosen when the widget is added or reconfigured. */
+/** Which model a Jet + dew widget shows: the REFS (now, +12 h, +24 h) or the GFS (now, +12, +18, +24, +36 h). Chosen when the widget is added or reconfigured. */
 object SevereWidgetSource {
     fun key(id: Int) = "severe_source_$id"
     fun gfs(id: Int): Boolean = AppContainer.prefs.getString(key(id), "refs") == "gfs"
@@ -241,12 +241,12 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         for (id in ids) SevereFrames.show(applicationContext, manager, id)
     }
 
-    /** The REFS widgets (now, +6 h, +12 h). */
+    /** The REFS widgets (now, +12 h, +24 h). */
     private suspend fun renderRefs(manager: AppWidgetManager, ids: IntArray) {
         val repo = AppContainer.repo
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        // the newest run that reaches far enough for all three pictures (the hour nearest now, then +6 h and +12 h): a run that is still being written ends too soon, and the one before it is used
+        // the newest run that reaches far enough for all three pictures (the hour nearest now, then +12 h and +24 h): a run that is still being written ends too soon, and the one before it is used
         val wantedId = WindProducts.id(WindProducts.STACK, WindProducts.colors.first { c -> c.key == "td2m" })
         var best: Triple<simplemodelview.Cycle, simplemodelview.CycleStore, simplemodelview.Product>? = null
         var bestTimes: List<Long> = emptyList(); var bestSteps: List<Int> = emptyList()
@@ -255,7 +255,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             val pr = st.products.firstOrNull { it.id == wantedId } ?: continue
             val tm = try { repo.validTimes(st, pr) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val first = tm.indexOfFirst { it >= now }.let { if (it < 0) tm.lastIndex.coerceAtLeast(0) else it }
-            val st3 = (0 until SevereFrames.REFS_FRAMES).map { first + 6 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
+            val st3 = (0 until SevereFrames.REFS_FRAMES).map { first + 12 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
             if (best == null || st3.size > bestSteps.size) { best = Triple(candidate, st, pr); bestTimes = tm; bestSteps = st3 }
             if (st3.size >= SevereFrames.REFS_FRAMES) break
         }
