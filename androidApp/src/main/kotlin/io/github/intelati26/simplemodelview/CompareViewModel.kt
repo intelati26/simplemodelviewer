@@ -405,9 +405,10 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val legendStyle = if (difference) differenceStyle else p.style
         val header = buildString {
             st.run?.let { append("REFS ${it.label}") }
-            st.times.getOrNull(st.timeIndex)?.let { append("  ·  f%02d valid %s".format(st.hours.getOrElse(st.timeIndex) { 0 }, simplemodelview.formatClock(it))) }
-            st.obsTime?.let { append("  ·  radar ${simplemodelview.formatClock(it)}") }
-            append(if (whole) "  ·  whole map" else "  ·  the area on screen")
+            st.times.getOrNull(st.timeIndex)?.let { append("   f%02d valid %s".format(st.hours.getOrElse(st.timeIndex) { 0 }, simplemodelview.formatStamp(it))) }
+            st.obsTime?.let { append("   radar ${simplemodelview.formatStamp(it)}") }
+            append(if (whole) "   whole map" else "   the area on screen")
+            append("   Data: NOAA/NSSL MRMS, NOAA/NWS Storm Prediction Center (experimental viewer)")
         }
         val framed = renderer.shareImage(sheet, p.copy(title = "Radar vs REFS reflectivity, $mode", style = legendStyle), legendStyle, header, emptyList())
         // the scores of the members shown (the best six when one is)
@@ -436,7 +437,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         }
         val noteLines = wrap("Neighborhood score (fractions skill score): the share of 35 dBZ echo agreeing with the radar within 30 km, 1 is a perfect match. " +
             "Columns: $hoursText, then the mean, which sets the order. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
-        val footer = if (scored.isEmpty()) 0 else (textSize * (scored.size + 2.4f) + noteSize * (noteLines.size * 1.25f + 0.6f)).toInt()
+        val footer = if (scored.isEmpty()) 0 else (textSize * (1.4f + 1.15f * scored.size + 0.5f) + noteSize * (noteLines.size * 1.25f + 0.8f)).toInt()      // (as the lines are stepped below, and room under the last)
         val out = Bitmap.createBitmap(framed.width, framed.height + footer, Bitmap.Config.ARGB_8888)
         val oc = Canvas(out)
         oc.drawColor(Color.WHITE)

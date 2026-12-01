@@ -375,7 +375,8 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val titleSize = maxOf(18f, map.width / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
         val lines = headerLines(header, titleSize * 0.8f, map.width - 2f * pad)
-        val headerHeight = (titleSize * (3.2f + (lines.size - 1))).toInt()
+        val titles = wrapWords(product.title, Paint().apply { isAntiAlias = true; textSize = titleSize; isFakeBoldText = true }, map.width - 2f * pad)
+        val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
         val extraRow = legendHeight + (titleSize * 0.9f).toInt()
@@ -384,10 +385,10 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
-        canvas.drawText(product.title, pad.toFloat(), titleSize * 1.3f, text)
+        for ((i, line) in titles.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (1.3f + i * 1.15f), text)
         text.isFakeBoldText = false
         text.textSize = titleSize * 0.8f
-        for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + i), text)
+        for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + (titles.size - 1) * 1.15f + i), text)
         canvas.drawBitmap(map, 0f, headerHeight.toFloat(), null)
         drawLegend(canvas, style, product, memberNames, pad.toFloat(), (headerHeight + map.height + gap).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
         val after = drawColorKeys(canvas, colorKeys, product, pad.toFloat(), (headerHeight + map.height + gap + legendHeight).toFloat(), map.width - 2f * pad, legendHeight.toFloat(), titleSize)
@@ -395,15 +396,26 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         return out
     }
 
-    /** The header's parts (set apart by three spaces) on as many lines as [width] needs. */
+    /** The header's parts (set apart by three spaces) on as many lines as [width] needs; a part wider than a line is broken between its words. */
     private fun headerLines(header: String, textSize: Float, width: Float): List<String> {
         val paint = Paint().apply { isAntiAlias = true; this.textSize = textSize }
         val lines = ArrayList<String>()
         for (part in header.split("   ").filter { it.isNotBlank() }) {
             val joined = if (lines.isEmpty()) part else lines.last() + "   " + part
-            if (lines.isNotEmpty() && paint.measureText(joined) <= width) lines[lines.size - 1] = joined else lines += part
+            if (lines.isNotEmpty() && paint.measureText(joined) <= width) lines[lines.size - 1] = joined else lines += wrapWords(part, paint, width)
         }
         return lines.ifEmpty { listOf("") }
+    }
+
+    /** [text] on as many lines as [width] needs, broken between words. */
+    private fun wrapWords(text: String, paint: Paint, width: Float): List<String> {
+        if (paint.measureText(text) <= width) return listOf(text)
+        val lines = ArrayList<String>()
+        for (word in text.split(' ').filter { it.isNotEmpty() }) {
+            val joined = if (lines.isEmpty()) word else lines.last() + " " + word
+            if (lines.isNotEmpty() && paint.measureText(joined) <= width) lines[lines.size - 1] = joined else lines += word
+        }
+        return lines
     }
 
     /** The extra color keys, one under the other from [top], each with its layer's name; returns where they end. */
@@ -448,23 +460,27 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The picture to share from a compare: both panes one above the other, each with its name on it and its own color key. */
-    fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0, colorKeys: List<ColorKey> = emptyList()): Bitmap {
+    fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0, colorKeys: List<ColorKey> = emptyList(), lineKey: List<LineKeyItem> = emptyList()): Bitmap {
         val w = a.width
         val bScaled = if (b.width == w) b else Bitmap.createScaledBitmap(b, w, (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1), true)
         val pad = maxOf(12, w / 90)
         val titleSize = maxOf(18f, w / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
         val lines = headerLines(header, titleSize * 0.8f, w - 2f * pad)
-        val headerHeight = (titleSize * (3.2f + (lines.size - 1))).toInt()
+        val titles = wrapWords("$titleA  vs  $titleB", Paint().apply { isAntiAlias = true; textSize = titleSize; isFakeBoldText = true }, w - 2f * pad)
+        val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val extraRow = legendHeight + (titleSize * 0.9f).toInt()
-        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + legendHeight * 2 + extraRow * colorKeys.size, Bitmap.Config.ARGB_8888)
+        val gap = (titleSize * 0.4f).toInt()
+        val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
+        val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
+        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + gap + legendHeight * 2 + extraRow * colorKeys.size + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
-        canvas.drawText("$titleA  vs  $titleB", pad.toFloat(), titleSize * 1.3f, text)
+        for ((i, line) in titles.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (1.3f + i * 1.15f), text)
         text.isFakeBoldText = false
         text.textSize = titleSize * 0.8f
-        for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + i), text)
+        for ((i, line) in lines.withIndex()) canvas.drawText(line, pad.toFloat(), titleSize * (2.4f + (titles.size - 1) * 1.15f + i), text)
         fun pane(map: Bitmap, title: String, top: Int) {
             canvas.drawBitmap(map, 0f, top.toFloat(), null)
             val chip = Paint().apply { color = 0xB0000000.toInt() }
@@ -475,10 +491,11 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         }
         pane(a, titleA, headerHeight)
         pane(bScaled, titleB, headerHeight + a.height)
-        val keysTop = (headerHeight + a.height + bScaled.height).toFloat()
+        val keysTop = (headerHeight + a.height + bScaled.height + gap).toFloat()
         drawLegend(canvas, styleA, productA, emptyList(), pad.toFloat(), keysTop, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
         drawLegend(canvas, styleB, productB, emptyList(), pad.toFloat(), keysTop + legendHeight, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        drawColorKeys(canvas, colorKeys, productA, pad.toFloat(), keysTop + legendHeight * 2, w - 2f * pad, legendHeight.toFloat(), titleSize)
+        val after = drawColorKeys(canvas, colorKeys, productA, pad.toFloat(), keysTop + legendHeight * 2, w - 2f * pad, legendHeight.toFloat(), titleSize)
+        drawLineKey(canvas, keyRows, pad.toFloat(), after + titleSize * 0.2f, titleSize * 0.7f)
         if (maxWidth in 1 until out.width) return Bitmap.createScaledBitmap(out, maxWidth, (out.height.toLong() * maxWidth / out.width).toInt(), true)     // the chosen picture size
         return out
     }

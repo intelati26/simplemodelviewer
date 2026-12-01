@@ -395,6 +395,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun vorticityLayer(st: GfsState, file: NbmFile, target: Grid, view: View): Overlay? {
         shownVort = null
+        val (values, style) = vorticityField(st, file, target) ?: return null
+        shownVort = values to GfsStyleHolder(style)
+        return withContext(Dispatchers.Default) { vorticityOverlay(values, style, view) }
+    }
+
+    /** The vorticity values and their colors for what [st] shows, or null when the layer is off or not for it, or cannot be read. */
+    private suspend fun vorticityField(st: GfsState, file: NbmFile, target: Grid): Pair<FloatArray, Style>? {
         if (!st.vorticity || st.product != "hw" || st.color == "absv") return null
         val level = if (st.level == WindProducts.STACK) 500 else st.level
         val style = GfsCatalog.colorStyle("absv").copy(opacity = 0.75)
@@ -403,8 +410,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val values = try {
             computed[key] ?: withContext(Dispatchers.Default) { repo.loadField(file, product, target, statusHandler(), regionFor(st), st.settings.gfsCrop) }.also { computed[key] = it }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        shownVort = values to GfsStyleHolder(style)
-        return withContext(Dispatchers.Default) { vorticityOverlay(values, style, view) }
+        return values to style
     }
 
     fun pickSector(sector: Sector) {
@@ -908,7 +914,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val window = loopWindowFor(st)
         if (window.count() < 2) return null
-        return exporter.loop(exportJob(st, window.toList()), AppContainer.videoSize, onProgress)
+        // (reading the frames reports on the page's status line: cleared when done, unless the page is loading something of its own)
+        return try { exporter.loop(exportJob(st, window.toList()), AppContainer.videoSize, onProgress) } finally { clearExportStatus() }
     }
 
     // ---- sharing ----
@@ -919,21 +926,27 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * other product), the outlook drawn on it, the sector's window. On the globe or polar map the page's own drawing of it is used.
      */
     private suspend fun exportJob(st: GfsState, indices: List<Int>): ExportJob {
-        val settings = st.settings
+        val settings = st.settings.forExport()
         val globeSize = minOf(globeW, globeH)
         val files = indices.mapNotNull { i -> st.frames.getOrNull(i)?.let { i to it } }
         val other = st.other?.takeIf { st.compare && !st.globe }
-        suspend fun field(s: GfsState, file: NbmFile): PaneField {
+        suspend fun field(s: GfsState, file: NbmFile, upper: Boolean = true): PaneField {
             val target = gridFor(s.sector)
             val (values, product, _) = fieldFor(s, file, target)
             outlook.ensure(file.valid, file.run)
-            return PaneField(target, values, product, extras = { v -> RenderExtras(alerts = outlookDraws(core, outlook, v, file.valid, file.run)) })
+            val vort = if (upper) vorticityField(s, file, target) else null          // (on the screen the layer is on the upper picture)
+            return PaneField(target, values, product, extras = { v ->
+                RenderExtras(
+                    overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second, v) }), alerts = outlookDraws(core, outlook, v, file.valid, file.run),
+                    keys = listOfNotNull(vort?.let { ColorKey("Absolute vorticity", it.second.copy(opacity = 1.0)) }),
+                )
+            })
         }
         val otherState = other?.let { st.copy(product = it.product, level = it.level, color = it.color, since = it.since) }
         val titleB = otherState?.let { o -> files.firstOrNull()?.let { (i, f) -> fieldFor(o.copy(index = i), f, gridFor(o.sector)).third } }.orEmpty()
         val panes = buildList {
             add(ExportPane(st.title) { k -> field(st.copy(index = files[k].first), files[k].second) })
-            if (otherState != null) add(ExportPane(titleB) { k -> field(otherState.copy(index = files[k].first), files[k].second) })
+            if (otherState != null) add(ExportPane(titleB) { k -> field(otherState.copy(index = files[k].first), files[k].second, upper = false) })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (st.globe && globeSize > 0) { k, side ->
             val (i, file) = files[k]
@@ -949,17 +962,17 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             val scaled = fst.copy(cam = cam, polar = polar)
             val bitmap = withContext(Dispatchers.Default) {
                 globeRenderer.render(
-                    data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, settings.contours, settings.barbDensity, windInTrueFrame = true,
+                    data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, st.settings.contours, settings.barbDensity, windInTrueFrame = true,
                     polar = polar, counties = settings.counties, frameKey = frameKeyOf(fst, file), alerts = outlookDrawsOn(outlook, file.valid, file.run, globeProjection(scaled, side, side)),
                 )
             }
             bitmap to PaneField(data.grid, data.values, product)
         } else null
         val frames = files.map { (_, file) ->
-            ExportFrame({ "Valid ${formatUtc(file.valid)} " + (if (st.history) "(analysis)" else "(+${file.leadHours} h)   Run ${st.cycle?.label ?: ""}") + "   Data: NOAA/NWS Global Forecast System (experimental viewer)" })
+            ExportFrame({ "Valid ${simplemodelview.formatStamp(file.valid)} " + (if (st.history) "(analysis)" else "(+${file.leadHours} h)   Run ${st.cycle?.label ?: ""}") + "   Data: NOAA/NWS Global Forecast System (experimental viewer)" })
         }
         return ExportJob(
-            frames, panes, { g -> View(st.sector.name, 0, 0, g.columns, g.rows, (1400 / g.columns).coerceIn(2, 8), 1, g) }, Drawing(settings.contours, settings.counties, settings.barbDensity),
+            frames, panes, { g -> View(st.sector.name, 0, 0, g.columns, g.rows, (1400 / g.columns).coerceIn(2, 32), 1, g) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
             { ext ->
                 val c = simplemodelview.civilFromEpoch(files.first().second.valid)
                 val stamp = "${c[0]}${c[1].toString().padStart(2, '0')}${c[2].toString().padStart(2, '0')}${c[3].toString().padStart(2, '0')}"
@@ -971,6 +984,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun buildShareFile(): File? {
         val st = _state.value
         if (st.file == null) return null
-        return exporter.picture(exportJob(st, listOf(st.index)), AppContainer.videoSize)
+        return try { exporter.picture(exportJob(st, listOf(st.index)), AppContainer.videoSize) } finally { clearExportStatus() }
+    }
+
+    private fun clearExportStatus() {
+        if (!_state.value.busy) update { it.copy(loadStatus = null) }
     }
 }

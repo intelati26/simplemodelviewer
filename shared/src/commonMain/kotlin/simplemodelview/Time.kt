@@ -31,6 +31,13 @@ fun formatUtc(epochSeconds: Long): String {
     return "$weekday ${d.toString().padStart(2, '0')} $monthName ${hour.toString().padStart(2, '0')}Z"
 }
 
+/** The full time for an exported picture, which is read later: "Thu 01 Oct 2026 18:45Z" ([formatUtc] gives neither the year nor the minutes). */
+fun formatStamp(epochSeconds: Long): String {
+    val secs = floorMod(epochSeconds, 86400L)
+    val day = formatUtc(epochSeconds).substringBeforeLast(' ')
+    return "$day ${civilFromEpoch(epochSeconds)[0]} ${two((secs / 3600).toInt())}:${two((secs % 3600 / 60).toInt())}Z"
+}
+
 internal fun floorDiv(a: Long, b: Long): Long { val q = a / b; return if ((a % b != 0L) && ((a < 0) != (b < 0))) q - 1 else q }
 internal fun floorMod(a: Long, b: Long): Long = a - floorDiv(a, b) * b
 

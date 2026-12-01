@@ -71,6 +71,7 @@ import simplemodelview.formatClock
 import simplemodelview.formatPlus
 
 private const val MRMS_DISCLAIMER = "Data: NOAA/NSSL MRMS. Experimental viewer, not a warning or decision-support tool."
+private const val ANALYSIS_NOTE = "Data: NOAA/NWS surface analysis and NOAA/NSSL MRMS. Experimental viewer, not a warning or decision-support tool."
 
 /** The MRMS page: composite reflectivity, rotation tracks and 24 h rainfall (and variants) over the same map machinery as the REFS page. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -310,7 +311,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
             }
         },
-        disclaimer = MRMS_DISCLAIMER,
+        disclaimer = if (s.product.analysisId != null || s.underAny) ANALYSIS_NOTE else MRMS_DISCLAIMER,
     )
     s.station?.let { StationDialog(it, s.units.celsius, onDismiss = vm::closeStation) }
     if (pickRain) {

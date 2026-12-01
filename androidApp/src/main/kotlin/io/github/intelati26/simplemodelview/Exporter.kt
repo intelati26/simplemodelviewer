@@ -35,6 +35,8 @@ class PaneField(
     val members: List<String> = emptyList(), val extras: suspend (View) -> RenderExtras = { RenderExtras() },
     /** For a pane that is not drawn like the others: its own window of the grid / drawing choices. */
     val window: ((Grid) -> View)? = null, val drawing: Drawing? = null,
+    /** For a globe picture (its extras are drawn by the page): the color keys and line key of what is on it. */
+    val keys: List<ColorKey> = emptyList(), val globeLines: List<FieldLines> = emptyList(),
 )
 
 /** A pane of the export (a compare has two). [field] extracts the pane's field for the frame at an index; null when it has none near. */
@@ -67,13 +69,18 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
         if (n < 2) return@withContext null
         val out = File(dir(), job.fileName("mp4"))
         var exporter: LoopExporter? = null
+        var videoSize: Pair<Int, Int>? = null          // the first picture's: the video's own
         val last = HashMap<Int, PaneField>()
         try {
             for (i in 0 until n) {
                 var picture = frameImage(job, i, GLOBE_LOOP_SIDE, size.width, last)
                 if (picture == null) { onProgress(i + 1, n); continue }
-                val (sw, sh) = size.scaled(picture.width, picture.height)
-                if (sw != picture.width) picture = Bitmap.createScaledBitmap(picture, sw, sh, true)
+                val first = videoSize
+                if (first == null) {
+                    val (sw, sh) = size.scaled(picture.width, picture.height)
+                    if (sw != picture.width) picture = Bitmap.createScaledBitmap(picture, sw, sh, true)
+                    videoSize = picture.width to picture.height
+                } else if (picture.width != first.first || picture.height != first.second) picture = fitted(picture, first.first, first.second)
                 if (exporter == null) exporter = LoopExporter(out, picture.width, picture.height, size.bitrate(picture.width, picture.height, (1000 / job.frameMillis)), frameMillis = job.frameMillis)
                 exporter.add(picture, last = i == n - 1, hold = job.frames[i].hold)
                 onProgress(i + 1, n)
@@ -86,12 +93,25 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
         }
     }
 
+    /** [picture] whole inside [w] x [h] on white: a frame laid out differently from the first (a line more, a key less) would else be cut off in the video. */
+    private fun fitted(picture: Bitmap, w: Int, h: Int): Bitmap {
+        val s = minOf(w.toFloat() / picture.width, h.toFloat() / picture.height)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val dw = picture.width * s
+        val left = (w - dw) / 2f
+        canvas.drawBitmap(picture, null, android.graphics.RectF(left, 0f, left + dw, picture.height * s), android.graphics.Paint().apply { isFilterBitmap = true })
+        return out
+    }
+
     /** One finished picture of frame [i]: header, the pane(s), the color key(s). [maxWidth] limits a compare's width. */
     private suspend fun frameImage(job: ExportJob, i: Int, globeSide: Int, maxWidth: Int, last: HashMap<Int, PaneField>): Bitmap? {
         val frame = job.frames[i]
         job.globe?.let { drawGlobe ->
             val (map, pf) = drawGlobe(i, globeSide)
-            return renderer.shareImage(map, pf.product, pf.style, frame.header(), pf.members)
+            val lineKey = LineKey.of(pf.product, pf.style, (pf.drawing ?: job.drawing).contours, pf.globeLines, dark = false)
+            return renderer.shareImage(map, pf.product, pf.style, frame.header(), pf.members, lineKey, pf.keys)
         }
         val maps = ArrayList<Triple<Bitmap, PaneField, String>>()
         var keyOfFirst: List<LineKeyItem> = emptyList()
@@ -111,6 +131,6 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
         val (a, pa, ta) = maps[0]
         if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, keyOfFirst, colorKeys)
         val (b, pb, tb) = maps[1]
-        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys)
+        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys, keyOfFirst)
     }
 }

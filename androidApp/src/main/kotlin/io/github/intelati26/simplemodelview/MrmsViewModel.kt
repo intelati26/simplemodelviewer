@@ -1818,14 +1818,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 RenderExtras(
                     overlays.map { it.layer }, outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime),
                     under.fill, under.lines, plots, halo = mrmsHasHalo(product), surfaceWind = under.wind,
-                    // a color key for every layer drawn that has one of its own (the strike crosses are colored by their age, not a scale)
-                    keys = st.overlays.filter { l -> !l.product.id.startsWith("NLDN") && overlays.any { it.shown.name == layerLabel(l, st.overlays.size) } }
-                        .map { l -> styleForLayer(l).let { style -> ColorKey(l.product.displayTitle, style.copy(stops = style.stops.filter { it.value >= style.hideBelow })) } } + listOfNotNull(under.fillKey),
+                    keys = overlayKeys(st) + listOfNotNull(under.fillKey),
                 )
             },
             window = { g -> View(viewName, 0, 0, g.columns, g.rows, exportScale(g.columns, g.rows), 1, g) },
         )
     }
+
+    /** A color key for every overlay chosen that has a scale (the strike crosses are colored by their age): the same on every frame of a video. */
+    private fun overlayKeys(st: MrmsState): List<ColorKey> = st.overlays.filter { !it.product.id.startsWith("NLDN") }
+        .map { l -> styleForLayer(l).let { style -> ColorKey(l.product.displayTitle, style.copy(stops = style.stops.filter { it.value >= style.hideBelow })) } }
 
     /** A rainfall total for an export: the total on the sector's grid, the part on screen or all of it. Drawn without contours. */
     private suspend fun totalField(area: ShareArea, spec: PaneSpec, validTime: Long, x: ExportCtx<MrmsState>): PaneField? {
@@ -1860,9 +1862,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val layers = globeOverlays(file, frame.window.grid, st).map { it.first }
         var underlay: GlobeOverlay? = null
         var fieldLines: List<FieldLines> = emptyList()
+        var fillKey: ColorKey? = null
         if (st.underAny) {
             underTemp(file, frame.window.grid)?.let { t ->
-                if (st.underTemp) underFillField(st, t)?.let { f -> underlay = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)) }
+                if (st.underTemp) underFillField(st, t)?.let { f -> underlay = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); fillKey = ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", f.style) }
                 if (st.underLines) fieldLines = underLineSet(st, t, null).lines
             }
         }
@@ -1875,7 +1878,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 alerts = alerts, counties = settings.counties, overlays = layers, baseHalo = mrmsHasHalo(product), underlay = underlay, fieldLines = fieldLines,
             )
         }
-        return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style)
+        return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines)
     }
 
     /**
@@ -1901,24 +1904,22 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && x.globeW > 0) { i, side -> globeFrame(st.product, files[i], x, side) } else null
         return ExportJob(
-            files.map { f -> ExportFrame({ header(f, st) }) }, panes, { g -> View("Area", 0, 0, g.columns, g.rows, exportScale(g.columns, g.rows), 1, g) },
+            files.map { f -> ExportFrame({ header(f, st, barbs = area != ShareArea.Globe) }) }, panes, { g -> View("Area", 0, 0, g.columns, g.rows, exportScale(g.columns, g.rows), 1, g) },
             Drawing(st.settings.contours, settings.counties, settings.barbDensity),
-            { ext -> fileName(st.product, if (files.size > 1) st.files.last() else files[0], ext) }, globe = globe,
+            { ext -> fileName(st.product, files.last(), ext) }, globe = globe,
         )
     }
 
-    private fun header(file: MrmsFile, st: MrmsState = _state.value): String {
+    private fun header(file: MrmsFile, st: MrmsState = _state.value, barbs: Boolean = true): String {
         val name = overlayName(st.overlays)
-        val c = simplemodelview.civilFromEpoch(file.validTime)
-        fun two(n: Int) = n.toString().padStart(2, '0')
         val surface = listOfNotNull(
-            "wind barbs (kt)".takeIf { st.underBarbs == "wind" }, "gust barbs (kt)".takeIf { st.underBarbs == "gust" },
+            "wind barbs (kt)".takeIf { barbs && st.underBarbs == "wind" }, "gust barbs (kt)".takeIf { barbs && st.underBarbs == "gust" },      // (the globe draws none)
         ).joinToString(", ")
         val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
         val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny
         val sources = listOfNotNull("NOAA/NSSL MRMS".takeIf { radar }, "NOAA/NWS surface analysis".takeIf { analysis }, "SPC REFS".takeIf { st.underHeight }).joinToString(", ")
         // (the date in full: a picture of a day of the past is looked at later)
-        return "Valid ${c[0]}-${two(c[1])}-${two(c[2])} ${two(c[3])}:${two(c[4])}Z" + (if (name.isNotEmpty()) "   + $name" else "") + (if (surface.isNotEmpty()) "   $surface" else "") +
+        return "Valid ${simplemodelview.formatStamp(file.validTime)}" + (if (name.isNotEmpty()) "   + $name" else "") + (if (surface.isNotEmpty()) "   $surface" else "") +
             "   Data: $sources (experimental viewer)"
     }
 
@@ -1954,7 +1955,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             // the title says where the total starts: the line says where it ends and what it is made of
             val parts = info.split("  \u00B7  ")
             val through = parts.firstOrNull()?.substringAfter("\u2192 ", "")?.trim().orEmpty()
-            val line = (listOfNotNull("through $through".takeIf { through.isNotEmpty() }) + parts.drop(1) + "NOAA/NSSL MRMS").joinToString("  \u00B7  ")
+            val line = (listOf("from ${simplemodelview.formatStamp(st.rainSince)}") + listOfNotNull("through $through".takeIf { through.isNotEmpty() }) + parts.drop(1) + "Data: NOAA/NSSL MRMS (experimental viewer)").joinToString("   ")
             val image = renderer.shareImage(map, p, p.style, line, emptyList())
             val out = File(exportDir(getApplication()), "mrms_rainfall_${simplemodelview.civilFromEpoch(st.rainSince).let { c -> "%04d%02d%02d%02d".format(c[0], c[1], c[2], c[3]) }}_to_${simplemodelview.civilFromEpoch(file.validTime).let { c -> "%04d%02d%02d%02d%02d".format(c[0], c[1], c[2], c[3], c[4]) }}.png")
             image.savePng(out)

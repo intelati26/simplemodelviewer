@@ -629,7 +629,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         exportWindow(core, area, grid, x.view ?: viewFor(x.st.sector, grid), x.viewport)
 
     private fun header(file: NbmFile): String =
-        "Valid ${formatUtc(file.valid)} (+${file.leadHours} h)   Run ${NbmCycle.ofEpoch(file.run).label}   Data: NOAA/NWS National Blend of Models (experimental viewer)"
+        "Valid ${simplemodelview.formatStamp(file.valid)} (+${file.leadHours} h)   Run ${NbmCycle.ofEpoch(file.run).label}   Data: NOAA/NWS National Blend of Models (experimental viewer)"
 
     private fun fileName(product: NbmProduct, file: NbmFile, extension: String): String {
         val c = simplemodelview.civilFromEpoch(file.valid)

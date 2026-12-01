@@ -842,19 +842,23 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val v0 = resolveView(area)
         val other = st.other?.takeIf { st.compare && area != ShareArea.Globe }
         val timesB = other?.let { repo.validTimes(s, it) } ?: emptyList()
-        fun extras(valid: Long?): suspend (View) -> RenderExtras = { v -> RenderExtras(alerts = outlookDraws(core, outlook, v, valid)) }
+        // the vorticity layer (drawn on the winds of the REFS grid) is on the exported picture too: it gets a color key
+        fun extras(valid: Long?, drawn: Product): suspend (View) -> RenderExtras = { v ->
+            val vorticity = WindDraw.vorticity && drawn.grid == Grid.REFS && WindProducts.planeLevel(drawn.id) != null
+            RenderExtras(alerts = outlookDraws(core, outlook, v, valid), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
+        }
         val panes = buildList {
             add(ExportPane(product.title) { i ->
                 val t = ts[i]
                 val data = if (picture) values ?: return@ExportPane null else repo.readFrame(s, product, t, st.member)
                 outlook.ensure(st.times.getOrNull(t))
-                PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t)))
+                PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t), product))
             })
             if (other != null) add(ExportPane(other.title) { i ->
                 val valid = st.times.getOrNull(ts[i]) ?: return@ExportPane null
                 val idx = timesB.indices.minByOrNull { kotlin.math.abs(timesB[it] - valid) }?.takeIf { kotlin.math.abs(timesB[it] - valid) <= 1800 } ?: return@ExportPane null
                 val data = repo.readFrameTimed(s, other, idx, st.member).values
-                PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid))
+                PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other))
             })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && globeW > 0) { i, side ->
@@ -873,8 +877,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val id = product.id.filter { it.isLetterOrDigit() || it == '_' }.take(40)
         val frames = ts.map { t ->
             ExportFrame({
-                if (picture) "Run ${cycle.label}   Valid ${st.validLabel}" + (st.forecastHour?.let { "  (f${it.toString().padStart(2, '0')})" } ?: "") + "   Data: NOAA/NWS Storm Prediction Center (experimental)"
-                else "Run ${cycle.label}   Valid ${formatUtc(st.times[t])}  (f${((st.times[t] - cycle.epochSeconds) / 3600).toString().padStart(2, '0')})   Data: NOAA/NWS Storm Prediction Center (experimental)"
+                val at = st.times.getOrNull(t)
+                val lead = at?.let { "  (f${((it - cycle.epochSeconds) / 3600).toString().padStart(2, '0')})" }.orEmpty()
+                "Run ${cycle.label}   Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead   Data: NOAA/NWS Storm Prediction Center (experimental)"
             })
         }
         return ExportJob(

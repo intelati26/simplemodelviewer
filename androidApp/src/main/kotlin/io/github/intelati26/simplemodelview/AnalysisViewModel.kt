@@ -490,7 +490,7 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
         exportWindow(core, area, grid, x.view ?: viewFor(x.st.sector, grid), x.viewport)
 
     private fun header(frame: AnalysisFrame, source: String): String =
-        "Valid ${formatUtc(frame.valid)}   $source   Data: NOAA/NWS ${if (source == "URMA") "URMA" else "RTMA"} surface analysis (experimental viewer)"
+        "Valid ${simplemodelview.formatStamp(frame.valid)}   $source   Data: NOAA/NWS ${if (source == "URMA") "URMA" else "RTMA"} surface analysis (experimental viewer)"
 
     private fun fileName(product: AnalysisProduct, frame: AnalysisFrame, extension: String): String {
         val c = simplemodelview.civilFromEpoch(frame.valid)
