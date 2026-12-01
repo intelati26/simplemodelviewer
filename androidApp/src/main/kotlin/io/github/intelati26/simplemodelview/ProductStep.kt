@@ -54,7 +54,11 @@ internal fun TimeStepRow(index: Int, count: Int, playing: Boolean, onToggle: () 
  * starts and the range bar. The place in the list is not repeated here: the page's top line shows it.
  */
 @Composable
-internal fun TimeBar(index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit, loopMenu: Boolean, length: Int, onLength: (Int) -> Unit) {
+internal fun TimeBar(
+    index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit, loopMenu: Boolean, length: Int, onLength: (Int) -> Unit,
+    /** More rows at the end of the Loop menu (the radar page's history spans); they get a function that closes it. */
+    more: (@Composable (close: () -> Unit) -> Unit)? = null,
+) {
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         TextButton(
             onClick = onToggle, modifier = Modifier.height(32.dp).widthIn(min = 44.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, contentPadding = PaddingValues(horizontal = 8.dp),
@@ -68,7 +72,7 @@ internal fun TimeBar(index: Int, count: Int, playing: Boolean, onToggle: () -> U
             onClick = { onPick(index + 1) }, enabled = index < count - 1,
             modifier = Modifier.height(32.dp).widthIn(min = 36.dp).semantics { contentDescription = "Next time" }, contentPadding = PaddingValues(horizontal = 8.dp),
         ) { Text("\u203A", fontSize = 24.sp) }
-        if (loopMenu) LoopButton(length, count, onLength)
+        if (loopMenu) LoopButton(length, count, onLength, more)
     }
 }
 

@@ -51,7 +51,7 @@ internal fun LoopLengthMenu(length: Int, total: Int, onPick: (Int) -> Unit) {
 
 /** The one Loop button of [TimeBar]: the number of frames, where the loop starts, and the range bar (shown or hidden). */
 @Composable
-internal fun LoopButton(length: Int, total: Int, onPick: (Int) -> Unit) {
+internal fun LoopButton(length: Int, total: Int, onPick: (Int) -> Unit, more: (@Composable (close: () -> Unit) -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
@@ -62,6 +62,7 @@ internal fun LoopButton(length: Int, total: Int, onPick: (Int) -> Unit) {
             HorizontalDivider()
             LoopStartItem { open = false }
             if (total >= 3) DropdownMenuItem(text = { Text(if (LoopBar.open) "Hide the range bar" else "Pick a range (bar)") }, onClick = { open = false; LoopBar.toggle() })
+            more?.invoke { open = false }
         }
     }
 }

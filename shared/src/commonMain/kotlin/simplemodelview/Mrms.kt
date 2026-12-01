@@ -1,6 +1,9 @@
 package simplemodelview
 
 import kotlin.math.ceil
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * An MRMS product as the public AWS bucket (`noaa-mrms-pds`) names it: one GRIB2 file per scan under `CONUS/<id>/<yyyymmdd>/`.
@@ -169,7 +172,10 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
     private suspend fun analysisFrame(product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget): MrmsFrame {
         val repo = analysis ?: throw RefsException("no surface analysis here")
         val field = AnalysisCatalog.byId(product.analysisId) ?: throw RefsException("unknown analysis field ${product.analysisId}")
-        val sources = if (floorMod(file.validTime, 3600L) == 0L) listOf(AnalysisSource.RU, AnalysisSource.RTMA) else listOf(AnalysisSource.RU)
+        // an hour of the past: the analysis page's history sources (the later, fuller analysis first); a recent quarter hour: the rapid update
+        val onTheHour = floorMod(file.validTime, 3600L) == 0L
+        val sources = if (onTheHour && clock() - file.validTime > 6 * 3600L) AnalysisBuckets.hourlySources(file.validTime, clock()) + AnalysisSource.RU
+            else if (onTheHour) listOf(AnalysisSource.RU, AnalysisSource.RTMA) else listOf(AnalysisSource.RU)
         val read = repo.load(AnalysisFrame(file.validTime, sources), field.needs, clock()) ?: throw RefsException("that analysis is not on the server")
         // temperatures in C, as the radar's own temperature fields are (so the page's unit choice applies); everything else as the analysis shows it
         val values = if (product.quantity == Quantity.Temperature) read.fields[0].values.let { k -> FloatArray(k.size) { k[it] - 273.15f } } else field.make(read.fields.map { it.values })
@@ -183,6 +189,38 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
      * The newest [MrmsProduct.frames] files at or before [nowEpochSeconds], oldest first. Lists only the keys after a point a little before the
      * window (S3 lists in key order, and the day folders sort by date), so the reply is a few dozen entries, not a day's worth.
      */
+    /**
+     * The file of [product] nearest [time] (within [tolerance] seconds), from one small listing around it; null when there is none. For history, where a
+     * listing of the whole span would be thousands of scans. An analysis field has a file every quarter hour.
+     */
+    suspend fun fileNear(product: MrmsProduct, time: Long, tolerance: Long): MrmsFile? {
+        if (product.analysisId != null) {
+            val quarter = (time + 450L).let { it - floorMod(it, 900L) }
+            return if (kotlin.math.abs(quarter - time) <= tolerance) MrmsFile("$ANALYSIS_KEY${product.id}/$quarter", quarter, null, 0L) else null
+        }
+        val c = civilFromEpoch(time - tolerance - 1)
+        val prefix = "CONUS/${product.directory}/"
+        val after = "$prefix${four(c[0])}${two(c[1])}${two(c[2])}/MRMS_${product.directory}_${four(c[0])}${two(c[1])}${two(c[2])}-${two(c[3])}${two(c[4])}${two(c[5])}.grib2.gz"
+        val count = (2 * tolerance / (product.cadenceMinutes * 60L) + 3).coerceAtMost(100L)
+        val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=$count&prefix=$prefix&start-after=$after")
+        if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
+        return nearestFile(parseMrmsListing(result.body.decodeToString()), time, tolerance)
+    }
+
+    /**
+     * Frames of the past from [start] to [end]: whole hours, thinned to at most [limit] (every n-th hour), as the analysis page does it; each radar frame is
+     * the scan nearest its hour. Hours without a file are left out.
+     */
+    suspend fun listHistory(product: MrmsProduct, start: Long, end: Long, nowEpochSeconds: Long, limit: Int = 240): List<MrmsFile> {
+        val times = AnalysisBuckets.historyFrames(start, end, nowEpochSeconds, limit).map { it.valid }
+        if (product.analysisId != null) return times.map { MrmsFile("$ANALYSIS_KEY${product.id}/$it", it, null, 0L) }
+        val tolerance = maxOf(600L, product.cadenceMinutes * 60L)
+        val gate = kotlinx.coroutines.sync.Semaphore(8)
+        return kotlinx.coroutines.coroutineScope {
+            times.map { t -> async { gate.withPermit { fileNear(product, t, tolerance) } } }.awaitAll()
+        }.filterNotNull().distinctBy { it.key }
+    }
+
     suspend fun listFiles(product: MrmsProduct, nowEpochSeconds: Long): List<MrmsFile> {
         if (product.analysisId != null) return analysisFiles(product, nowEpochSeconds, nowEpochSeconds - (product.frames + 3L) * 900L).takeLast(product.frames)
         for (extraHours in listOf(0L, 24L)) {

@@ -197,32 +197,7 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
         }
     }
 
-    if (pickDates) {
-        val now = System.currentTimeMillis()
-        val first = AnalysisBuckets.FIRST_RTMA * 1000L
-        val state = androidx.compose.material3.rememberDateRangePickerState(
-            selectableDates = object : androidx.compose.material3.SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in first..now
-            },
-        )
-        androidx.compose.material3.DatePickerDialog(
-            onDismissRequest = { pickDates = false },
-            confirmButton = {
-                TextButton(
-                    enabled = state.selectedStartDateMillis != null,
-                    onClick = {
-                        val a = state.selectedStartDateMillis ?: return@TextButton
-                        val b = state.selectedEndDateMillis ?: a
-                        pickDates = false
-                        vm.setHistory(a / 1000L to minOf(now / 1000L, b / 1000L + 23 * 3600L))      // the whole of the last day
-                    },
-                ) { Text("Show") }
-            },
-            dismissButton = { TextButton(onClick = { pickDates = false }) { Text("Cancel") } },
-        ) {
-            androidx.compose.material3.DateRangePicker(state, modifier = Modifier.weight(1f, fill = false), title = { Text("Hourly analyses from … to …", Modifier.padding(start = 24.dp, top = 16.dp)) })
-        }
-    }
+    if (pickDates) HistoryDatesDialog(onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(placeLabel(lat, lon)) }
         AlertDialog(
@@ -273,4 +248,33 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
             "Spans longer than ten days are thinned to at most 240 frames.\n\n" +
             "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for safety decisions; follow official NWS products.",
     )
+}
+
+/** Days of the past for hourly frames (this page and the radar page): [onPick] gets the span in epoch seconds, the whole of the last day included. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun HistoryDatesDialog(onPick: (Pair<Long, Long>) -> Unit, onDismiss: () -> Unit) {
+    val now = System.currentTimeMillis()
+    val first = AnalysisBuckets.FIRST_RTMA * 1000L
+    val state = androidx.compose.material3.rememberDateRangePickerState(
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in first..now
+        },
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = state.selectedStartDateMillis != null,
+                onClick = {
+                    val a = state.selectedStartDateMillis ?: return@TextButton
+                    val b = state.selectedEndDateMillis ?: a
+                    onPick(a / 1000L to minOf(now / 1000L, b / 1000L + 23 * 3600L))
+                },
+            ) { Text("Show") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        androidx.compose.material3.DateRangePicker(state, modifier = Modifier.weight(1f, fill = false), title = { Text("Hourly frames from \u2026 to \u2026", Modifier.padding(start = 24.dp, top = 16.dp)) })
+    }
 }

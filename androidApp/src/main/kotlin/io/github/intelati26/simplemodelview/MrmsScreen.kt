@@ -87,6 +87,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     var places by remember { mutableStateOf(false) }
     var soundingStations by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var pickDates by remember { mutableStateOf(false) }
+    var bigLoop by remember { mutableStateOf(0) }          // the frames of a history loop waiting for a yes
     var savingPlace by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     val outlookState by AppContainer.outlook.state.collectAsStateWithLifecycle()
@@ -171,7 +173,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
+                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
@@ -224,14 +226,22 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 s.style?.let { Legend(it, emptyList()) }
             }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
-            if (s.files.size > 1) {
+            if (s.files.size > 1 || s.history != null) {          // (in history the Loop menu is the way back, even when the span turned up nothing)
                 if (!AppMode.simple) LoopRangeBar(s.files.map { it.validTime }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { TimeBar(s.index, s.files.size, s.playing, vm::togglePlay, vm::pickIndex, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength) }
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                    TimeBar(
+                        s.index, s.files.size, s.playing,
+                        // a long history loop is a big download: said before it starts
+                        { if (!s.playing && s.history != null && vm.loopWindowFor(s).count() > BIG_LOOP_FRAMES) bigLoop = vm.loopWindowFor(s).count() else vm.togglePlay() },
+                        vm::pickIndex, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength,
+                        more = { close -> HistoryMenuItems(s.history, onSpan = { close(); vm.setHistory(it) }, onDates = { close(); pickDates = true }) },
+                    )
+                }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
         if (MinimalUi.on) MinimalChrome(
-            s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
+            s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
             s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "mrms", onOpenPage = onOpen,
             onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.files.size - 1,
         ) else if (wide) {
@@ -246,6 +256,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt,
         provider = "NOAA", server = "NOAA's servers",
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+    )
+    if (pickDates) HistoryDatesDialog(onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
+    if (bigLoop > 0) AlertDialog(
+        onDismissRequest = { bigLoop = 0 },
+        title = { Text("Play $bigLoop frames?") },
+        text = { Text("Playing this loop downloads about ${loopMegabytes(s, bigLoop)} MB (frames already viewed are kept for a day). A shorter loop is chosen in the Loop menu.") },
+        confirmButton = { TextButton(onClick = { bigLoop = 0; vm.togglePlay() }) { Text("Play") } },
+        dismissButton = { TextButton(onClick = { bigLoop = 0 }) { Text("Cancel") } },
     )
     var intoPane by remember(picker) { mutableStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
     val paneRow: (@Composable () -> Unit)? = if (AppMode.simple || s.globe) null else ({ PaneNumbers(intoPane) { intoPane = it } })
@@ -456,4 +474,33 @@ private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?) {
             pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** A history loop longer than this asks first (its download). */
+private const val BIG_LOOP_FRAMES = 48
+
+/**
+ * About what [frames] of the page download, for hourly history frames: a radar scan about 1 MB for the picture and each overlay; an analysis message about
+ * 6 MB (a field of the analysis as the picture, and under the radar the temperature, the dewpoint, another fill and the barbs' direction and speed).
+ */
+private fun loopMegabytes(s: MrmsState, frames: Int): Int {
+    fun analysisMessages(id: String) = simplemodelview.AnalysisCatalog.byId(id)?.needs?.size ?: 1
+    var each = (s.product.analysisId?.let { 6 * analysisMessages(it) } ?: 1) + s.overlays.sumOf { l -> l.product.analysisId?.let { 6 * analysisMessages(it) } ?: 1 }
+    if (s.underAny) each += 6                                                        // the surface temperature is read whenever anything under the radar is on
+    if (s.underDew || s.underRh) each += 6
+    if (s.underTemp && s.underFill != "t2m_anl") each += 6 * analysisMessages(s.underFill)
+    if (s.underBarbs != "off") each += 12
+    return each * frames
+}
+
+/** The history rows of the radar page's Loop menu: hourly frames of a span of the past, or back to the newest scans. */
+@Composable
+private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Long>?) -> Unit, onDates: () -> Unit) {
+    androidx.compose.material3.HorizontalDivider()
+    DropdownMenuItem(text = { Text("History (hourly frames)", style = MaterialTheme.typography.labelSmall) }, onClick = {}, enabled = false)
+    DropdownMenuItem(text = { Text("Newest scans", fontWeight = if (history == null) FontWeight.Bold else FontWeight.Normal) }, onClick = { onSpan(null) })
+    for ((label, hours) in listOf("Last 24 hours" to 24, "Last 3 days" to 72, "Last 7 days" to 168, "Last 30 days" to 720)) DropdownMenuItem(
+        text = { Text(label) }, onClick = { val now = System.currentTimeMillis() / 1000; onSpan(now - hours * 3600L to now) },
+    )
+    DropdownMenuItem(text = { Text("Pick dates\u2026") }, onClick = onDates)
 }
