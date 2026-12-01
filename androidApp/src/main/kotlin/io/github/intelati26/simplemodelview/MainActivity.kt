@@ -454,6 +454,41 @@ internal fun legendPosition(stops: List<simplemodelview.Stop>, top: Double?, val
     return ((i + inside) / n).coerceIn(0.001f, 1f)
 }
 
+/** A number under a color bar: where it starts (dp), the value it stands for, and whether it is one of the marks. */
+internal class BarNumber(val text: String, val x: Float, val value: Double, val mark: Boolean, val upTo: Double = value)
+
+/**
+ * The number row of a bar with [marks] (the range of what is drawn): each mark's number starts at its value and wins its place (two too close are written as one),
+ * the standard numbers (every [every]th stop) go where they do not run into one, and any stretch of more than [apart] left without a number gets one from the stops
+ * in it, the nearest to its middle that fits. [width] is the bar's, in dp.
+ */
+internal fun markedLabels(stops: List<simplemodelview.Stop>, labels: List<String>, top: Double?, marks: List<Float>, every: Int, width: Float, apart: Double = 15.0): List<BarNumber> {
+    fun wide(text: String) = text.length * 6.2f + 3f                // a small label: about 6.2 dp a character, and a gap
+    fun place(text: String, at: Float) = (width * at).coerceAtMost(width - wide(text)).coerceAtLeast(0f)
+    val placed = ArrayList<BarNumber>()
+    fun fits(n: BarNumber) = placed.none { n.x < it.x + wide(it.text) && it.x < n.x + wide(n.text) }
+    for (m in marks) {
+        val text = Math.round(m).toString()
+        val n = BarNumber(text, place(text, legendPosition(stops, top, m)), m.toDouble(), true)
+        if (fits(n)) placed += n else {
+            val other = placed.removeAt(placed.lastIndex)
+            val both = "${other.text}\u2013$text"
+            placed += BarNumber(both, other.x.coerceAtMost(width - wide(both)).coerceAtLeast(0f), other.value, true, m.toDouble())
+        }
+    }
+    fun standard(i: Int) = BarNumber(labels[i], width * i / stops.size, stops[i].value, false)
+    for (i in stops.indices step every) standard(i).let { if (it.x + wide(it.text) <= width + 3f && fits(it)) placed += it }
+    var tries = stops.size * 2                 // (a bound: each round adds a number or takes a standard one out of the way)
+    while (tries-- > 0) {
+        val (a, b) = placed.sortedBy { it.value }.zipWithNext().firstOrNull { (a, b) -> b.value - a.upTo > apart } ?: break
+        val middle = (a.upTo + b.value) / 2
+        val fill = stops.indices.map(::standard).filter { it.value > a.upTo && it.value < b.value && fits(it) }.minByOrNull { kotlin.math.abs(it.value - middle) }
+        // nothing fits between them: a standard number at one end gives up its place, so one nearer can be written
+        if (fill != null) placed += fill else if (!b.mark) placed.remove(b) else if (!a.mark) placed.remove(a) else break
+    }
+    return placed.sortedBy { it.x }
+}
+
 @Composable
 internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
@@ -503,17 +538,16 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
                 }
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp)) {
                     val width = maxWidth
-                    // a mark's number starts at its value, as the standard numbers do, and takes the place of those it would run into; two close ones are written as one
-                    val at = marks.map { m -> Math.round(m).toString() to (width * legendPosition(stops, style.top, m)).coerceAtMost(width - labelWidth).coerceAtLeast(0.dp) }
-                    val own = if (at.size == 2 && at[1].second - at[0].second < labelWidth) listOf("${at[0].first}\u2013${at[1].first}" to at[0].second.coerceAtMost((width - labelWidth * 2).coerceAtLeast(0.dp))) else at
-                    fun free(x: androidx.compose.ui.unit.Dp) = own.none { (text, xm) -> x > xm - labelWidth && x < xm + (if (text.length > widest) labelWidth * 2 else labelWidth) }
-                    Row(Modifier.fillMaxWidth()) {
-                        for (i in stops.indices) Box(Modifier.weight(1f)) {
-                            if (i % every == 0 && free(width * (i.toFloat() / stops.size))) Text(labels[i], Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                    if (marks.isEmpty()) {
+                        Row(Modifier.fillMaxWidth()) {
+                            for (i in stops.indices) Box(Modifier.weight(1f)) {
+                                if (i % every == 0) Text(labels[i], Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
                         }
+                        if (showTop) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                    } else for (n in markedLabels(stops, labels, style.top, marks, every, width.value)) {
+                        Text(n.text, Modifier.offset(x = n.x.dp), style = MaterialTheme.typography.labelSmall, fontWeight = if (n.mark) FontWeight.ExtraBold else null, maxLines = 1, softWrap = false)
                     }
-                    if (showTop && free(width - labelWidth)) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                    for ((text, x) in own) Text(text, Modifier.offset(x = x), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
                 }
               }
               if (style.units.isNotEmpty()) Text(style.units, Modifier.padding(start = if (widest >= 3) 10.dp else 4.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
