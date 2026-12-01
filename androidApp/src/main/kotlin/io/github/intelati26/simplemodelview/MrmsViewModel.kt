@@ -1043,14 +1043,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun underPick(base: MrmsFile): SurfacePick? =
         try { surface.pick(base.validTime, System.currentTimeMillis() / 1000) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-    /** The grid (about 3 km) the surface fields are put on for a picture's grid: the analysis is 2.5 km, and needs no 1 km cells. The picture's own when it is not finer. */
+    /** The grid the surface fields are put on for a picture's grid: cells of the analysis' own size (2.5 km: it needs no 1 km cells, and nothing is lost). The picture's own when it is not finer. */
     private fun underGridFor(grid: Grid): Grid = synchronized(underGrids) {
         underGrids[grid.id]?.let { return@synchronized it }
         val a = core.gridToLatLon(grid, grid.columns / 2.0, grid.rows / 2.0)
         val b = core.gridToLatLon(grid, grid.columns / 2.0 + 1.0, grid.rows / 2.0)
         val cellMeters = 111_000.0 * Math.hypot(b[0] - a[0], (b[1] - a[1]) * Math.cos(Math.toRadians(a[0])))
         val g = if (cellMeters >= 2500.0) grid
-            else (try { core.planLambertCrop(grid, 0.0, 0.0, grid.columns - 1.0, grid.rows - 1.0, 3000.0) } catch (e: Exception) { null }) ?: grid
+            else (try { core.planLambertCrop(grid, 0.0, 0.0, grid.columns - 1.0, grid.rows - 1.0, 2500.0) } catch (e: Exception) { null }) ?: grid
         underGrids[grid.id] = g
         while (underGrids.size > 8) underGrids.remove(underGrids.keys.first())
         g
@@ -1138,12 +1138,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return if (lo > hi) emptyList() else listOf(lo, hi)
     }
 
-    /** The fill as a picture of its own grid, translucent, stretched over [dst] of the picture. */
+    /**
+     * The fill as a picture of its own grid, translucent, stretched over [dst] of the picture. Three pixels to a cell, the values smoothed between the cells, so the edges
+     * of the color bands stay sharp (a pixel to a cell, stretched, blurred them); fewer when the picture would pass about six million pixels.
+     */
     private suspend fun underFill(grid: Grid, f: UnderFill, dst: android.graphics.RectF): Overlay {
-        val one = View("under", 0, 0, grid.columns, grid.rows, 1, 1, grid)
-        val argb = IntArray(grid.cells)
-        withContext(Dispatchers.Default) { core.render(f.values, one, f.style.copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) }
-        return Overlay(Bitmap.createBitmap(argb, grid.columns, grid.rows, Bitmap.Config.ARGB_8888), dst, bold = false)
+        val scale = pixelScale(grid, most = 3)
+        val view = View("under", 0, 0, grid.columns, grid.rows, scale, 1, grid)
+        val argb = IntArray(view.pixelWidth * view.pixelHeight)
+        withContext(Dispatchers.Default) { core.render(f.values, view, f.style.copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) }
+        return Overlay(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), dst, bold = false)
     }
 
     private fun dewLines(t: UnderTemp, td: FloatArray, dst: android.graphics.RectF?) =
