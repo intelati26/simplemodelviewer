@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
     private val overviewViewModel: OverviewViewModel by viewModels()
     private val todayViewModel: TodayViewModel by viewModels()
 
-    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) (Updater.state.value as? Updater.State.Available)?.let { UpdateNotifier.offer(applicationContext, it.info) } }
+    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onStart() { super.onStart(); AppContainer.renders.appVisible = true }
     override fun onStop() { AppContainer.renders.appVisible = false; super.onStop() }
@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         lifecycleScope.launch { Updater.checkIfDue(applicationContext) }      // (at most once a day)
-        UpdateNotifier.schedule(applicationContext)      // (and twice a day in the background, with a notification when there is a newer build)
+        androidx.work.WorkManager.getInstance(applicationContext).cancelUniqueWork("update_check")      // (builds before this one looked for updates in the background: that job is dropped)
         if (savedInstanceState == null) widgetIntent.value = intent          // (not again after a rotation)
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
         // which page opens: an intent extra (`--es page mrms`, used by the emulator scripts), else Today
@@ -162,16 +162,6 @@ class MainActivity : ComponentActivity() {
                 val renderJobs by AppContainer.renders.jobs.collectAsStateWithLifecycle()
                 LaunchedEffect(renderJobs.isNotEmpty()) {
                     if (renderJobs.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 && !AppContainer.prefs.getBoolean("asked_notifications", false) &&
-                        androidx.core.content.ContextCompat.checkSelfPermission(renderContext, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        AppContainer.prefs.edit().putBoolean("asked_notifications", true).apply()
-                        notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-                // a newer build is waiting: the notification for it needs the permission, asked for once (the same ask as the videos' one)
-                val updateState by Updater.state.collectAsStateWithLifecycle()
-                LaunchedEffect(updateState is Updater.State.Available) {
-                    val s = updateState
-                    if (s is Updater.State.Available && android.os.Build.VERSION.SDK_INT >= 33 && !AppContainer.prefs.getBoolean("asked_notifications", false) &&
                         androidx.core.content.ContextCompat.checkSelfPermission(renderContext, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                         AppContainer.prefs.edit().putBoolean("asked_notifications", true).apply()
                         notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
