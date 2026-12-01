@@ -179,6 +179,15 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
                 }
                 MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers)
+                // the surface lines in one tap (the same switches as under Overlays): with an analysis field on show, and over the radar while one is on
+                if (vm.activeProduct(s).analysisId != null || s.underTLines || s.underDew || s.underRh) Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Lines", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for ((label, on, set) in listOf(Triple("T", s.underTLines, vm::setUnderTLines), Triple("Td", s.underDew, vm::setUnderDew), Triple("RH", s.underRh, vm::setUnderRh))) {
+                        androidx.compose.material3.FilterChip(selected = on, onClick = { set(!on) }, label = { Text(label) }, modifier = Modifier.height(30.dp))
+                    }
+                }
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
