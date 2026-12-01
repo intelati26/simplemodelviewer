@@ -85,7 +85,7 @@ object SevereWidgetArea {
     }
 }
 
-/** Which model a Jet + dew widget shows: the REFS (now, +6 h, +12 h) or the GFS (now, +12 h, +24 h). Chosen when the widget is added or reconfigured. */
+/** Which model a Jet + dew widget shows: the REFS (now, +6 h, +12 h) or the GFS (now, +12, +18, +24, +36 h). Chosen when the widget is added or reconfigured. */
 object SevereWidgetSource {
     fun key(id: Int) = "severe_source_$id"
     fun gfs(id: Int): Boolean = AppContainer.prefs.getString(key(id), "refs") == "gfs"
@@ -98,7 +98,9 @@ object SevereWidgetSource {
  */
 object SevereFrames {
     const val ACTION_STEP = "io.github.intelati26.simplemodelview.SEVERE_STEP"
-    const val FRAMES = 3
+    /** The most pictures a widget keeps (the GFS ones: now, +12, +18, +24, +36 h); the REFS ones are [REFS_FRAMES]. */
+    const val FRAMES = 5
+    const val REFS_FRAMES = 3
     private fun file(context: Context, id: Int, k: Int) = java.io.File(context.cacheDir, "severe_${id}_$k.png")
     private fun count(context: Context, id: Int) = (0 until FRAMES).count { file(context, id, it).exists() }
     fun has(context: Context, id: Int) = count(context, id) > 0
@@ -193,17 +195,17 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         WidgetUpdater.stamp("severe_widget_time")
     }
 
-    /** The GFS widgets: now, then 12 and 24 hours after it, from the newest run that reaches +24 h, the stack over the 2-m dewpoint on each widget's own area, one frame held at a time. */
+    /** The GFS widgets: now, then +12, +18, +24 and +36 h, from the newest run that reaches +36 h, the stack over the 2-m dewpoint on each widget's own area, one frame held at a time. */
     private suspend fun renderGfs(manager: AppWidgetManager, ids: IntArray) {
         val gfs = AppContainer.gfs
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        val targets = listOf(0L, 12 * 3600L, 24 * 3600L).map { now + it }      // now, half a day on, the next day
+        val targets = listOf(0L, 12 * 3600L, 18 * 3600L, 24 * 3600L, 36 * 3600L).map { now + it }      // now, then half a day, 18 h, the next day and a day and a half on
         var chosen: List<simplemodelview.NbmFile>? = null
         for (cycle in gfs.listCycles(now)) {
             val frames = try { gfs.listFrames(cycle, "gfs") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val picked = targets.mapNotNull { t -> frames.minByOrNull { kotlin.math.abs(it.valid - t) }?.takeIf { kotlin.math.abs(it.valid - t) <= 3 * 3600L } }.distinct()
-            if (picked.size == targets.size) { chosen = picked; break }      // (a run that is still being written does not reach +24 h: the one before it does; "now" is the hour of the run nearest the present)
+            if (picked.size == targets.size) { chosen = picked; break }      // (a run that is still being written does not reach +36 h: the one before it does; "now" is the hour of the run nearest the present)
             if (chosen == null || picked.size > chosen.size) chosen = picked
         }
         val files = chosen?.takeIf { it.isNotEmpty() } ?: error("no GFS run found")
@@ -253,9 +255,9 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             val pr = st.products.firstOrNull { it.id == wantedId } ?: continue
             val tm = try { repo.validTimes(st, pr) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val first = tm.indexOfFirst { it >= now }.let { if (it < 0) tm.lastIndex.coerceAtLeast(0) else it }
-            val st3 = (0 until SevereFrames.FRAMES).map { first + 6 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
+            val st3 = (0 until SevereFrames.REFS_FRAMES).map { first + 6 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
             if (best == null || st3.size > bestSteps.size) { best = Triple(candidate, st, pr); bestTimes = tm; bestSteps = st3 }
-            if (st3.size >= SevereFrames.FRAMES) break
+            if (st3.size >= SevereFrames.REFS_FRAMES) break
         }
         val (cycle, store, product) = best ?: error("no REFS run found")
         val times = bestTimes
