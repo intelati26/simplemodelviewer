@@ -473,7 +473,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val gap = (titleSize * 0.4f).toInt()
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + gap + legendHeight * 2 + extraRow * colorKeys.size + keyHeight, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + gap * 2 + legendHeight * 2 + extraRow * colorKeys.size + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
@@ -493,8 +493,8 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         pane(bScaled, titleB, headerHeight + a.height)
         val keysTop = (headerHeight + a.height + bScaled.height + gap).toFloat()
         drawLegend(canvas, styleA, productA, emptyList(), pad.toFloat(), keysTop, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        drawLegend(canvas, styleB, productB, emptyList(), pad.toFloat(), keysTop + legendHeight, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
-        val after = drawColorKeys(canvas, colorKeys, productA, pad.toFloat(), keysTop + legendHeight * 2, w - 2f * pad, legendHeight.toFloat(), titleSize)
+        drawLegend(canvas, styleB, productB, emptyList(), pad.toFloat(), keysTop + legendHeight + gap, w - 2f * pad, legendHeight.toFloat(), titleSize * 0.7f)
+        val after = drawColorKeys(canvas, colorKeys, productA, pad.toFloat(), keysTop + legendHeight * 2 + gap, w - 2f * pad, legendHeight.toFloat(), titleSize)
         drawLineKey(canvas, keyRows, pad.toFloat(), after + titleSize * 0.2f, titleSize * 0.7f)
         if (maxWidth in 1 until out.width) return Bitmap.createScaledBitmap(out, maxWidth, (out.height.toLong() * maxWidth / out.width).toInt(), true)     // the chosen picture size
         return out
