@@ -173,7 +173,7 @@ data class NbmLoopSpan(val label: String, val hours: Int)
 
 /** The spans offered for a run whose frames reach [totalHours] after its first one: round numbers shorter than the run, then all of it. */
 fun nbmLoopSpans(totalHours: Int): List<NbmLoopSpan> =
-    listOf(12 to "12 h", 24 to "24 h", 48 to "2 days", 72 to "3 days", 120 to "5 days", 168 to "7 days")
+    listOf(6 to "6 h", 9 to "9 h", 12 to "12 h", 24 to "24 h", 48 to "2 days", 72 to "3 days", 120 to "5 days", 168 to "7 days")
         .filter { it.first < totalHours }.map { NbmLoopSpan(it.second, it.first) } + NbmLoopSpan("all", 0)
 
 /** The frames a loop of [spanHours] covers (0 = all): from the first one to the last within the span (at least two frames when there are two). */

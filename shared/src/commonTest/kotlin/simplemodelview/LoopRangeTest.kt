@@ -14,7 +14,7 @@ class LoopRangeTest {
 
     @Test fun theOptionsAreShorterThanTheSeries() {
         assertEquals(listOf(900L, 1800L), loopSpanOptions(scans))                      // 58 minutes of scans
-        assertEquals(listOf(3600L, 3 * 3600L, 6 * 3600L, 12 * 3600L), loopSpanOptions(hourly).filter { it >= 3600 && it <= 12 * 3600 })
+        assertEquals(listOf(3600L, 3 * 3600L, 6 * 3600L, 9 * 3600L, 12 * 3600L), loopSpanOptions(hourly).filter { it >= 3600 && it <= 12 * 3600 })
         assertEquals(emptyList(), loopSpanOptions(hourly.take(2)))
         assertEquals(3600L, loopSpanOptions(hourly).first())                            // nothing shorter than the hourly step
     }

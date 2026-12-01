@@ -105,7 +105,7 @@ class NbmTest {
         val frames = parseNbmListing(listing("temp", c00, hourly))
         val total = ((frames.last().valid - frames.first().valid) / 3600).toInt()
         assertEquals(263, total)
-        assertEquals(listOf("12 h", "24 h", "2 days", "3 days", "5 days", "7 days", "all"), nbmLoopSpans(total).map { it.label })
+        assertEquals(listOf("6 h", "9 h", "12 h", "24 h", "2 days", "3 days", "5 days", "7 days", "all"), nbmLoopSpans(total).map { it.label })
         assertEquals(listOf("12 h", "all"), nbmLoopSpans(20).map { it.label })
         assertEquals(listOf("all"), nbmLoopSpans(6).map { it.label })
         assertEquals(0 until frames.size, nbmLoopWindow(frames, 0))

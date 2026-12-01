@@ -23,7 +23,7 @@ fun nextPlayable(current: Int, ready: BooleanArray): Int? {
 }
 
 /** The loop lengths offered for a series of [total] frames (0 = all of them): a few round numbers shorter than the series, then all. */
-fun loopLengthOptions(total: Int): List<Int> = listOf(6, 12, 24, 36).filter { it < total } + 0
+fun loopLengthOptions(total: Int): List<Int> = listOf(6, 9, 12, 18, 24, 36).filter { it < total } + 0
 
 /**
  * The frames a loop of [length] covers (0 = all): the first [length] frames (1-5, 1-10, ... as in a model run played from the start), or with
