@@ -59,7 +59,6 @@ import simplemodelview.WindProducts
 import simplemodelview.nbmFrameLabel
 import simplemodelview.nbmLoopSpans
 
-private const val GFS_DISCLAIMER = "Data: NOAA/NWS Global Forecast System. Experimental viewer, not a warning or decision-support tool."
 
 /** The GFS page: the Global Forecast System to 16 days, the upper air first. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -81,9 +80,6 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     var savingPlace by remember { mutableStateOf(false) }
     var pickDates by remember { mutableStateOf(false) }
     var restartAsk by remember { mutableStateOf(false) }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch { vm.exportSettings(context.contentResolver, uri) }
-    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { if (vm.importSettings(context.contentResolver, uri)) restartAsk = true }
     }
@@ -347,10 +343,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     )
     if (outlookDialog) OutlookDialog(outlookState.type, onPick = { outlookDialog = false; AppContainer.outlook.setType(it) }, onDismiss = { outlookDialog = false })
     if (restartAsk) RestartDialog(onLater = { restartAsk = false })
-    if (settings) SettingsDialog(
-        s.settings, vm::setSettings, onExport = { exportLauncher.launch("simplemodelview-settings.json") },
-        onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, disclaimer = GFS_DISCLAIMER, showContours = true, showBarbs = true, showCrop = true,
-    ) { settings = false }
+    if (settings) AppSettingsDialog(onDismiss = { settings = false }, onChange = vm::setSettings)
     if (about) AboutDialog("About the GFS page", { about = false },
         "The Global Forecast System (0.25 degrees, a run every six hours to 16 days) from NOAA's open data on AWS (noaa-gfs-bdp-pds). Only the fields shown are downloaded " +
             "(about 0.5 to 0.8 MB each), and kept on the device.\n\nHeights and winds: height contours and wind barbs at the level you choose over the color you choose.\n\n" +

@@ -25,6 +25,12 @@ object PageSettings {
         prefs.getBoolean("contours", true), prefs.getBoolean("minimal_ui", false),
     ).withDisplayPrefs(prefs)
 
+    fun readUnits(prefs: SharedPreferences) = simplemodelview.Units(prefs.getBoolean("u_metric_length", false), prefs.getBoolean("u_celsius", false), prefs.getBoolean("u_km", false))
+
+    fun saveUnits(prefs: SharedPreferences, units: simplemodelview.Units) {
+        prefs.edit().putBoolean("u_metric_length", units.metricLength).putBoolean("u_celsius", units.celsius).putBoolean("u_km", units.kilometers).apply()
+    }
+
     fun save(prefs: SharedPreferences, settings: Settings) {
         MinimalUi.on = settings.minimalUi
         prefs.edit().putBoolean("wifi_only", settings.wifiOnlyLoop).putBoolean("data_saver", settings.dataSaver)

@@ -131,7 +131,7 @@ internal fun PointScreen(vm: PointViewModel, onOpen: (String) -> Unit, onSynopti
             }
         }
     }
-    if (settings) GlobalSettingsDialog { settings = false }
+    if (settings) AppSettingsDialog(onDismiss = { settings = false })
     if (about) AboutDialog("About the extended view", { about = false },
         "The NBM's text bulletins (NBS to 72 h every 3 hours, NBE to 192 h and NBX to 264 h every 12 hours) for the nearest station of the place, in front of them the NWS's " +
             "gridded forecast for the first hours. Each time has a temperature spread: it grows with the lead time and shows how far to trust the later days. The first time you " +

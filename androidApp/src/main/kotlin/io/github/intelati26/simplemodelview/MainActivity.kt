@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
                     // the page menu opens any page; the page being opened reads the favorites, places and settings the others may have changed
                     val go: (String) -> Unit = { p ->
                         open(p)
-                        when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "analysis" -> analysisViewModel.reloadFromPrefs() }
+                        when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "analysis" -> analysisViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
                     }
                     // the extended point view opens the synoptic set up of a time on the REFS page, or on the GFS page beyond its range
                     val toSynoptic: (Long, Cycle?) -> Unit = { valid, run ->
@@ -253,9 +253,6 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
     var outlookDialog by remember { mutableStateOf(false) }
     // settings export / import go through the system file pickers: the app needs no storage permission
     var restartAsk by remember { mutableStateOf(false) }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch { vm.exportSettings(context.contentResolver, uri) }
-    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { if (vm.importSettings(context.contentResolver, uri)) restartAsk = true }
     }
@@ -402,7 +399,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         onDelete = AppContainer.places::delete, live = live, onEdit = AppContainer.places::edit, read = vm::readAt, marked = s.tapLatLon,
     )
     if (restartAsk) RestartDialog(onLater = { restartAsk = false })
-    if (settings) SettingsDialog(s.settings, vm::setSettings, onExport = { exportLauncher.launch("simplemodelview-settings.json") }, onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, showContours = true, showBarbs = true) { settings = false }
+    if (settings) AppSettingsDialog(onDismiss = { settings = false }, onChange = vm::setSettings)
     if (sharing) ShareDialog(
         canLoop = s.times.size > 1, current = s.sector.name, globe = s.globe, comparing = s.compare && s.other != null, onDismiss = { sharing = false },
         initialSize = AppContainer.videoSize,
@@ -838,8 +835,8 @@ private fun EditPlaceDialog(place: Place, marked: Pair<Double, Double>?, onUseMi
 
 @Composable
 internal fun SettingsDialog(
-    settings: Settings, onChange: (Settings) -> Unit, onExport: (() -> Unit)?, onImport: (() -> Unit)?,
-    units: simplemodelview.Units? = null, onUnits: (simplemodelview.Units) -> Unit = {}, disclaimer: String = DISCLAIMER, showContours: Boolean = false, showBarbs: Boolean = false, showCrop: Boolean = false, onDismiss: () -> Unit,
+    settings: Settings, onChange: (Settings) -> Unit, onExport: () -> Unit, onImport: () -> Unit,
+    units: simplemodelview.Units, onUnits: (simplemodelview.Units) -> Unit, onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -865,13 +862,13 @@ internal fun SettingsDialog(
                 SwitchRow("Minimal layout", "The map fills the screen; the product, run, loop and overlay controls open from a menu button.", settings.minimalUi) {
                     onChange(settings.copy(minimalUi = it))
                 }
-                if (showContours) SwitchRow("Contour lines", "Draw lines for heights, sea-level pressure and temperatures over the colors (REFS), and for the freezing level and model temperatures (MRMS).", settings.contours) {
+                SwitchRow("Contour lines", "Draw lines for heights, sea-level pressure and temperatures over the colors (REFS), and for the freezing level and model temperatures (MRMS).", settings.contours) {
                     onChange(settings.copy(contours = it))
                 }
-                if (showBarbs) SwitchRow("500 mb wind as streamlines", "Draw lines that follow the 500 mb wind, with arrowheads, in place of the barbs (Heights and winds at 500 mb, and the 850 / 700 / 500 stack, which then shows the 500 mb flow).", settings.streamlines) {
+                SwitchRow("500 mb wind as streamlines", "Draw lines that follow the 500 mb wind, with arrowheads, in place of the barbs (Heights and winds at 500 mb, and the 850 / 700 / 500 stack, which then shows the 500 mb flow).", settings.streamlines) {
                     onChange(settings.copy(streamlines = it))
                 }
-                if (showBarbs) Column {
+                Column {
                     Text("Wind barb spacing")
                     androidx.compose.material3.Slider(
                         value = settings.barbDensity.toFloat(),
@@ -889,7 +886,7 @@ internal fun SettingsDialog(
                     }
                     Text("Auto draws them when the map is zoomed to a sector.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (units != null) Column {      // (the MRMS page only: SPC's fields have their own fixed units)
+                Column {      // (the radar page's fields follow these; the model fields have their own fixed units)
                     Text("Units (MRMS page)")
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -920,7 +917,6 @@ internal fun SettingsDialog(
                     }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
                 }
-                if (onExport != null && onImport != null) {
                 CollapsibleSection("Backup", "") {
                 Column {
                     Text("Back up or move your settings")
@@ -950,11 +946,10 @@ internal fun SettingsDialog(
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 }
-                }
                 var advanced by remember { mutableStateOf(false) }
                 TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Advanced ▴" else "Advanced ▾") }
                 if (advanced) {
-                if (showCrop) SwitchRow("Crop regions with NOMADS", "Ask NOAA's NOMADS for just the sector's box of each GFS field (tens of kilobytes instead of about 0.8 MB). If NOMADS is off or does not answer, AWS gives the field down to the sector's south edge (about half), and only then the whole field.", settings.gfsCrop) {
+                SwitchRow("Crop regions with NOMADS", "Ask NOAA's NOMADS for just the sector's box of each GFS field (tens of kilobytes instead of about 0.8 MB). If NOMADS is off or does not answer, AWS gives the field down to the sector's south edge (about half), and only then the whole field.", settings.gfsCrop) {
                     onChange(settings.copy(gfsCrop = it))
                 }
                 var logTimings by remember { mutableStateOf(AppContainer.prefs.getBoolean("log_timings", false)) }
@@ -983,7 +978,7 @@ internal fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 }
-                Disclaimer(text = disclaimer)
+                Disclaimer(text = SETTINGS_NOTE)
             }
         },
     )
@@ -1115,6 +1110,7 @@ private fun AreaRow(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+internal const val SETTINGS_NOTE = "Data: NOAA (the National Weather Service, SPC, NSSL and others). Experimental viewer, not a warning or decision-support tool."
 internal const val DISCLAIMER = "Data: NOAA/NWS Storm Prediction Center. Experimental guidance, not a warning or decision-support tool."
 
 @Composable

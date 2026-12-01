@@ -148,8 +148,8 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The other pages may have changed favorites, places or settings while this page was away. */
     fun reloadFromPrefs() = update {
-        it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty()), settings = readSettings())
-    }
+        it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty()))
+    }.also { setSettings(readSettings()) }
 
     /**
      * (Re)reads the runs and the frames of the chosen field. A run picked by hand stays; otherwise the newest run that has the field and has
@@ -546,12 +546,6 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** Writes the settings as JSON to a file the user chose (the system "save as" picker). */
-    suspend fun exportSettings(resolver: android.content.ContentResolver, uri: android.net.Uri) {
-        val st = _state.value
-        val note = PageSettings.export(resolver, uri, PageSettings.backup(prefs, st.settings, st.favorites, st.places))
-        update { it.copy(notice = note) }
-    }
 
     /** True when display or source choices were imported: the app restarts to take them up. */
     suspend fun importSettings(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean {

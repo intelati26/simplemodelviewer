@@ -167,11 +167,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private inline fun update(f: (UiState) -> UiState) { _state.value = f(_state.value) }
 
     /** The MRMS page may have changed favorites, places or settings while this page was away. */
-    fun reloadFromPrefs() = update {
-        it.copy(
-            favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty()),
-            settings = Settings(prefs.getBoolean("wifi_only", false), prefs.getBoolean("data_saver", false), prefs.getInt("cache_mb", 150), prefs.getString("contact_email", "").orEmpty(), prefs.getBoolean("contours", true), prefs.getBoolean("minimal_ui", false)).withDisplayPrefs(prefs),
-        )
+    fun reloadFromPrefs() {
+        update { it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty())) }
+        setSettings(PageSettings.read(prefs))
     }
 
     private val outlook = AppContainer.outlook
@@ -631,12 +629,6 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- settings export / import ----
 
-    /** Writes the settings as JSON to a file the user chose (the system "save as" picker). */
-    suspend fun exportSettings(resolver: android.content.ContentResolver, uri: android.net.Uri) {
-        val st = _state.value
-        val note = PageSettings.export(resolver, uri, PageSettings.backup(prefs, st.settings, st.favorites, st.places, product = st.product?.id ?: prefs.getString("product", null), sector = st.sector.name))
-        update { it.copy(notice = note) }
-    }
 
     /** Reads a settings file the user chose, validates it and applies it. Nothing changes if it is not a simplemodelview backup. */
     /** True when display or source choices were imported: the app restarts to take them up. */

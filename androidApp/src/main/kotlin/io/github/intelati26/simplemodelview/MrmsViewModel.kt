@@ -241,7 +241,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun readSettings() = PageSettings.read(prefs)
 
-    private fun readUnits() = Units(prefs.getBoolean("u_metric_length", false), prefs.getBoolean("u_celsius", false), prefs.getBoolean("u_km", false))
+    private fun readUnits() = PageSettings.readUnits(prefs)
 
     private fun styleOf(product: MrmsProduct) = product.styleIn(_state.value.units)
 
@@ -250,7 +250,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Switches rain / hail (in or mm), temperature (F or C) and height (kft or km) units; the picture is redrawn from the cached data. */
     fun setUnits(units: Units) {
-        prefs.edit().putBoolean("u_metric_length", units.metricLength).putBoolean("u_celsius", units.celsius).putBoolean("u_km", units.kilometers).apply()
+        PageSettings.saveUnits(prefs, units)
         update { it.copy(units = units) }
         if (shown != null) showFrame()
     }
@@ -267,8 +267,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The SPC page may have changed favorites, places or settings while this page was away. */
-    fun reloadFromPrefs() = update {
-        it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty()), settings = readSettings())
+    fun reloadFromPrefs() {
+        update { it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty())) }
+        setSettings(readSettings())
+        readUnits().let { if (it != _state.value.units) setUnits(it) }
     }
 
     private var keepTime: Long? = null
@@ -1719,12 +1721,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** Writes the settings as JSON to a file the user chose (the system "save as" picker). */
-    suspend fun exportSettings(resolver: android.content.ContentResolver, uri: android.net.Uri) {
-        val st = _state.value
-        val note = PageSettings.export(resolver, uri, PageSettings.backup(prefs, st.settings, st.favorites, st.places))
-        update { it.copy(notice = note) }
-    }
 
     /** True when display or source choices were imported: the app restarts to take them up. */
     suspend fun importSettings(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean {

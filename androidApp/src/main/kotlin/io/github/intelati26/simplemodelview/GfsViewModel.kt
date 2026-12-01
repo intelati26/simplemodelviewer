@@ -830,14 +830,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         if (redraw && shown != null) showFrame()
     }
 
-    fun reloadFromPrefs() = update { it.copy(settings = readSettings()) }
+    fun reloadFromPrefs() = setSettings(readSettings())
 
-    /** Writes the settings as JSON to a file the user chose (the system "save as" picker). */
-    suspend fun exportSettings(resolver: android.content.ContentResolver, uri: android.net.Uri) {
-        val st = _state.value
-        val note = PageSettings.export(resolver, uri, PageSettings.backup(prefs, st.settings, prefs.getStringSet("favorites", emptySet()).orEmpty(), st.places))
-        update { it.copy(notice = note) }
-    }
 
 
     /** True when display or source choices were imported: the app restarts to take them up. */

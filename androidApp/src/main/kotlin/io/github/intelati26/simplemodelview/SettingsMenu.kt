@@ -21,20 +21,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import simplemodelview.Units
 
 /**
- * The settings every page shares (Wi-Fi only, data saver, cache size, contact e-mail, layout, display choices) and the backup (export / import), as a dialog for a page
- * that has no view model of its own for them: read from and saved to the same preferences, so the pages that do have one pick the change up when they are opened.
- * After an import the app is asked to restart, so every page starts from what was read.
+ * The app's settings, the same on every page: everything is always listed. They are read from the preferences and saved there; a page with a view model of its own
+ * passes [onChange] (and the radar page [onUnits]) so what it shows follows at once. Other pages pick a change up when they are opened. Backup (export / import) is part
+ * of it; after an import the app is asked to restart, so every page starts from what was read.
  */
 @Composable
-internal fun GlobalSettingsDialog(onDismiss: () -> Unit) {
+internal fun AppSettingsDialog(onDismiss: () -> Unit, onChange: ((Settings) -> Unit)? = null, onUnits: ((Units) -> Unit)? = null) {
     val prefs = AppContainer.prefs
     var settings by remember { mutableStateOf(PageSettings.read(prefs)) }
+    var units by remember { mutableStateOf(PageSettings.readUnits(prefs)) }
     var restartAsk by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    fun save(next: Settings) { settings = next; PageSettings.save(prefs, next) }
+    fun save(next: Settings) { settings = next; if (onChange != null) onChange(next) else PageSettings.save(prefs, next) }
+    fun saveUnits(next: Units) { units = next; if (onUnits != null) onUnits(next) else PageSettings.saveUnits(prefs, next) }
     fun say(text: String) = Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -46,6 +49,7 @@ internal fun GlobalSettingsDialog(onDismiss: () -> Unit) {
             val backup = PageSettings.import(context.contentResolver, uri, prefs, settings, ::say, ::save) ?: return@launch
             val extras = SettingsTransfer.apply(prefs, backup)
             settings = PageSettings.read(prefs)
+            units = PageSettings.readUnits(prefs)
             say(PageSettings.importedNotice(backup, extras))
             restartAsk = true
         }
@@ -53,7 +57,7 @@ internal fun GlobalSettingsDialog(onDismiss: () -> Unit) {
     if (restartAsk) RestartDialog(onLater = { restartAsk = false })
     SettingsDialog(
         settings, ::save, onExport = { exportLauncher.launch("simplemodelview-settings.json") },
-        onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, onDismiss = onDismiss,
+        onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, units = units, onUnits = ::saveUnits, onDismiss = onDismiss,
     )
 }
 
@@ -69,5 +73,5 @@ internal fun SettingsMenuButton(extra: @Composable (close: () -> Unit) -> Unit =
             DropdownMenuItem(text = { Text("Settings") }, onClick = { open = false; dialog = true })
         }
     }
-    if (dialog) GlobalSettingsDialog { dialog = false }
+    if (dialog) AppSettingsDialog(onDismiss = { dialog = false })
 }

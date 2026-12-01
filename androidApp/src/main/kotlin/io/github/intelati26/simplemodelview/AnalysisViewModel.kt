@@ -127,7 +127,10 @@ class AnalysisViewModel(app: Application) : AndroidViewModel(app) {
 
     init { load() }
 
-    fun reloadFromPrefs() = update { it.copy(places = decodePlaces(prefs.getString("places", "").orEmpty()), settings = readSettings()) }
+    fun reloadFromPrefs() {
+        update { it.copy(places = decodePlaces(prefs.getString("places", "").orEmpty())) }
+        setSettings(readSettings())
+    }
 
     /** (Re)makes the frames: the last six hours from the newest rapid-update analysis, or the hourly span chosen; shows the newest (or the one nearest the time shown before). */
     fun load() {
