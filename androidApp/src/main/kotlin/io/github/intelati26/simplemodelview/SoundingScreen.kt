@@ -71,7 +71,11 @@ private class Loaded(val model: BufkitModel, val file: BufkitFile?, val error: S
  * The RRFS and the GFS are one file each, so the slider moves through every forecast hour without another download.
  */
 @Composable
-internal fun SoundingScreen(station: BufkitStation, startModel: BufkitModel, onDismiss: () -> Unit) {
+internal fun SoundingScreen(
+    station: BufkitStation, startModel: BufkitModel,
+    /** What the distance is measured from: the map's crosshair, or the station whose report this was opened from. */
+    from: String = "the crosshair", onDismiss: () -> Unit,
+) {
     var model by remember { mutableStateOf(startModel) }
     var loaded by remember { mutableStateOf<Loaded?>(null) }
     var index by remember { mutableIntStateOf(0) }
@@ -97,7 +101,7 @@ internal fun SoundingScreen(station: BufkitStation, startModel: BufkitModel, onD
                 Row(Modifier.fillMaxWidth().padding(top = if (wideScreen) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (wideScreen) 12.dp else 0.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("${station.id}  ·  ${station.name}", fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("%.0f km from the crosshair".format(station.km), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (station.id.equals(from, ignoreCase = true)) "The model's sounding at this station" else "%.0f km from %s".format(station.km, from), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (wideScreen) modelChips()
                     TextButton(onClick = onDismiss) { Text("Close") }

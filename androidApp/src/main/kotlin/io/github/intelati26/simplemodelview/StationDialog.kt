@@ -1,6 +1,13 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.foundation.Canvas
+import simplemodelview.BufkitStation
+import simplemodelview.BufkitModel
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +53,7 @@ internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: (
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                 Text(m.raw, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 Text("Observed ${formatClock(m.time)}", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                StationSoundings(m)
                 val history = detail.history
                 when {
                     detail.error != null -> Text(detail.error, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
@@ -69,6 +77,39 @@ internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: (
             }
         },
     )
+}
+
+/**
+ * Buttons to the model soundings (RRFS and GFS) of a station: its own where the model has one for it, else the nearest station that has one, named on the button.
+ * Only the list of stations is read here; a sounding is downloaded when its button is tapped.
+ */
+@Composable
+private fun StationSoundings(m: Metar) {
+    var found by remember(m.id) { mutableStateOf<Map<BufkitModel, BufkitStation?>?>(null) }
+    var open by remember(m.id) { mutableStateOf<Pair<BufkitStation, BufkitModel>?>(null) }
+    LaunchedEffect(m.id) {
+        found = BufkitModel.entries.associateWith { model ->
+            try {
+                AppContainer.bufkit.near(m.lat, m.lon, model)?.let { near -> near.firstOrNull { it.id.equals(m.id, ignoreCase = true) } ?: near.firstOrNull() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        }
+    }
+    open?.let { (station, model) -> SoundingScreen(station, model, from = m.id) { open = null } }
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Sounding", style = MaterialTheme.typography.labelLarge)
+        for (model in BufkitModel.entries) {
+            val station = found?.get(model)
+            FilledTonalButton(onClick = { station?.let { open = it to model } }, enabled = station != null, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                Text(model.label + (station?.takeIf { !it.id.equals(m.id, ignoreCase = true) }?.let { " (${it.id})" } ?: ""), maxLines = 1)
+            }
+        }
+    }
+    val others = found?.values?.filterNotNull()?.filter { !it.id.equals(m.id, ignoreCase = true) }.orEmpty().distinctBy { it.id }
+    when {
+        found == null -> Text("Looking for a model sounding\u2026", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        found?.values?.all { it == null } == true -> Text("No model sounding was found near this station (they cover U.S. airports).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        others.isNotEmpty() -> Text("No file for ${m.id} itself: the nearest is " + others.joinToString(", ") { "${it.id}, %.0f km away".format(it.km) } + ".", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Temperature and dewpoint above, wind (and gusts as dots) below, over the span of the reports; the 5-minute wind as a thin line. */
