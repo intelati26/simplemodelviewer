@@ -3,10 +3,12 @@ package simplemodelview
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 @Serializable
@@ -17,13 +19,16 @@ data class BackupPlace(val name: String, val lat: Double, val lon: Double)
  * the GFS crop switch). Each key has a kind and, for numbers, a range; anything else in a file is dropped when it is read.
  */
 object BackupPrefs {
-    enum class Kind { BOOL, INT, TEXT, LINK }
+    /** [LINES] is a list of short texts (a set in the preferences). */
+    enum class Kind { BOOL, INT, NUMBER, TEXT, LINK, LINES }
 
     class Spec(val kind: Kind, val min: Int = 0, val max: Int = 0)
 
     private fun bool() = Spec(Kind.BOOL)
     private fun int(min: Int, max: Int) = Spec(Kind.INT, min, max)
     private fun text() = Spec(Kind.TEXT)
+    private fun number(min: Int, max: Int) = Spec(Kind.NUMBER, min, max)
+    private fun lines() = Spec(Kind.LINES)
 
     /** How the app looks and behaves: units, barbs, contours, counties, loops, each page's product, sector, level and color. */
     val ui: Map<String, Spec> = linkedMapOf(
@@ -35,6 +40,9 @@ object BackupPrefs {
         "gfs_product" to text(), "gfs_sector" to text(), "gfs_level" to int(10, 1000), "gfs_color" to text(), "nbm_product" to text(), "nbm_sector" to text(), "analysis_product" to text(), "analysis_sector" to text(),
         "analysis_lines" to text(), "mrms_under_rh" to bool(), "mrms_under_field" to text(), "mrms_under_barbs" to text(), "mrms_under_z500" to bool(), "mrms_rot_echo" to bool(), "export_save" to bool(), "mrms_under_tl" to bool(), "mrms_station_density" to int(0, 100),
         "today_place" to text(), "today_gust_line" to int(0, 1000), "today_thunder_line" to int(0, 1000), "point_place" to text(), "app_mode" to text(),
+        "today_meteo_hours" to int(-1, 1000), "today_meteo_classic" to bool(), "overview_sector" to text(), "mrms_rot_min" to number(0, 100),
+        "wind_streamlines" to bool(), "refs_vorticity" to bool(), "gfs_vorticity" to bool(), "loop_bar_open" to bool(), "pan_lock" to bool(),
+        "sounding_favorites" to lines(),                  // the starred sounding stations: "id, name, latitude, longitude" with tabs
     )
 
     /** Where data comes from: the pasted placefile links (https only) and whether each is on, and the GFS crop switch (NOMADS cropped, else whole AWS files). */
@@ -43,10 +51,16 @@ object BackupPrefs {
     )
 
     private fun clean(spec: Spec, value: JsonElement): JsonElement? {
+        if (spec.kind == Kind.LINES) {
+            val list = value as? JsonArray ?: return null
+            return JsonArray(list.mapNotNull { e -> (e as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() && it.content.length <= 200 } }.distinct().take(200))
+        }
         val p = value as? JsonPrimitive ?: return null
         return when (spec.kind) {
             Kind.BOOL -> p.booleanOrNull?.let { JsonPrimitive(it) }
             Kind.INT -> p.intOrNull?.takeIf { it in spec.min..spec.max }?.let { JsonPrimitive(it) }
+            Kind.NUMBER -> p.doubleOrNull?.takeIf { it >= spec.min && it <= spec.max }?.let { JsonPrimitive(it) }
+            Kind.LINES -> null
             Kind.TEXT -> if (p.isString && p.content.length <= 600) JsonPrimitive(p.content) else null
             Kind.LINK -> if (p.isString && p.content.length <= 600 && (p.content.isEmpty() || (p.content.startsWith("https://") && ' ' !in p.content))) JsonPrimitive(p.content) else null
         }

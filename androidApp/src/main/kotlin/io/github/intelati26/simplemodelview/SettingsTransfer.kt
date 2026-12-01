@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import simplemodelview.BackupPrefs
@@ -21,6 +22,8 @@ internal object SettingsTransfer {
             val element: JsonElement = when (spec.kind) {
                 BackupPrefs.Kind.BOOL -> (v as? Boolean)?.let { JsonPrimitive(it) }
                 BackupPrefs.Kind.INT -> (v as? Int)?.let { JsonPrimitive(it) }
+                BackupPrefs.Kind.NUMBER -> (v as? Float)?.let { JsonPrimitive(it) }
+                BackupPrefs.Kind.LINES -> (v as? Set<*>)?.let { set -> JsonArray(set.filterIsInstance<String>().sorted().map { JsonPrimitive(it) }) }
                 else -> (v as? String)?.let { JsonPrimitive(it) }
             } ?: continue
             out[key] = element
@@ -37,11 +40,16 @@ internal object SettingsTransfer {
         val edit = prefs.edit()
         var n = 0
         for ((key, v) in b.ui + b.sources) {
-            val p = v as? JsonPrimitive ?: continue
             val spec = BackupPrefs.ui[key] ?: BackupPrefs.sources[key] ?: continue
+            if (spec.kind == BackupPrefs.Kind.LINES) {
+                (v as? JsonArray)?.let { list -> edit.putStringSet(key, list.mapNotNull { (it as? JsonPrimitive)?.content }.toSet()); n += 1 }
+                continue
+            }
+            val p = v as? JsonPrimitive ?: continue
             when (spec.kind) {
                 BackupPrefs.Kind.BOOL -> p.content.toBooleanStrictOrNull()?.let { edit.putBoolean(key, it); n += 1 }
                 BackupPrefs.Kind.INT -> p.content.toIntOrNull()?.let { edit.putInt(key, it); n += 1 }
+                BackupPrefs.Kind.NUMBER -> p.content.toFloatOrNull()?.let { edit.putFloat(key, it); n += 1 }
                 else -> { edit.putString(key, p.content); n += 1 }
             }
         }

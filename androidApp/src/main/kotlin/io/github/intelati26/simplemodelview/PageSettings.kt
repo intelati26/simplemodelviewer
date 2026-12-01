@@ -41,7 +41,7 @@ object PageSettings {
 
     /** Writes [backup] to the file the user chose; the notice to show. */
     suspend fun export(resolver: ContentResolver, uri: Uri, backup: SettingsBackup): String =
-        if (writeSettingsFile(resolver, uri, backup)) "Settings exported: ${backup.favorites.size} favorites, ${backup.places.size} places." else "Could not write the settings file."
+        if (writeSettingsFile(resolver, uri, backup)) "Settings exported: ${backup.favorites.size} favorites, ${backup.places.size} places${stationsNote(backup)}." else "Could not write the settings file."
 
     /**
      * Reads a settings file the user chose and applies what every page shares: the settings (through [apply], so the page redraws as it should), the favorites
@@ -57,7 +57,10 @@ object PageSettings {
         return b
     }
 
+    /** ", 3 sounding stations" when the file holds starred stations. */
+    private fun stationsNote(b: SettingsBackup) = (b.ui["sounding_favorites"] as? kotlinx.serialization.json.JsonArray)?.size?.takeIf { it > 0 }?.let { ", $it sounding station${if (it == 1) "" else "s"}" }.orEmpty()
+
     /** "Settings imported: 3 favorites, 2 places, 4 display and source choices." */
     fun importedNotice(b: SettingsBackup, extras: Int) =
-        "Settings imported: ${b.favorites.size} favorites, ${b.places.size} places" + (if (extras > 0) ", $extras display and source choices" else "") + "."
+        "Settings imported: ${b.favorites.size} favorites, ${b.places.size} places" + stationsNote(b) + (if (extras > 0) ", $extras display and source choices" else "") + "."
 }

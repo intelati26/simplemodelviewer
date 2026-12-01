@@ -921,7 +921,7 @@ internal fun SettingsDialog(
                 CollapsibleSection("Backup", "") {
                 Column {
                     Text("Back up or move your settings")
-                    Text("Favorites, saved places, these options, the display choices (units, barbs, contours, loops, each page's product, area and level) and the sources (LightningCast and ProbSevere links, the GFS crop switch), as a JSON file you choose where to save. Importing restarts the app.", style = MaterialTheme.typography.bodySmall)
+                    Text("Favorites, saved places, starred sounding stations, these options, the display choices (units, barbs, contours, loops, each page's product, area and level) and the sources (LightningCast and ProbSevere links, the GFS crop switch), as a JSON file you choose where to save. Importing restarts the app.", style = MaterialTheme.typography.bodySmall)
                     val rain = remember { RainHistory.summary() }
                     var withRain by remember { mutableStateOf(false) }
                     var rainNote by remember { mutableStateOf<String?>(null) }

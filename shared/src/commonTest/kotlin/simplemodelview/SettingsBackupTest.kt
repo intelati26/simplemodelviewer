@@ -67,4 +67,14 @@ class SettingsBackupTest {
         // a format 1 file has none of them
         assertTrue(assertNotNull(SettingsBackup.decode("""{"app":"simplemodelview","format":1}""")).ui.isEmpty())
     }
+
+    @Test fun starredStationsAndNumbersTravel() {
+        val text = """{"app":"simplemodelview","format":2,"ui":{
+            "sounding_favorites":["KJLN\tJoplin Regional\t37.15\t-94.5","",7,"KOUN\tNorman\t35.2\t-97.4","KOUN\tNorman\t35.2\t-97.4"],
+            "mrms_rot_min":6.5,"pan_lock":true,"today_meteo_hours":72,"gfs_vorticity":"yes"}}"""
+        val b = assertNotNull(SettingsBackup.decode(text))
+        assertEquals(setOf("sounding_favorites", "mrms_rot_min", "pan_lock", "today_meteo_hours"), b.ui.keys)
+        assertEquals(2, (b.ui["sounding_favorites"] as kotlinx.serialization.json.JsonArray).size)       // blanks, non-text and repeats dropped
+        assertEquals(b, SettingsBackup.decode(SettingsBackup.encode(b)))
+    }
 }
