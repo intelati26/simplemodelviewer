@@ -17,8 +17,9 @@ object MrmsCatalog {
     const val QUALITY = "Quality"
     const val MODEL = "Model and heights"
     const val LEVELS = "3D mosaic"
+    const val ANALYSIS = "Surface analysis"
 
-    val groups = listOf(REFLECTIVITY, TOPS, ROTATION, HAIL, LIGHTNING, PRECIP, FLASH, QUALITY, MODEL, LEVELS)
+    val groups = listOf(REFLECTIVITY, ANALYSIS, TOPS, ROTATION, HAIL, LIGHTNING, PRECIP, FLASH, QUALITY, MODEL, LEVELS)
 
     // ---- colors ----
     /** [count] colors spread evenly along the key colors (a color ramp for banded palettes). */
@@ -219,6 +220,13 @@ object MrmsCatalog {
         add(product("MergedReflectivityQC", "3D Reflectivity (by height)", LEVELS, reflectivity, 2, missing = -90.0).copy(levels = mosaicLevels, level = levelIndex))
         add(product("MergedZdr", "3D Differential Reflectivity, ZDR (by height)", LEVELS, zdr, 5, missing = -90.0).copy(levels = mosaicLevels, level = levelIndex))
         add(product("MergedRhoHV", "3D Correlation Coefficient, RhoHV (by height)", LEVELS, rhohv, 5, Pool.Mean, missing = -90.0).copy(levels = mosaicLevels, level = levelIndex))
+
+        // NOAA's surface analysis (RTMA, every 15 minutes, 2.5 km), as pictures of their own: the radar goes over them as an overlay. Three hours of frames: each
+        // field of a frame is about 6 MB to download.
+        for (a in AnalysisCatalog.all) {
+            val isTemperature = a.id == "t2m_anl" || a.id == "td2m_anl"
+            add(MrmsProduct("ANL_${a.id}", "${a.title} (analysis)", Pool.Mean, -1.0e9, if (isTemperature) temperature else a.style, 15, 12, 0.025, ANALYSIS, analysisId = a.id))
+        }
 
         // model-derived fields and heights
         add(product("Model_0degC_Height_00.50", "Freezing level height", MODEL, heightKft, 60, Pool.Mean))

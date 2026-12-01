@@ -6,7 +6,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 - **MRMS + Analysis** into one "now" page. Analysis has 12 surface fields (temperature, dewpoint, humidity, wind, gust, pressure, visibility, ceiling, cloud and more), the last 6 hours every 15 minutes, and hourly history; MRMS already draws some of the same analysis under the radar (temperature fill; temperature, dewpoint and humidity lines).
   - Step 1 (built): MRMS' surface fill can be any analysis field, not only temperature, and wind or gust barbs go over the radar. Not on the globe yet (the barbs).
-  - Step 2: the Analysis products as a group in the MRMS product picker (an analysis field as the main picture, radar as an overlay), with its history choices on the time bar.
+  - Step 2 (partly built): the Analysis fields are a group in the MRMS product picker (an analysis field as the main picture, radar as an overlay). Still to come: the history choices (24 hours to 30 days, pick dates).
   - Step 3: retire the Analysis page once nothing is missing.
   - Cheaper alternative: keep both pages and add "same time" hop buttons, as between GFS and REFS.
 - **Overview + Outlook**, the same way (sketched in conversation: they repeat each other).

@@ -23,6 +23,8 @@ data class MrmsProduct(
     /** Not a server directory: a rainfall total of this many days up to now, added up from the multi-sensor totals (see [RainSince]); 0 for the ordinary products. */
     val rainDays: Int = 0,
     val despeckleAbove: Double = Double.NaN,   // not NaN: a cell at or above this that has fewer than 5 neighbours at or above it is noise (see [Core.decodeMrms])
+    /** Not an MRMS field: this field of the surface analysis (an id of [AnalysisCatalog]), shown on the radar page like any product; null for the radar's own. */
+    val analysisId: String? = null,
 ) {
     /** The server directory this product's files are in: [id], plus the chosen height ("MergedZdr_03.00") for the 3D mosaic families. */
     val directory: String get() = if (levels.isEmpty()) id else "${id}_${levelName(levels[level.coerceIn(0, levels.size - 1)])}"
@@ -150,13 +152,39 @@ fun mrmsStep(cellDegrees: Double, west: Double, east: Double, targetColumns: Int
     return if (dataSaver) step * 2 else step
 }
 
+private const val ANALYSIS_KEY = "analysis/"
+
 /** Lists and decodes MRMS files from the public AWS bucket over [http]. */
-class MrmsRepository(private val http: Http, private val core: Core) {
+class MrmsRepository(private val http: Http, private val core: Core, private val analysis: AnalysisRepository? = null, private val clock: () -> Long = { 0L }) {
+    /** The "files" of an analysis field: one a quarter hour, from [since] (at most a day back) to the newest analysis posted. They name a time, not a server file. */
+    private suspend fun analysisFiles(product: MrmsProduct, nowEpochSeconds: Long, since: Long): List<MrmsFile> {
+        val repo = analysis ?: return emptyList()
+        val newest = repo.newestQuarterHour(nowEpochSeconds) ?: return emptyList()
+        var t = maxOf(since, newest - 86400L).let { it - floorMod(it, 900L) }
+        val out = ArrayList<MrmsFile>()
+        while (t <= newest) { out += MrmsFile("$ANALYSIS_KEY${product.id}/$t", t, null, 0L); t += 900L }
+        return out
+    }
+
+    private suspend fun analysisFrame(product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget): MrmsFrame {
+        val repo = analysis ?: throw RefsException("no surface analysis here")
+        val field = AnalysisCatalog.byId(product.analysisId) ?: throw RefsException("unknown analysis field ${product.analysisId}")
+        val sources = if (floorMod(file.validTime, 3600L) == 0L) listOf(AnalysisSource.RU, AnalysisSource.RTMA) else listOf(AnalysisSource.RU)
+        val read = repo.load(AnalysisFrame(file.validTime, sources), field.needs, clock()) ?: throw RefsException("that analysis is not on the server")
+        // temperatures in C, as the radar's own temperature fields are (so the page's unit choice applies); everything else as the analysis shows it
+        val values = if (product.quantity == Quantity.Temperature) read.fields[0].values.let { k -> FloatArray(k.size) { k[it] - 273.15f } } else field.make(read.fields.map { it.values })
+        val source = read.fields[0].grid
+        val window = MrmsWindow(source, values, file.validTime, product.cellDegrees)
+        val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null
+        return MrmsFrame(place(window, target, planned), file)
+    }
+
     /**
      * The newest [MrmsProduct.frames] files at or before [nowEpochSeconds], oldest first. Lists only the keys after a point a little before the
      * window (S3 lists in key order, and the day folders sort by date), so the reply is a few dozen entries, not a day's worth.
      */
     suspend fun listFiles(product: MrmsProduct, nowEpochSeconds: Long): List<MrmsFile> {
+        if (product.analysisId != null) return analysisFiles(product, nowEpochSeconds, nowEpochSeconds - (product.frames + 3L) * 900L).takeLast(product.frames)
         for (extraHours in listOf(0L, 24L)) {
             val from = nowEpochSeconds - (product.frames + 3L) * product.cadenceMinutes * 60 - extraHours * 3600
             val c = civilFromEpoch(from)
@@ -175,6 +203,7 @@ class MrmsRepository(private val http: Http, private val core: Core) {
      * span of the radar frames being shown; its own newest-N window would not line up with them).
      */
     suspend fun listFilesSince(product: MrmsProduct, sinceEpochSeconds: Long, nowEpochSeconds: Long): List<MrmsFile> {
+        if (product.analysisId != null) return analysisFiles(product, nowEpochSeconds, sinceEpochSeconds - 900L)
         val from = sinceEpochSeconds - 3L * product.cadenceMinutes * 60
         val c = civilFromEpoch(from)
         val prefix = "CONUS/${product.directory}/"
@@ -188,6 +217,7 @@ class MrmsRepository(private val http: Http, private val core: Core) {
     suspend fun loadFrame(
         product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget = FrameTarget.LatLon,
     ): MrmsFrame {
+        if (product.analysisId != null) return analysisFrame(product, file, west, south, east, north, step, target)
         val bytes = download(file)
         // a planned grid is the box's bounding rectangle in the projection: decode the lat / lon box that covers all of it, so its corners have data
         val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null
@@ -219,7 +249,7 @@ class MrmsRepository(private val http: Http, private val core: Core) {
     }
 
     /** Downloads a file without decoding it, so the HTTP cache has it for a loop. */
-    suspend fun prefetch(file: MrmsFile) { download(file) }
+    suspend fun prefetch(file: MrmsFile) { if (!file.key.startsWith(ANALYSIS_KEY)) download(file) }      // (an analysis is fetched by field, when it is drawn)
 
     /** The file's bytes (the HTTP cache keeps it for a day). */
     suspend fun download(file: MrmsFile): ByteArray {
