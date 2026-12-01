@@ -123,6 +123,7 @@ data class MrmsState(
     val overlays: List<OverlayLayer> = emptyList(),   // other products drawn over the first, in order (the last on top)
     val history: Pair<Long, Long>? = null,            // a span of the past (epoch seconds) in hourly frames, in place of the newest scans
     val historyNative: Boolean = false,               // ... or, from the time picker, the scans of the span at the product's own cadence
+    val frameSource: String? = null,                  // what the shown analysis frame was read from ("RTMA-RU", "RTMA", "URMA")
     val overlayFiles: Map<String, List<MrmsFile>> = emptyMap(),   // per overlay product directory: the files in the span of the radar frames
     val overlayStyles: List<Style> = emptyList(),     // as drawn (units, minimum, opacity), for the legend
     val underMarks: List<Float> = emptyList(),        // the coldest and warmest of the surface temperature shown, in the legend's unit: lines on its color bar
@@ -198,6 +199,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val decoded = LinkedHashMap<String, MrmsFrame>(16, 0.75f, true)
     // at most a quarter of the heap the app is allowed (4 bytes a cell), and never more than 20 million cells
     private val cellBudget = minOf(20_000_000L, Runtime.getRuntime().maxMemory() / 16)
+
+    // (the Analysis page's choices come first, so the initial state below reads them)
+    private val analysisChoicesTaken = takeAnalysisChoices(prefs)
 
     private val _state = MutableStateFlow(
         MrmsState(
@@ -442,11 +446,27 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The A/B button: back to the product shown before this one, at the same time, with the same zoom, crosshair and overlays. */
     fun flipProduct() = swapPanes()
 
-    /** The product [delta] places along in the catalog (the arrows beside the product chip). */
+    /** What the arrows beside the product chip step through: the surface analysis fields among themselves, else the whole catalog. */
+    private fun stepList(product: MrmsProduct) = if (product.analysisId != null) MrmsCatalog.all.filter { it.analysisId != null } else MrmsCatalog.all
+
+    /** Where the product the controls work on stands in what the arrows step through, and how many there are. */
+    fun stepPosition(st: MrmsState = _state.value): Pair<Int, Int> {
+        val p = activeProduct(st)
+        val list = stepList(p)
+        return list.indexOfFirst { it.id == p.id } to list.size
+    }
+
+    /** The product [delta] places along (the arrows beside the product chip). */
     fun stepProduct(delta: Int) {
-        val all = MrmsCatalog.all
+        val all = stepList(activeProduct())
         val at = all.indexOfFirst { it.id == activeProduct().id }
         all.getOrNull(at + delta)?.let { pickProduct(it) }
+    }
+
+    /** The last [hours] hours of an analysis field at its own cadence (every 15 minutes), more than the page's newest three hours. */
+    fun setRecent(hours: Int) {
+        val now = System.currentTimeMillis() / 1000
+        setHistory(now - hours * 3600L to now, native = true)
     }
 
     /** The product the controls are working on: the one above, or in a compare the one of the selected pane. */
@@ -1420,6 +1440,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (st.globe) {
             outlook.want(file.validTime)
             val frame = decode(product, file, "globe", globeBox, globeStep(product))
+            update { it.copy(frameSource = frame.source) }
             val grid = frame.window.grid
             shownGrid = grid
             shown = synthetic(product, grid) to frame.window.values
@@ -1455,6 +1476,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val sector = st.sector
         val step = stepFor(product, sector)
         val frame = decode(product, file, sector.name, sectorBox(sector), step, target = FrameTarget.Planned)
+        update { it.copy(frameSource = frame.source) }
         val window = frame.window
         val grid = window.grid
         val v = View(sector.name, 0, 0, grid.columns, grid.rows, pixelScale(grid), 1, grid)
@@ -2084,4 +2106,21 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val panes = if (compareOf(_state.value, area) != null) 2 else 1
         return VideoSize.estimateMegabytes(size, w, h * panes + w / 6 * (panes + 1) / 2 + (if (panes == 2) w / 6 else 0), loopWindowFor(_state.value).count())   // + header and legend(s)
     }
+}
+
+/**
+ * The Analysis page's choices, taken over once by the radar page (which has the analysis fields now): its T / Td / RH lines become the radar page's, and its second
+ * compare pane (an analysis field) becomes the radar page's, each unless the radar page already has its own.
+ */
+private fun takeAnalysisChoices(prefs: android.content.SharedPreferences): Boolean {
+    if (prefs.getBoolean("analysis_choices_taken", false)) return true
+    val edit = prefs.edit().putBoolean("analysis_choices_taken", true)
+    val lines = prefs.getString("analysis_lines", null)?.split(',').orEmpty()
+    if (lines.isNotEmpty() && listOf("mrms_under_tl", "mrms_under_td", "mrms_under_rh").none { prefs.contains(it) }) {
+        edit.putBoolean("mrms_under_tl", "t" in lines).putBoolean("mrms_under_td", "td" in lines).putBoolean("mrms_under_rh", "rh" in lines)
+    }
+    val second = prefs.getString("analysis_compare", null)
+    if (second != null && !prefs.contains("mrms_compare") && AnalysisCatalog.byId(second) != null) edit.putString("mrms_compare", "ANL_$second")
+    edit.apply()
+    return true
 }

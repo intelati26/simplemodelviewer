@@ -142,14 +142,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val activeProduct = vm.activeProduct(s)
-                    val at = MrmsCatalog.all.indexOfFirst { it.id == activeProduct.id }
+                    val (at, stepCount) = vm.stepPosition(s)
                     ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
                     AssistChip(onClick = { picker = true }, label = { Text(vm.activeTitle(s), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
                     if (!AppMode.simple) TextButton(
                         onClick = vm::flipProduct, enabled = s.other != null,
                         modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
                     ) { Text("\u21C4", fontSize = 20.sp) }
-                    ProductStepButton(next = true, enabled = at in 0 until MrmsCatalog.all.size - 1) { vm.stepProduct(1) }
+                    ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
                     PageMenu("mrms", onOpen)
                     PanLockButton()
                     MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
@@ -172,7 +172,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
+                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${s.frameSource?.let { src -> " \u00B7 $src" } ?: ""}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
                         Modifier.weight(1f).clickable { timePicker = true }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
@@ -253,7 +253,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         // a long history loop is a big download: said before it starts
                         { if (!s.playing && s.history != null && vm.loopWindowFor(s).count() > BIG_LOOP_FRAMES) bigLoop = vm.loopWindowFor(s).count() else vm.togglePlay() },
                         vm::pickIndex, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength,
-                        more = { close -> HistoryMenuItems(s.history, onSpan = { close(); vm.setHistory(it) }, onDates = { close(); pickDates = true }) },
+                        more = { close -> HistoryMenuItems(s.history, onSpan = { close(); vm.setHistory(it) }, onDates = { close(); pickDates = true }, recent = if (s.product.analysisId != null) ({ close(); vm.setRecent(6) }) else null) },
                     )
                 }
             }
@@ -427,6 +427,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     if (about) AboutDialog("About the MRMS page", { about = false },
         "MRMS (Multi-Radar / Multi-Sensor) products from NOAA's National Severe Storms Laboratory and the National Weather Service, read from " +
             "NOAA's open data on AWS (noaa-mrms-pds). Cells are 1 km (rotation tracks 500 m); a wide area is shown at a coarser step to fit the screen.\n\n" +
+            "The surface analysis fields (the Surface analysis group, and under the radar) are NOAA's RTMA and URMA on a 2.5 km grid, from noaa-rtma-pds and noaa-urma-pds: " +
+            "the rapid update every 15 minutes (about 15 minutes late; kept from 2017-12-13), the hourly URMA (the same analysis made again about six hours later, with the " +
+            "observations that came in late) and the hourly RTMA before it is posted. A frame names which it was read from. Only the fields shown are downloaded, about 6 MB each " +
+            "per frame. Radar goes back to 2020-10-14.\n\n" +
             "Not affiliated with or endorsed by NOAA, the NWS or NSSL. Experimental viewing only: do not use it for warnings or safety decisions; " +
             "follow official NWS products.",
     )
@@ -525,10 +529,11 @@ private fun loopMegabytes(s: MrmsState, frames: Int): Int {
 
 /** The history rows of the radar page's Loop menu: hourly frames of a span of the past, or back to the newest scans. */
 @Composable
-private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Long>?) -> Unit, onDates: () -> Unit) {
+private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Long>?) -> Unit, onDates: () -> Unit, recent: (() -> Unit)? = null) {
     androidx.compose.material3.HorizontalDivider()
     DropdownMenuItem(text = { Text("History (hourly frames)", style = MaterialTheme.typography.labelSmall) }, onClick = {}, enabled = false)
     DropdownMenuItem(text = { Text("Newest scans", fontWeight = if (history == null) FontWeight.Bold else FontWeight.Normal) }, onClick = { onSpan(null) })
+    if (recent != null) DropdownMenuItem(text = { Text("Last 6 hours, every 15 minutes") }, onClick = recent)
     for ((label, hours) in listOf("Last 24 hours" to 24, "Last 3 days" to 72, "Last 7 days" to 168, "Last 30 days" to 720)) DropdownMenuItem(
         text = { Text(label) }, onClick = { val now = System.currentTimeMillis() / 1000; onSpan(now - hours * 3600L to now) },
     )

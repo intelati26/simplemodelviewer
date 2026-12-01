@@ -57,7 +57,7 @@ data class MrmsFile(val key: String, val validTime: Long, val uploaded: Long?, v
 }
 
 /** A decoded frame of the shown sector. */
-class MrmsFrame(val window: MrmsWindow, val file: MrmsFile)
+class MrmsFrame(val window: MrmsWindow, val file: MrmsFile, val source: String? = null)      // [source]: what an analysis was read from (RTMA-RU, RTMA, URMA)
 
 /** Where a decoded window is put: as the file's own latitude / longitude cells, on a new Lambert grid planned for the box, or onto an existing grid (an overlay on its base). */
 sealed interface FrameTarget {
@@ -200,7 +200,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         val source = read.fields[0].grid
         val window = MrmsWindow(source, values, file.validTime, product.cellDegrees)
         val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null
-        return MrmsFrame(place(window, target, planned), file)
+        return MrmsFrame(place(window, target, planned), file, read.source.label)
     }
 
     /**
