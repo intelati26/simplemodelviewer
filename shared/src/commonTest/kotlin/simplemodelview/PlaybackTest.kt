@@ -44,8 +44,8 @@ class PlaybackTest {
         assertEquals(0 until 5, loopWindow(5, 12))                          // longer than the series: all of it
         assertEquals(0 until 0, loopWindow(0, 6))
         assertEquals(listOf(6, 9, 12, 18, 24, 36, 0), loopLengthOptions(60))
-        assertEquals(listOf(6, 12, 24, 0), loopLengthOptions(30))
-        assertEquals(listOf(6, 0), loopLengthOptions(12))
+        assertEquals(listOf(6, 9, 12, 18, 24, 0), loopLengthOptions(30))
+        assertEquals(listOf(6, 9, 0), loopLengthOptions(12))
         assertEquals(listOf(0), loopLengthOptions(4))
     }
 
