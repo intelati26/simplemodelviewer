@@ -11,8 +11,6 @@ class CycleStore(
     val cycle: Cycle,
     val arrays: Map<String, ArrayInfo>,
     val products: List<Product>,
-    /** When the run's metadata file was last written on the server: the run is complete about then (epoch seconds). */
-    val metadataTime: Long? = null,
 )
 
 /** A decoded frame and when its file was uploaded (null for a chunk the server never wrote). */
@@ -20,10 +18,24 @@ class Frame(val values: FloatArray, val fileTime: Long?)
 
 class RefsException(message: String) : Exception(message)
 
+/**
+ * How far a run is with one product: [posted] of [total] times have their files on the server, the newest written at [lastFile] (so a [complete]
+ * run was done then). A run still being written should have all of them about [expectedDone] (null when that cannot be told: nothing new for a
+ * while, or the earlier run lacks the hour).
+ */
+data class RunProgress(val cycle: Cycle, val productId: String, val posted: Int, val total: Int, val lastFile: Long, val complete: Boolean, val expectedDone: Long? = null)
+
+/** How many of the newest listed times are looked at for a file: the list of times runs a little ahead of the files. */
+private const val LOOK_BACK = 8
+
+/** A run with no new file for this long (seconds) has stalled or stopped short: no time is promised for it. */
+private const val QUIET = 30 * 60L
+
 /** Reads SPC's REFS Zarr stores over [http], decoding with [core]. No state beyond small per-cycle caches. */
 class RefsRepository(private val http: Http, private val core: Core) {
     private val validTimes = HashMap<String, List<Long>>()
     private val memberNames = HashMap<String, List<String>>()
+    private val written = HashMap<String, Long>()            // when a file was written, once it has been seen there
 
     /** The newest cycles that exist (probes `.zgroup`, newest first). [nowEpochSeconds] is the current UTC time. */
     suspend fun findCycles(nowEpochSeconds: Long, wanted: Int = 8): List<Cycle> {
@@ -63,7 +75,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         }
         val products = Catalog.build(arrays.values)
         if (products.isEmpty()) throw RefsException("no products found in ${cycle.label}")
-        return CycleStore(cycle, arrays, products, result.lastModified)
+        return CycleStore(cycle, arrays, products)
     }
 
     /** Downloads and decodes one frame: field values on the grid (NaN where the server has no chunk). */
@@ -134,6 +146,68 @@ class RefsRepository(private val http: Http, private val core: Core) {
         }
         val array = store.arrays.getValue(product.id)
         fetchChunk(store.cycle, array, if (product.hasMembers) listOf(memberIndex, timeIndex, 0, 0) else listOf(timeIndex, 0, 0))
+    }
+
+    /** When the files of one time of [product] were written on the server (the latest of them; one byte of each is asked for), or null when one is not there. */
+    suspend fun frameWritten(store: CycleStore, product: Product, timeIndex: Int): Long? {
+        val level = WindProducts.planeLevel(product.id)
+        val paintball = PaintballLines.spec(product.id)
+        val names = when {
+            level == WindProducts.STACK -> WindProducts.stackSources()
+            level != null -> WindProducts.sources(level).toList()
+            paintball != null -> listOf(paintball.source)
+            else -> listOf(product.id)
+        } + listOfNotNull(WindProducts.parse(product.id)?.let { (l, c) -> WindProducts.colorSource(l, c) })
+        var latest: Long? = null
+        for (name in names) {
+            val array = store.arrays[name] ?: return null
+            val index = if (paintball != null || level == null && product.hasMembers) listOf(0, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
+            val url = "${store.cycle.storeUrl(array.kind)}/${array.path}/${chunkKey(index)}"
+            val time = written[url] ?: http.getRange(url, 0, 0).takeIf { it.status == 206 || it.status == 200 }?.lastModified?.also { written[url] = it } ?: return null
+            latest = maxOf(latest ?: time, time)
+        }
+        return latest
+    }
+
+    /** The newest of the last few listed times of [product] that has its files, as (index, when written): the list of times can run ahead of the files. */
+    private suspend fun newestWritten(store: CycleStore, product: Product, count: Int): Pair<Int, Long>? {
+        for (index in count - 1 downTo maxOf(0, count - LOOK_BACK)) {
+            val time = frameWritten(store, product, index)
+            if (time != null) return index to time
+        }
+        return null
+    }
+
+    /** A run old enough to be finished: when its newest file of the product was written. */
+    suspend fun finishedRun(store: CycleStore, productId: String): RunProgress? {
+        val product = store.products.firstOrNull { it.id == productId } ?: return null
+        val count = validTimes(store, product).size
+        val (newest, at) = newestWritten(store, product, count) ?: return null
+        return RunProgress(store.cycle, productId, newest + 1, count, at, complete = true)
+    }
+
+    /**
+     * How far [store]'s run, which may still be being written, has got with the product [productId], judged against [before], a finished earlier run.
+     * It is complete when it reaches the earlier run's last forecast hour. Otherwise it should be done at the newest file's time plus what the earlier
+     * run took from the same forecast hour to its last one, so a run that started late is expected late.
+     */
+    suspend fun runProgress(store: CycleStore, before: CycleStore, productId: String, nowSeconds: Long): RunProgress? {
+        val product = store.products.firstOrNull { it.id == productId } ?: return null
+        val old = before.products.firstOrNull { it.id == productId } ?: return null
+        val times = validTimes(store, product)
+        val oldTimes = validTimes(before, old)
+        if (oldTimes.isEmpty()) return null
+        val (newest, at) = newestWritten(store, product, times.size) ?: return null
+        val hour = times[newest] - store.cycle.epochSeconds
+        val complete = hour >= oldTimes.last() - before.cycle.epochSeconds
+        var expected: Long? = null
+        val same = oldTimes.indexOfFirst { it - before.cycle.epochSeconds == hour }
+        if (!complete && same >= 0 && nowSeconds - at <= QUIET) {
+            val then = frameWritten(before, old, same)
+            val end = frameWritten(before, old, oldTimes.lastIndex)
+            if (then != null && end != null && end >= then) expected = at + (end - then)
+        }
+        return RunProgress(store.cycle, productId, newest + 1, if (complete) times.size else maxOf(oldTimes.size, times.size), at, complete, expected)
     }
 
     /** Valid times (epoch seconds, NaN-free) of a product's time dimension; cached per cycle. */

@@ -256,7 +256,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { if (vm.importSettings(context.contentResolver, uri)) restartAsk = true }
     }
-    LifecycleResumeEffect(Unit) { vm.checkForNewCycle(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); onPauseOrDispose { } }
+    LifecycleResumeEffect(Unit) { val watch = vm.watchRuns(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); onPauseOrDispose { watch.cancel() } }
 
     val dark = isSystemInDarkTheme()
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)     // the map picture's own background: no dead white around it
@@ -311,7 +311,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { vm.setGlobe(false); vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null)
                 TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
             }
-            TimesLine(s.fileTime, s.runComplete, s.cycle, s.times.getOrNull(s.timeIndex))
+            TimesLine(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id })
           }
         }
         val mapArea: @Composable (Modifier) -> Unit = { modifier ->
@@ -1153,7 +1153,7 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
  * the delays after the frame's valid time and the run's cycle time, for any run.
  */
 @Composable
-private fun TimesLine(fileTime: Long?, runComplete: Long?, cycle: Cycle?, validTime: Long?) {
+private fun TimesLine(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress: simplemodelview.RunProgress?) {
     var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val style = MaterialTheme.typography.labelSmall
@@ -1162,17 +1162,26 @@ private fun TimesLine(fileTime: Long?, runComplete: Long?, cycle: Cycle?, validT
         buildString {
             append("Now ").append(formatClock(now))
             if (fileTime != null) append(" \u00B7 File ").append(formatClock(fileTime, now)).append(" (").append(formatAge(now - fileTime)).append(" ago)")
-            if (runComplete != null) append(" \u00B7 Done ").append(formatClock(runComplete, now))
+            if (progress != null) {
+                val end = progress.expectedDone
+                append(
+                    if (progress.complete) " \u00B7 Done " + formatClock(progress.lastFile, now)
+                    else if (end == null) " \u00B7 Not done" else if (end <= now) " \u00B7 Done any minute" else " \u00B7 Done ~" + formatClock(end, now),
+                )
+            }
         },
         pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
-    if (fileTime != null || runComplete != null) {
+    if (fileTime != null || progress != null) {
         // how long after the frame's valid time its file appeared, and after the run's cycle time the run was complete
         Text(
             buildString {
                 append("Delay")
                 if (fileTime != null && validTime != null) append(": file ").append(formatPlus(validTime, fileTime - validTime))
-                if (cycle != null && runComplete != null) append(" \u00B7 run done ").append(formatPlus(cycle.epochSeconds, runComplete - cycle.epochSeconds))
+                if (progress != null && !progress.complete) {
+                    append(" \u00B7 run ").append(progress.posted).append(" of ").append(progress.total)
+                    if (progress.expectedDone == null) append(", last ").append(formatClock(progress.lastFile, now))
+                } else if (progress != null && cycle != null) append(" \u00B7 run done ").append(formatPlus(cycle.epochSeconds, progress.lastFile - cycle.epochSeconds))
             },
             pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )

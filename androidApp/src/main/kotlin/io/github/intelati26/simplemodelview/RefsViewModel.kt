@@ -97,7 +97,7 @@ data class UiState(
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val fileTime: Long? = null,                  // when the shown frame's file was uploaded (server Last-Modified, epoch s)
-    val runComplete: Long? = null,               // when the run's metadata was last written: the run is complete about then
+    val progress: simplemodelview.RunProgress? = null,   // how far the run is with a product: done when, or when it should be
     val contactPrompt: Boolean = false,          // the "please enter your email" dialog is showing
     val notice: String? = null,                  // a short message over a working map (the error field replaces the map)
     val loopLength: Int = 0,                     // how many frames Play and a loop video cover (the first N); 0 = all
@@ -116,6 +116,12 @@ data class UiState(
     val forecastHour: Int?
         get() = cycle?.let { c -> times.getOrNull(timeIndex)?.let { ((it - c.epochSeconds) / 3600).toInt() } }
 }
+
+/** How often an open page looks at the server again. */
+private const val RECHECK_MILLIS = 5 * 60 * 1000L
+
+/** A run younger than this may still be being written. */
+private const val YOUNG_RUN_SECONDS = 10 * 3600L
 
 /** The level of the synoptic set up the extended point view opens. */
 private const val WIND_LEVEL_FOR_SETUP = 500
@@ -268,6 +274,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun openCycle(cycle: Cycle) {
         val opened = repo.open(cycle)
         store = opened
+        lastCheck = System.currentTimeMillis()
         val last = prefs.getString("product", null)
         val severe = if (!wantSevere) null else opened.products.firstOrNull { it.id == WindProducts.id(WindProducts.STACK, WindProducts.colors.first { c -> c.key == "td2m" }) }.also { if (it != null) wantSevere = false }
         val wind = if (severe != null) severe else if (!wantWind) null else {
@@ -373,6 +380,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             times.indices.minByOrNull { kotlin.math.abs(times[it] - wanted) } ?: 0
         } else if (hour == null) 0 else times.indexOfFirst { (it - s.cycle.epochSeconds) / 3600 == hour.toLong() }.coerceAtLeast(0)
         update { it.copy(product = product, times = times, timeIndex = index) }
+        checkProgress(s)
         loadFrame()
     }
 
@@ -522,7 +530,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(busy = true, error = null) }
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
         values = frame.values
-        update { it.copy(fileTime = frame.fileTime, runComplete = s.metadataTime) }
+        update { it.copy(fileTime = frame.fileTime) }
         rerender()
     }
 
@@ -673,21 +681,29 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         onTap(fx, fy)
     }
 
-    // ---- a newer run on the server? ----
+    // ---- a newer run on the server, and more of the one on show ----
     private var lastCheck = 0L
+    private var declinedCycle: Cycle? = null
+    private var progressJob: Job? = null
+    private val earlierRuns = HashMap<Cycle, CycleStore>()
 
-    fun checkForNewCycle() {
-        val now = System.currentTimeMillis()
-        val current = _state.value.cycle ?: return
-        if (now - lastCheck < 10 * 60 * 1000) return
-        lastCheck = now
-        viewModelScope.launch {
-            try {
-                val newest = repo.findCycles(now / 1000, wanted = 1).firstOrNull() ?: return@launch
-                if (newest.epochSeconds > current.epochSeconds) update { it.copy(newerCycle = newest) }
-                growRunOnShow(current, now / 1000)
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check is not an error to show */ }
+    /** For as long as the page is on show: every five minutes, look for a newer run and for more of a run still being written. */
+    fun watchRuns(): Job = viewModelScope.launch {
+        while (true) {
+            val wait = if (_state.value.cycle == null) 5_000L else lastCheck + RECHECK_MILLIS - System.currentTimeMillis()
+            if (wait > 0) kotlinx.coroutines.delay(wait) else checkRuns()
         }
+    }
+
+    private suspend fun checkRuns() {
+        val now = System.currentTimeMillis()
+        lastCheck = now
+        val current = _state.value.cycle ?: return
+        try {
+            val newest = repo.findCycles(now / 1000, wanted = 1).firstOrNull() ?: return
+            if (newest.epochSeconds > current.epochSeconds && newest != declinedCycle) update { it.copy(newerCycle = newest) }
+            growRunOnShow(current, now / 1000)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check is not an error to show */ }
     }
 
     /**
@@ -695,16 +711,47 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
      * Read it again while the run is young and, when it has more hours, show them (the same product, the same forecast hour) without a reload.
      */
     private suspend fun growRunOnShow(current: Cycle, nowSeconds: Long) {
-        val s = store ?: return
+        if (nowSeconds - current.epochSeconds > YOUNG_RUN_SECONDS) return
+        val reopened = repo.open(current)
+        val s = store?.takeIf { it.cycle == current } ?: return          // (another run was opened meanwhile)
         val st = _state.value
         val product = st.product ?: return
-        if (st.playing || nowSeconds - current.epochSeconds > 10 * 3600L || st.times.isEmpty()) return
-        val reopened = repo.open(current)
         val fresh = reopened.products.firstOrNull { it.id == product.id } ?: return
-        if (repo.validTimes(reopened, fresh).size <= st.times.size) return
+        if (st.playing || st.times.isEmpty() || !reopened.arrays.keys.containsAll(s.arrays.keys)) { checkProgress(reopened); return }      // a loop is left alone
+        val grown = repo.validTimes(reopened, fresh).size > st.times.size
         store = reopened
-        update { it.copy(products = reopened.products) }
-        selectProductInternal(fresh, keepHour = true)
+        if (grown) {
+            update { it.copy(products = reopened.products) }
+            selectProductInternal(fresh, keepHour = true)
+        } else {
+            if (st.fileTime == null) showFrame()                         // the hour on show was listed before its file was there
+            checkProgress(reopened)
+        }
+    }
+
+    /** Works out, beside whatever else is loading, when the run of [s] was done with the product on show, or how far it has got and when it should be. */
+    private fun checkProgress(s: CycleStore) {
+        progressJob?.cancel()
+        val product = _state.value.product ?: return
+        val now = System.currentTimeMillis() / 1000
+        progressJob = viewModelScope.launch {
+            try {
+                val progress = if (now - s.cycle.epochSeconds > YOUNG_RUN_SECONDS) repo.finishedRun(s, product.id)
+                    else earlierRun(s.cycle, product.id)?.let { repo.runProgress(s, it, product.id, now) }
+                update { it.copy(progress = progress) }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* without it the line says nothing about the end */ }
+        }
+    }
+
+    /** The run before [cycle] that has the product (the 24-hour ones are only in every other run). */
+    private suspend fun earlierRun(cycle: Cycle, productId: String): CycleStore? {
+        var c = cycle
+        repeat(2) {
+            c = c.previous()
+            val run = earlierRuns[c] ?: try { repo.open(c).also { earlierRuns[c] = it } } catch (e: simplemodelview.RefsException) { null }
+            if (run != null && run.products.any { it.id == productId }) return run
+        }
+        return null
     }
 
     fun loadNewerCycle() {
@@ -734,7 +781,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissNotice() = update { it.copy(notice = null) }
 
-    fun dismissNewerCycle() = update { it.copy(newerCycle = null) }
+    fun dismissNewerCycle() { declinedCycle = _state.value.newerCycle; update { it.copy(newerCycle = null) } }
 
     /** Chooses how many frames Play (and a loop video) covers: the first [frames], or 0 for the whole run. Restarts a running loop. */
     fun setLoopLength(frames: Int) {

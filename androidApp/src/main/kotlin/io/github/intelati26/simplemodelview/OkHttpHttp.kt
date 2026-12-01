@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 /**
  * The app's only network client. Be a good client of the servers: a descriptive User-Agent, a small cap on parallel
  * requests, and a disk cache. Chunks of one cycle (and MRMS scan files) never change, so they are cached whatever the server's
- * headers say; only the `.zgroup` probes (does a newer cycle exist yet?) and the MRMS listings are always fresh.
+ * headers say; the `.zgroup` probes (does a newer cycle exist yet?), a run's metadata (how many hours does it list now?) and the MRMS listings
+ * are always asked of the server.
  */
 class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val contact: () -> String = { "" }) : Http {
     /** Bytes the disk cache holds now (0 when it cannot be read). */
@@ -42,11 +43,9 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
             if (response.isSuccessful && "noaa-mrms-pds" in url && "MultiSensor_QPE_24H_Pass2" in url && url.endsWith("-000000.grib2.gz")) {
                 return@Interceptor response.newBuilder().removeHeader("Pragma").header("Cache-Control", "no-store").build()
             }
-            // a run's consolidated metadata says how many hours it has so far, and changes while the run is being written: kept for minutes, not a day
-            // (a day made a run that was read at the first five hours show five hours until the cache was cleared)
-            if (response.isSuccessful && ".zarr/" in url && url.endsWith("/.zmetadata")) {
-                return@Interceptor response.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=300").build()
-            }
+            // a run's consolidated metadata says how many hours it has so far, and changes while the run is being written: the server's own headers stay,
+            // which ask it every time whether the file changed (a short "not modified" answer when it did not)
+            if (".zarr/" in url && url.endsWith("/.zmetadata")) return@Interceptor response
             if (response.isSuccessful && (".zarr/" in url && !url.endsWith("/.zgroup") || "noaa-mrms-pds" in url && url.endsWith(".grib2.gz") || url.endsWith(".tif"))) {
                 response.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=86400").build()
             } else response

@@ -32,12 +32,12 @@ class ClockTest {
         assertEquals("09Z+10:05", formatPlus(Cycle(2026, 10, 2, 9).epochSeconds, 10 * 3600 + 5 * 60))
     }
 
-    @Test fun frameCarriesTheFileTimeAndMetadataTimeIsKept() = runTest {
+    @Test fun frameCarriesTheFileTime() = runTest {
         val meta = """{"metadata":{"cref_max/.zarray":{"shape":[3,1059,1799],"chunks":[1,1059,1799],"dtype":"<f2","fill_value":"NaN","compressor":{"id":"blosc"}},
           "cref_max/.zattrs":{"_ARRAY_DIMENSIONS":["valid_time","y","x"],"units":"dBz"}}}"""
         val http = object : Http {
             override suspend fun get(url: String): HttpResult = when {
-                url.endsWith("/.zmetadata") && "grefs" !in url -> HttpResult(200, meta.encodeToByteArray(), 1000L)
+                url.endsWith("/.zmetadata") && "grefs" !in url -> HttpResult(200, meta.encodeToByteArray())
                 url.contains("grefs") -> HttpResult(404, ByteArray(0))
                 url.endsWith("cref_max/1.0.0") -> HttpResult(200, byteArrayOf(1), 1234L)
                 else -> HttpResult(404, ByteArray(0))
@@ -45,7 +45,6 @@ class ClockTest {
         }
         val repo = RefsRepository(http, StubCore)
         val store = repo.open(Cycle(2026, 10, 1, 18))
-        assertEquals(1000L, store.metadataTime)
         val product = store.products.first()
         assertEquals(1234L, repo.readFrameTimed(store, product, 1, 0).fileTime)
         assertNull(repo.readFrameTimed(store, product, 2, 0).fileTime)             // never written: no time, NaN frame
