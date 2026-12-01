@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -491,7 +492,7 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
             // (the units sit to the right of the bar, not on a line of their own)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
               Column(Modifier.weight(1f)) {
-                // the range of what is drawn (the surface temperature's coldest and warmest) as lines across the bar; the numbers are beside the units
+                // the range of what is drawn (the surface temperature's coldest and warmest): lines across the bar, and its numbers in the row below
                 Box(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth()) {
                         for (stop in stops) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb)))
@@ -500,20 +501,22 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
                         Box(Modifier.width(3.dp).fillMaxHeight().background(Color.White)); Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black))
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(14.dp)) {
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp)) {
+                    val width = maxWidth
+                    // a mark's number starts at its value, as the standard numbers do, and takes the place of those it would run into; two close ones are written as one
+                    val at = marks.map { m -> Math.round(m).toString() to (width * legendPosition(stops, style.top, m)).coerceAtMost(width - labelWidth).coerceAtLeast(0.dp) }
+                    val own = if (at.size == 2 && at[1].second - at[0].second < labelWidth) listOf("${at[0].first}\u2013${at[1].first}" to at[0].second.coerceAtMost((width - labelWidth * 2).coerceAtLeast(0.dp))) else at
+                    fun free(x: androidx.compose.ui.unit.Dp) = own.none { (text, xm) -> x > xm - labelWidth && x < xm + (if (text.length > widest) labelWidth * 2 else labelWidth) }
                     Row(Modifier.fillMaxWidth()) {
                         for (i in stops.indices) Box(Modifier.weight(1f)) {
-                            if (i % every == 0 && !(marks.isNotEmpty() && i == stops.lastIndex)) Text(labels[i], Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            if (i % every == 0 && free(width * (i.toFloat() / stops.size))) Text(labels[i], Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                         }
                     }
-                    if (showTop && marks.isEmpty()) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                    if (showTop && free(width - labelWidth)) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                    for ((text, x) in own) Text(text, Modifier.offset(x = x), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
                 }
               }
-              val range = marks.joinToString("\u2013") { Math.round(it).toString() }
-              if (range.isNotEmpty() || style.units.isNotEmpty()) Text(
-                  listOf(range, style.units).filter { it.isNotEmpty() }.joinToString(" "), Modifier.padding(start = if (range.isNotEmpty()) 8.dp else 4.dp), style = MaterialTheme.typography.labelSmall,
-                  fontWeight = if (range.isNotEmpty()) FontWeight.Bold else null, maxLines = 1, softWrap = false,
-              )
+              if (style.units.isNotEmpty()) Text(style.units, Modifier.padding(start = if (widest >= 3) 10.dp else 4.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             }
         }
     }
