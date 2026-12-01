@@ -674,11 +674,20 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val view = View(st.sector.name, 0, 0, target.columns, target.rows, scale, 1, target)
         outlook.want(file.valid, file.run)
         val vort = vorticityLayer(st, file, target, view)
+        // a loop played zoomed in has no finer redraw: its barbs are laid out (and sized) for the part on screen
+        val barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vort), alerts = outlookDraws(core, outlook, view, file.valid, file.run), contours = st.settings.contours, counties = st.settings.counties, barbDensity = st.settings.barbDensity)
+            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vort), alerts = outlookDraws(core, outlook, view, file.valid, file.run), contours = st.settings.contours, counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom)
         }
+        // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
+        // whole region) several times too large until the finer redraw arrives.
+        val sameArea = shown?.third == view
+        val (l, t, r, b) = viewport.toList()
+        val window = if (st.playing || !sameArea) null else detailWindow(view, l, t, r, b)
+        val detail = window?.let { w -> try { detailLayer(product, values, w, file.valid, file.run) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+        detailJob?.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
-        update { it.copy(map = bitmap, style = product.style, title = title, busy = false, loadStatus = null, detail = null, focus = handoff.takeFocus(view)) }
+        update { it.copy(map = bitmap, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
         computePaneB(product, values, view, file, target)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
     }
@@ -697,16 +706,20 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         detailJob = viewModelScope.launch {
             delay(400)
             try {
-                val settings = _state.value.settings
-                val valid = _state.value.file?.valid
-                val run = _state.value.file?.run
-                val vort = shownVort
-                val bitmap = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), alerts = outlookDraws(core, outlook, window.view, valid, run), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
-                }
-                if (shown?.second === values) update { it.copy(detail = DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 25.0)) }
+                val layer = detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run)
+                if (shown?.second === values) update { it.copy(detail = layer) }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
+    }
+
+    /** The cells of [window] drawn finer (contours, barbs and lines at that scale), with the vorticity layer when it is on. */
+    private suspend fun detailLayer(product: Product, values: FloatArray, window: DetailWindow, valid: Long?, run: Long?): DetailLayer {
+        val settings = _state.value.settings
+        val vort = shownVort
+        val bitmap = withContext(Dispatchers.Default) {
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), alerts = outlookDraws(core, outlook, window.view, valid, run), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
+        }
+        return DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 25.0)
     }
 
     fun onTap(fx: Float, fy: Float) {
