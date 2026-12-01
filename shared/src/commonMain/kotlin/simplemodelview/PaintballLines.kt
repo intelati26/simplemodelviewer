@@ -6,12 +6,12 @@ package simplemodelview
  * threshold), so the read-out is the one those use; the lines are traced from the share of set bits.
  */
 object PaintballLines {
-    /** [source]: the member array it is made from; [threshold]: in that array's stored units. */
-    class Spec(val id: String, val source: String, val threshold: Float, val title: String)
+    /** [source]: the member array it is made from; [threshold]: in that array's stored units; [event]: what a member has to reach, as the read-out names it. */
+    class Spec(val id: String, val source: String, val threshold: Float, val event: String, val title: String)
 
     val specs = listOf(
-        Spec("pbl_cref", "cref", 40f, "Composite Reflectivity > 40 dBZ, Member Probability Contours"),
-        Spec("pbl_uh25", "uh25_04h_max_overlap", 75f, "2-5 km Updraft Helicity > 75 m2/s2, Member Probability Contours"),
+        Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours"),
+        Spec("pbl_uh25", "uh25_04h_max_overlap", 75f, "UH\u00A0\u226575\u00A0m\u00B2/s\u00B2", "2-5 km Updraft Helicity > 75 m2/s2, Member Probability Contours"),
     )
 
     fun spec(id: String): Spec? = specs.firstOrNull { it.id == id }
@@ -24,6 +24,7 @@ object PaintballLines {
 
     /** Each member counts where it reaches the threshold within this many cells (the 3-km grid: about 40 km), as in the model's neighborhood probabilities. */
     const val NEIGHBORHOOD = 13
+    const val NEIGHBORHOOD_KM = 40
 
     /** The share is then blurred a little: three box blurs of this half-width, so the lines are smooth curves. */
     const val BLUR_RADIUS = 5
@@ -80,6 +81,21 @@ object PaintballLines {
             }
         }
         return FloatArray(mask.size) { if (mask[it].isNaN()) Float.NaN else total[it] * 100f / n }
+    }
+
+    /**
+     * The value of the field the lines are traced from (the neighborhood share, blurred) at one cell, in percent. Only the part of the grid that
+     * reaches the cell is worked out, so it is quick enough for a tap.
+     */
+    fun smoothedShareAt(mask: FloatArray, cols: Int, rows: Int, members: Int, column: Int, row: Int): Float {
+        val reach = NEIGHBORHOOD + 3 * BLUR_RADIUS               // (three blur passes)
+        val left = maxOf(0, column - reach)
+        val top = maxOf(0, row - reach)
+        val width = minOf(cols - 1, column + reach) - left + 1
+        val height = minOf(rows - 1, row + reach) - top + 1
+        val part = FloatArray(width * height) { mask[(top + it / width) * cols + left + it % width] }
+        val share = blur(neighborhoodPercent(part, width, height, members, NEIGHBORHOOD), width, height, BLUR_RADIUS)
+        return share[(row - top) * width + column - left]
     }
 
     /** The share of the [members] members set in each cell of a [mask], in percent (NaN stays NaN). */

@@ -33,8 +33,11 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
     if (PaintballLines.isPaintballLines(product.id)) {
         val n = members.size.takeIf { it > 0 } ?: 10
         val count = Integer.bitCount(raw.toInt())
-        val threshold = PaintballLines.spec(product.id)?.threshold?.toInt()
-        return where + "$count of $n members" + (threshold?.let { " at or above $it" } ?: "") + "   ${fixed(count * 100.0 / n, 0)}%"
+        // first what the lines show here (a member counts when it reaches the threshold anywhere near), then the members that reach it on this very cell
+        val event = PaintballLines.spec(product.id)?.event.orEmpty()
+        val near = PaintballLines.smoothedShareAt(values, grid.columns, grid.rows, n, column, row)
+        return where + "${PaintballLines.NEIGHBORHOOD_KM}-km probability of $event: ${fixed(near.toDouble(), 0)}%" +
+            "\nAt this spot: $count of $n members (${fixed(count * 100.0 / n, 0)}%)"
     }
     if (style.kind == Kind.Paintball) {
         val mask = raw.toInt()

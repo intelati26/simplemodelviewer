@@ -39,6 +39,16 @@ class PaintballLinesTest {
         assertEquals(50f, share[6])
     }
 
+    @Test fun theShareAtACellIsThatOfTheWholeField() {
+        val cols = 90; val rows = 70
+        val mask = FloatArray(cols * rows) { i -> if (i % 97 == 0) 1f else if (i % 211 == 0) 6f else 0f }
+        mask[5] = Float.NaN
+        val whole = PaintballLines.blur(PaintballLines.neighborhoodPercent(mask, cols, rows, 10, PaintballLines.NEIGHBORHOOD), cols, rows, PaintballLines.BLUR_RADIUS)
+        for ((c, r) in listOf(0 to 0, 45 to 35, 89 to 69, 30 to 2, 88 to 40))
+            assertEquals(whole[r * cols + c], PaintballLines.smoothedShareAt(mask, cols, rows, 10, c, r), 0.01f)
+        assertTrue(PaintballLines.smoothedShareAt(mask, cols, rows, 10, 5, 0).isNaN())
+    }
+
     @Test fun specsAreFoundById() {
         assertEquals("cref", PaintballLines.spec("pbl_cref")?.source)
         assertEquals(null, PaintballLines.spec("cref"))

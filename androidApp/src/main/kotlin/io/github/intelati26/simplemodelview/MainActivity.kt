@@ -500,7 +500,7 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
                     Modifier.weight(1f).height(10.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[members.getOrNull(i)] ?: 0x808080))),
                 )
             }
-            Text(if (withMembers) "Cells: a member over the threshold. Lines: the share of members, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
+            Text(if (withMembers) "Cells: a member over the threshold. Lines: 40-km probability, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
             if (style.kind == Kind.Paintball) return
         }
         if (style.stops.isEmpty()) return
