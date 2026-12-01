@@ -659,8 +659,26 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val newest = repo.findCycles(now / 1000, wanted = 1).firstOrNull() ?: return@launch
                 if (newest.epochSeconds > current.epochSeconds) update { it.copy(newerCycle = newest) }
+                growRunOnShow(current, now / 1000)
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check is not an error to show */ }
         }
+    }
+
+    /**
+     * A run is written hour by hour for several hours (a full REFS run has 60): the page read its metadata when the run was opened, so it keeps the hours that existed then.
+     * Read it again while the run is young and, when it has more hours, show them (the same product, the same forecast hour) without a reload.
+     */
+    private suspend fun growRunOnShow(current: Cycle, nowSeconds: Long) {
+        val s = store ?: return
+        val st = _state.value
+        val product = st.product ?: return
+        if (st.playing || nowSeconds - current.epochSeconds > 10 * 3600L || st.times.isEmpty()) return
+        val reopened = repo.open(current)
+        val fresh = reopened.products.firstOrNull { it.id == product.id } ?: return
+        if (repo.validTimes(reopened, fresh).size <= st.times.size) return
+        store = reopened
+        update { it.copy(products = reopened.products) }
+        selectProductInternal(fresh, keepHour = true)
     }
 
     fun loadNewerCycle() {

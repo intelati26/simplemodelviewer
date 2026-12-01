@@ -140,10 +140,11 @@ class RefsRepository(private val http: Http, private val core: Core) {
     suspend fun validTimes(store: CycleStore, product: Product): List<Long> {
         val name = product.timeDimension ?: return emptyList()
         val array = store.arrays[name] ?: return emptyList()
-        val key = store.cycle.storeUrl(array.kind) + "/" + name
+        val count = array.shape.firstOrNull() ?: 0
+        // (the count is part of the key: a run that is still being written has more hours each time its metadata is read, and the list kept for fewer would hide them)
+        val key = store.cycle.storeUrl(array.kind) + "/" + name + "#" + count
         validTimes[key]?.let { return it }
         val chunk = maxOf(1, array.chunks.firstOrNull() ?: 1)
-        val count = array.shape.firstOrNull() ?: 0
         // every time value is its own tiny file: fetch them a few at a time instead of one after another
         val gate = Semaphore(16)
         val chunks = (0 until (count + chunk - 1) / chunk)

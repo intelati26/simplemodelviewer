@@ -42,6 +42,11 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
             if (response.isSuccessful && "noaa-mrms-pds" in url && "MultiSensor_QPE_24H_Pass2" in url && url.endsWith("-000000.grib2.gz")) {
                 return@Interceptor response.newBuilder().removeHeader("Pragma").header("Cache-Control", "no-store").build()
             }
+            // a run's consolidated metadata says how many hours it has so far, and changes while the run is being written: kept for minutes, not a day
+            // (a day made a run that was read at the first five hours show five hours until the cache was cleared)
+            if (response.isSuccessful && ".zarr/" in url && url.endsWith("/.zmetadata")) {
+                return@Interceptor response.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=300").build()
+            }
             if (response.isSuccessful && (".zarr/" in url && !url.endsWith("/.zgroup") || "noaa-mrms-pds" in url && url.endsWith(".grib2.gz") || url.endsWith(".tif"))) {
                 response.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=86400").build()
             } else response
