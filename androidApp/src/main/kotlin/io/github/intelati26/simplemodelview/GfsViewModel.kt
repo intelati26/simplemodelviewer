@@ -473,6 +473,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                     var grid: Grid? = null
                     val values = repo.precipitationSince(st.since ?: throw IllegalStateException("no start time"), file, "gfs", "globe", { f, p -> repo.loadFieldGlobal(f, p, status).also { grid = it.grid }.values }, { d, n -> status("Precipitation: $d of $n runs…") })
                     GfsGlobal(grid ?: Grid.REFS, values)
+                } else if (st.product == "apcp6_gfs") {
+                    var grid: Grid? = null
+                    val values = repo.precipitationLast6(file, "gfs") { f, p -> repo.loadFieldGlobal(f, p, status).also { grid = it.grid }.values }
+                    GfsGlobal(grid ?: Grid.REFS, values)
                 } else if (surface != null) repo.loadFieldGlobal(file, surface, status) else repo.loadWindGlobal(file, st.level, st.color, status)
             }
         }.also { synchronized(globalComputed) { globalComputed[key] = it; globalSoft[key] = java.lang.ref.SoftReference(it) } }
@@ -626,6 +630,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val values = computed[key] ?: withContext(Dispatchers.Default) {
             Timings.timed("data") {
                 if (since) repo.precipitationSince(st.since ?: throw IllegalStateException("no start time"), file, "gfs", "sector|${st.sector.name}|${st.settings.gfsCrop}", { f, p -> repo.loadField(f, p, target, status, region, st.settings.gfsCrop) }, { d, n -> status("Precipitation: $d of $n runs…") })
+                else if (st.product == "apcp6_gfs") repo.precipitationLast6(file, "gfs") { f, p -> repo.loadField(f, p, target, status, region, st.settings.gfsCrop) }
                 else if (surface != null) repo.loadField(file, surface, target, status, region, st.settings.gfsCrop) else repo.loadWind(file, st.level, st.color, target, status, region, st.settings.gfsCrop)
             }
         }.also { computed[key] = it }
@@ -754,7 +759,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = readout(core, product, values, emptyList(), column, row) + belowText(core, secondShown.takeIf { _state.value.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }

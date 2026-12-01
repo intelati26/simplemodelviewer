@@ -128,8 +128,9 @@ object GfsCatalog {
         GfsProduct("td2m_gfs", "2-m Dewpoint", SURFACE, siteStyle("td2m_mean", Style(Kind.Blended, Palettes.temperature(true), units = "F", digits = 0)), FloatMap { kelvinToF(it) }, GfsMessage("DPT", "2 m above ground")),
         GfsProduct("pmsl_gfs", "Mean Sea-Level Pressure", SURFACE, Style(Kind.Blended, Palettes.rainbow(985.0, 1035.0), units = "hPa", digits = 0), { it / 100f }, GfsMessage("PRMSL", "mean sea level")),
         GfsProduct("pwat_gfs", "Precipitable Water", SURFACE, siteStyle("pwat_mean", Style(Kind.Banded, Palettes.precipitableWater, hideBelow = 0.0, units = "in", digits = 2)), { it / 25.4f }, GfsMessage("PWAT", "entire atmosphere (considered as a single layer)")),
-        // accumulations: the file holds the amount of the last 6 hours (3 after day 5) and the total since the run began, under their own time texts
-        GfsProduct("apcp6_gfs", "Precipitation, last 6 h (3 h after day 5)", SURFACE, Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2), { it / 25.4f },
+        // accumulations: a file holds the amount since the last 6-hour mark (1 to 6 hours) and the total since the run began, under their own time texts; the page's
+        // "last 6 h" is worked out from them (GfsRepository.precipitationLast6)
+        GfsProduct("apcp6_gfs", "Precipitation, last 6 h", SURFACE, Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2), { it / 25.4f },
             GfsMessage("APCP", "surface", "bucket") { lead -> "${lead - (if (lead % 6 == 0) 6 else lead % 6)}-$lead hour acc fcst" }),
         GfsProduct("apcptot_gfs", "Precipitation, total since the run began", SURFACE, Style(Kind.Banded, Palettes.qpf, hideBelow = 0.01, units = "in", digits = 2), { it / 25.4f },
             GfsMessage("APCP", "surface", "total") { lead -> if (lead > 0 && lead % 24 == 0) "0-${lead / 24} day acc fcst" else "0-$lead hour acc fcst" }),
@@ -290,6 +291,24 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         if (result.status == 404) return null
         if (result.status != 200) throw RefsException("could not list the GFS files (HTTP ${result.status})")
         return parseGfsListing(result.body.decodeToString(), cycle, fieldId).firstOrNull { it.leadHours == lead }
+    }
+
+    /**
+     * The precipitation of the 6 hours up to the time of [file], whatever its forecast hour. At a 6-hour mark the file's own amount is exactly that; between
+     * marks it is the total since the run began less the total 6 hours earlier. In the run's first hours there are not 6 yet: the total so far. In the units
+     * of the file (the product converts), on the grid [load] gives.
+     */
+    suspend fun precipitationLast6(file: NbmFile, fieldId: String, load: suspend (NbmFile, GfsProduct) -> FloatArray): FloatArray {
+        val bucket = GfsCatalog.surfaceById("apcp6_gfs") ?: throw RefsException("no precipitation product")
+        val total = GfsCatalog.surfaceById("apcptot_gfs") ?: throw RefsException("no precipitation product")
+        val lead = file.leadHours
+        if (lead >= 6 && lead % 6 == 0) return load(file, bucket)
+        if (lead < 6) return load(file, total)
+        val earlier = fileAt(file.run, lead - 6, fieldId) ?: throw RefsException("the run has no file 6 hours before this one")
+        val now = load(file, total)
+        val before = load(earlier, total)
+        if (now.size != before.size) throw RefsException("the fields do not match")
+        return FloatArray(now.size) { maxOf(0f, now[it] - before[it]) }          // (a missing value stays missing)
     }
 
     private var sinceCache: Triple<String, Long, FloatArray>? = null      // (key, up to, the 6-hour amounts added up to there)
