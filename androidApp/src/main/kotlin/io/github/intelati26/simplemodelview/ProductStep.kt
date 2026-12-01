@@ -49,6 +49,29 @@ internal fun TimeStepRow(index: Int, count: Int, playing: Boolean, onToggle: () 
     }
 }
 
+/**
+ * The whole time control on one line: Play / Pause, back, the slider, forward, and (with [loopMenu]) a Loop button holding how many frames the loop covers, where it
+ * starts and the range bar. The place in the list is not repeated here: the page's top line shows it.
+ */
+@Composable
+internal fun TimeBar(index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit, loopMenu: Boolean, length: Int, onLength: (Int) -> Unit) {
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        TextButton(
+            onClick = onToggle, modifier = Modifier.height(32.dp).widthIn(min = 44.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, contentPadding = PaddingValues(horizontal = 8.dp),
+        ) { Text(if (playing) "\u275A\u275A" else "\u25B6", fontSize = 18.sp) }
+        TextButton(
+            onClick = { onPick(index - 1) }, enabled = index > 0,
+            modifier = Modifier.height(32.dp).widthIn(min = 36.dp).semantics { contentDescription = "Previous time" }, contentPadding = PaddingValues(horizontal = 8.dp),
+        ) { Text("\u2039", fontSize = 24.sp) }
+        CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(count - 1).coerceAtLeast(1).toFloat(), modifier = Modifier.weight(1f))
+        TextButton(
+            onClick = { onPick(index + 1) }, enabled = index < count - 1,
+            modifier = Modifier.height(32.dp).widthIn(min = 36.dp).semantics { contentDescription = "Next time" }, contentPadding = PaddingValues(horizontal = 8.dp),
+        ) { Text("\u203A", fontSize = 24.sp) }
+        if (loopMenu) LoopButton(length, count, onLength)
+    }
+}
+
 /** A slider that takes [height] of the screen instead of the 48 dp a Material slider reserves (its track and handle are drawn in the middle of that and kept). */
 internal fun Modifier.compactSlider(height: androidx.compose.ui.unit.Dp = 26.dp): Modifier = this.then(Modifier.layout { measurable, constraints ->
     val p = measurable.measure(constraints)

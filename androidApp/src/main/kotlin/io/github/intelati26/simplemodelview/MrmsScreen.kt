@@ -195,15 +195,18 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             vm.activeProduct(s).let { ap -> if (ap.levels.isNotEmpty()) HeightRow(ap, vm::pickLevel) }
             val contoursAvailable = simplemodelview.Contours.specFor(s.product.directory, s.style?.units.orEmpty()) != null
             // every overlay lives in one tree popup, so the strip under the map is a single line
-            TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, listOfNotNull("T".takeIf { s.underTemp }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // one line: what is over the map (a tap opens the overlay tree) and, to its right, the file times (a tap opens all of them)
+            var infoOpen by remember { mutableStateOf(false) }
+            val info = s.overlayInfo
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(32.dp).then(if (info != null) Modifier.widthIn(max = 170.dp) else Modifier), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, listOfNotNull("T".takeIf { s.underTemp }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (info != null) Text(info, Modifier.weight(1f).clickable { infoOpen = !infoOpen }.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
             }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty()) {
                 Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList(), marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
             } }
-            // the file times: one line (a tap opens all of it)
-            var infoOpen by remember { mutableStateOf(false) }
-            s.overlayInfo?.let { Text(it, Modifier.fillMaxWidth().clickable { infoOpen = !infoOpen }.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis) }
             TimingsLine(s.settings.showTimings)
             // rotation as the main picture: nothing below the minimum is drawn, so the scale starts there, and the minimum is chosen here
             if (s.product.group == simplemodelview.MrmsCatalog.ROTATION) s.style?.let { st ->
@@ -221,15 +224,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
             if (s.files.size > 1) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!AppMode.simple) LoopLengthMenu(s.loopLength, s.files.size, vm::setLoopLength)      // (Simple keeps Play, the arrows and the slider)
-                    CompactSlider(
-                        value = s.index.toFloat(), onValueChange = { vm.pickIndex(it.toInt()) },
-                        valueRange = 0f..(s.files.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    )
-                }
                 if (!AppMode.simple) LoopRangeBar(s.files.map { it.validTime }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
-                TimeStepRow(s.index, s.files.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = !AppMode.simple)
+                TimeBar(s.index, s.files.size, s.playing, vm::togglePlay, vm::pickIndex, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength)
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
