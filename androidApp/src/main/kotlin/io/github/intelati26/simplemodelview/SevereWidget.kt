@@ -103,12 +103,29 @@ object SevereFrames {
 
     /** Keeps [pictures] (and the valid time of each, for the button), showing the first. */
     fun save(context: Context, id: Int, pictures: List<Bitmap>, valids: List<Long>, sector: String) {
-        for (k in 0 until FRAMES) file(context, id, k).delete()
-        pictures.forEachIndexed { k, b -> try { file(context, id, k).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) { } }
-        // (frame 0 is also the widget's picture for the code that only asks whether it has one)
-        pictures.firstOrNull()?.let { try { java.io.File(context.cacheDir, "widget_$id.png").outputStream().use { o -> it.compress(Bitmap.CompressFormat.PNG, 100, o) } } catch (_: Exception) { } }
-        AppContainer.prefs.edit().putInt("severe_step_$id", 0).putString("severe_valids_$id", valids.joinToString(",")).putString("severe_sector_$id", sector).apply()
+        begin(context, id)
+        pictures.forEachIndexed { k, b -> put(context, id, k, b, valids.take(k + 1), sector) }
     }
+
+    /** A new set of pictures is coming: the old ones go, and the first one shown will be the first drawn. */
+    fun begin(context: Context, id: Int) {
+        for (k in 0 until FRAMES) file(context, id, k).delete()
+        AppContainer.prefs.edit().putInt("severe_step_$id", 0).remove("severe_valids_$id").remove("severe_note_$id").apply()
+    }
+
+    /**
+     * Keeps picture [k] as soon as it is drawn ([valids]: the valid times of the pictures so far), so a later hour that cannot be read or drawn does not take the earlier ones with it
+     * (the widget used to be saved only when all three were done, and a failure on the second left it on a picture of an older version for good).
+     */
+    fun put(context: Context, id: Int, k: Int, picture: Bitmap, valids: List<Long>, sector: String) {
+        try { file(context, id, k).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) { }
+        // (frame 0 is also the widget's picture for the code that only asks whether it has one)
+        if (k == 0) try { java.io.File(context.cacheDir, "widget_$id.png").outputStream().use { o -> picture.compress(Bitmap.CompressFormat.PNG, 100, o) } } catch (_: Exception) { }
+        AppContainer.prefs.edit().putString("severe_valids_$id", valids.joinToString(",")).putString("severe_sector_$id", sector).apply()
+    }
+
+    /** Why the pictures after the last one kept could not be made (shown as a "!" on the button, and in the log). */
+    fun note(id: Int, text: String) { AppContainer.prefs.edit().putString("severe_note_$id", text).apply() }
 
     fun step(context: Context, id: Int) {
         val n = count(context, id).coerceAtLeast(1)
@@ -132,6 +149,7 @@ object SevereFrames {
         val sector = AppContainer.prefs.getString("severe_sector_$id", null)
         val open = Intent(context, MainActivity::class.java).putExtra("page", "spc").apply { if (valid != null && sector != null) { putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
         views.setOnClickPendingIntent(R.id.severe_open, PendingIntent.getActivity(context, 1000 + id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        views.setTextViewText(R.id.severe_open, "REFS \u2197  ${k + 1}/$n" + if (AppContainer.prefs.getString("severe_note_$id", null) != null) " !" else "")
         manager.updateAppWidget(id, views)
     }
 }
@@ -181,29 +199,41 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         val risk = outlook?.let { o -> o.shapes.maxByOrNull { it.rank }?.title?.removeSuffix(" Risk")?.replace("General Thunderstorms", "General Tstm") ?: "none" }
         // one hour at a time: a whole-country frame of the stack is about 60 MB, so only one is held, drawn for every widget before the next is read
-        val perWidget = ids.associateWith { ArrayList<Bitmap>() }
         var style: simplemodelview.Style? = null
+        val done = ArrayList<Long>()
         for ((k, s) in steps.withIndex()) {
-            var values: FloatArray? = repo.readFrame(store, product, s, 0)
-            val styleNow = style ?: withAutoStops(product.style, values!!).also { style = it }      // (the colors of the first hour for all of them, so the pictures can be compared)
-            val valid = if (times.isEmpty()) now else times[s]
-            val hour = if (times.isEmpty()) 0 else (valid - cycle.epochSeconds) / 3600
-            for (id in ids) {
-                val sector = SevereWidgetArea.of(id)
-                val view = if (sector.name == "CONUS") View.whole(product.grid) else sector.view(core, product.grid)
-                val alerts = outlook?.let { outlookDrawsOfData(core, it, view) }.orEmpty()
-                // a glance, not a chart: dense small barbs, no legend or title block
-                val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
-                // the valid time in Zulu first, then the rest, and which of the pictures it is
-                perWidget.getValue(id) += withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${steps.size}")
+            try {
+                var values: FloatArray? = repo.readFrame(store, product, s, 0)
+                val styleNow = style ?: withAutoStops(product.style, values!!).also { style = it }      // (the colors of the first hour for all of them, so the pictures can be compared)
+                val valid = if (times.isEmpty()) now else times[s]
+                val hour = if (times.isEmpty()) 0 else (valid - cycle.epochSeconds) / 3600
+                done += valid
+                for (id in ids) {
+                    if (k == 0) SevereFrames.begin(applicationContext, id)
+                    val sector = SevereWidgetArea.of(id)
+                    val view = if (sector.name == "CONUS") View.whole(product.grid) else sector.view(core, product.grid)
+                    val alerts = outlook?.let { outlookDrawsOfData(core, it, view) }.orEmpty()
+                    // a glance, not a chart: dense small barbs, no legend or title block
+                    val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
+                    // the valid time in Zulu first, then the rest, and which of the pictures it is
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${steps.size}")
+                    // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
+                    SevereFrames.put(applicationContext, id, k, picture, done, sector.name)
+                    if (k == 0) SevereFrames.show(applicationContext, manager, id)
+                }
+                values = null          // (held by nothing before the next hour is read: a frame of the stack is about 60 MB, and the phone gives an app about 190 MB)
+                System.gc()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // (an out-of-memory is an Error: it must not take the pictures already kept with it) the first hour failing is the worker's failure; a later one only ends the set
+                if (k == 0) throw (e as? Exception ?: RuntimeException(e))
+                android.util.Log.w("SevereWidget", "hour ${k + 1} of ${steps.size} failed", e)
+                for (id in ids) SevereFrames.note(id, "${e.javaClass.simpleName}: ${e.message}")
+                break
             }
-            values = null          // (held by nothing before the next hour is read: a frame of the stack is about 60 MB, and the phone gives an app about 190 MB)
-            System.gc()
         }
-        for (id in ids) {
-            SevereFrames.save(applicationContext, id, perWidget.getValue(id), steps.map { if (times.isEmpty()) now else times[it] }, SevereWidgetArea.of(id).name)
-            SevereFrames.show(applicationContext, manager, id)
-        }
+        for (id in ids) SevereFrames.show(applicationContext, manager, id)
         WidgetUpdater.stamp("severe_widget_time")
     }
 
