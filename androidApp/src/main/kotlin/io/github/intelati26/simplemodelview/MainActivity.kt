@@ -917,6 +917,7 @@ internal fun SettingsDialog(
                     }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
                 }
+                CollapsibleSection("Forecast graph colors", "") { MeteogramColorSettings() }
                 CollapsibleSection("Backup", "") {
                 Column {
                     Text("Back up or move your settings")

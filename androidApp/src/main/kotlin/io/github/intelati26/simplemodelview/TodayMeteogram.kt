@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -139,12 +140,13 @@ private fun clockText(zone: ZoneId, t: Long, pattern: String) = DateTimeFormatte
 @Composable
 internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier = Modifier, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
     val measurer = rememberTextMeasurer()
-    val ink = MaterialTheme.colorScheme.onSurface
+    val custom = MeteogramLook.background?.takeIf { !classic }       // a background picked in Settings (the classic look has its own panels)
+    val ink = if (custom != null) MeteogramLook.inkOn(custom) else MaterialTheme.colorScheme.onSurface
     var picked by rememberSaveable { mutableStateOf<Long?>(null) }
     val t0 = window?.first ?: data.meteogram.start
     val t1 = window?.second ?: min(data.meteogram.until, data.meteogram.from + hours * 3600L)
     Canvas(
-        modifier.fillMaxWidth().height(if (strips) 282.dp else 232.dp).pointerInput(t0, t1, strips) {
+        modifier.fillMaxWidth().height(if (strips) 282.dp else 232.dp).then(if (custom != null) Modifier.background(Color(custom)) else Modifier).pointerInput(t0, t1, strips) {
             detectTapGestures { p -> val t = t0 + ((p.x / size.width) * (t1 - t0)).toLong(); picked = if (picked != null) null else t }
         },
     ) { drawMeteogram(data, hours, measurer, ink, picked, classic = classic, window = window, strips = strips, palette = palette) }
@@ -457,8 +459,8 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
 
 /** The card: a line in words (the highs and lows of the next day and the rain through the graph), the graph, and the length choice. Starts open. */
 @Composable
-internal fun MeteogramCard(data: MeteogramData?, note: String?, busy: Boolean, placeName: String?, hours: Int, onHours: (Int) -> Unit, classic: Boolean, onClassic: (Boolean) -> Unit, colors: String, onColors: (String) -> Unit, day: Int, onMore: () -> Unit) {
-    val palette = MeteogramColors.byId(colors)
+internal fun MeteogramCard(data: MeteogramData?, note: String?, busy: Boolean, placeName: String?, hours: Int, onHours: (Int) -> Unit, classic: Boolean, onClassic: (Boolean) -> Unit, day: Int, onMore: () -> Unit) {
+    val palette = MeteogramLook.palette
     val nowSec = System.currentTimeMillis() / 1000
     ExpandCard(
         "meteogram", "📈", "Forecast graph for ${placeName ?: "your place"}", startOpen = true,
@@ -487,13 +489,6 @@ internal fun MeteogramCard(data: MeteogramData?, note: String?, busy: Boolean, p
                 FilterChip(selected = hours == h, onClick = { onHours(h) }, label = { Text(name, fontSize = 12.sp) })
             }
             FilterChip(selected = classic, onClick = { onClassic(!classic) }, label = { Text("Classic colors", fontSize = 12.sp) })
-            var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            androidx.compose.foundation.layout.Box {
-                FilterChip(selected = !classic && palette !== MeteogramColors.STANDARD, enabled = !classic, onClick = { menu = true }, label = { Text("Colors: ${palette.label} ▾", fontSize = 12.sp) })
-                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    for (p in MeteogramColors.all) androidx.compose.material3.DropdownMenuItem(text = { Text(if (p === palette) p.label + "  ✓" else p.label) }, onClick = { menu = false; onColors(p.id) })
-                }
-            }
         }
         val window = meteogramWindow(data.meteogram, day, hours, nowSec)
         MeteogramGraph(data, hours, classic = classic, window = window, strips = window != null && day <= 3, palette = palette)       // (the hourly strips need the hourly grid: days 4 and later are the bulletins' 12-hourly columns)

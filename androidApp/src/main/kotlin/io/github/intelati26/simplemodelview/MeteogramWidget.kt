@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +75,7 @@ class MeteogramWidgetProvider : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle?) { enqueueNow(context) }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        AppContainer.prefs.edit().apply { for (id in ids) { remove(MeteogramWidgetChoice.placeKey(id)); remove(MeteogramWidgetChoice.hoursKey(id)); remove(MeteogramWidgetChoice.styleKey(id)); remove(MeteogramWidgetChoice.colorsKey(id)); remove(MeteogramWidgetChoice.opacityKey(id)); WidgetUpdater.forget(context, id) } }.apply()
+        AppContainer.prefs.edit().apply { for (id in ids) { remove(MeteogramWidgetChoice.placeKey(id)); remove(MeteogramWidgetChoice.hoursKey(id)); remove(MeteogramWidgetChoice.styleKey(id)); remove(MeteogramWidgetChoice.opacityKey(id)); WidgetUpdater.forget(context, id) } }.apply()
     }
 
     override fun onEnabled(context: Context) {
@@ -97,6 +98,11 @@ enum class MeteogramBackground(val label: String, val color: Int, val ink: Int) 
     Dark("Dark", 0xFF202428.toInt(), 0xFFE8E8E8.toInt()), Black("Black", 0xFF000000.toInt(), 0xFFE8E8E8.toInt()), Light("Light", 0xFFF4F4F6.toInt(), 0xFF202124.toInt()),
     /** The colors of the first screenshot: an amber sky panel over a charcoal one (the panels are solid; the opacity is of the strip of day names). */
     Classic("Classic", 0xFF1A1C1E.toInt(), 0xFFE8E8E8.toInt()),
+    /** The color picked in Settings (the dark one until one is picked); the ink follows how light it is. */
+    Custom("Custom", 0xFF202428.toInt(), 0xFFE8E8E8.toInt());
+
+    fun background(): Int = if (this == Custom) MeteogramLook.background ?: color else color
+    fun inkColor(): Int = if (this == Custom) MeteogramLook.background?.let { MeteogramLook.inkOn(it).toArgb() } ?: ink else ink
 }
 
 /** The place (a saved place's name; the first saved place when none is chosen) and length each forecast-graph widget shows. */
@@ -106,17 +112,12 @@ object MeteogramWidgetChoice {
     fun place(id: Int): Place? { val list = AppContainer.places.places.value; return list.firstOrNull { it.name == AppContainer.prefs.getString(placeKey(id), null) } ?: list.firstOrNull() }
     fun hours(id: Int): Int = AppContainer.prefs.getInt(hoursKey(id), 72)
     fun styleKey(id: Int) = "meteogram_style_$id"
-    fun colorsKey(id: Int) = "meteogram_colors_$id"
-    /** The colors of a widget: its own choice, else the one picked on the Today card. */
-    fun colors(id: Int): MeteogramColors = MeteogramColors.byId(AppContainer.prefs.getString(colorsKey(id), null) ?: AppContainer.prefs.getString(MeteogramColors.PREF, null))
-    fun colorsChosen(id: Int): String? = AppContainer.prefs.getString(colorsKey(id), null)
     fun opacityKey(id: Int) = "meteogram_opacity_$id"
     fun style(id: Int): MeteogramBackground = MeteogramBackground.entries.firstOrNull { it.name == AppContainer.prefs.getString(styleKey(id), null) } ?: MeteogramBackground.Dark
     /** How opaque the background is, 0 (see through) to 100 (solid); the graph's lines and text stay solid. */
     fun opacity(id: Int): Int = AppContainer.prefs.getInt(opacityKey(id), 100).coerceIn(0, 100)
-    fun set(id: Int, place: Place, hours: Int, style: MeteogramBackground, opacity: Int, colors: String? = null) {
-        AppContainer.prefs.edit().putString(placeKey(id), place.name).putInt(hoursKey(id), hours).putString(styleKey(id), style.name).putInt(opacityKey(id), opacity)
-            .apply { if (colors == null) remove(colorsKey(id)) else putString(colorsKey(id), colors) }.apply()
+    fun set(id: Int, place: Place, hours: Int, style: MeteogramBackground, opacity: Int) {
+        AppContainer.prefs.edit().putString(placeKey(id), place.name).putInt(hoursKey(id), hours).putString(styleKey(id), style.name).putInt(opacityKey(id), opacity).apply()
     }
 
     fun refresh(context: Context, id: Int) {
@@ -147,7 +148,7 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
                 val aspect = SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)) ?: 2f
                 // a tap opens the Today page on this place, with the same length of graph
                 WidgetUpdater.setTarget(id, "today", "place" to place.name, "hours" to MeteogramWidgetChoice.hours(id).toString())
-                val picture = meteogramBitmap(data, MeteogramWidgetChoice.hours(id), place.name, aspect, MeteogramWidgetChoice.style(id), MeteogramWidgetChoice.opacity(id), MeteogramWidgetChoice.colors(id))
+                val picture = meteogramBitmap(data, MeteogramWidgetChoice.hours(id), place.name, aspect, MeteogramWidgetChoice.style(id), MeteogramWidgetChoice.opacity(id), MeteogramLook.palette)
                 WidgetUpdater.show(applicationContext, manager, intArrayOf(id), picture, null, page = "today", clearBackground = true)
             }
             WidgetUpdater.stamp("meteogram_widget_time")
@@ -167,8 +168,8 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
         val image = ImageBitmap(w, h)
         val measurer = TextMeasurer(createFontFamilyResolver(applicationContext), density, LayoutDirection.Ltr)
         CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(image), Size(w.toFloat(), h.toFloat())) {
-            drawRect(Color(style.color).copy(alpha = opacity / 100f))
-            drawMeteogram(data, hours, measurer, Color(style.ink), null, title = "$title · ${METEOGRAM_LENGTHS.firstOrNull { it.first == hours }?.second ?: "${hours} h"}", legend = false, classic = style == MeteogramBackground.Classic, palette = colors)
+            drawRect(Color(style.background()).copy(alpha = opacity / 100f))
+            drawMeteogram(data, hours, measurer, Color(style.inkColor()), null, title = "$title · ${METEOGRAM_LENGTHS.firstOrNull { it.first == hours }?.second ?: "${hours} h"}", legend = false, classic = style == MeteogramBackground.Classic, palette = colors)
         }
         return image.asAndroidBitmap()
     }
@@ -187,7 +188,6 @@ class MeteogramWidgetConfigActivity : ComponentActivity() {
                 var place by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.place(id)) }
                 var hours by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.hours(id)) }
                 var style by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.style(id)) }
-                var colors by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.colorsChosen(id)) }
                 var opacity by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.opacity(id).toFloat()) }
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.statusBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,19 +202,15 @@ class MeteogramWidgetConfigActivity : ComponentActivity() {
                             Text("Length", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for ((h, name) in METEOGRAM_LENGTHS) FilterChip(selected = hours == h, onClick = { hours = h }, label = { Text(name, fontSize = 12.sp) }) }
                             Text("Background", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (b in MeteogramBackground.entries) FilterChip(selected = style == b, onClick = { style = b }, label = { Text(b.label, fontSize = 12.sp) }) }
-                            Text("Colors", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
                             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilterChip(selected = colors == null, onClick = { colors = null }, label = { Text("As the app", fontSize = 12.sp) })
-                                for (c in MeteogramColors.all) FilterChip(selected = colors == c.id, onClick = { colors = c.id }, label = { Text(c.label, fontSize = 12.sp) })
-                            }
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (b in MeteogramBackground.entries) FilterChip(selected = style == b, onClick = { style = b }, label = { Text(b.label, fontSize = 12.sp) }) }
+                            if (style == MeteogramBackground.Custom) Text("Custom is the color picked in the app: Settings, Forecast graph colors.", fontSize = 12.sp)
                             if (style == MeteogramBackground.Classic) Text("(The Classic background has its own colors.)", fontSize = 12.sp)
                             Text("Opacity ${opacity.toInt()}%" + if (opacity < 5f) " (see-through: the graph is drawn straight on the wallpaper)" else "", fontSize = 13.sp)
                             androidx.compose.material3.Slider(value = opacity, onValueChange = { opacity = (it / 5f).toInt() * 5f }, valueRange = 0f..100f)
-                            Box(Modifier.fillMaxWidth().height(36.dp).background(Color(style.color).copy(alpha = opacity / 100f)).border(1.dp, MaterialTheme.colorScheme.outline), contentAlignment = Alignment.Center) { Text("Preview", color = Color(style.ink), fontSize = 12.sp) }
+                            Box(Modifier.fillMaxWidth().height(36.dp).background(Color(style.background()).copy(alpha = opacity / 100f)).border(1.dp, MaterialTheme.colorScheme.outline), contentAlignment = Alignment.Center) { Text("Preview", color = Color(style.ink), fontSize = 12.sp) }
                             androidx.compose.material3.Button(onClick = {
-                                place?.let { MeteogramWidgetChoice.set(id, it, hours, style, opacity.toInt(), colors); MeteogramWidgetChoice.refresh(applicationContext, id) }
+                                place?.let { MeteogramWidgetChoice.set(id, it, hours, style, opacity.toInt()); MeteogramWidgetChoice.refresh(applicationContext, id) }
                                 setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)); finish()
                             }, Modifier.padding(top = 12.dp)) { Text("Add") }
                         }
