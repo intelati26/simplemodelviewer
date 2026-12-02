@@ -85,11 +85,25 @@ object SevereWidgetArea {
     }
 }
 
-/** Which model a Jet + dew widget shows: the REFS (now, +12 h, +24 h) or the GFS (now, +12, +18, +24, +36 h). Chosen when the widget is added or reconfigured. */
+/**
+ * Which model a Jet + dew widget shows: the REFS, the GFS, or both ("mixed": the REFS for the hours up to [MIXED_FROM] after now, the GFS for the later ones, in one run of slides).
+ * Chosen when the widget is added or reconfigured.
+ */
 object SevereWidgetSource {
+    /** The last hour after now a mixed widget takes from the REFS (it reaches about 60 h): the later slides are the GFS's. */
+    const val MIXED_FROM = 48
     fun key(id: Int) = "severe_source_$id"
-    fun gfs(id: Int): Boolean = AppContainer.prefs.getString(key(id), "refs") == "gfs"
-    fun set(id: Int, gfs: Boolean) { AppContainer.prefs.edit().putString(key(id), if (gfs) "gfs" else "refs").apply() }
+    fun mode(id: Int): String = AppContainer.prefs.getString(key(id), "refs").let { if (it == "gfs" || it == "mixed") it else "refs" }
+    fun gfs(id: Int): Boolean = mode(id) == "gfs"
+    fun mixed(id: Int): Boolean = mode(id) == "mixed"
+    fun set(id: Int, mode: String) { AppContainer.prefs.edit().putString(key(id), mode).apply() }
+
+    /** Whether slide [k] of the widget is a GFS picture. */
+    fun gfsAt(id: Int, k: Int): Boolean = when (mode(id)) {
+        "gfs" -> true
+        "mixed" -> (SevereWidgetPlan.all(id).getOrNull(k) ?: 0) > MIXED_FROM
+        else -> false
+    }
 }
 
 /**
@@ -107,14 +121,21 @@ object SevereWidgetPlan {
     fun set(id: Int, slides: Int, step: Int) { AppContainer.prefs.edit().putInt(slidesKey(id), slides).putInt(stepKey(id), step).apply() }
     fun forget(id: Int) { AppContainer.prefs.edit().remove(slidesKey(id)).remove(stepKey(id)).remove("severe_span_$id").apply() }
 
-    /** The hours after now of the widget's pictures, the first being 0. */
-    fun hours(id: Int, gfs: Boolean): List<Int> {
+    /** The hours after now of all the widget's pictures, the first being 0. */
+    fun all(id: Int): List<Int> {
+        val mode = SevereWidgetSource.mode(id)
         val n = slides(id); val step = step(id)
-        if (n == 0 && step == 0) return if (gfs) listOf(0, 12, 18, 24, 36) else listOf(0, 12, 24)
-        val count = if (n > 0) n else if (gfs) 5 else 3
+        if (n == 0 && step == 0 && mode != "mixed") return if (mode == "gfs") listOf(0, 12, 18, 24, 36) else listOf(0, 12, 24)
+        val count = if (n > 0) n else when (mode) { "gfs" -> 5; "mixed" -> 6; else -> 3 }
         val apart = if (step > 0) step else 12
         return (0 until count).map { it * apart }
     }
+
+    /** The hours the REFS pass ([gfsPass] false) or the GFS pass draws for the widget: all of them, except for a mixed widget, which splits at [SevereWidgetSource.MIXED_FROM]. */
+    fun pass(id: Int, gfsPass: Boolean): List<Int> = if (SevereWidgetSource.mixed(id)) all(id).filter { (it > SevereWidgetSource.MIXED_FROM) == gfsPass } else all(id)
+
+    /** The number a caption says ("3/10"): a mixed widget's slides come from two passes, so it is the whole set. */
+    fun total(id: Int, mine: Int): Int = if (SevereWidgetSource.mixed(id)) all(id).size else mine
 }
 
 /**
@@ -128,6 +149,9 @@ object SevereFrames {
     private fun file(context: Context, id: Int, k: Int) = java.io.File(context.cacheDir, "severe_${id}_$k.png")
     private fun count(context: Context, id: Int) = (0 until FRAMES).count { file(context, id, it).exists() }
     fun has(context: Context, id: Int) = count(context, id) > 0
+    /** How many pictures the widget has kept (a mixed widget's GFS pass goes on after its REFS ones). */
+    fun saved(context: Context, id: Int) = count(context, id)
+    fun validsOf(id: Int): List<Long> = AppContainer.prefs.getString("severe_valids_$id", null)?.split(",")?.mapNotNull { it.toLongOrNull() }.orEmpty()
 
     fun forget(context: Context, id: Int) {
         for (k in 0 until FRAMES) file(context, id, k).delete()
@@ -180,7 +204,7 @@ object SevereFrames {
         views.setOnClickPendingIntent(R.id.severe_image, step)
         val valid = AppContainer.prefs.getString("severe_valids_$id", null)?.split(",")?.getOrNull(k)
         val sector = AppContainer.prefs.getString("severe_sector_$id", null)
-        val gfs = SevereWidgetSource.gfs(id)
+        val gfs = SevereWidgetSource.gfsAt(id, k)
         // the REFS page on the same view, or (for a GFS picture) the GFS page
         val open = Intent(context, MainActivity::class.java).forOpenApp().putExtra("page", if (gfs) "gfs" else "spc").apply { if (valid != null && sector != null) { if (gfs) putExtra("view", "gfsSevere") else putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
         views.setOnClickPendingIntent(R.id.severe_open, PendingIntent.getActivity(context, 1000 + id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -209,12 +233,13 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
 
     /** One REFS hour (the stack over the dewpoint) and the SPC outlook are read once, then drawn for each widget in its own area and shape. */
     private suspend fun renderAll(manager: AppWidgetManager, all: IntArray) {
-        val gfsIds = all.filter { SevereWidgetSource.gfs(it) }.toIntArray()
+        val gfsIds = all.filter { SevereWidgetSource.gfs(it) || SevereWidgetSource.mixed(it) }.toIntArray()
         val ids = all.filter { !SevereWidgetSource.gfs(it) }.toIntArray()
         // (each kind of widget is drawn even when the other fails; the first failure is the worker's)
         var failure: Exception? = null
-        if (gfsIds.isNotEmpty()) try { renderGfs(manager, gfsIds) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
-        if (ids.isNotEmpty()) try { renderRefs(manager, ids) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = failure ?: e }
+        // (the REFS pass first: a mixed widget's GFS slides go on after its REFS ones)
+        if (ids.isNotEmpty()) try { renderRefs(manager, ids) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
+        if (gfsIds.isNotEmpty()) try { renderGfs(manager, gfsIds) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = failure ?: e }
         failure?.let { throw it }
         WidgetUpdater.stamp("severe_widget_time")
     }
@@ -227,7 +252,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val gfs = AppContainer.gfs
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        val wanted = ids.associateWith { SevereWidgetPlan.hours(it, true) }
+        val wanted = ids.associateWith { SevereWidgetPlan.pass(it, true) }
         val union = wanted.values.flatten().distinct().sorted()
         var chosen: Map<Int, simplemodelview.NbmFile> = emptyMap()
         for (cycle in gfs.listCycles(now)) {
@@ -241,7 +266,8 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val mine = ids.associateWith { id -> wanted.getValue(id).mapNotNull { h -> chosen[h]?.let { h to it } }.distinctBy { it.second.valid }.map { it.first } }
         val renderer = MapRenderer(core, AppContainer.lines)
         val color = WindProducts.colors.first { it.key == "td2m" }
-        val valids = HashMap<Int, ArrayList<Long>>()
+        val base = ids.associateWith { if (SevereWidgetSource.mixed(it)) SevereFrames.saved(applicationContext, it) else 0 }      // (a mixed widget's REFS slides are already kept)
+        val valids = HashMap<Int, ArrayList<Long>>().also { m -> for (id in ids) if (base.getValue(id) > 0) m[id] = ArrayList(SevereFrames.validsOf(id).take(base.getValue(id))) }
         var first = true
         for (h in union) {
             val file = chosen[h] ?: continue
@@ -249,8 +275,8 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             if (users.isEmpty()) continue
             try {
                 for (id in users) {
-                    if (first) SevereFrames.begin(applicationContext, id)
-                    val k = mine.getValue(id).indexOf(h)
+                    if (first && !SevereWidgetSource.mixed(id)) SevereFrames.begin(applicationContext, id)
+                    val k = base.getValue(id) + mine.getValue(id).indexOf(h)
                     valids.getOrPut(id) { ArrayList() } += file.valid
                     val sector = SevereWidgetArea.of(id)
                     val grid = core.planLambertBox(sector.west, sector.south, sector.east, sector.north, 25_000.0)
@@ -259,7 +285,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
                     val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = emptyList(), contours = true, barbDensity = 4)
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${mine.getValue(id).size}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
                     System.gc()
@@ -282,7 +308,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val repo = AppContainer.repo
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        val wanted = ids.associateWith { SevereWidgetPlan.hours(it, false) }
+        val wanted = ids.associateWith { SevereWidgetPlan.pass(it, false) }
         val union = wanted.values.flatten().distinct().sorted()
         // the newest run that reaches far enough for all the hours (the hour nearest now, then the later ones): a run that is still being written ends too soon, and the one before it is used
         val wantedId = WindProducts.id(WindProducts.STACK, WindProducts.colors.first { c -> c.key == "td2m" })
@@ -329,7 +355,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     // a glance, not a chart: dense small barbs, no legend or title block
                     val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${mine.getValue(id).size}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
                     SevereFrames.put(applicationContext, id, k, picture, done.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)

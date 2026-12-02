@@ -38,16 +38,16 @@ class SevereWidgetConfigActivity : ComponentActivity() {
         setResult(Activity.RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))       // backing out leaves no widget
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
         val current = SevereWidgetArea.of(id)
-        val startGfs = SevereWidgetSource.gfs(id)
+        val startMode = SevereWidgetSource.mode(id)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.statusBarsPadding().padding(20.dp).verticalScroll(rememberScrollState())) {
-                        var gfs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(startGfs) }
+                        var mode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(startMode) }
                         Text("Jet + dew: which model?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        for ((isGfs, label) in listOf(false to "REFS: now, +12 h, +24 h", true to "GFS: now, +12, +18, +24, +36 h")) Row(Modifier.fillMaxWidth().clickable { gfs = isGfs; SevereWidgetSource.set(id, isGfs) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (gfs == isGfs) "\u25CF" else "\u25CB", Modifier.padding(end = 12.dp), fontSize = 18.sp)
-                            Text(label, fontSize = 16.sp, fontWeight = if (gfs == isGfs) FontWeight.Bold else FontWeight.Normal)
+                        for ((which, label) in listOf("refs" to "REFS: now, +12 h, +24 h", "gfs" to "GFS: now, +12, +18, +24, +36 h", "mixed" to "Mixed: REFS up to +48 h, then GFS (the slides below)")) Row(Modifier.fillMaxWidth().clickable { mode = which; SevereWidgetSource.set(id, which) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (mode == which) "\u25CF" else "\u25CB", Modifier.padding(end = 12.dp), fontSize = 18.sp)
+                            Text(label, fontSize = 16.sp, fontWeight = if (mode == which) FontWeight.Bold else FontWeight.Normal)
                         }
                         var slides by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.slides(id)) }
                         var step by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.step(id)) }
