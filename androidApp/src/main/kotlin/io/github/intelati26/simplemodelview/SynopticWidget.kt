@@ -169,9 +169,9 @@ object SynopticWidgetRefresh {
     /** A time as Zulu on the clock only: "22:00Z" (the map widgets start their captions with it). */
     internal fun zulu(epoch: Long): String = java.time.format.DateTimeFormatter.ofPattern("HH:mm'Z'").withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochSecond(epoch))
 
-    /** The same time with the device's own clock after it: "22:00Z (Tue 5 PM CDT)" (the zone the phone is in when the picture is drawn; the day is there since a slide can be days ahead). */
+    /** The same time with the device's own clock after it: "22:00Z (Thu 12/03 5 PM CST)" (the zone the phone is in when the picture is drawn; the day and date are there since a slide can be days ahead). */
     internal fun zuluLocal(epoch: Long): String =
-        zulu(epoch) + " (" + java.time.format.DateTimeFormatter.ofPattern("EEE h a zzz", java.util.Locale.getDefault()).withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(epoch)) + ")"
+        zulu(epoch) + " (" + java.time.format.DateTimeFormatter.ofPattern("EEE MM/dd h a zzz", java.util.Locale.getDefault()).withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(epoch)) + ")"
 
     internal fun caption(map: Bitmap, text: String): Bitmap {
         val width = minOf(map.width, 900)
