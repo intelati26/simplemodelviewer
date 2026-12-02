@@ -285,7 +285,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
                     val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = emptyList(), contours = true, barbDensity = 4)
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
                     System.gc()
@@ -355,7 +355,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     // a glance, not a chart: dense small barbs, no legend or title block
                     val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
                     SevereFrames.put(applicationContext, id, k, picture, done.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
