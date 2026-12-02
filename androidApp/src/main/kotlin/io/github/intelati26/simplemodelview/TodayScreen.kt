@@ -116,6 +116,7 @@ data class TodayState(
     val dayRisks: List<String?> = emptyList(),          // the categorical outlook's area at the place for Days 1 to 3 (its title; null when there is none or it could not be read)
     val dayRisksRead: Boolean = false,
     val meteoClassic: Boolean = false,
+    val meteoColors: String = MeteogramColors.STANDARD.id,
     val updated: Long? = null,
 )
 
@@ -178,13 +179,15 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMeteoClassic(on: Boolean) { prefs.edit().putBoolean("today_meteo_classic", on).apply(); update { it.copy(meteoClassic = on) } }
 
+    fun setMeteoColors(id: String) { prefs.edit().putString(MeteogramColors.PREF, id).apply(); update { it.copy(meteoColors = id) } }
+
     fun setMeteoHours(hours: Int) { prefs.edit().putInt("today_meteo_hours", hours).apply(); update { it.copy(meteoHours = hours) } }
 
     private fun loadMeteo(place: Place?) {
         meteoJob?.cancel()
         if (place == null) { update { it.copy(meteo = null, meteoNote = null, meteoBusy = false) }; return }
         meteoJob = viewModelScope.launch {
-            update { it.copy(meteoBusy = true, meteoNote = null, meteoHours = prefs.getInt("today_meteo_hours", 0), meteoClassic = prefs.getBoolean("today_meteo_classic", false)) }
+            update { it.copy(meteoBusy = true, meteoNote = null, meteoHours = prefs.getInt("today_meteo_hours", 0), meteoClassic = prefs.getBoolean("today_meteo_classic", false), meteoColors = prefs.getString(MeteogramColors.PREF, null) ?: MeteogramColors.STANDARD.id) }
             try {
                 val data = meteoReader.read(place, System.currentTimeMillis() / 1000)
                 update { it.copy(meteo = data, meteoNote = if (data == null) "The forecast graph is not available for this place." else null, meteoBusy = false) }
@@ -460,7 +463,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 }
 
                 // ---- the combined graph: rain, clouds, wind and temperature along one time axis
-                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic, s.day) { onOpen("point") }
+                MeteogramCard(s.meteo, s.meteoNote, s.meteoBusy, s.place?.name, s.meteoHours, vm::setMeteoHours, s.meteoClassic, vm::setMeteoClassic, s.meteoColors, vm::setMeteoColors, s.day) { onOpen("point") }
 
                 // ---- the general forecast at the nearest station
                 PointCard(s.point, s.pointNote, s.pointBusy, s.place?.name) { onOpen("point") }
