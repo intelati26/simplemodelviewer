@@ -93,11 +93,11 @@ object SevereWidgetSource {
 }
 
 /**
- * How many pictures a Jet + dew widget keeps and how far ahead they reach: [SLIDES] 3 to 6 spread evenly from now to +[SPANS] hours (6 slides over 24 h are 0, 5, 10, 14, 19 and 24 h).
+ * How many pictures a Jet + dew widget keeps and how far ahead they reach: [SLIDES] 3 to 10 spread evenly from now to +[SPANS] hours (6 slides over 24 h are 0, 5, 10, 14, 19 and 24 h).
  * A widget with neither chosen keeps the sets it always had (REFS: now, +12 h, +24 h; GFS: now, +12, +18, +24, +36 h).
  */
 object SevereWidgetPlan {
-    val SLIDES = listOf(3, 4, 5, 6)
+    val SLIDES = (3..10).toList()
     val SPANS = listOf(12, 24)
     fun slidesKey(id: Int) = "severe_slides_$id"
     fun spanKey(id: Int) = "severe_span_$id"
@@ -123,7 +123,7 @@ object SevereWidgetPlan {
 object SevereFrames {
     const val ACTION_STEP = "io.github.intelati26.simplemodelview.SEVERE_STEP"
     /** The most pictures a widget keeps (see [SevereWidgetPlan]). */
-    const val FRAMES = 6
+    const val FRAMES = 10
     private fun file(context: Context, id: Int, k: Int) = java.io.File(context.cacheDir, "severe_${id}_$k.png")
     private fun count(context: Context, id: Int) = (0 until FRAMES).count { file(context, id, it).exists() }
     fun has(context: Context, id: Int) = count(context, id) > 0
