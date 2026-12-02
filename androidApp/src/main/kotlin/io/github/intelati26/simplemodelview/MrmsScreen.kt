@@ -172,14 +172,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${s.frameSource?.let { src -> " \u00B7 $src" } ?: ""}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
+                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
                         Modifier.weight(1f).clickable { timePicker = true }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
                     SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null)
                     TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
                 }
-                MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers)
+                MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
                 // the surface lines in one tap (the same switches as under Overlays): with an analysis field on show, and over the radar while one is on
                 if (vm.activeProduct(s).analysisId != null || s.underTLines || s.underDew || s.underRh) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -200,6 +200,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         )
                     }
                 }
+                // what an analysis frame being loaded is doing, as the Analysis page said it
+                s.loadStatus?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
@@ -487,7 +489,7 @@ private fun HeightRow(product: MrmsProduct, onPick: (Int) -> Unit) {
 
 /** "Now 13:04Z · File 13:01Z (3 min ago)" and "Delay: file 13Z+0:46 · 1.1 km cells". */
 @Composable
-private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?) {
+private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, source: String? = null) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val style = MaterialTheme.typography.labelSmall
@@ -496,6 +498,7 @@ private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?) {
         buildString {
             append("Now ").append(formatClock(now))
             if (uploaded != null) append(" · File ").append(formatClock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
+            if (source != null) append(" · analysis ").append(source)      // (an analysis field has no file time: its source stands there)
         },
         pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )

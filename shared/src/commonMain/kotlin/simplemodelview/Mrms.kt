@@ -191,10 +191,10 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         return null
     }
 
-    private suspend fun analysisFrame(product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget): MrmsFrame {
+    private suspend fun analysisFrame(product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget, status: (String) -> Unit): MrmsFrame {
         val repo = analysis ?: throw RefsException("no surface analysis here")
         val field = AnalysisCatalog.byId(product.analysisId) ?: throw RefsException("unknown analysis field ${product.analysisId}")
-        val read = repo.load(AnalysisFrame(file.validTime, analysisSources(file.validTime, clock())), field.needs, clock()) ?: throw RefsException("that analysis is not on the server")
+        val read = repo.load(AnalysisFrame(file.validTime, analysisSources(file.validTime, clock())), field.needs, clock(), status) ?: throw RefsException("that analysis is not on the server")
         // temperatures in C, as the radar's own temperature fields are (so the page's unit choice applies); everything else as the analysis shows it
         val values = if (product.quantity == Quantity.Temperature) read.fields[0].values.let { k -> FloatArray(k.size) { k[it] - 273.15f } } else field.make(read.fields.map { it.values })
         val source = read.fields[0].grid
@@ -291,8 +291,9 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
     /** Downloads the file (an HTTP cache keeps it) and decodes the [west]..[east] x [south]..[north] window, every [step]-th cell. */
     suspend fun loadFrame(
         product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget = FrameTarget.LatLon,
+        status: (String) -> Unit = {},
     ): MrmsFrame {
-        if (product.analysisId != null) return analysisFrame(product, file, west, south, east, north, step, target)
+        if (product.analysisId != null) return analysisFrame(product, file, west, south, east, north, step, target, status)
         val bytes = download(file)
         // a planned grid is the box's bounding rectangle in the projection: decode the lat / lon box that covers all of it, so its corners have data
         val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null

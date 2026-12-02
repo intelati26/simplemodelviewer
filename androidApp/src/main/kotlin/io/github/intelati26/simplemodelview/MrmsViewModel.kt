@@ -124,6 +124,7 @@ data class MrmsState(
     val history: Pair<Long, Long>? = null,            // a span of the past (epoch seconds) in hourly frames, in place of the newest scans
     val historyNative: Boolean = false,               // ... or, from the time picker, the scans of the span at the product's own cadence
     val frameSource: String? = null,                  // what the shown analysis frame was read from ("RTMA-RU", "RTMA", "URMA")
+    val loadStatus: String? = null,                   // what an analysis frame being loaded is doing ("Downloading TMP (5800 kB)...")
     val overlayFiles: Map<String, List<MrmsFile>> = emptyMap(),   // per overlay product directory: the files in the span of the radar frames
     val overlayStyles: List<Style> = emptyList(),     // as drawn (units, minimum, opacity), for the legend
     val underMarks: List<Float> = emptyList(),        // the coldest and warmest of the surface temperature shown, in the legend's unit: lines on its color bar
@@ -1296,6 +1297,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun underParts(base: MrmsFile, v: View, st: MrmsState = _state.value): UnderParts {
         if (!st.underAny) return UnderParts(null, emptyList())
         val t = underTemp(base, underGridFor(v.grid)) ?: return UnderParts(null, emptyList())
+        exportSources["surface|${base.validTime}"] = t.pick.label
         val dst = rectOn(t.grid, v)
         val field = if (st.underTemp) underFillField(st, t) else null
         val fill = field?.let { underFill(t.grid, it, dst) }
@@ -1367,7 +1369,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val echo = _state.value.rotationEcho && MrmsCatalog.echoGated(product)
         val key = "${file.key}|$label|$step" + if (echo) "|echo" else ""
         if (cache) decoded[key]?.let { return it }
-        val f = withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target) } } }
+        val analysis = product.analysisId != null
+        val f = try {
+            withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
+        } finally { if (analysis) update { it.copy(loadStatus = null) } }
         if (echo) dropWithoutEcho(f, product, file, step)
         if (cache) { decoded[key] = f; trimCache() }
         return f
@@ -1928,6 +1933,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         outlook.ensure(file.validTime)
         val grid = frame.window.grid
+        frame.source?.let { exportSources["main|${file.validTime}"] = it }
         return PaneField(
             grid, frame.window.values, synthetic(product, grid), baseStyle(product),
             extras = { box ->
@@ -1975,6 +1981,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val st = x.st
         val style = baseStyle(product)
         val frame = decode(product, file, "globe", globeBox, globeStep(product))
+        frame.source?.let { exportSources["main|${file.validTime}"] = it }
         outlook.ensure(file.validTime)
         val cam = st.cam.copy(radius = st.cam.radius * side / minOf(x.globeW, x.globeH))       // the globe as turned now, on a square at export size
         val project: PlaceProjection = { la, lo -> globeForward(cam, side, side, la, lo) }
@@ -1984,6 +1991,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var fillKey: ColorKey? = null
         if (st.underAny) {
             underTemp(file, frame.window.grid)?.let { t ->
+                exportSources["surface|${file.validTime}"] = t.pick.label
                 if (st.underTemp) underFillField(st, t)?.let { f -> underlay = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); fillKey = ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", f.style, fillMarks(f)) }
                 if (st.underLines) fieldLines = underLineSet(st, t, null).lines
             }
@@ -2004,7 +2012,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * What an export of [files] (the shown product's scans) is, taken from [x]: each pane's extractor (a scan, or the other product's nearest one; a rainfall
      * total), the page's extras on it, and the page's own drawing of the globe.
      */
+    /** What each frame of the export was read from, by scan time: the analysis field itself ("RTMA-RU"), and the analysis under the radar ("RTMA 21:00Z", or the NBM forecast when there is none). The header names them. */
+    private val exportSources = HashMap<String, String>()
+
     private suspend fun exportJob(area: ShareArea, files: List<MrmsFile>, x: ExportCtx<MrmsState>): ExportJob {
+        exportSources.clear()
         val st = x.st
         val settings = st.settings.forExport()
         val spec = specOf(st)
@@ -2036,7 +2048,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         ).joinToString(", ")
         val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
         val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny
-        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, simplemodelview.ExportCaption.ANALYSIS.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight })
+        val main = exportSources["main|${file.validTime}"]
+        // (the analysis under the radar of the same time as the field itself is the same file: said once)
+        val underRead = exportSources["surface|${file.validTime}"]?.takeUnless { s -> main != null && s.startsWith("RTMA ") && s.endsWith(simplemodelview.formatClock(file.validTime)) }
+        val read = listOfNotNull(main, underRead)
+        val analysisCredit = simplemodelview.ExportCaption.ANALYSIS + if (read.isEmpty()) "" else " (${read.joinToString("; ")})"
+        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight })
         // (the date in full: a picture of a day of the past is looked at later)
         return simplemodelview.ExportCaption.header(sources, simplemodelview.ExportCaption.valid(file.validTime), if (name.isNotEmpty()) "+ $name" else null, surface)
     }
