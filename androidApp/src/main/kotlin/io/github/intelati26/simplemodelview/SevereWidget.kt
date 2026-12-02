@@ -93,26 +93,27 @@ object SevereWidgetSource {
 }
 
 /**
- * How many pictures a Jet + dew widget keeps and how far ahead they reach: [SLIDES] 3 to 10 spread evenly from now to +[SPANS] hours (6 slides over 24 h are 0, 5, 10, 14, 19 and 24 h).
- * A widget with neither chosen keeps the sets it always had (REFS: now, +12 h, +24 h; GFS: now, +12, +18, +24, +36 h).
+ * How many pictures a Jet + dew widget keeps ([SLIDES], 3 to 10) and how far apart they are ([STEPS]: 12 or 24 hours): 10 slides 12 hours apart are now, +12, +24 ... +108 h.
+ * A widget with neither chosen keeps the sets it always had (REFS: now, +12 h, +24 h; GFS: now, +12, +18, +24, +36 h). The REFS reaches about 60 hours, so it has fewer slides than asked
+ * when they would go beyond that.
  */
 object SevereWidgetPlan {
     val SLIDES = (3..10).toList()
-    val SPANS = listOf(12, 24)
+    val STEPS = listOf(12, 24)
     fun slidesKey(id: Int) = "severe_slides_$id"
-    fun spanKey(id: Int) = "severe_span_$id"
+    fun stepKey(id: Int) = "severe_step_hours_$id"
     fun slides(id: Int): Int = AppContainer.prefs.getInt(slidesKey(id), 0)       // 0: not chosen
-    fun span(id: Int): Int = AppContainer.prefs.getInt(spanKey(id), 0)
-    fun set(id: Int, slides: Int, span: Int) { AppContainer.prefs.edit().putInt(slidesKey(id), slides).putInt(spanKey(id), span).apply() }
-    fun forget(id: Int) { AppContainer.prefs.edit().remove(slidesKey(id)).remove(spanKey(id)).apply() }
+    fun step(id: Int): Int = AppContainer.prefs.getInt(stepKey(id), 0)
+    fun set(id: Int, slides: Int, step: Int) { AppContainer.prefs.edit().putInt(slidesKey(id), slides).putInt(stepKey(id), step).apply() }
+    fun forget(id: Int) { AppContainer.prefs.edit().remove(slidesKey(id)).remove(stepKey(id)).remove("severe_span_$id").apply() }
 
     /** The hours after now of the widget's pictures, the first being 0. */
     fun hours(id: Int, gfs: Boolean): List<Int> {
-        val n = slides(id); val span = span(id)
-        if (n == 0 && span == 0) return if (gfs) listOf(0, 12, 18, 24, 36) else listOf(0, 12, 24)
+        val n = slides(id); val step = step(id)
+        if (n == 0 && step == 0) return if (gfs) listOf(0, 12, 18, 24, 36) else listOf(0, 12, 24)
         val count = if (n > 0) n else if (gfs) 5 else 3
-        val reach = if (span > 0) span else 24
-        return (0 until count).map { Math.round(it * reach.toDouble() / (count - 1)).toInt() }.distinct()
+        val apart = if (step > 0) step else 12
+        return (0 until count).map { it * apart }
     }
 }
 
