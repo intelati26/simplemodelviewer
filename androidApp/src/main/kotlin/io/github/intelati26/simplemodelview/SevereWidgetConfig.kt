@@ -49,6 +49,20 @@ class SevereWidgetConfigActivity : ComponentActivity() {
                             Text(if (gfs == isGfs) "\u25CF" else "\u25CB", Modifier.padding(end = 12.dp), fontSize = 18.sp)
                             Text(label, fontSize = 16.sp, fontWeight = if (gfs == isGfs) FontWeight.Bold else FontWeight.Normal)
                         }
+                        var slides by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.slides(id)) }
+                        var span by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.span(id)) }
+                        Text("Slides and span", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("How many pictures the widget keeps (a tap steps through them) and how far ahead the last one is, spread evenly from now. Default: the usual set (REFS now, +12, +24 h; GFS now, +12, +18, +24, +36 h).", Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.FilterChip(selected = slides == 0, onClick = { slides = 0; SevereWidgetPlan.set(id, slides, span) }, label = { Text("Default slides") })
+                            for (n in SevereWidgetPlan.SLIDES) androidx.compose.material3.FilterChip(selected = slides == n, onClick = { slides = n; SevereWidgetPlan.set(id, slides, span) }, label = { Text("$n slides") })
+                        }
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.FilterChip(selected = span == 0, onClick = { span = 0; SevereWidgetPlan.set(id, slides, span) }, label = { Text("Default span") })
+                            for (h in SevereWidgetPlan.SPANS) androidx.compose.material3.FilterChip(selected = span == h, onClick = { span = h; SevereWidgetPlan.set(id, slides, span) }, label = { Text("+$h h") })
+                        }
                         Text("Jet + dew: which area?", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("The whole area is always shown. The widget keeps this area until you reconfigure it.", Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         for (sector in Sector.all) {

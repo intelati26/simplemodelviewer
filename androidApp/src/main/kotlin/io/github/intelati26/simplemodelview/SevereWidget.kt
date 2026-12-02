@@ -54,7 +54,7 @@ class SevereWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        AppContainer.prefs.edit().apply { for (id in ids) { remove(SevereWidgetArea.key(id)); remove(SevereWidgetSource.key(id)); WidgetUpdater.forget(context, id); SevereFrames.forget(context, id) } }.apply()
+        AppContainer.prefs.edit().apply { for (id in ids) { remove(SevereWidgetArea.key(id)); remove(SevereWidgetSource.key(id)); SevereWidgetPlan.forget(id); WidgetUpdater.forget(context, id); SevereFrames.forget(context, id) } }.apply()
     }
 
     override fun onEnabled(context: Context) {
@@ -93,14 +93,37 @@ object SevereWidgetSource {
 }
 
 /**
+ * How many pictures a Jet + dew widget keeps and how far ahead they reach: [SLIDES] 3 to 6 spread evenly from now to +[SPANS] hours (6 slides over 24 h are 0, 5, 10, 14, 19 and 24 h).
+ * A widget with neither chosen keeps the sets it always had (REFS: now, +12 h, +24 h; GFS: now, +12, +18, +24, +36 h).
+ */
+object SevereWidgetPlan {
+    val SLIDES = listOf(3, 4, 5, 6)
+    val SPANS = listOf(12, 24)
+    fun slidesKey(id: Int) = "severe_slides_$id"
+    fun spanKey(id: Int) = "severe_span_$id"
+    fun slides(id: Int): Int = AppContainer.prefs.getInt(slidesKey(id), 0)       // 0: not chosen
+    fun span(id: Int): Int = AppContainer.prefs.getInt(spanKey(id), 0)
+    fun set(id: Int, slides: Int, span: Int) { AppContainer.prefs.edit().putInt(slidesKey(id), slides).putInt(spanKey(id), span).apply() }
+    fun forget(id: Int) { AppContainer.prefs.edit().remove(slidesKey(id)).remove(spanKey(id)).apply() }
+
+    /** The hours after now of the widget's pictures, the first being 0. */
+    fun hours(id: Int, gfs: Boolean): List<Int> {
+        val n = slides(id); val span = span(id)
+        if (n == 0 && span == 0) return if (gfs) listOf(0, 12, 18, 24, 36) else listOf(0, 12, 24)
+        val count = if (n > 0) n else if (gfs) 5 else 3
+        val reach = if (span > 0) span else 24
+        return (0 until count).map { Math.round(it * reach.toDouble() / (count - 1)).toInt() }.distinct()
+    }
+}
+
+/**
  * The Jet + dew widget's pictures: the hour nearest now, and the two after it at two-hour steps (three pictures kept as files), and which one is showing. A tap on the picture steps
  * to the next; a small button opens the REFS page on the one showing. The caption of each starts with its valid time in Zulu.
  */
 object SevereFrames {
     const val ACTION_STEP = "io.github.intelati26.simplemodelview.SEVERE_STEP"
-    /** The most pictures a widget keeps (the GFS ones: now, +12, +18, +24, +36 h); the REFS ones are [REFS_FRAMES]. */
-    const val FRAMES = 5
-    const val REFS_FRAMES = 3
+    /** The most pictures a widget keeps (see [SevereWidgetPlan]). */
+    const val FRAMES = 6
     private fun file(context: Context, id: Int, k: Int) = java.io.File(context.cacheDir, "severe_${id}_$k.png")
     private fun count(context: Context, id: Int) = (0 until FRAMES).count { file(context, id, it).exists() }
     fun has(context: Context, id: Int) = count(context, id) > 0
@@ -195,28 +218,39 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         WidgetUpdater.stamp("severe_widget_time")
     }
 
-    /** The GFS widgets: now, then +12, +18, +24 and +36 h, from the newest run that reaches +36 h, the stack over the 2-m dewpoint on each widget's own area, one frame held at a time. */
+    /**
+     * The GFS widgets: each one's hours (see [SevereWidgetPlan]) from the newest run that reaches all of them, the stack over the 2-m dewpoint on each widget's own area, one frame
+     * held at a time. Widgets with different hours share the frames they have in common.
+     */
     private suspend fun renderGfs(manager: AppWidgetManager, ids: IntArray) {
         val gfs = AppContainer.gfs
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        val targets = listOf(0L, 12 * 3600L, 18 * 3600L, 24 * 3600L, 36 * 3600L).map { now + it }      // now, then half a day, 18 h, the next day and a day and a half on
-        var chosen: List<simplemodelview.NbmFile>? = null
+        val wanted = ids.associateWith { SevereWidgetPlan.hours(it, true) }
+        val union = wanted.values.flatten().distinct().sorted()
+        var chosen: Map<Int, simplemodelview.NbmFile> = emptyMap()
         for (cycle in gfs.listCycles(now)) {
             val frames = try { gfs.listFrames(cycle, "gfs") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
-            val picked = targets.mapNotNull { t -> frames.minByOrNull { kotlin.math.abs(it.valid - t) }?.takeIf { kotlin.math.abs(it.valid - t) <= 3 * 3600L } }.distinct()
-            if (picked.size == targets.size) { chosen = picked; break }      // (a run that is still being written does not reach +36 h: the one before it does; "now" is the hour of the run nearest the present)
-            if (chosen == null || picked.size > chosen.size) chosen = picked
+            val picked = union.mapNotNull { h -> frames.minByOrNull { kotlin.math.abs(it.valid - (now + h * 3600L)) }?.takeIf { kotlin.math.abs(it.valid - (now + h * 3600L)) <= 3 * 3600L }?.let { f -> h to f } }.toMap()
+            if (picked.size == union.size) { chosen = picked; break }      // (a run that is still being written does not reach the far hours: the one before it does; "now" is the hour of the run nearest the present)
+            if (picked.size > chosen.size) chosen = picked
         }
-        val files = chosen?.takeIf { it.isNotEmpty() } ?: error("no GFS run found")
+        if (chosen.isEmpty()) error("no GFS run found")
+        // each widget's own frames: its hours that the run has, a frame two hours would share kept once
+        val mine = ids.associateWith { id -> wanted.getValue(id).mapNotNull { h -> chosen[h]?.let { h to it } }.distinctBy { it.second.valid }.map { it.first } }
         val renderer = MapRenderer(core, AppContainer.lines)
         val color = WindProducts.colors.first { it.key == "td2m" }
-        val valids = ArrayList<Long>()
-        for ((k, file) in files.withIndex()) {
+        val valids = HashMap<Int, ArrayList<Long>>()
+        var first = true
+        for (h in union) {
+            val file = chosen[h] ?: continue
+            val users = ids.filter { h in mine.getValue(it) }
+            if (users.isEmpty()) continue
             try {
-                valids += file.valid
-                for (id in ids) {
-                    if (k == 0) SevereFrames.begin(applicationContext, id)
+                for (id in users) {
+                    if (first) SevereFrames.begin(applicationContext, id)
+                    val k = mine.getValue(id).indexOf(h)
+                    valids.getOrPut(id) { ArrayList() } += file.valid
                     val sector = SevereWidgetArea.of(id)
                     val grid = core.planLambertBox(sector.west, sector.south, sector.east, sector.north, 25_000.0)
                     val region = doubleArrayOf(maxOf(-180.0, sector.west - 3), maxOf(-90.0, sector.south - 3), minOf(180.0, sector.east + 3), minOf(90.0, sector.north + 3))
@@ -224,44 +258,49 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
                     val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = emptyList(), contours = true, barbDensity = 4)
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${files.size}")
-                    SevereFrames.put(applicationContext, id, k, picture, valids, sector.name)
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${mine.getValue(id).size}")
+                    SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
                     System.gc()
                 }
+                first = false
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (k == 0) throw (e as? Exception ?: RuntimeException(e))
-                android.util.Log.w("SevereWidget", "GFS picture ${k + 1} failed", e)
-                for (id in ids) SevereFrames.note(id, "${e.javaClass.simpleName}: ${e.message}")
+                if (first) throw (e as? Exception ?: RuntimeException(e))
+                android.util.Log.w("SevereWidget", "GFS picture at +$h h failed", e)
+                for (id in users) SevereFrames.note(id, "${e.javaClass.simpleName}: ${e.message}")
                 break
             }
         }
         for (id in ids) SevereFrames.show(applicationContext, manager, id)
     }
 
-    /** The REFS widgets (now, +12 h, +24 h). */
+    /** The REFS widgets: each one's hours (see [SevereWidgetPlan]), the pictures of an hour drawn for every widget that has it before the next is read. */
     private suspend fun renderRefs(manager: AppWidgetManager, ids: IntArray) {
         val repo = AppContainer.repo
         val core = AppContainer.core
         val now = System.currentTimeMillis() / 1000
-        // the newest run that reaches far enough for all three pictures (the hour nearest now, then +12 h and +24 h): a run that is still being written ends too soon, and the one before it is used
+        val wanted = ids.associateWith { SevereWidgetPlan.hours(it, false) }
+        val union = wanted.values.flatten().distinct().sorted()
+        // the newest run that reaches far enough for all the hours (the hour nearest now, then the later ones): a run that is still being written ends too soon, and the one before it is used
         val wantedId = WindProducts.id(WindProducts.STACK, WindProducts.colors.first { c -> c.key == "td2m" })
         var best: Triple<simplemodelview.Cycle, simplemodelview.CycleStore, simplemodelview.Product>? = null
-        var bestTimes: List<Long> = emptyList(); var bestSteps: List<Int> = emptyList()
+        var bestTimes: List<Long> = emptyList(); var bestSteps: List<Pair<Int, Int>> = emptyList()      // (hour after now, index of the frame)
         for (candidate in repo.findCycles(now, wanted = 3)) {
             val st = try { repo.open(candidate) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val pr = st.products.firstOrNull { it.id == wantedId } ?: continue
             val tm = try { repo.validTimes(st, pr) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val first = tm.indexOfFirst { it >= now }.let { if (it < 0) tm.lastIndex.coerceAtLeast(0) else it }
-            val st3 = (0 until SevereFrames.REFS_FRAMES).map { first + 12 * it }.filter { it < tm.size || (tm.isEmpty() && it == first) }.ifEmpty { listOf(first) }
-            if (best == null || st3.size > bestSteps.size) { best = Triple(candidate, st, pr); bestTimes = tm; bestSteps = st3 }
-            if (st3.size >= SevereFrames.REFS_FRAMES) break
+            val reach = union.map { it to first + it }.filter { it.second < tm.size || (tm.isEmpty() && it.second == first) }.ifEmpty { listOf(0 to first) }
+            if (best == null || reach.size > bestSteps.size) { best = Triple(candidate, st, pr); bestTimes = tm; bestSteps = reach }
+            if (reach.size >= union.size) break
         }
         val (cycle, store, product) = best ?: error("no REFS run found")
         val times = bestTimes
         val steps = bestSteps
+        val reached = steps.map { it.first }.toSet()
+        val mine = ids.associateWith { id -> wanted.getValue(id).filter { it in reached } }
         val renderer = MapRenderer(core, AppContainer.lines)
         // the SPC categorical outlook in force (Day 1: the convective day that contains now), drawn as outlines; left out when it cannot be read or has run out
         val outlook = try { OutlookRepository(AppContainer.http).load(OutlookChoice(1, OutlookType.Categorical)).takeIf { it.expires == null || it.expires!! > now } }
@@ -269,25 +308,29 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val risk = outlook?.let { o -> o.shapes.maxByOrNull { it.rank }?.title?.removeSuffix(" Risk")?.replace("General Thunderstorms", "General Tstm") ?: "none" }
         // one hour at a time: a whole-country frame of the stack is about 60 MB, so only one is held, drawn for every widget before the next is read
         var style: simplemodelview.Style? = null
-        val done = ArrayList<Long>()
-        for ((k, s) in steps.withIndex()) {
+        val done = HashMap<Int, ArrayList<Long>>()
+        for ((n, step) in steps.withIndex()) {
+            val (h, s) = step
+            val users = ids.filter { h in mine.getValue(it) }
+            if (users.isEmpty()) continue
             try {
                 var values: FloatArray? = repo.readFrame(store, product, s, 0)
                 val styleNow = style ?: withAutoStops(product.style, values!!).also { style = it }      // (the colors of the first hour for all of them, so the pictures can be compared)
                 val valid = if (times.isEmpty()) now else times[s]
                 val hour = if (times.isEmpty()) 0 else (valid - cycle.epochSeconds) / 3600
-                done += valid
-                for (id in ids) {
-                    if (k == 0) SevereFrames.begin(applicationContext, id)
+                for (id in users) {
+                    if (n == 0) SevereFrames.begin(applicationContext, id)
+                    val k = mine.getValue(id).indexOf(h)
+                    done.getOrPut(id) { ArrayList() } += valid
                     val sector = SevereWidgetArea.of(id)
                     val view = if (sector.name == "CONUS") View.whole(product.grid) else sector.view(core, product.grid)
                     val alerts = outlook?.let { outlookDrawsOfData(core, it, view) }.orEmpty()
                     // a glance, not a chart: dense small barbs, no legend or title block
                     val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${steps.size}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zulu(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${mine.getValue(id).size}")
                     // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
-                    SevereFrames.put(applicationContext, id, k, picture, done, sector.name)
+                    SevereFrames.put(applicationContext, id, k, picture, done.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
                 }
                 values = null          // (held by nothing before the next hour is read: a frame of the stack is about 60 MB, and the phone gives an app about 190 MB)
@@ -296,9 +339,9 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                 throw e
             } catch (e: Throwable) {
                 // (an out-of-memory is an Error: it must not take the pictures already kept with it) the first hour failing is the worker's failure; a later one only ends the set
-                if (k == 0) throw (e as? Exception ?: RuntimeException(e))
-                android.util.Log.w("SevereWidget", "hour ${k + 1} of ${steps.size} failed", e)
-                for (id in ids) SevereFrames.note(id, "${e.javaClass.simpleName}: ${e.message}")
+                if (n == 0) throw (e as? Exception ?: RuntimeException(e))
+                android.util.Log.w("SevereWidget", "hour +$h of the REFS widgets failed", e)
+                for (id in users) SevereFrames.note(id, "${e.javaClass.simpleName}: ${e.message}")
                 break
             }
         }
