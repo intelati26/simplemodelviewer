@@ -51,20 +51,23 @@ echo?  no  -> nothing
 - Weak points: GFS is about 25 km and hourly at best, so the rain/ice edge is rough; freezing drizzle too weak for the radar is not shown at all.
 - Later options: NBM chances of sleet and freezing rain (finer, US only, a chance rather than yes/no); a forecast view of type with no radar, on the model pages.
 
-## C. NBM wintry chance (floated 2026-12-03)
+## NBM as the check: is winter mode worth it? (the intended use, 2026-12-03)
 
-A, plus one number from the National Blend: the chance that what falls is wintry (prbsnow, prbsleet, prbfzrain, all in the app's catalog), as labeled contours over the radar, drawn as the REFS guidance overlay is.
+NBM is not drawn. It is read now and then to say whether to offer winter mode.
 
 ```
-  radar echoes by MRMS type (A)
-  - - 30 - -    wintry chance, thin
-  ---- 60 ----  wintry chance, heavy
-  caption: "wintry %: NBM 18Z +6 h, chance of type if it precipitates"
-  tap: "38 dBZ · rain (MRMS) · NBM: snow 10, sleet 25, freezing rain 40"
+radar page opens or area changes
+  NBM for the hours ahead, in the area:  wintry type chance high  AND  precipitation chance not near zero?
+    yes -> banner: "Wintry precipitation possible. [Turn on winter mode]"   (dismissed = not again that day)
+    no  -> nothing
 ```
 
-- A chance stays a chance: no echo is recolored by it, so there is no hatching or "which wins".
-- To check before building: that the three fields are conditional on precipitation and whether they may be added; update times and file sizes.
+- Radar page: suggests, never switches by itself.
+- Widget: may switch on its own, and its caption says why.
+- Needs both chances if the type chances are conditional on precipitation (to be checked), or a dry cold day would trigger it.
+- Starting thresholds, to be tuned: wintry 30%, precipitation 20%, next 12 hours.
+- A failed read offers nothing and claims nothing: winter mode stays in the Overlays menu either way.
+- MRMS flag showing snow in view is a second trigger, needing no forecast.
 
 ## Winter mode
 
@@ -73,5 +76,5 @@ One switch for A and B together ("Winter mode"), since the extra cost is small: 
 ## To settle
 
 - Where MRMS says snow and the model says ice: which wins? (Sketch: the model, hatched.)
-- C (NBM contours) instead of B (GFS recoloring)? C suits what the sketch is for and reuses more.
+- Is B (ice from GFS) wanted at all, with winter mode offered this way?
 - Check B against station reports of sleet and freezing rain before trusting the edge.
