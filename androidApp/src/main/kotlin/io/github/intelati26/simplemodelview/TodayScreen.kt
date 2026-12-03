@@ -116,6 +116,7 @@ data class TodayState(
     val dayRisks: List<String?> = emptyList(),          // the categorical outlook's area at the place for Days 1 to 3 (its title; null when there is none or it could not be read)
     val dayRisksRead: Boolean = false,
     val meteoClassic: Boolean = false,
+    val now: NowData? = null,
     val updated: Long? = null,
 )
 
@@ -141,6 +142,8 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private val windReader = WindReader(AppContainer.core, AppContainer.repo)
     private var precipJob: Job? = null
     private var meteoJob: Job? = null
+    private var nowJob: Job? = null
+    private val nowReader = NowReader(thunderReader)
     private val meteoReader = MeteogramReader(AppContainer.nbmText, pointReader, AppContainer.nws)
     private val precipReader = PrecipReader(AppContainer.nbmText, pointReader, AppContainer.nws)
 
@@ -261,8 +264,20 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun loadNow(place: Place?) {
+        nowJob?.cancel()
+        // another place's lines are never shown under this one's name
+        val last = _state.value.now.takeIf { nowPlace == place }
+        nowPlace = place
+        update { it.copy(now = last) }
+        if (place == null) return
+        nowJob = viewModelScope.launch { nowReader.read(place, System.currentTimeMillis() / 1000, last) { data -> update { it.copy(now = data) } } }
+    }
+    private var nowPlace: Place? = null
+
     private fun load() {
         job?.cancel()
+        loadNow(_state.value.place)
         loadThunder(_state.value.place)
         loadWind(_state.value.place)
         loadPoint(_state.value.place)
@@ -400,6 +415,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 confirmButton = { TextButton(onClick = { AppMode.set(true) }) { Text("Simple") } },
                 dismissButton = { TextButton(onClick = { AppMode.set(false) }) { Text("Advanced") } },
             )
+            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (s.dayRisksRead) "no area here" else null)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f)) { vm.pickDay(d) }
             }

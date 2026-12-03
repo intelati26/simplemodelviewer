@@ -21,6 +21,10 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 - **A general REFS overlay** (floated 2026-12-03). First version built: the radar page, Overlays > REFS guidance (thunder 1 h / 4 h / rest of the convective day; GREFS tornado, wind and hail 4 h / 24 h), labeled contours from the newest run with the scan's time, in exports and on the globe. Still open: the REFS neighborhood probabilities (reflectivity, updraft helicity and the like), the other pages, more than one at a time.
 
+## Now / location page
+
+- **A "ladder" of decision cards for one place** (floated 2026-12-03). First version built: one "Now" card on top of Today (warnings, cloud-to-ground lightning within 20 km, LightningCast if set up, REFS thunder, nearest station, SPC Day 1), each with its time. Still open: tiers and actions (the drafts are kept outside this repository and are not ratified).
+
 ## Open from earlier work
 
 - Compare panes: numbered 1 and 2, and the product pickers choose which pane the product goes into (built).
