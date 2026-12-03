@@ -35,7 +35,7 @@ object Danger {
     const val CONUS_AREA = "AL,AZ,AR,CA,CO,CT,DE,DC,FL,GA,ID,IL,IN,IA,KS,KY,LA,ME,MD,MA,MI,MN,MS,MO,MT,NE,NV,NH,NJ,NM,NY,NC,ND,OH,OK,OR,PA,RI,SC,SD,TN,TX,UT,VT,VA,WA,WV,WI,WY"
 
     /** "3 High Wind Warnings", "1 Wind Advisory", "36 Wind Advisories". */
-    fun plural(n: Int, event: String): String = "$n " + if (n == 1) event else if (event.endsWith("y")) event.dropLast(1) + "ies" else event + "s"
+    fun plural(n: Int, event: String): String = "$n " + if (n == 1) event else if (event.endsWith("y")) event.dropLast(1) + "ies" else if (event.endsWith("ch")) event + "es" else event + "s"
 
     /** The colors of the forecast hazards on the map (0xRRGGBB). */
     val forecastColors = mapOf(

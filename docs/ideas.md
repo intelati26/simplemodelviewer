@@ -22,7 +22,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
   - Shape: Overview as the base, tabs Now, Day 1 to 3 and Days 4–8, the outlook kinds as chips on a day tab, places line and discussion under the map. Days 4 to 8 have only the outlook.
   - Days 4 to 8 perhaps as one tab, not five (floated 2026-12-03); a similar idea for the place page (Today: built, one Days 4–8 card).
   - To settle: what a map tap does (zoom to the area, or read the point). Today's links to the outlook need to open the Day 1 tab. Outlook is nationwide only, so its places line and maps must also work with a region picked.
-- **Overview's Now list: sort and group by region or hazard, in collapsing lists** (floated 2026-12-03). Group by hazard or region, with severity inside each group (not a grouping of its own). Today: five fixed severity groups, always open, at most 15 rows each.
+- **Overview's Now list: sort and group by region or hazard, in collapsing lists** (floated 2026-12-03; built the same day, the tab is now "Alerts"). Group by hazard or region, with severity inside each group (not a grouping of its own). Today: five fixed severity groups, always open, at most 15 rows each.
 
 ## Overlays
 

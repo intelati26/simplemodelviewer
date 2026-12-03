@@ -77,6 +77,7 @@ import simplemodelview.regionFor
 import simplemodelview.Stop
 import simplemodelview.Style
 import simplemodelview.View
+import simplemodelview.AlertGroups
 import simplemodelview.TodayText
 import simplemodelview.convectiveDayStart
 import simplemodelview.formatClock
@@ -107,9 +108,10 @@ data class OverviewState(
     val areas: List<simplemodelview.OutlookShape> = emptyList(),    // the outlook risk areas on the map: a tap on one (or its name in the key) opens the region that fits it
     val hazardAreas: List<String> = emptyList(),   // the regions (sector names) that have a hazard area in them: the area chooser offers CONUS and these
     val checking: Boolean = false,                 // looking for the REFS run that has the time of the tab
+    val items: List<simplemodelview.AlertGroups.Item> = emptyList(),   // the Alerts tab's list, grouped on the screen
 )
 
-internal val OVERVIEW_TABS = listOf("Now", "Today", "Tomorrow", "Day 3")
+internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3")
 
 /** The model's highest gust of a convective day, the underlay of the forecast maps: a product, its values on its grid. */
 class GustField(val product: Product, val values: FloatArray)
@@ -266,14 +268,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             if (c.emergencies > 0) 3 else if (c.dangerous > 0) 2 else 0,
         )
         if (nws == null) lines += OverviewLine("The NWS alerts API could not be read: warnings and watches come from the map service, without emergency or damage-threat flags.", -1)
-        val groups = listOf(
-            group("Dangerous now", alerts.filter { it.isWarning && it.tier >= 1 }),
-            group("Watches", alerts.filter { it.isWatch }),
-            group("Other warnings", alerts.filter { it.isWarning && it.tier == 0 }),
-            group("Mesoscale and precipitation discussions", discussions.orEmpty().map { d -> DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings) }),
-            group("Special weather statements", statements.orEmpty()),
-        ).filter { it.alerts.isNotEmpty() }.let(::ranked)
-        return OverviewState(0, false, null, bitmap, lines, groups, legendOf(listOfNotNull(spc, ero), watches + warnings + notices + discussions.orEmpty()), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)))
+        // watches come by county with no outline: the map service's, matched by the alert's id, give them a region and a radar button
+        val items = withRings(alerts, service.orEmpty()).map { simplemodelview.AlertGroups.Item(it) } +
+            discussions.orEmpty().map { d -> simplemodelview.AlertGroups.Item(DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings), simplemodelview.AlertGroups.Kind.Discussion) } +
+            statements.orEmpty().map { simplemodelview.AlertGroups.Item(it, simplemodelview.AlertGroups.Kind.Statement) }
+        return OverviewState(0, false, null, bitmap, lines, emptyList(), legendOf(listOfNotNull(spc, ero), watches + warnings + notices + discussions.orEmpty()), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)), items = items)
     }
 
     // ---- the days ahead ----
@@ -427,7 +426,34 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
 private fun tierColor(tier: Int): Color = when (tier) { 3 -> Color(0xFFD500F9); 2 -> Color(0xFFE53935); 1 -> Color(0xFFEF9F27); else -> Color(0xFF8A8F98) }
 
-/** The overview page: a tab for now and for each of the next three days, the map, the summary, and the alerts (a tap shows an alert's text). */
+/** One alert, discussion or statement of the list: a tap opens its text. */
+@Composable
+private fun AlertRow(a: DangerAlert, readAt: Long?, open: Boolean, toggle: () -> Unit, onRadar: (Sector) -> Unit) {
+                    Column(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.align(Alignment.Top).padding(top = 6.dp).size(10.dp).background(tierColor(a.tier)))
+                            Text("  " + a.event + if (a.note.isNotEmpty()) " · ${a.note}" else "", fontWeight = if (a.tier >= 2) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            // one tap to the radar behind it, without opening the row first
+                            if (a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(
+                                onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) { Text("Radar \u203A", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                        Text(
+                            listOfNotNull(
+                                a.area.takeIf { it.isNotEmpty() }?.let { if (it.length > 90) it.take(90) + "…" else it },
+                                a.onset?.takeIf { it > (readAt ?: 0L) }?.let { "from ${formatClock(it, readAt ?: it)}" },
+                                a.expires?.let { "until ${formatClock(it, readAt ?: it)}" },
+                            ).joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (open && a.description.isNotEmpty()) Text(a.description.trim().replace(Regex("(?<!\n)\n(?!\n)"), " ").take(1500), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        // the radar behind it: the MRMS page on the region it lies in, with the warning outlines on
+                        if (open && a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Radar for this area (MRMS)", fontWeight = FontWeight.SemiBold) }
+                    }
+}
+
+/** The overview page: a tab for the alerts and for each of the next three days, the map, the summary, and the alerts (a tap shows an alert's text). */
 @Composable
 internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onRadar: (Sector) -> Unit, onSynoptic: (Long, Cycle?, Sector) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -481,31 +507,30 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             HorizontalDivider()
             for (g in s.groups) {
                 Text(g.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                for (a in g.alerts) {
-                    Column(Modifier.fillMaxWidth().clickable { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.align(Alignment.Top).padding(top = 6.dp).size(10.dp).background(tierColor(a.tier)))
-                            Text("  " + a.event + if (a.note.isNotEmpty()) " · ${a.note}" else "", fontWeight = if (a.tier >= 2) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                            // one tap to the radar behind it, without opening the row first
-                            if (a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(
-                                onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.height(30.dp),
-                            ) { Text("Radar \u203A", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-                        }
-                        Text(
-                            listOfNotNull(
-                                a.area.takeIf { it.isNotEmpty() }?.let { if (it.length > 90) it.take(90) + "…" else it },
-                                a.onset?.takeIf { it > (s.readAt ?: 0L) }?.let { "from ${formatClock(it, s.readAt ?: it)}" },
-                                a.expires?.let { "until ${formatClock(it, s.readAt ?: it)}" },
-                            ).joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (open === a && a.description.isNotEmpty()) Text(a.description.trim().replace(Regex("(?<!\n)\n(?!\n)"), " ").take(1500), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                        // the radar behind it: the MRMS page on the region it lies in, with the warning outlines on
-                        if (open === a && a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Radar for this area (MRMS)", fontWeight = FontWeight.SemiBold) }
-                    }
-                }
+                for (a in g.alerts) AlertRow(a, s.readAt, open === a, { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }, onRadar)
                 if (g.more > 0) Text("and ${g.more} more", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+            }
+            if (s.tab == 0 && s.items.isNotEmpty()) {
+                val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("simplemodelview", android.content.Context.MODE_PRIVATE)
+                var by by remember { mutableStateOf(if (prefs.getString("overview_group", null) == "Region") AlertGroups.By.Region else AlertGroups.By.Hazard) }
+                val toggled = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (choice in AlertGroups.By.entries) FilterChip(selected = by == choice, onClick = { by = choice; prefs.edit().putString("overview_group", choice.name).apply() }, label = { Text(choice.name) })
+                }
+                val groups = remember(s.items, by) { AlertGroups.group(s.items, by) { a -> regionFor(a.rings, Sector.all)?.name } }
+                for (g in groups) {
+                    val key = "${by.name}:${g.title}"
+                    val shown = toggled[key] ?: g.open
+                    Row(Modifier.fillMaxWidth().clickable { toggled[key] = !shown }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).background(tierColor(g.items.first().alert.tier)))
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(g.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(g.counts, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if (shown) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (shown) for (i in g.items) { val a = i.alert; AlertRow(a, s.readAt, open === a, { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }, onRadar) }
+                }
             }
             Text("Unofficial copy of public NWS, SPC and WPC data, read every few minutes: it can be late or incomplete. Use weather.gov for warnings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
         }
