@@ -60,6 +60,7 @@ object Danger {
 
     /** The NWS's special weather statements: its short notices of a notable but sub-warning storm or hazard (strong storms, gusty winds, dense fog, ...). */
     const val STATEMENT = "Special Weather Statement"
+    const val TORNADO_POSSIBLE = "Tornado possible"
     val statementUrl: String get() = "https://api.weather.gov/alerts/active?status=actual&area=$CONUS_AREA&event=" + urlEncode(STATEMENT)
 
     /** The same list for the forecast hazards. */
@@ -92,11 +93,14 @@ object Danger {
             }
             "Severe Thunderstorm Warning" -> {
                 val size = listOfNotNull(gust?.let { "$it gusts" }, hail?.let { "$it in hail" }).joinToString(", ")
-                when {
+                // the "tornado possible" tag: said first in the note; the tier stays with the damage threat
+                val possible = param(parameters, "tornadoDetection")?.uppercase()?.contains("POSSIBLE") == true
+                val flagged = when {
                     stormThreat == "DESTRUCTIVE" -> 2 to "Destructive" + if (size.isNotEmpty()) ": $size" else ""
                     stormThreat == "CONSIDERABLE" -> 1 to "Considerable" + if (size.isNotEmpty()) ": $size" else ""
                     else -> 0 to size
                 }
+                if (possible) flagged.first to listOf(TORNADO_POSSIBLE, flagged.second).filter { it.isNotEmpty() }.joinToString(" · ") else flagged
             }
             "Tornado Watch", "Severe Thunderstorm Watch" -> if ("PARTICULARLY DANGEROUS SITUATION" in upper) 2 to "Particularly dangerous situation" else 0 to ""
             // a special weather statement is usually about a marginal storm (gusts near 50 mph, small hail): notable when it says so, and the note says what

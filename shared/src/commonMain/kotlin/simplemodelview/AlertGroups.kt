@@ -11,12 +11,19 @@ object AlertGroups {
 
     const val NO_AREA = "No area given"
 
-    /** 0 emergency, 1 dangerous warning, 2 other warning, 3 watch, 4 discussion, 5 statement. */
+    /** A severe thunderstorm warning's tag, strongest first: 3 destructive, 2 tornado possible, 1 considerable, 0 none. Other warnings: their damage-threat tier. */
+    fun flag(a: DangerAlert): Int = if (a.event != "Severe Thunderstorm Warning") a.tier else when {
+        a.tier >= 2 -> 3
+        Danger.TORNADO_POSSIBLE in a.note -> 2
+        else -> a.tier
+    }
+
+    /** 0 emergency, 1 dangerous or tagged warning, 2 other warning, 3 watch, 4 discussion, 5 statement. */
     fun level(i: Item): Int = when {
         i.kind == Kind.Discussion -> 4
         i.kind == Kind.Statement -> 5
         i.alert.isWarning && i.alert.tier >= 3 -> 0
-        i.alert.isWarning && i.alert.tier >= 1 -> 1
+        i.alert.isWarning && flag(i.alert) >= 1 -> 1
         i.alert.isWarning -> 2
         else -> 3
     }
@@ -37,7 +44,10 @@ object AlertGroups {
     }
 
     fun group(items: List<Item>, by: By, region: (DangerAlert) -> String?): List<Group> {
-        val order = compareBy<Item> { level(it) }.thenByDescending { Danger.rank(it.alert) }
+        // by level, then the kind of event, then its tag, so a tagged warning always stands above a basic one of the same kind
+        val events = listOf("Tornado Warning", "Extreme Wind Warning", "Flash Flood Warning", "Severe Thunderstorm Warning")
+        val order = compareBy<Item> { level(it) }.thenBy { events.indexOf(it.alert.event).takeIf { n -> n >= 0 } ?: events.size }
+            .thenByDescending { flag(it.alert) }.thenByDescending { Danger.rank(it.alert) }
         return items.groupBy { if (by == By.Hazard) hazard(it) else region(it.alert) ?: NO_AREA }
             .map { (title, list) -> val sorted = list.sortedWith(order); Group(title, counts(sorted), sorted, level(sorted.first()) <= 1) }
             .sortedWith(Comparator { a, b -> order.compare(a.items.first(), b.items.first()).takeIf { it != 0 } ?: a.title.compareTo(b.title) })

@@ -19,6 +19,16 @@ class AlertGroupsTest {
         assertEquals("1 warning, 1 discussion", groups.first { it.title == "Severe thunderstorm" }.counts)
     }
 
+    @Test fun severeWarningsSortByTag() {
+        val svr = "Severe Thunderstorm Warning"
+        val items = listOf(item(svr, note = "70 MPH gusts"), item(svr, tier = 1, note = "Considerable"), item(svr, note = Danger.TORNADO_POSSIBLE), item(svr, tier = 2, note = "Destructive"))
+        val group = AlertGroups.group(items, AlertGroups.By.Hazard) { null }.single()
+        assertEquals(listOf("Destructive", Danger.TORNADO_POSSIBLE, "Considerable", "70 MPH gusts"), group.items.map { it.alert.note })
+        assertEquals(true, group.open)
+        val (tier, note) = Danger.tierOf(svr, kotlinx.serialization.json.Json.parseToJsonElement("""{"tornadoDetection":["POSSIBLE"]}""") as kotlinx.serialization.json.JsonObject, "")
+        assertEquals(0 to Danger.TORNADO_POSSIBLE, tier to note)
+    }
+
     @Test fun groupsByRegion() {
         val groups = AlertGroups.group(listOf(item("Tornado Watch", area = "a"), item("Flood Warning", area = "b"), item("Flood Warning")), AlertGroups.By.Region) { it.area.ifEmpty { null } }
         assertEquals(setOf("a", "b", AlertGroups.NO_AREA), groups.map { it.title }.toSet())
