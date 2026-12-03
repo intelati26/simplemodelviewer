@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -164,6 +165,8 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     fun setLine(line: Int) { prefs.edit().putInt("today_thunder_line", line).apply(); update { it.copy(line = line) } }
     fun setGustLine(line: Int) { prefs.edit().putInt("today_gust_line", line).apply(); update { it.copy(gustLine = line) } }
     fun refresh() = load()
+    /** The Now card alone, for a screen left open. */
+    fun refreshNow() = loadNow(_state.value.place)
 
     private fun loadPoint(place: Place?) {
         pointJob?.cancel()
@@ -384,6 +387,11 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) { vm.refresh(); onPauseOrDispose { } }
+    // a card about now is read again every 5 minutes while the page is in front
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { while (true) { kotlinx.coroutines.delay(300_000); vm.refreshNow() } }
+    }
     var placeMenu by remember { mutableStateOf(false) }
     var expandedMcd by remember { mutableStateOf<Int?>(null) }
     val now = System.currentTimeMillis() / 1000

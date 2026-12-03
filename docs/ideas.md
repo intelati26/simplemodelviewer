@@ -23,7 +23,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Now / location page
 
-- **A "ladder" of decision cards for one place** (floated 2026-12-03). First version built: one "Now" card on top of Today (warnings, cloud-to-ground lightning within 20 km, LightningCast if set up, REFS thunder, nearest station, SPC Day 1), each with its time. Still open: tiers and actions (the drafts are kept outside this repository and are not ratified).
+- **A "ladder" of decision cards for one place** (floated 2026-12-03). Built: a "Now" card on top of Today, closed to one summary from a decision tree (warning, lightning within 20 km, clearing within 30 minutes, 1-hour thunder 10%, watch or rest-of-day 40%), opening to the steps and evidence. Still open: arrival time, flood clearing from observed water, a held all-clear after a warning expires, overnight wake (the drafts are kept outside this repository).
 
 ## Open from earlier work
 
