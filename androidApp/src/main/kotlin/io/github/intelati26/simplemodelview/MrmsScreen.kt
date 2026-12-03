@@ -128,6 +128,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     Text(s.error!!, color = MaterialTheme.colorScheme.error)
                     Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
                 }
+                s.product.analysisId != null && !s.busy && s.file?.validTime in s.missing && bitmap == null ->
+                    Text("No analysis file for this time. Step to another one.", Modifier.padding(24.dp))
                 s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap)
                 bitmap != null && s.compare && s.paneB != null && s.other != null && !s.playing ->
                     ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB!!, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane)
@@ -172,7 +174,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
+                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
                         Modifier.weight(1f).clickable { timePicker = true }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
@@ -278,7 +280,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         provider = "NOAA", server = "NOAA's servers",
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
-    if (pickDates) HistoryDatesDialog(onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
+    if (pickDates) HistoryDatesDialog(first = if (s.product.analysisId != null) simplemodelview.AnalysisBuckets.FIRST_RTMA else MrmsCatalog.ARCHIVE_START, onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
     if (timePicker) {
         val analysis = s.product.analysisId != null
         TimePickerDialog(

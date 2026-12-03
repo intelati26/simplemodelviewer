@@ -157,6 +157,9 @@ fun mrmsStep(cellDegrees: Double, west: Double, east: Double, targetColumns: Int
 
 private const val ANALYSIS_KEY = "analysis/"
 
+/** The message of a frame whose analysis is not posted: the page then says the time has no file, instead of failing. */
+const val NO_ANALYSIS = "that analysis is not on the server"
+
 /** Lists and decodes MRMS files from the public AWS bucket over [http]. */
 class MrmsRepository(private val http: Http, private val core: Core, private val analysis: AnalysisRepository? = null, private val clock: () -> Long = { 0L }) {
     /** The "files" of an analysis field: one a quarter hour, from [since] (at most a day back) to the newest analysis posted. They name a time, not a server file. */
@@ -194,7 +197,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
     private suspend fun analysisFrame(product: MrmsProduct, file: MrmsFile, west: Double, south: Double, east: Double, north: Double, step: Int, target: FrameTarget, status: (String) -> Unit): MrmsFrame {
         val repo = analysis ?: throw RefsException("no surface analysis here")
         val field = AnalysisCatalog.byId(product.analysisId) ?: throw RefsException("unknown analysis field ${product.analysisId}")
-        val read = repo.load(AnalysisFrame(file.validTime, analysisSources(file.validTime, clock())), field.needs, clock(), status) ?: throw RefsException("that analysis is not on the server")
+        val read = repo.load(AnalysisFrame(file.validTime, analysisSources(file.validTime, clock())), field.needs, clock(), status) ?: throw RefsException(NO_ANALYSIS)
         // temperatures in C, as the radar's own temperature fields are (so the page's unit choice applies); everything else as the analysis shows it
         val values = if (product.quantity == Quantity.Temperature) read.fields[0].values.let { k -> FloatArray(k.size) { k[it] - 273.15f } } else field.make(read.fields.map { it.values })
         val source = read.fields[0].grid
@@ -324,8 +327,14 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         return MrmsFrame(place(MrmsWindow(grid, w.values, file.validTime, product.cellDegrees), target, planned), file)
     }
 
-    /** Downloads a file without decoding it, so the HTTP cache has it for a loop. */
-    suspend fun prefetch(file: MrmsFile) { if (!file.key.startsWith(ANALYSIS_KEY)) download(file) }      // (an analysis is fetched by field, when it is drawn)
+    /** Downloads a file without decoding it, so a loop has it: a radar file whole, an analysis as the messages its field needs. False when that analysis is not on the server. */
+    suspend fun prefetch(file: MrmsFile): Boolean {
+        if (!file.key.startsWith(ANALYSIS_KEY)) { download(file); return true }
+        val repo = analysis ?: return false
+        val product = MrmsCatalog.byId(file.key.removePrefix(ANALYSIS_KEY).substringBefore('/')) ?: return false
+        val field = AnalysisCatalog.byId(product.analysisId) ?: return false
+        return repo.prefetch(AnalysisFrame(file.validTime, analysisSources(file.validTime, clock())), field.needs, clock())
+    }
 
     /** The file's bytes (the HTTP cache keeps it for a day). */
     suspend fun download(file: MrmsFile): ByteArray {

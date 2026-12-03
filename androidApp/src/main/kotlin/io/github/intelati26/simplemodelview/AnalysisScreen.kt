@@ -248,12 +248,12 @@ internal fun AnalysisScreen(vm: AnalysisViewModel, onOpen: (String) -> Unit) {
 /** Days of the past for hourly frames (this page and the radar page): [onPick] gets the span in epoch seconds, the whole of the last day included. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistoryDatesDialog(onPick: (Pair<Long, Long>) -> Unit, onDismiss: () -> Unit) {
+internal fun HistoryDatesDialog(first: Long = AnalysisBuckets.FIRST_RTMA, onPick: (Pair<Long, Long>) -> Unit, onDismiss: () -> Unit) {
     val now = System.currentTimeMillis()
-    val first = AnalysisBuckets.FIRST_RTMA * 1000L
+    val from = first * 1000L
     val state = androidx.compose.material3.rememberDateRangePickerState(
         selectableDates = object : androidx.compose.material3.SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in first..now
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in from..now
         },
     )
     androidx.compose.material3.DatePickerDialog(

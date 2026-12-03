@@ -94,6 +94,7 @@ data class MrmsState(
     val busy: Boolean = true,
     val error: String? = null,
     val notice: String? = null,
+    val missing: Set<Long> = emptySet(),         // analysis times found to have no file
     val product: MrmsProduct = MrmsCatalog.default,
     val sector: Sector = Sector.all[0],
     val files: List<MrmsFile> = emptyList(),
@@ -1477,6 +1478,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * lets the picture so far be shown while it is fetched. A playing loop shows each frame once, whole.
      */
     private suspend fun showCurrent() {
+        val asked = _state.value.file
+        try { paintCurrent() } catch (e: simplemodelview.RefsException) {
+            if (e.message != simplemodelview.NO_ANALYSIS || asked == null) throw e
+            // no picture stands under a time that has none; the arrows and the loop go on to the times that do
+            shown = null
+            update { it.copy(busy = false, map = null, paneB = null, detail = null, missing = it.missing + asked.validTime) }
+        }
+    }
+
+    private suspend fun paintCurrent() {
         val st = _state.value
         if (st.rainSince != null) { showRain(st, st.rainSince); return }
         val file = st.file ?: return
@@ -1923,11 +1934,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 playWhileLoading(window, st.files.size, { _state.value.index },
                     alongside = { prefetchArchivedAlerts(window.map { st.files[it] }) },          // the warnings and watches that were in force at each frame
                     fetch = { i ->
-                        repo.prefetch(st.files[i])
+                        val there = repo.prefetch(st.files[i])
+                        if (!there) update { it.copy(missing = it.missing + st.files[i].validTime) }
                         for (layer in st.overlays) overlayFile(layer, st.files[i], st)?.let { f -> try { repo.prefetch(f) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                         // the surface analysis last: one file (two messages) serves the scans of a quarter hour
                         if (underOn) underPick(st.files[i])?.takeIf { underFetched.add(it.url) }?.let { pick -> try { surface.prefetch(pick) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
-                        true
+                        there
                     },
                     onProgress = { p -> update { it.copy(prefetch = p) } },
                     show = { next -> update { it.copy(index = next) }; showCurrent() },
@@ -2065,9 +2077,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** What each frame of the export was read from, by scan time: the analysis field itself ("RTMA-RU"), and the analysis under the radar ("RTMA 21:00Z", or the NBM forecast when there is none). The header names them. */
     private val exportSources = HashMap<String, String>()
 
-    private suspend fun exportJob(area: ShareArea, files: List<MrmsFile>, x: ExportCtx<MrmsState>): ExportJob {
+    private suspend fun exportJob(area: ShareArea, asked: List<MrmsFile>, x: ExportCtx<MrmsState>): ExportJob {
         exportSources.clear()
         val st = x.st
+        // a time with no analysis is left out of a loop, not drawn with another time's picture under its name
+        val files = if (st.product.analysisId == null || st.rainSince != null) asked else asked.filter { repo.prefetch(it) }.ifEmpty { asked }
         val settings = st.settings.forExport()
         val spec = specOf(st)
         val cmp = compareOf(st, area)
