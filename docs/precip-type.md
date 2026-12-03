@@ -1,0 +1,58 @@
+# Rain, snow, sleet on the radar: two sketches
+
+2026-12-03. Nothing built. For the radar (MRMS) page and the radar widget.
+
+## A. MRMS only (observed)
+
+Echoes keep their intensity from composite reflectivity; the color family comes from MRMS PrecipFlag (same 0.01 degree grid, 2-minute files).
+
+| PrecipFlag code | Drawn as | Family |
+|---|---|---|
+| 1, 10, 91 (stratiform), 6, 96 (convective) | rain | usual radar colors |
+| 3 | snow | blues |
+| 7 | hail | magenta |
+| 0 or missing, with an echo | rain colors | (type unknown is not guessed) |
+
+```
+Radar page                                   Widget
+  Overlays > [x] Color by precipitation type   +---------------------------+
+  +--------------------------------+           |   map, echoes by type     |
+  |  echoes by type                |           |                           |
+  +--------------------------------+           | rain  snow  hail          |
+  key:  rain ▁▃▅▇  snow ▁▃▅▇  hail             | 22:40Z · type from radar  |
+  tap:  "38 dBZ · snow (MRMS)"                 +---------------------------+
+```
+
+- The flag is read for the scan's own time; a loop pairs each frame with its flag. No flag file: plain radar, and the caption says so.
+- Widget: type colors only when snow or hail is in the picture, otherwise as now.
+- Says nothing about sleet or freezing rain. The key does not list them.
+- Cost: a second file per frame; loops download about twice as much.
+
+## B. Model prediction added (ice from a forecast)
+
+A, plus: where there is an echo and the model says freezing rain or sleet, that echo takes the ice family.
+
+| Model field (GFS, already read by the app) | Family |
+|---|---|
+| CFRZR | freezing rain, pink |
+| CICEP | sleet / mix, purple |
+| CSNOW, CRAIN | not used: MRMS decides rain and snow |
+
+```
+echo?  no  -> nothing
+       yes -> model says ice here at this time?  yes -> ice color (hatched: "model")
+                                                 no  -> MRMS type, as in A
+```
+
+- Hatching marks the model's part, so observed and predicted are never the same look.
+- Caption: "ice: GFS 18Z +6 h forecast".
+- No run covering the time: A alone, said in the caption.
+- Not a forecast of its own: it only labels echoes that are there.
+- Weak points: GFS is about 25 km and hourly at best, so the rain/ice edge is rough; freezing drizzle too weak for the radar is not shown at all.
+- Later options: NBM chances of sleet and freezing rain (finer, US only, a chance rather than yes/no); a forecast view of type with no radar, on the model pages.
+
+## To settle
+
+- Where MRMS says snow and the model says ice: which wins? (Sketch: the model, hatched.)
+- NBM instead of GFS from the start?
+- Check B against station reports of sleet and freezing rain before trusting the edge.
