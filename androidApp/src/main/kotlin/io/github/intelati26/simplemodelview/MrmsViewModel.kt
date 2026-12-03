@@ -2049,8 +2049,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
         val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny
         val main = exportSources["main|${file.validTime}"]
-        // (the analysis under the radar of the same time as the field itself is the same file: said once)
-        val underRead = exportSources["surface|${file.validTime}"]?.takeUnless { s -> main != null && s.startsWith("RTMA ") && s.endsWith(simplemodelview.formatClock(file.validTime)) }
+        // (what is under it is the rapid update: when the field is too, at the same time, it is the same file, said once)
+        val underRead = exportSources["surface|${file.validTime}"]?.takeUnless { s -> main == "RTMA-RU" && s == "RTMA " + simplemodelview.formatClock(file.validTime) }
         val read = listOfNotNull(main, underRead)
         val analysisCredit = simplemodelview.ExportCaption.ANALYSIS + if (read.isEmpty()) "" else " (${read.joinToString("; ")})"
         val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight })
