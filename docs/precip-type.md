@@ -51,6 +51,21 @@ echo?  no  -> nothing
 - Weak points: GFS is about 25 km and hourly at best, so the rain/ice edge is rough; freezing drizzle too weak for the radar is not shown at all.
 - Later options: NBM chances of sleet and freezing rain (finer, US only, a chance rather than yes/no); a forecast view of type with no radar, on the model pages.
 
+## C. NBM wintry chance (floated 2026-12-03)
+
+A, plus one number from the National Blend: the chance that what falls is wintry (prbsnow, prbsleet, prbfzrain, all in the app's catalog), as labeled contours over the radar, drawn as the REFS guidance overlay is.
+
+```
+  radar echoes by MRMS type (A)
+  - - 30 - -    wintry chance, thin
+  ---- 60 ----  wintry chance, heavy
+  caption: "wintry %: NBM 18Z +6 h, chance of type if it precipitates"
+  tap: "38 dBZ · rain (MRMS) · NBM: snow 10, sleet 25, freezing rain 40"
+```
+
+- A chance stays a chance: no echo is recolored by it, so there is no hatching or "which wins".
+- To check before building: that the three fields are conditional on precipitation and whether they may be added; update times and file sizes.
+
 ## Winter mode
 
 One switch for A and B together ("Winter mode"), since the extra cost is small: the flag per frame, and a GFS crop of the four type fields (tens of KB) once per model hour.
@@ -58,5 +73,5 @@ One switch for A and B together ("Winter mode"), since the extra cost is small: 
 ## To settle
 
 - Where MRMS says snow and the model says ice: which wins? (Sketch: the model, hatched.)
-- NBM instead of GFS from the start?
+- C (NBM contours) instead of B (GFS recoloring)? C suits what the sketch is for and reuses more.
 - Check B against station reports of sleet and freezing rain before trusting the edge.
