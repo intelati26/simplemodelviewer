@@ -29,6 +29,13 @@ class AlertGroupsTest {
         assertEquals(0 to Danger.TORNADO_POSSIBLE, tier to note)
     }
 
+    @Test fun outlinesTakeTheFlagOfTheirAlert() {
+        val alert = DangerAlert("Severe Thunderstorm Warning", "", null, null, 0, Danger.TORNADO_POSSIBLE, "", "", emptyList(), id = "urn:oid:1")
+        val shape = AlertShape(AlertKind.Warning, "Severe Thunderstorm Warning", 0xFFA500, emptyList(), null, null, "", "https://api.weather.gov/alerts/urn:oid:1")
+        assertEquals(SvrTag.TORNADO, SvrTag.apply(listOf(shape), listOf(alert)).single().tag)
+        assertEquals(null, SvrTag.apply(listOf(shape), emptyList()).single().tag)
+    }
+
     @Test fun groupsByRegion() {
         val groups = AlertGroups.group(listOf(item("Tornado Watch", area = "a"), item("Flood Warning", area = "b"), item("Flood Warning")), AlertGroups.By.Region) { it.area.ifEmpty { null } }
         assertEquals(setOf("a", "b", AlertGroups.NO_AREA), groups.map { it.title }.toSet())

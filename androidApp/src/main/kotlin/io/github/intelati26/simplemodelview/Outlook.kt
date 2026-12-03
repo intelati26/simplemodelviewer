@@ -410,5 +410,9 @@ internal fun alertDrawsWith(shapes: List<AlertShape>, project: PlaceProjection):
         val first = group.first().second
         AlertDraw(group.flatMap { it.second.rings }, first.color, first.dashed, fill = true, shade = true)
     }
-    return merged + others.filter { it.second.rings.isNotEmpty() }.map { it.second }
+    // a flagged severe thunderstorm warning: its outline again, dashed in the flag's color
+    return merged + others.filter { it.second.rings.isNotEmpty() }.flatMap { (shape, draw) ->
+        val flag = shape.tag?.let { simplemodelview.SvrTag.colors[it] }
+        if (flag == null) listOf(draw) else listOf(draw, AlertDraw(draw.rings, flag, dashed = true, fill = false, open = draw.open, heavy = true))
+    }
 }

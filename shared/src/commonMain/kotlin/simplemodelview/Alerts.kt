@@ -29,7 +29,29 @@ class AlertShape(
     val dashed: Boolean = false,
     val imageUrl: String? = null,       // a discussion's graphic (the area map SPC / WPC publish with it)
     val onset: Long? = null,            // a forecast hazard (high wind, winter storm ...): when it begins; [issued] / [expires] stay the product's own times
+    val tag: String? = null,            // a severe thunderstorm warning's flag, see [SvrTag]
 )
+
+/** The flags of a severe thunderstorm warning, short, strongest first, with the color of the dashes that mark its outline. */
+object SvrTag {
+    const val DESTRUCTIVE = "SVR-DES"
+    const val TORNADO = "SVR-TOR"
+    const val CONSIDERABLE = "SVR-CON"
+    val colors = mapOf(DESTRUCTIVE to 0xFF00FF, TORNADO to 0xFF0000, CONSIDERABLE to 0x8B4513)
+
+    fun of(a: DangerAlert): String? = if (a.event != "Severe Thunderstorm Warning") null else when (AlertGroups.flag(a)) {
+        3 -> DESTRUCTIVE
+        2 -> TORNADO
+        1 -> CONSIDERABLE
+        else -> null
+    }
+
+    /** [shapes] with the flags of [alerts] on them, matched by the alert's id (the map service's outlines carry no flags). */
+    fun apply(shapes: List<AlertShape>, alerts: List<DangerAlert>): List<AlertShape> = shapes.map { s ->
+        val tag = alerts.firstOrNull { it.id.isNotEmpty() && s.detailUrl?.endsWith(it.id) == true }?.let { of(it) } ?: return@map s
+        AlertShape(s.kind, s.title, s.color, s.rings, s.issued, s.expires, s.summary, s.detailUrl, s.text, s.dashed, s.imageUrl, s.onset, tag)
+    }
+}
 
 /** The products drawn from the National Weather Service's watch / warning service, with the colors the NWS map uses. */
 object AlertTypes {
@@ -366,7 +388,13 @@ class AlertsRepository(private val http: Http) {
         val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,url")}&outSR=4326&f=geojson"
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
-        return parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds)
+        val shapes = parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds)
+        if (shapes.none { it.title == "Severe Thunderstorm Warning" }) return shapes
+        // the flags are only in the NWS alerts API; when it cannot be read the outlines are drawn without them
+        val flagged = try {
+            http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), nowEpochSeconds) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        return if (flagged == null) shapes else SvrTag.apply(shapes, flagged)
     }
 
     /** The forecast hazards in force or coming (high wind, winter storm, red flag ...) as outlines, from the same service as [warningsAndWatches]. */

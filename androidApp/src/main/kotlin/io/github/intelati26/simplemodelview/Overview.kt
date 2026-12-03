@@ -252,7 +252,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         // the alerts: the API's (flags and text), or the map service's warnings and watches as plain ones
         val alerts = nws ?: service.orEmpty().filter { it.title != Danger.STATEMENT }.map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
         val warnings = alerts.filter { it.isWarning && it.rings.isNotEmpty() }.map {
-            AlertShape(AlertKind.Warning, it.event, if (it.tier >= 3) 0xFF00FF else AlertTypes.colorOf(it.event), it.rings, it.issued, it.expires, it.note)
+            AlertShape(AlertKind.Warning, it.event, if (it.tier >= 3) 0xFF00FF else AlertTypes.colorOf(it.event), it.rings, it.issued, it.expires, it.note, tag = simplemodelview.SvrTag.of(it))
         }
         val watches = service.orEmpty().filter { it.kind == AlertKind.Watch }
         // special weather statements: outlined in their own color beside the warnings (listed below, not counted as warnings)
@@ -391,7 +391,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     /** The legend of a map: the outlook levels and the alert kinds that are drawn, each once; a gust-colored wind product is named by its gust. */
     private fun legendOf(outlooks: List<OutlookData>, alerts: List<AlertShape>): List<Pair<String, Int>> =
         outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 }.map { it.title.removeSuffix(" Risk") to it.color } } +
-            alerts.map { a -> (if (a.kind == AlertKind.Discussion) (if (a.color == AlertTypes.SPC_DISCUSSION) "SPC mesoscale discussion" else "WPC precipitation discussion") else if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color }
+            alerts.map { a -> (if (a.kind == AlertKind.Discussion) (if (a.color == AlertTypes.SPC_DISCUSSION) "SPC mesoscale discussion" else "WPC precipitation discussion") else if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color } +
+            alerts.mapNotNull { a -> a.tag?.let { t -> simplemodelview.SvrTag.colors[t]?.let { t to it } } }
 
     private fun group(title: String, list: List<DangerAlert>): OverviewGroup { val ranked = list.sortedByDescending { Danger.rank(it) }; return OverviewGroup(title, ranked.take(15), (ranked.size - 15).coerceAtLeast(0)) }
 
