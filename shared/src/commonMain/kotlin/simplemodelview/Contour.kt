@@ -21,6 +21,8 @@ data class ContourSpec(
     val color: Int = 0x202020,
     /** How many times the field is smoothed before it is traced: a rough field (humidity) needs more than a smooth one (heights). */
     val smoothing: Int = Contours.SMOOTHING_PASSES,
+    /** Exactly these levels (probabilities: 2, 5, 10 ...), in place of one every [interval]. */
+    val fixed: List<Double>? = null,
 ) {
     /** The levels (shown units) between [lo] and [hi], at most [limit] of them (a sanity cap for fields with a wild range). */
     fun levels(lo: Double, hi: Double, limit: Int = 60): List<Double> {
@@ -92,7 +94,7 @@ object Contours {
             if (s < lo) lo = s
             if (s > hi) hi = s
         }
-        val levels = levelsOverride ?: spec.levels(lo, hi)   // [levelsOverride]: exactly these levels, whatever the range
+        val levels = levelsOverride ?: spec.fixed ?: spec.levels(lo, hi)   // [levelsOverride]: exactly these levels, whatever the range
         // the lines follow a lightly smoothed field, so the cell-to-cell noise of a model does not turn them into scribble
         val field = smoothed(values, cols, c0, r0, c1, r1, smoothing)
         val scale = view.scale.toFloat() / view.step

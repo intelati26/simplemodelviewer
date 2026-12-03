@@ -56,7 +56,7 @@ import simplemodelview.overlayThresholdChoices
 /** One line for the strip under the map: what is drawn over it ("Overlays: Rotation, Warnings, Day 2 tornado, LightningCast"), or "Overlays: none". */
 internal fun overlaySummary(
     layers: List<OverlayLayer>, alertKinds: Set<AlertKind>, outlook: OutlookState, valid: Long?, lightning: LightningState, contours: Boolean = false,
-    probSevere: ProbSevereState = ProbSevereState(), surface: String? = null,
+    probSevere: ProbSevereState = ProbSevereState(), surface: String? = null, refs: String? = null,
 ): String {
     val now = System.currentTimeMillis() / 1000
     val parts = buildList {
@@ -67,6 +67,7 @@ internal fun overlaySummary(
         if (probSevere.enabled) add("ProbSevere")
         if (contours) add("Contours")
         surface?.let { add(it) }
+        refs?.let { add(it) }
     }
     return if (parts.isEmpty()) "Overlays: none" else "Overlays: " + parts.joinToString(", ")
 }
@@ -87,6 +88,8 @@ internal fun OverlayTreeDialog(
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
     underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
+    /** REFS probability guidance as contours (MRMS page only: [onRefs] null where it is not offered). */
+    refs: simplemodelview.RefsGuidance? = null, onRefs: ((simplemodelview.RefsGuidance?) -> Unit)? = null,
     /** METAR station plots (MRMS page only; null: not offered). */
     stations: Boolean? = null, onStations: (Boolean) -> Unit = {}, stationDensity: Int = 2, onStationDensity: (Int) -> Unit = {},
     onDismiss: () -> Unit,
@@ -283,6 +286,15 @@ internal fun OverlayTreeDialog(
                             onSynoptic?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Radar + temperature + 500 mb") } }
                             Note("Drawn after the radar and its overlays: they show first, the surface follows as it arrives. Each scan takes the newest analysis at or before it (about 6 MB per field, one per 15 minutes); when there is none, the National Blend of Models' forecast for that hour.")
                         }
+                    }
+                    if (onRefs != null) TreeNode("REFS guidance", refs?.label ?: "off", "refs" in open, { toggle("refs") }) {
+                        for (g in listOf<simplemodelview.RefsGuidance?>(null) + simplemodelview.RefsGuidance.entries) {
+                            Row(Modifier.fillMaxWidth().clickable { onRefs(g) }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(selected = g == refs, onClick = { onRefs(g) })
+                                Text(g?.label ?: "Off")
+                            }
+                        }
+                        Note("SPC's REFS-based probabilities as labeled contours, from the newest run that has the scan's time. A forecast, not an observation: the line under the map names the run and the time.")
                     }
                     // METAR stations
                     if (stations != null) TreeNode("Stations", if (stations) "METAR" else "off", "stations" in open, { toggle("stations") }) {

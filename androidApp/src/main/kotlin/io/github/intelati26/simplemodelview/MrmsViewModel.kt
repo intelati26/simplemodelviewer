@@ -137,6 +137,7 @@ data class MrmsState(
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
     val rotationMin: Double = 4.0,                    // the weakest shear the main picture draws (x10^-3 /s): the noise floor is 2, ordinary storm shear lies under 4
     val rotationEcho: Boolean = true,                 // rotation (the shear, the tracks of the last hour) shows only where the radar saw an echo
+    val refsGuidance: simplemodelview.RefsGuidance? = null,   // REFS probability contours over the picture
     val underHeight: Boolean = false,                 // the 500 mb height (REFS, the hour nearest the analysis) as lines
     val stations: Boolean = false,                    // METAR station plots over everything (aviationweather.gov)
     val stationDensity: Int = 2,                      // 1 as before, 2 and 3 closer up and down
@@ -222,6 +223,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underTLines = prefs.getBoolean("mrms_under_tl", false),
             underRh = prefs.getBoolean("mrms_under_rh", false),
             underHeight = prefs.getBoolean("mrms_under_z500", false),
+            refsGuidance = simplemodelview.RefsGuidance.of(prefs.getString("mrms_refs", null)),
             rotationEcho = prefs.getBoolean("mrms_rot_echo", true),
             rotationMin = prefs.getFloat("mrms_rot_min", 4f).toDouble(),
             stations = prefs.getBoolean("mrms_stations", false),
@@ -1277,6 +1279,41 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val heights = SynopticHeights(AppContainer.repo)
+
+    // ---- REFS guidance over the picture ----
+    private val guidanceRepo = simplemodelview.RefsGuidanceRepository(AppContainer.repo) { System.currentTimeMillis() / 1000 }
+
+    fun setRefsGuidance(guidance: simplemodelview.RefsGuidance?) {
+        prefs.edit().putString("mrms_refs", guidance?.productId ?: "").apply()
+        update { it.copy(refsGuidance = guidance) }
+        showFrame()
+    }
+
+    /** The lines of a guidance field for a picture, with what they are from ("REFS 06Z run, valid 15Z: 10, 40, 70%"). */
+    private class GuidanceLines(val lines: FieldLines, val from: String)
+
+    /**
+     * The guidance chosen for the time of a scan, on [target] (a picture's coarse grid, whose cells cover [dst]), or on the guidance's own grid for the globe ([target]
+     * null). Null when off, or when no run has it for that time. The guidance is on 40 km cells: put on finer ones it is smoothed, so its lines are broad curves.
+     */
+    private suspend fun guidanceLines(st: MrmsState, time: Long, target: Grid?, dst: android.graphics.RectF?): GuidanceLines? {
+        val guidance = st.refsGuidance ?: return null
+        return try {
+            val field = guidanceRepo.at(guidance, time) ?: return null
+            val grid = target ?: field.grid
+            val values = if (target == null) field.values else withContext(Dispatchers.Default) {
+                simplemodelview.PaintballLines.blur(core.reproject(field.values, field.grid, target), target.columns, target.rows, 6)
+            }
+            val now = System.currentTimeMillis() / 1000
+            // the period the numbers are for: a window of hours ending at the stamp, or from the stamp to the end of the convective day
+            val period = if (guidance.hours == 0) "${formatClock(field.valid, now)} to 12Z" else "${formatClock(field.valid - guidance.hours * 3600L, now)} to ${formatClock(field.valid, now)}"
+            val from = "REFS ${field.cycle.hour.toString().padStart(2, '0')}Z run, $period"
+            GuidanceLines(
+                FieldLines(values, grid, Style(units = "%", digits = 0), guidance.spec(), "refs|${guidance.productId}|${field.cycle.label}|${field.valid}|${grid.id}", dst, name = guidance.title),
+                "$from: ${guidance.label.replaceFirstChar { it.lowercase() }} (${guidance.levels.joinToString(", ") { it.toInt().toString() }}%)",      // (the run and time first: the one-line note may be cut)
+            )
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+    }
     private val heightCache = LinkedHashMap<String, SynopticHeight?>()
 
     /** The REFS 500 mb height for the hour of [t]'s analysis, put on [t]'s grid (the lines are drawn from a field on the picture's own grid). */
@@ -1295,14 +1332,18 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private class UnderParts(val fill: Overlay?, val lines: List<FieldLines>, val wind: SurfaceWind? = null, val fillKey: ColorKey? = null)
 
     private suspend fun underParts(base: MrmsFile, v: View, st: MrmsState = _state.value): UnderParts {
-        if (!st.underAny) return UnderParts(null, emptyList())
-        val t = underTemp(base, underGridFor(v.grid)) ?: return UnderParts(null, emptyList())
+        val coarse = underGridFor(v.grid)
+        val guide = guidanceLines(st, base.validTime, coarse, rectOn(coarse, v))
+        guide?.let { exportSources["refs|${base.validTime}"] = it.from }
+        val guided = listOfNotNull(guide?.lines)
+        if (!st.underAny) return UnderParts(null, guided)
+        val t = underTemp(base, coarse) ?: return UnderParts(null, guided)
         exportSources["surface|${base.validTime}"] = t.pick.label
         val dst = rectOn(t.grid, v)
         val field = if (st.underTemp) underFillField(st, t) else null
         val fill = field?.let { underFill(t.grid, it, dst) }
         val key = field?.let { ColorKey("${AnalysisCatalog.byId(st.underFill)?.title ?: "Surface"} (fill)", it.style, fillMarks(it)) }
-        return UnderParts(fill, underLineSet(st, t, dst).lines, underWind(st, t), key)
+        return UnderParts(fill, underLineSet(st, t, dst).lines + guided, underWind(st, t), key)
     }
 
     /** The coldest and warmest of a temperature field (given in C) in the chosen unit: " · T 12 to 68 F"; empty when there is none. */
@@ -1475,6 +1516,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            if (st.refsGuidance != null) stage { guidanceLines(st, file.validTime, null, null) }?.let { globeLines = globeLines + it.lines; dirty = true }
             paint(final = true)
             return
         }
@@ -1544,6 +1586,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (st.underBarbs != "off" && t != null) {
             wind = stage { underWind(st, t) }
             if (wind == null) underInfo += "no ${st.underBarbs} barbs"
+            dirty = true
+        }
+        if (st.refsGuidance != null) {
+            val coarse = underGridFor(grid)
+            val guide = stage { guidanceLines(st, file.validTime, coarse, rectOn(coarse, v)) }
+            if (guide == null) underInfo += "no ${st.refsGuidance.title} for this time"
+            else { lines = lines + guide.lines; underInfo += guide.from }
             dirty = true
         }
         paint(final = true)
@@ -1996,6 +2045,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.underLines) fieldLines = underLineSet(st, t, null).lines
             }
         }
+        guidanceLines(st, file.validTime, null, null)?.let { fieldLines = fieldLines + it.lines; exportSources["refs|${file.validTime}"] = it.from }
         val shapes = alertShapesFor(file, st)
         val settings = st.settings.forExport()
         val bitmap = withContext(Dispatchers.Default) {
@@ -2053,9 +2103,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val underRead = exportSources["surface|${file.validTime}"]?.takeUnless { s -> main == "RTMA-RU" && s == "RTMA " + simplemodelview.formatClock(file.validTime) }
         val read = listOfNotNull(main, underRead)
         val analysisCredit = simplemodelview.ExportCaption.ANALYSIS + if (read.isEmpty()) "" else " (${read.joinToString("; ")})"
-        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight })
+        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight || exportSources["refs|${file.validTime}"] != null })
         // (the date in full: a picture of a day of the past is looked at later)
-        return simplemodelview.ExportCaption.header(sources, simplemodelview.ExportCaption.valid(file.validTime), if (name.isNotEmpty()) "+ $name" else null, surface)
+        return simplemodelview.ExportCaption.header(sources, simplemodelview.ExportCaption.valid(file.validTime), if (name.isNotEmpty()) "+ $name" else null, surface, exportSources["refs|${file.validTime}"]?.let { "+ $it" })
     }
 
     private fun fileName(product: MrmsProduct, file: MrmsFile, extension: String): String {

@@ -87,9 +87,9 @@ object LineKeys {
      * with the heavier line given once when they share it, else for each.
      */
     fun entries(lines: List<LineDesc>): List<LineEntry> = lines.distinct()
-        .groupBy { Triple(it.spec.interval, it.units, it.spec.labelDivisor) }
+        .groupBy { Triple(it.spec.interval, it.units, it.spec.labelDivisor) to it.spec.fixed }
         .map { (spacing, group) ->
-            val (interval, units, divisor) = spacing
+            val (interval, units, divisor) = spacing.first
             val names = group.map { it.name.removeSuffix(" lines") }
             val subject = if (group.size == 1) group[0].name else together(listOf(names[0]) + names.drop(1).map(::inside)) + " lines"
             val heavy = group.map(::heavier)
@@ -99,6 +99,7 @@ object LineKeys {
                 else -> "; heavier: " + group.indices.filter { heavy[it].isNotEmpty() }.joinToString(", ") { "${inside(names[it])} ${heavy[it]}" }
             }
             val labeled = if (divisor != 1.0) " (labeled in 1/${number(divisor)})" else ""
+            spacing.second?.let { levels -> return@map LineEntry(group.map { it.color }.distinct(), "$subject: ${levels.joinToString(", ") { number(it) }}${unit(units)}") }
             LineEntry(group.map { it.color }.distinct(), "$subject: every ${number(interval)}${unit(units)}$bold$labeled")
         }
 }

@@ -224,7 +224,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             // (without the 48 dp a button reserves around itself: it left a band of empty space above and below the line)
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(28.dp).then(if (info != null) Modifier.widthIn(max = 170.dp) else Modifier), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, refs = s.refsGuidance?.title, surface = listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (info != null) Text(info, Modifier.weight(1f).clickable { infoOpen = !infoOpen }.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
             } }
@@ -401,6 +401,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         contours = s.settings.contours, contoursAvailable = simplemodelview.Contours.specFor(s.product.directory, s.style?.units.orEmpty()) != null,
         onContours = { vm.setSettings(s.settings.copy(contours = it)) },
         underTemp = s.underTemp, onUnderTemp = vm::setUnderTemp, underFill = s.underFill, onUnderFill = vm::setUnderFill, underBarbs = s.underBarbs, onUnderBarbs = vm::setUnderBarbs, underDew = s.underDew, onUnderDew = vm::setUnderDew, underTLines = s.underTLines, onUnderTLines = vm::setUnderTLines, underRh = s.underRh, onUnderRh = vm::setUnderRh, underHeight = s.underHeight, onUnderHeight = vm::setUnderHeight, onSynoptic = vm::setSynoptic, rotationEcho = s.rotationEcho, onRotationEcho = vm::setRotationEcho,
+        refs = s.refsGuidance, onRefs = vm::setRefsGuidance,
         stations = s.stations, onStations = vm::setStations, stationDensity = s.stationDensity, onStationDensity = vm::setStationDensity,
         onDismiss = { overlayTree = false },
     )
