@@ -3,7 +3,7 @@
     <string name="meteogram_widget_label">Forecast graph</string>
     <string name="meteogram_widget_description">Rain, cloud, wind and gusts, and the temperature with its change from a day earlier, for a saved place: NWS grid hourly, then the National Blend\'s extended bulletins, 24 hours to 10 days.</string>
     <string name="severe_widget_label">Jet + dew</string>
-    <string name="severe_widget_description">A glance at the systems coming: the 500 mb height with the 850 / 700 / 500 mb wind barbs over the 2-m dewpoint, CONUS (SPC REFS mean). Experimental guidance, not a warning.</string>
+    <string name="severe_widget_description">A glance at the systems coming: the 500 mb height with the 850 / 700 / 500 mb wind barbs over the 2-m dewpoint, CONUS (SPC REFS mean), with the chance of thunder to the end of the convective day as yellow contours. Experimental guidance, not a warning.</string>
     <string name="synoptic_widget_description">MRMS radar over the surface temperature, with the 500 mb height as lines (SPC REFS). Experimental guidance, not a warning.</string>
     <string name="widget_description">The latest SPC REFS picture of the product and area you looked at last. Experimental guidance, not a warning.</string>
 </resources>

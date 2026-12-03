@@ -29,7 +29,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Home-screen widget of the severe-weather setup (no radar): the REFS mean 500 mb height and wind barbs over the 2-m dewpoint, for the hour nearest now,
- * over the area chosen for each widget (CONUS by default; the whole area is always shown), with the SPC categorical outlook of the day in force as outlines. Refreshes about hourly and when added; a tap opens the app.
+ * over the area chosen for each widget (CONUS by default; the whole area is always shown), with the SPC categorical outlook of the day in force as outlines and, as yellow
+ * contours, the chance of a thunderstorm from each picture's hour to the end of its convective day ([ThunderRest]). Refreshes about hourly and when added; a tap opens the app.
  */
 class SevereWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -333,6 +334,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val outlook = try { OutlookRepository(AppContainer.http).load(OutlookChoice(1, OutlookType.Categorical)).takeIf { it.expires == null || it.expires!! > now } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         val risk = outlook?.let { o -> o.shapes.maxByOrNull { it.rank }?.title?.removeSuffix(" Risk")?.replace("General Thunderstorms", "General Tstm") ?: "none" }
+        val thunder = ThunderRest(repo, core, store, cycle)
         // one hour at a time: a whole-country frame of the stack is about 60 MB, so only one is held, drawn for every widget before the next is read
         var style: simplemodelview.Style? = null
         val done = HashMap<Int, ArrayList<Long>>()
@@ -345,6 +347,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                 val styleNow = style ?: withAutoStops(product.style, values!!).also { style = it }      // (the colors of the first hour for all of them, so the pictures can be compared)
                 val valid = if (times.isEmpty()) now else times[s]
                 val hour = if (times.isEmpty()) 0 else (valid - cycle.epochSeconds) / 3600
+                val storms = thunder.field(valid, product.grid)
                 for (id in users) {
                     if (n == 0) SevereFrames.begin(applicationContext, id)
                     val k = mine.getValue(id).indexOf(h)
@@ -354,8 +357,9 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val alerts = outlook?.let { outlookDrawsOfData(core, it, view) }.orEmpty()
                     // a glance, not a chart: dense small barbs, no legend or title block
                     val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
+                    if (storms != null) thunder.draw(map, storms, product.grid, view)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""}${if (storms != null) " · \u26A1 to 12Z" else ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
                     SevereFrames.put(applicationContext, id, k, picture, done.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
@@ -397,5 +401,60 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         canvas.drawRect(0f, area.toFloat(), width.toFloat(), height.toFloat(), android.graphics.Paint().apply { color = 0xFF14171A.toInt() })
         canvas.drawText(text, 8f, area + (band + paint.textSize * 0.72f) / 2f, paint)
         return out
+    }
+}
+
+/**
+ * The chance of a thunderstorm from an hour to the end of its convective day (12Z), from SPC's REFS-based thunder guidance ("remainder of convective day"), drawn as a
+ * few smooth contours. The whole-day files of a run come later than the rest of it, so the run before is read when [run] does not have the hour yet. Optional: a
+ * picture without it is better than none, so a failure only leaves the contours off.
+ */
+private class ThunderRest(private val repo: simplemodelview.RefsRepository, private val core: simplemodelview.Core, private val run: simplemodelview.CycleStore, private val cycle: simplemodelview.Cycle) {
+    private var earlier: simplemodelview.CycleStore? = null
+
+    /** The chance (percent) on [target]'s cells for the day left from [valid], smoothed (the guidance's cells are 40 km), or null when neither run has it. */
+    suspend fun field(valid: Long, target: simplemodelview.Grid): FloatArray? = try {
+        from(run, valid, target) ?: from(earlier ?: repo.open(cycle.previous()).also { earlier = it }, valid, target)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        android.util.Log.w("SevereWidget", "no thunder contours", e)
+        null
+    }
+
+    private suspend fun from(store: simplemodelview.CycleStore, valid: Long, target: simplemodelview.Grid): FloatArray? {
+        val product = store.products.firstOrNull { it.id == "refsct-full/thunder_prob" } ?: return null
+        val i = repo.validTimes(store, product).indexOfFirst { kotlin.math.abs(it - valid) < 1800 }
+        if (i < 0) return null
+        val coarse = repo.readFrame(store, product, i, 0)
+        if (coarse.all { it.isNaN() }) return null                   // (listed before its file is there)
+        return simplemodelview.PaintballLines.blur(core.reproject(coarse, product.grid, target), target.columns, target.rows, 7)
+    }
+
+    /** The 10, 40 and 70 % contours (SPC's thunder outlook levels) on [map], the picture of [view]: yellow, heavier for the higher chance, each labeled. */
+    fun draw(map: Bitmap, chance: FloatArray, grid: simplemodelview.Grid, view: View) {
+        val lines = simplemodelview.Contours.lines(
+            chance, grid, view, simplemodelview.Style(), simplemodelview.ContourSpec(10.0, labelSuffix = "%"), smoothing = 1, levelsOverride = listOf(10.0, 40.0, 70.0),
+        )
+        val canvas = android.graphics.Canvas(map)
+        val k = map.width / 900f                        // (the picture is shown about 900 pixels wide)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeJoin = android.graphics.Paint.Join.ROUND }
+        for (line in lines) {
+            val p = line.points
+            if (p.size < 4) continue
+            val path = android.graphics.Path().apply { moveTo(p[0], p[1]); for (j in 2 until p.size - 1 step 2) lineTo(p[j], p[j + 1]); if (line.closed) close() }
+            val width = k * when { line.level >= 70 -> 3.6f; line.level >= 40 -> 2.7f; else -> 1.8f }
+            paint.color = 0xC0000000.toInt(); paint.strokeWidth = width + 1.8f * k; canvas.drawPath(path, paint)
+            paint.color = 0xFFFFE23A.toInt(); paint.strokeWidth = width; canvas.drawPath(path, paint)
+        }
+        val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f * k; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true }
+        for (line in lines) {
+            val at = line.labelAt                       // (the position of its x in the points)
+            if (line.labelAt < 0 || at + 1 >= line.points.size) continue
+            val label = "${line.level.toInt()}%"
+            val x = line.points[at]; val y = line.points[at + 1] + text.textSize * 0.35f
+            text.style = android.graphics.Paint.Style.STROKE; text.strokeWidth = 3f * k; text.color = 0xE0000000.toInt(); canvas.drawText(label, x, y, text)
+            text.style = android.graphics.Paint.Style.FILL; text.color = 0xFFFFE23A.toInt(); canvas.drawText(label, x, y, text)
+        }
     }
 }
