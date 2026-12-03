@@ -102,4 +102,13 @@ LAT...LON   34999300 35009100 33999100 34009300 34999300
         assertEquals("Damaging wind is the top threat here (15%)", TodayText.topThreatLine("Wind" to 15)); assertNull(TodayText.topThreatLine(null))
         assertEquals("today", TodayText.dayName(1, 3)); assertEquals("Friday", TodayText.dayName(3, 5))
     }
+
+    @Test fun laterDaysInOneLine() {
+        fun d(name: String, here: Int? = null, anywhere: Boolean = here != null, read: Boolean = true) = TodayText.LaterDay(name, read, here, anywhere)
+        assertEquals("No severe areas on any day through Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue"))))
+        assertEquals("At your place: 15% Mon", TodayText.laterDays(listOf(d("Mon", 15), d("Tue", anywhere = true))))
+        assertEquals("Nothing at your place; areas elsewhere Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue", anywhere = true))))
+        assertEquals("No severe areas on Mon · not read: Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue", read = false))))
+        assertEquals("Days 4–8 could not be read", TodayText.laterDays(listOf(d("Mon", read = false))))
+    }
 }

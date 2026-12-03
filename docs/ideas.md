@@ -15,7 +15,14 @@ A running list, so an idea survives a crash or a closed session. One or two line
     - Differences to know about, not gaps: the radar page opens on radar and keeps 3 hours of frames by default (Analysis: 6); temperatures follow the unit setting; the Contours setting does not draw the field's own lines (the buttons do); the same 6 MB messages are shared through one disk cache, so a field and its lines are not downloaded twice.
   - **MRMS time picker** (built: tap "Valid at ..." under the title), like the NSSL viewer's (not a list): UTC year, month, day, hour and minute fields, the minutes snapping to the product's scan interval, step buttons beside them (2 min, 4 min, 10 min, 30 min, 1 hr, 6 hr, 1 dy), "Current Time" and an auto-update tick. In the app: opens the scan nearest the time picked (archive back to 2020-10-14; analysis fields every 15 min, hourly further back), and the steps move by that size.
   - Cheaper alternative: keep both pages and add "same time" hop buttons, as between GFS and REFS.
-- **Overview + Outlook**, the same way (sketched in conversation: they repeat each other).
+- **Overview + Outlook**, the same way ([sketch](overview-outlook-merge.md)). Compared in the code 2026-12-03 (not on the emulator); nothing changed yet.
+  - Both: the SPC categorical risk and WPC excessive rain, Days 1 to 3.
+  - Only Overview: the Now tab (warnings, watches, discussions, statements), NWS hazard products on the day tabs, SPC fire weather, REFS max gust, region picker, tap a risk area to zoom, alert list with Radar links, heights and winds, rereading every 3 minutes.
+  - Only Outlook (must be kept): Days 4 to 8; tornado, wind, hail and severe-chance maps (Overview gives only the highest chance as text); tap a point for its risk; the "Your places" line; issued and valid times; the forecasters' discussion; the excessive-rain explainer.
+  - Shape: Overview as the base, tabs Now, Day 1 to 3 and Days 4–8, the outlook kinds as chips on a day tab, places line and discussion under the map. Days 4 to 8 have only the outlook.
+  - Days 4 to 8 perhaps as one tab, not five (floated 2026-12-03); a similar idea for the place page (Today: built, one Days 4–8 card).
+  - To settle: what a map tap does (zoom to the area, or read the point). Today's links to the outlook need to open the Day 1 tab. Outlook is nationwide only, so its places line and maps must also work with a region picked.
+- **Overview's Now list: sort and group by region or hazard, in collapsing lists** (floated 2026-12-03). Group by hazard or region, with severity inside each group (not a grouping of its own). Today: five fixed severity groups, always open, at most 15 rows each.
 
 ## Overlays
 

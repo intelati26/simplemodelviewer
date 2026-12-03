@@ -35,6 +35,25 @@ object TodayText {
     /** "Hail is the top threat here (15%)". */
     fun topThreatLine(top: Pair<String, Int>?): String? = top?.let { (name, p) -> (if (name == "Wind") "Damaging wind" else name) + " is the top threat here ($p%)" }
 
+    /** One of the later outlook days for a place: its [name] ("Sun"), whether its map was [read], the chance [here] (null when no area covers the place) and whether it has an area [anywhere]. */
+    class LaterDay(val name: String, val read: Boolean, val here: Int?, val anywhere: Boolean)
+
+    /** Days 4 to 8 in one line. A day that could not be read is named as such and is never counted as having nothing. */
+    fun laterDays(days: List<LaterDay>): String {
+        val unread = days.filter { !it.read }
+        if (days.isEmpty() || unread.size == days.size) return "Days 4–8 could not be read"
+        val read = days.filter { it.read }
+        val at = read.filter { it.here != null }
+        val elsewhere = read.filter { it.anywhere }
+        val line = when {
+            at.isNotEmpty() -> "At your place: " + at.joinToString(", ") { "${it.here}% ${it.name}" }
+            elsewhere.isNotEmpty() -> "Nothing at your place; areas elsewhere " + elsewhere.joinToString(", ") { it.name }
+            unread.isEmpty() -> "No severe areas on any day through ${days.last().name}"
+            else -> "No severe areas on " + read.joinToString(", ") { it.name }
+        }
+        return if (unread.isEmpty()) line else line + " · not read: " + unread.joinToString(", ") { it.name }
+    }
+
     /** The day of the outlook for the saved-place card: "today", "tomorrow", "Friday"... [dayOfWeek] is 0 = Sunday for the day the outlook covers. */
     fun dayName(day: Int, dayOfWeek: Int): String = when (day) {
         1 -> "today"; 2 -> "tomorrow"

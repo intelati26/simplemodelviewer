@@ -116,6 +116,7 @@ data class TodayState(
     val meteoHours: Int = 0,
     val dayRisks: List<String?> = emptyList(),          // the categorical outlook's area at the place for Days 1 to 3 (its title; null when there is none or it could not be read)
     val dayRisksRead: Boolean = false,
+    val dayMaps: List<simplemodelview.OutlookData?> = emptyList(),   // the same days' maps (null where one could not be read)
     val meteoClassic: Boolean = false,
     val now: NowData? = null,
     val updated: Long? = null,
@@ -207,15 +208,15 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var risksJob: Job? = null
-    /** The risk at the place for each of the three outlook days, for the day buttons. */
+    /** The risk at the place for each of the eight outlook days, for the day buttons and the Days 4–8 card. */
     private fun loadDayRisks(place: Place?) {
         risksJob?.cancel()
-        if (place == null) { update { it.copy(dayRisks = emptyList(), dayRisksRead = false) }; return }
+        if (place == null) { update { it.copy(dayRisks = emptyList(), dayRisksRead = false, dayMaps = emptyList()) }; return }
         risksJob = viewModelScope.launch {
-            val titles = coroutineScope {
-                (1..8).map { d -> async { try { atPoint(repo.load(outlookChoiceOf(d, OutlookType.Categorical)), place)?.title } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }.map { it.await() }
+            val maps = coroutineScope {
+                (1..8).map { d -> async { try { repo.load(outlookChoiceOf(d, OutlookType.Categorical)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }.map { it.await() }
             }
-            update { it.copy(dayRisks = titles, dayRisksRead = true) }
+            update { it.copy(dayRisks = maps.map { m -> m?.let { d -> atPoint(d, place)?.title } }, dayRisksRead = true, dayMaps = maps) }
         }
     }
 
@@ -361,7 +362,7 @@ private fun riskFill(title: String?, chance: Boolean = false): Color? = when (if
 @Composable
 private fun DayRiskButton(label: String, title: String?, read: Boolean, selected: Boolean, modifier: Modifier, chance: Boolean = false, onClick: () -> Unit) {
     val fill = riskFill(title, chance)
-    val words = if (!read) "…" else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "0") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
+    val words = if (!read) "…" else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "<15%") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
     Column(
         modifier.clip(RoundedCornerShape(8.dp)).background(fill ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .border(if (selected) 2.dp else 0.5.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
@@ -380,6 +381,36 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) { content() }
+}
+
+@Composable
+private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
+    val zone = s.meteo?.zone ?: java.time.ZoneId.systemDefault()
+    val names = (4..8).map { d -> java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.US).format(java.time.Instant.ofEpochSecond(simplemodelview.convectiveDayStart(now) + (d - 1) * 86400L + 6 * 3600L).atZone(zone)) }
+    ExpandCard(
+        "days48", "\uD83D\uDCC5", "Days 4–8 · severe chance",
+        summary = {
+            val text = when {
+                s.place == null -> "Save a place to see the later days for it."
+                !s.dayRisksRead -> "Reading…"
+                else -> TodayText.laterDays((4..8).map { d ->
+                    val map = s.dayMaps.getOrNull(d - 1)
+                    TodayText.LaterDay(names[d - 4], map != null, TodayText.percent(s.dayRisks.getOrNull(d - 1)), map?.shapes?.any { !it.hatched } == true)
+                })
+            }
+            Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (s.day >= 4) Text("The cards below are for ${names[s.day - 4]}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (d in 4..8) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val map = s.dayMaps.getOrNull(d - 1)
+                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead && map != null, s.day == d, Modifier.fillMaxWidth(), chance = true) { pickDay(d) }
+                map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { pickDay(d) }) }
+            }
+        }
+        Text("The number is the chance at your place; a map is blank where SPC draws no area (below 15%).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** The Today screen: the outlook for your place in words, the mesoscale discussions over it, the forecasters' headline, and the way into everything else. */
@@ -428,14 +459,8 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f)) { vm.pickDay(d) }
             }
-            // days 4 to 8: the chance of severe weather within 25 miles of the place, in the colors of the categories it means the same as (15% a Slight risk, 30% an Enhanced one)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val zone = s.meteo?.zone ?: java.time.ZoneId.systemDefault()
-                for (d in 4..8) {
-                    val label = java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.US).format(java.time.Instant.ofEpochSecond(simplemodelview.convectiveDayStart(now) + (d - 1) * 86400L + 6 * 3600L).atZone(zone))
-                    DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f), chance = true) { vm.pickDay(d) }
-                }
-            }
+            // days 4 to 8 in one card: the chance of severe weather within 25 miles of the place, closed to a line, opening to the day buttons and their maps
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) { LaterDaysCard(s, now, vm::pickDay) }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
 
@@ -460,7 +485,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                                 if (o.nearby.isNotEmpty()) Text("Within ${simplemodelview.NEARBY_MILES.toInt()} mi: " + o.nearby.joinToString(" \u00B7 "), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%" , fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
                                 else {
-                                    o.severeChance?.let { Text("Severe chance here: $it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    o.severeChance?.let { Text("Severe chance here: " + if (s.day >= 4 && it == 0) "under 15%" else "$it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 }
                                 if (o.rainRead) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     // the WPC's excessive rainfall outlook (flash flooding): Marginal, Slight, Moderate, High, the level at the place lit
