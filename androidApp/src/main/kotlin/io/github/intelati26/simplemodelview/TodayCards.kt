@@ -110,7 +110,7 @@ internal object ThumbBorders {
  * Drawn from the shapes already downloaded for the card above it; no map lines, so it is a sketch of where the risk is, not a map to read.
  */
 @Composable
-internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Double?, lon: Double?, modifier: Modifier = Modifier) {
+internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Double?, lon: Double?, modifier: Modifier = Modifier, filled: Boolean = false) {      // [filled]: in the fill colors, as SPC draws Days 4-8
     val bg = Color(0xFFEDEAF0)      // a little darker than white, so SPC's pale general-thunder green can be seen
     val edge = MaterialTheme.colorScheme.outline
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -127,7 +127,7 @@ internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Doubl
         fun y(lat: Double) = oy + ((north - lat).toFloat()) * scale
         for (shape in shapes.filter { !it.hatched }.sortedBy { it.rank }) {
             // general thunderstorms (rank 1) come pale from SPC: a stronger green for a picture this small
-            val color = if (shape.rank == 1) Color(0xFF86C986) else Color(0xFF000000.toInt() or shape.color)
+            val color = if (shape.rank == 1) Color(0xFF86C986) else Color(0xFF000000.toInt() or (shape.fill?.takeIf { filled } ?: shape.color))
             for (polygon in shape.polygons) {
                 val path = androidx.compose.ui.graphics.Path().apply { fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd }
                 for (ring in polygon) {
@@ -140,6 +140,8 @@ internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Doubl
                     path.close()
                 }
                 drawPath(path, color)
+                // SPC rings these pale fills in a darker color
+                if (filled) drawPath(path, Color(0xFF000000.toInt() or shape.color), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
             }
         }
         withTransform({ translate(ox, oy); scale(scale, scale, androidx.compose.ui.geometry.Offset.Zero) }) {

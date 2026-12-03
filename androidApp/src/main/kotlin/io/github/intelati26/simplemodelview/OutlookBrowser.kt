@@ -218,7 +218,7 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
                 val levels = d.shapes.filter { !it.hatched }.sortedBy { it.rank }
                 if (levels.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (l in levels) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or l.color)))
+                        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or (l.fill?.takeIf { s.day >= 4 } ?: l.color))))
                         Text(" " + l.title.removeSuffix(" Risk"), fontSize = 11.sp)
                     }
                 } else if (!s.busy) Text(

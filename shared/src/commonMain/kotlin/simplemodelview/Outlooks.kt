@@ -66,7 +66,8 @@ class OutlookShape(
     val color: Int,                      // 0xRRGGBB
     val polygons: List<List<DoubleArray>>,
     val hatched: Boolean = false,        // the "significant severe" / intensity area: drawn dashed, in black hatching instead of a color
-    val intensity: Int = 1,              // hatched areas: 1 "/" , 2 "\\" , 3 both (SPC's tornado intensity groups CIG1 to CIG3)
+    val intensity: Int = 1,    // hatched areas: 1 "/" , 2 "\\" , 3 both (SPC's tornado intensity groups CIG1 to CIG3)
+    val fill: Int? = null,                // the color SPC fills it with, where the file gives one ([color] is its outline)
 )
 
 /** A loaded outlook: its areas and times (epoch seconds, any may be unknown). */
@@ -196,7 +197,7 @@ fun parseOutlookGeoJson(text: String): OutlookData {
                 else -> label.ifEmpty { "Outlook area" }
             }
             val color = hexColor(str("stroke")) ?: OutlookColors.category[label.uppercase()] ?: if (percent != null) OutlookColors.probability(percent) else 0x808080
-            shapes += OutlookShape(title, rank, if (hatched) 0x000000 else color, polygons, hatched, intensity)
+            shapes += OutlookShape(title, rank, if (hatched) 0x000000 else color, polygons, hatched, intensity, fill = if (hatched) null else hexColor(str("fill")))
         } catch (e: Exception) { /* one damaged feature does not hide the others */ }
     }
     return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires, note)

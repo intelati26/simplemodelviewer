@@ -355,7 +355,10 @@ private val warn = Color(0xFFB3261E)
 
 /** The fill of a day button for the categorical outlook at the place: SPC's colors a shade lighter (the text on them is dark), the card's own color when there is no risk. */
 private fun riskFill(title: String?, chance: Boolean = false): Color? = when (if (chance) TodayText.chanceLevel(title) else TodayText.level(title)) {
-    1 -> Color(0xFF9FD18B); 2 -> Color(0xFFF5D547); 3 -> Color(0xFFF0A24C); 4 -> Color(0xFFE66E6E); 5 -> Color(0xFFF08AF0)
+    // Days 4-8 have SPC's own two colors: 15% yellow, 30% tan
+    2 -> if (chance) Color(0xFFFFEB7F) else Color(0xFFF5D547)
+    3 -> if (chance) Color(0xFFE8C17D) else Color(0xFFF0A24C)
+    1 -> Color(0xFF9FD18B); 4 -> Color(0xFFE66E6E); 5 -> Color(0xFFF08AF0)
     else -> if (TodayText.isGeneralThunder(title)) Color(0xFFD7EBD0) else null
 }
 
@@ -395,7 +398,7 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
             val drawn = (4..8).mapNotNull { d -> s.dayMaps.getOrNull(d - 1)?.takeIf { m -> m.shapes.any { !it.hatched } }?.let { d to it } }
             if (drawn.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for ((d, map) in drawn) Column(Modifier.weight(1f)) {
-                    OutlookThumb(map.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.6f))
+                    OutlookThumb(map.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.6f), filled = true)
                     val top = map.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.let { TodayText.percent(it) }
                     Text(names[d - 4] + (top?.let { " · $it%" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -420,7 +423,7 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
             for (d in 4..8) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val map = s.dayMaps.getOrNull(d - 1)
                 DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null) { pickDay(d) }
-                map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { pickDay(d) }) }
+                map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { pickDay(d) }, filled = true) }
                 map?.note?.let { Text(it, fontSize = 9.sp, lineHeight = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
