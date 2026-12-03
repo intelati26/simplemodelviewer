@@ -394,6 +394,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
     }
     var placeMenu by remember { mutableStateOf(false) }
     var expandedMcd by remember { mutableStateOf<Int?>(null) }
+    val mcdUri = androidx.compose.ui.platform.LocalUriHandler.current
     val now = System.currentTimeMillis() / 1000
     // Material's text styles carry a line height of about 1.5 times the size, which is most of the space between the lines here: 1.2 keeps the text as large (and following the system's font size) with less air
     androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = 1.2.em, lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None))) {
@@ -523,6 +524,8 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                             if (m.summary.isNotBlank()) Text(m.summary, fontSize = 13.sp, maxLines = if (expandedMcd == m.number) Int.MAX_VALUE else 2)
                             if (expandedMcd == m.number && m.discussion.isNotBlank()) Text(m.discussion, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
                         }
+                        // SPC's own page of it: the graphic and the text as issued
+                        TextButton(onClick = { mcdUri.openUri("https://www.spc.noaa.gov/products/md/md${m.number.toString().padStart(4, '0')}.html") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Open MD ${m.number} on SPC") }
                     }
                     if (s.covering.isEmpty() && s.nearby.isEmpty() && s.mesoNote == null) Text("Nothing to read: no mesoscale discussion is active.", fontSize = 13.sp)
                 }
