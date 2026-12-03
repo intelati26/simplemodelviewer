@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ExpandCard(
     key: String, symbol: String, title: String, startOpen: Boolean = false, icon: (@Composable () -> Unit)? = null,
+    closed: @Composable ColumnScope.() -> Unit = {},      // shown under the summary only while the card is closed
     summary: @Composable ColumnScope.() -> Unit, details: @Composable ColumnScope.() -> Unit,
 ) {
     var open by rememberSaveable(key) { mutableStateOf(startOpen) }
@@ -51,6 +52,7 @@ internal fun ExpandCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 summary()
+                if (!open) closed()
             }
             Text(if (open) "▴" else "▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }

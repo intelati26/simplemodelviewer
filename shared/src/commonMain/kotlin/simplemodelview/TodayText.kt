@@ -35,8 +35,8 @@ object TodayText {
     /** "Hail is the top threat here (15%)". */
     fun topThreatLine(top: Pair<String, Int>?): String? = top?.let { (name, p) -> (if (name == "Wind") "Damaging wind" else name) + " is the top threat here ($p%)" }
 
-    /** One of the later outlook days for a place: its [name] ("Sun"), whether its map was [read], the chance [here] (null when no area covers the place) and whether it has an area [anywhere]. */
-    class LaterDay(val name: String, val read: Boolean, val here: Int?, val anywhere: Boolean)
+    /** One of the later outlook days for a place: its [name] ("Sun"), whether its map was [read], the chance [here] (null when no area covers the place), whether it has an area [anywhere], and SPC's [note] where it draws none. */
+    class LaterDay(val name: String, val read: Boolean, val here: Int?, val anywhere: Boolean, val note: String? = null)
 
     /** Days 4 to 8 in one line. A day that could not be read is named as such and is never counted as having nothing. */
     fun laterDays(days: List<LaterDay>): String {
@@ -45,13 +45,18 @@ object TodayText {
         val read = days.filter { it.read }
         val at = read.filter { it.here != null }
         val elsewhere = read.filter { it.anywhere }
+        // an area away from the place is said too, whether or not another day reaches the place
+        val away = elsewhere.filter { it.here == null }.joinToString(", ") { it.name }
         val line = when {
-            at.isNotEmpty() -> "At your place: " + at.joinToString(", ") { "${it.here}% ${it.name}" }
-            elsewhere.isNotEmpty() -> "Nothing at your place; areas elsewhere " + elsewhere.joinToString(", ") { it.name }
-            unread.isEmpty() -> "No severe areas on any day through ${days.last().name}"
-            else -> "No severe areas on " + read.joinToString(", ") { it.name }
+            at.isNotEmpty() -> "At your place: " + at.joinToString(", ") { "${it.here}% ${it.name}" } + if (away.isEmpty()) "" else " · 15% or more elsewhere: $away"
+            away.isNotEmpty() -> "Nothing at your place; 15% or more elsewhere: $away"
+            read.all { it.note != null } -> null
+            else -> "No 15% area on " + read.filter { it.note == null }.joinToString(", ") { it.name }
         }
-        return if (unread.isEmpty()) line else line + " · not read: " + unread.joinToString(", ") { it.name }
+        // SPC's own words for the days it will not draw, and the days there is no map for
+        val notes = read.filter { it.note != null }.groupBy { it.note!!.lowercase() }.map { (note, d) -> "$note: " + d.joinToString(", ") { it.name } }
+        val missing = if (unread.isEmpty()) null else "not available: " + unread.joinToString(", ") { it.name }
+        return (listOfNotNull(line) + notes + listOfNotNull(missing)).joinToString(" · ").replaceFirstChar { it.uppercase() }
     }
 
     /** The day of the outlook for the saved-place card: "today", "tomorrow", "Friday"... [dayOfWeek] is 0 = Sunday for the day the outlook covers. */

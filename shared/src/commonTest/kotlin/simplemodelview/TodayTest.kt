@@ -105,10 +105,11 @@ LAT...LON   34999300 35009100 33999100 34009300 34999300
 
     @Test fun laterDaysInOneLine() {
         fun d(name: String, here: Int? = null, anywhere: Boolean = here != null, read: Boolean = true) = TodayText.LaterDay(name, read, here, anywhere)
-        assertEquals("No severe areas on any day through Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue"))))
-        assertEquals("At your place: 15% Mon", TodayText.laterDays(listOf(d("Mon", 15), d("Tue", anywhere = true))))
-        assertEquals("Nothing at your place; areas elsewhere Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue", anywhere = true))))
-        assertEquals("No severe areas on Mon · not read: Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue", read = false))))
+        assertEquals("No 15% area on Mon, Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue"))))
+        assertEquals("At your place: 15% Mon · 15% or more elsewhere: Tue", TodayText.laterDays(listOf(d("Mon", 15), d("Tue", anywhere = true))))
+        assertEquals("Nothing at your place; 15% or more elsewhere: Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue", anywhere = true))))
+        assertEquals("No 15% area on Mon · not available: Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue", read = false))))
+        assertEquals("Potential too low: Mon, Tue", TodayText.laterDays(listOf(TodayText.LaterDay("Mon", true, null, false, "Potential Too Low"), TodayText.LaterDay("Tue", true, null, false, "Potential Too Low"))))
         assertEquals("Days 4–8 could not be read", TodayText.laterDays(listOf(d("Mon", read = false))))
     }
 }

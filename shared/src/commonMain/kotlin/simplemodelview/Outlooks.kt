@@ -1,5 +1,6 @@
 package simplemodelview
 
+import kotlin.time.Clock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
@@ -23,7 +24,7 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
     /** The name of the file in SPC's public GIS data (`https://www.spc.noaa.gov/products/outlook/<name>.lyr.geojson`). */
     val fileName: String
         get() = when {
-            day >= 4 -> "day${day}prob"
+            day >= 4 -> "day${day}otlk_prob"       // (the older "dayNprob" files, under exper/day4-8, stopped being updated)
             type == OutlookType.Probability -> "day${day}otlk_prob"
             else -> "day${day}otlk_" + when (type) {
                 OutlookType.Categorical -> "cat"; OutlookType.Tornado -> "torn"; OutlookType.Wind -> "wind"; else -> "hail"
@@ -69,7 +70,9 @@ class OutlookShape(
 )
 
 /** A loaded outlook: its areas and times (epoch seconds, any may be unknown). */
-class OutlookData(val shapes: List<OutlookShape>, val issued: Long?, val valid: Long?, val expires: Long?)
+class OutlookData(val shapes: List<OutlookShape>, val issued: Long?, val valid: Long?, val expires: Long?,
+    /** SPC's words where it draws no area on Days 4-8: "Predictability Too Low", "Potential Too Low". */
+    val note: String? = null)
 
 /**
  * The 12Z that starts the convective day containing [epoch] (the most recent 12Z at or before it). SPC's outlooks cover convective days, 12Z to 12Z: Day 1 is the
@@ -163,18 +166,19 @@ fun parseOutlookGeoJson(text: String): OutlookData {
     val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null }
         ?: return OutlookData(emptyList(), null, null, null)
     val shapes = ArrayList<OutlookShape>()
-    var issued: Long? = null; var valid: Long? = null; var expires: Long? = null
+    var issued: Long? = null; var valid: Long? = null; var expires: Long? = null; var note: String? = null
     for (feature in features) {
         try {
             val obj = feature.jsonObject
             val props = obj["properties"]?.jsonObject ?: continue
-            val polygons = polygonsOf(obj["geometry"] as? JsonObject)
-            if (polygons.isEmpty()) continue
             fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            // the times are read first: a Days 4-8 file with no area still says which day it is for
+            issued = issued ?: outlookTime(str("ISSUE")); valid = valid ?: outlookTime(str("VALID")); expires = expires ?: outlookTime(str("EXPIRE"))
+            val polygons = polygonsOf(obj["geometry"] as? JsonObject)
+            if (polygons.isEmpty()) { str("LABEL")?.takeIf { it.endsWith("Too Low", ignoreCase = true) }?.let { note = it }; continue }
             val label = str("LABEL") ?: ""
             val label2 = str("LABEL2")
             val dn = str("DN")?.toDoubleOrNull()?.toInt()
-            issued = issued ?: outlookTime(str("ISSUE")); valid = valid ?: outlookTime(str("VALID")); expires = expires ?: outlookTime(str("EXPIRE"))
             val hatched = label.equals("SIGN", ignoreCase = true) || label.startsWith("CIG", ignoreCase = true)   // significant severe / conditional intensity group
             val intensity = if (label.startsWith("CIG", ignoreCase = true)) label.last().digitToIntOrNull()?.coerceIn(1, 3) ?: 1 else 1
             val catRank = OutlookColors.categoryRank(label)
@@ -195,7 +199,7 @@ fun parseOutlookGeoJson(text: String): OutlookData {
             shapes += OutlookShape(title, rank, if (hatched) 0x000000 else color, polygons, hatched, intensity)
         } catch (e: Exception) { /* one damaged feature does not hide the others */ }
     }
-    return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires)
+    return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires, note)
 }
 
 /** The most severe area of [shapes] that contains the point (outer ring in, no hole around it), or null. The hatched significant area is not a level and is passed over. */
@@ -208,14 +212,30 @@ fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String = "SPC $
 
 /** Loads SPC outlooks from SPC's public GIS data over [http]. */
 class OutlookRepository(private val http: Http) {
-    /** The outlook of [choice]. A 404 (not issued yet) throws, except for days 4-8 where it means no area of 15% or more; a file with no areas gives an empty list. */
-    suspend fun load(choice: OutlookChoice): OutlookData {
+    /**
+     * The outlook of [choice] as of [now]. A file that cannot be had throws: it is never taken to mean "no area". Days 4 to 8 are picked by the date each file is
+     * valid for, not by its number: SPC issues them once a day, so after 12Z of the next day (or when an issue is late) "day 5" in the files is today's Day 4.
+     */
+    suspend fun load(choice: OutlookChoice, now: Long = nowSeconds()): OutlookData {
         if (choice.archive.isNotEmpty()) return loadArchived(choice)
-        val result = http.get(choice.url)
+        if (choice.day < 4 || choice.type == OutlookType.Rainfall) return read(choice, choice.url)
+        val target = convectiveDayStart(now) + (choice.day - 1) * 86400L
+        var failure: Exception? = null
+        // the file of the same number first, then its neighbors, nearest first
+        for (n in (4..8).sortedBy { kotlin.math.abs(it - choice.day) * 2 - if (it > choice.day) 1 else 0 }) {
+            try {
+                val data = read(choice, OutlookChoice(n, OutlookType.Probability).url)
+                if (data.valid == target) return data
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
+        }
+        throw failure ?: RefsException("SPC has not issued an outlook for Day ${choice.day} yet")
+    }
+
+    private suspend fun read(choice: OutlookChoice, url: String): OutlookData {
+        val result = http.get(url)
         when (result.status) {
             200 -> {}
-            // days 4-8: SPC draws an area only where the chance is 15% or more, and has no file when there is none: that is "no area", not a missing product
-            404 -> if (choice.day >= 4) return OutlookData(emptyList(), null, null, null) else throw RefsException("${choice.label} has not been issued")
+            404 -> throw RefsException("${choice.label} has not been issued")
             else -> throw RefsException("the SPC outlook could not be read (HTTP ${result.status})")
         }
         return if (choice.type == OutlookType.Rainfall) parseEroGeoJson(result.body.decodeToString()) else parseOutlookGeoJson(result.body.decodeToString())
@@ -347,6 +367,9 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
 }
 
 private val archiveGate = Semaphore(4)
+
+@OptIn(kotlin.time.ExperimentalTime::class)
+private fun nowSeconds(): Long = Clock.System.now().epochSeconds
 
 
 /** The WPC's categories of the Excessive Rainfall Outlook, lowest first: the name, the chance of exceeding flash-flood guidance within 25 miles, and a line color. */

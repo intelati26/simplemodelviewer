@@ -79,6 +79,7 @@ data class PlaceOutlook(
     val top: Pair<String, Int>?,
     val map: simplemodelview.OutlookData? = null,         // the categorical outlook's areas, for the small picture
     val panels: List<Pair<String, simplemodelview.OutlookData>> = emptyList(),   // the day's maps for the discussion card: categorical, then tornado / wind / hail (Day 3: severe)
+    val note: String? = null,                              // Days 4-8: SPC's words where it draws no area
     val nearby: List<String> = emptyList(),                // areas more severe than what is at the place, within 25 miles of it: "Slight Risk 18 mi NW"
 ) {
     /** Nothing at all drawn over the place: no severe level, no thunder area, no hazard chance, no excessive-rain area. */
@@ -335,7 +336,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             near(rainData, "\uD83C\uDF27\uFE0F")
         }
         val rain = rainData?.let { atPoint(it, p)?.title?.substringBefore(" rainfall") }
-        PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } }, nearby)
+        PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } }, note = catData.note, nearby = nearby)
     }
 
     private suspend fun readDiscussion(day: Int): SpcDiscussion? {
@@ -360,9 +361,9 @@ private fun riskFill(title: String?, chance: Boolean = false): Color? = when (if
 
 /** A day of the outlook as a button colored by its risk at the place; the chosen day has a heavy outline. */
 @Composable
-private fun DayRiskButton(label: String, title: String?, read: Boolean, selected: Boolean, modifier: Modifier, chance: Boolean = false, onClick: () -> Unit) {
+private fun DayRiskButton(label: String, title: String?, read: Boolean, selected: Boolean, modifier: Modifier, chance: Boolean = false, missing: Boolean = false, onClick: () -> Unit) {
     val fill = riskFill(title, chance)
-    val words = if (!read) "…" else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "<15%") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
+    val words = if (!read) "…" else if (missing) "–" else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "<15%") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
     Column(
         modifier.clip(RoundedCornerShape(8.dp)).background(fill ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .border(if (selected) 2.dp else 0.5.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
@@ -388,14 +389,27 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
     val zone = s.meteo?.zone ?: java.time.ZoneId.systemDefault()
     val names = (4..8).map { d -> java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.US).format(java.time.Instant.ofEpochSecond(simplemodelview.convectiveDayStart(now) + (d - 1) * 86400L + 6 * 3600L).atZone(zone)) }
     ExpandCard(
-        "days48", "\uD83D\uDCC5", "Days 4–8 · severe chance",
+        "days48", "\uD83D\uDCC5", "Days 4–8 · severe chance" + (s.dayMaps.drop(3).firstNotNullOfOrNull { it?.issued }?.let { " · SPC issued ${formatClock(it, now)}" } ?: ""),
+        // closed: the maps of the days that have an area anywhere, whether or not it reaches the place
+        closed = {
+            val drawn = (4..8).mapNotNull { d -> s.dayMaps.getOrNull(d - 1)?.takeIf { m -> m.shapes.any { !it.hatched } }?.let { d to it } }
+            if (drawn.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((d, map) in drawn) Column(Modifier.weight(1f)) {
+                    OutlookThumb(map.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.6f))
+                    val top = map.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.let { TodayText.percent(it) }
+                    Text(names[d - 4] + (top?.let { " · $it%" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // one or two days stay small instead of filling the width
+                if (drawn.size < 3) Box(Modifier.weight((3 - drawn.size).toFloat()))
+            }
+        },
         summary = {
             val text = when {
                 s.place == null -> "Save a place to see the later days for it."
                 !s.dayRisksRead -> "Reading…"
                 else -> TodayText.laterDays((4..8).map { d ->
                     val map = s.dayMaps.getOrNull(d - 1)
-                    TodayText.LaterDay(names[d - 4], map != null, TodayText.percent(s.dayRisks.getOrNull(d - 1)), map?.shapes?.any { !it.hatched } == true)
+                    TodayText.LaterDay(names[d - 4], map != null, TodayText.percent(s.dayRisks.getOrNull(d - 1)), map?.shapes?.any { !it.hatched } == true, map?.note)
                 })
             }
             Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -405,11 +419,12 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (d in 4..8) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val map = s.dayMaps.getOrNull(d - 1)
-                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead && map != null, s.day == d, Modifier.fillMaxWidth(), chance = true) { pickDay(d) }
+                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null) { pickDay(d) }
                 map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { pickDay(d) }) }
+                map?.note?.let { Text(it, fontSize = 9.sp, lineHeight = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        Text("The number is the chance at your place; a map is blank where SPC draws no area (below 15%).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("The number is the chance at your place; SPC draws an area only for 15% or more.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -475,7 +490,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                             else {
                                 val flash = o.rain?.takeIf { o.rainRead }?.let { " \u00B7 $it flash-flood risk" }.orEmpty()      // (the WPC's excessive rainfall outlook, in the same line as SPC's)
                                 val clear = o.nothing && o.nearby.isEmpty()
-                                Text(if (clear && o.rainRead) "No severe or flash-flood risk here or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else TodayText.sentence(o.level, thunder = o.thunder) + (if (clear) " or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else "") + flash, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2 || o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurface)
+                                Text(if (o.note != null) "SPC: ${o.note.lowercase()} for this day" + flash else if (clear && o.rainRead) "No severe or flash-flood risk here or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else TodayText.sentence(o.level, thunder = o.thunder) + (if (clear) " or within ${simplemodelview.NEARBY_MILES.toInt()} miles" else "") + flash, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (o.level >= 2 || o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurface)
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     val colors = listOf(Color(0xFF97C459), Color(0xFFEF9F27), Color(0xFFD85A30), Color(0xFFE24B4A), Color(0xFF993556))
                                     // the first block is the general-thunderstorm area (10% or more): lit when the place is in it with no severe level
@@ -485,7 +500,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                                 if (o.nearby.isNotEmpty()) Text("Within ${simplemodelview.NEARBY_MILES.toInt()} mi: " + o.nearby.joinToString(" \u00B7 "), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 if (s.day <= 2) Text("\uD83C\uDF2A\uFE0F ${o.tornado ?: "–"}%   \uD83D\uDCA8 ${o.wind ?: "–"}%   \uD83E\uDDCA ${o.hail ?: "–"}%" , fontSize = 12.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
                                 else {
-                                    o.severeChance?.let { Text("Severe chance here: " + if (s.day >= 4 && it == 0) "under 15%" else "$it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    o.severeChance?.takeIf { o.note == null }?.let { Text("Severe chance here: " + if (s.day >= 4 && it == 0) "under 15%" else "$it%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 }
                                 if (o.rainRead) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     // the WPC's excessive rainfall outlook (flash flooding): Marginal, Slight, Moderate, High, the level at the place lit

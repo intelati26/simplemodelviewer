@@ -86,7 +86,7 @@ class OutlookTest {
         assertEquals("day1otlk_hail", OutlookChoice(1, OutlookType.Hail).fileName)
         assertEquals("day3otlk_prob", OutlookChoice(3, OutlookType.Probability).fileName)
         assertEquals("day3otlk_cat", OutlookChoice(3, OutlookType.Categorical).fileName)
-        assertEquals("day5prob", OutlookChoice(5, OutlookType.Probability).fileName)
+        assertEquals("day5otlk_prob", OutlookChoice(5, OutlookType.Probability).fileName)
         assertEquals("Day 1 tornado", OutlookChoice(1, OutlookType.Tornado).label)
         assertEquals("Day 6 severe chance", OutlookChoice(6, OutlookType.Probability).label)
         assertEquals(4 + 4 + 2 + 5 + 5, OutlookChoice.all.size)      // (the last five: the WPC rainfall outlook, Days 1 to 5)
@@ -110,9 +110,27 @@ class OutlookTest {
         assertNotNull(data.valid)
         assertFailsWith<RefsException> { OutlookRepository(FakeHttp(404, "")).load(choice) }
         assertFailsWith<RefsException> { OutlookRepository(FakeHttp(500, "")).load(choice) }
-        assertEquals(0, OutlookRepository(FakeHttp(404, "")).load(OutlookChoice(5, OutlookType.Probability)).shapes.size)      // days 4-8: no file means no 15% area
+        assertFailsWith<RefsException> { OutlookRepository(FakeHttp(404, "")).load(OutlookChoice(5, OutlookType.Probability)) }   // a missing file is not "no area"
         assertFailsWith<RefsException> { OutlookRepository(FakeHttp(404, "")).load(OutlookChoice(3, OutlookType.Categorical)) }
         assertEquals(0, OutlookRepository(FakeHttp(200, """{"features":[]}""")).load(choice).shapes.size)
+    }
+
+    @Test fun laterDaysAreFoundByTheDateTheyAreValidFor() = runTest {
+        // an issue a day old: the file named day5 is today's Day 4
+        fun file(valid: String, label: String) = """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"GeometryCollection","geometries":[]},"properties":{"DN":0,"VALID":"$valid","ISSUE":"202612020953","LABEL":"$label"}}]}"""
+        val files = mapOf(4 to file("202612051200", "Potential Too Low"), 5 to file("202612061200", "Predictability Too Low"), 6 to file("202612071200", "Potential Too Low"),
+            7 to file("202612081200", "Potential Too Low"), 8 to file("202612091200", "Potential Too Low"))
+        val http = object : Http {
+            override suspend fun get(url: String): HttpResult {
+                assertTrue(url.endsWith("otlk_prob.lyr.geojson"))
+                return HttpResult(200, files.getValue(url.substringAfterLast("/day").first().digitToInt()).encodeToByteArray())
+            }
+        }
+        val now = epochOf(2026, 12, 3, 22, 0, 0)
+        val data = OutlookRepository(http).load(OutlookChoice(4, OutlookType.Probability), now)
+        assertEquals(epochOf(2026, 12, 6, 12, 0, 0), data.valid)
+        assertEquals("Predictability Too Low", data.note)
+        assertFailsWith<RefsException> { OutlookRepository(http).load(OutlookChoice(8, OutlookType.Probability), now) }          // nothing issued reaches that date
     }
 
     @Test fun theOutlookDayFollowsTheValidTime() {

@@ -222,7 +222,7 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
                         Text(" " + l.title.removeSuffix(" Risk"), fontSize = 11.sp)
                     }
                 } else if (!s.busy) Text(
-                    if (s.day >= 4) "No area of 15% or more severe chance is forecast for Day ${s.day} (SPC draws one only at 15% or more)." else "No risk areas on this map.",
+                    if (d.note != null) "SPC: ${d.note}." else if (s.day >= 4) "No area of 15% or more severe chance is forecast for Day ${s.day} (SPC draws one only at 15% or more)." else "No risk areas on this map.",
                     fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
