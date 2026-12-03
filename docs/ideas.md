@@ -19,7 +19,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Overlays
 
-- **A general REFS overlay** (floated 2026-12-03, after the Jet + dew widget's thunder contours): REFS guidance drawn over other views. Which fields and which pages is not settled.
+- **A general REFS overlay** (floated 2026-12-03, after the Jet + dew widget's thunder contours): REFS guidance drawn over other views. Chosen: an overlay menu of any REFS probability field (thunder, tornado, wind, hail and so on) as contours over other views, such as radar. Not started. Sketch: on the MRMS page first, in the Overlays tree; thunder (1 h, 4 h, rest of convective day), GREFS tornado / wind / hail (4 h, 24 h), then the REFS neighborhood probabilities; the newest run's hour nearest the scan; one overlay at a time with its own levels and a key, also in exports.
 
 ## Open from earlier work
 
