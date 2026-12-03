@@ -26,7 +26,7 @@ Radar page                                   Widget
 - The flag is read for the scan's own time; a loop pairs each frame with its flag. No flag file: plain radar, and the caption says so.
 - Widget: type colors only when snow or hail is in the picture, otherwise as now.
 - Says nothing about sleet or freezing rain. The key does not list them.
-- Cost: a second file per frame; loops download about twice as much.
+- Cost: a second file per frame, small: about 255 KB beside 1.95 MB of reflectivity (measured 2026-12-03, national files), so about 13% more data. Memory and drawing time are the bigger question.
 
 ## B. Model prediction added (ice from a forecast)
 
@@ -50,6 +50,10 @@ echo?  no  -> nothing
 - Not a forecast of its own: it only labels echoes that are there.
 - Weak points: GFS is about 25 km and hourly at best, so the rain/ice edge is rough; freezing drizzle too weak for the radar is not shown at all.
 - Later options: NBM chances of sleet and freezing rain (finer, US only, a chance rather than yes/no); a forecast view of type with no radar, on the model pages.
+
+## Winter mode
+
+One switch for A and B together ("Winter mode"), since the extra cost is small: the flag per frame, and a GFS crop of the four type fields (tens of KB) once per model hour.
 
 ## To settle
 
