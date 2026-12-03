@@ -17,6 +17,10 @@ A running list, so an idea survives a crash or a closed session. One or two line
   - Cheaper alternative: keep both pages and add "same time" hop buttons, as between GFS and REFS.
 - **Overview + Outlook**, the same way (sketched in conversation: they repeat each other).
 
+## Overlays
+
+- **A general REFS overlay** (floated 2026-12-03, after the Jet + dew widget's thunder contours): REFS guidance drawn over other views. Which fields and which pages is not settled.
+
 ## Open from earlier work
 
 - Compare panes: numbered 1 and 2, and the product pickers choose which pane the product goes into (built).
