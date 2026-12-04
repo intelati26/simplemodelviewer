@@ -105,7 +105,6 @@ class MainActivity : ComponentActivity() {
     private val nbmViewModel: NbmViewModel by viewModels()
     private val gfsViewModel: GfsViewModel by viewModels()
     private val pointViewModel: PointViewModel by viewModels()
-    private val analysisViewModel: AnalysisViewModel by viewModels()
     private val compareViewModel: CompareViewModel by viewModels()
     private val outlookViewModel: OutlookBrowserViewModel by viewModels()
     private val overviewViewModel: OverviewViewModel by viewModels()
@@ -144,10 +143,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) widgetIntent.value = intent          // (not again after a rotation)
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
         // which page opens: an intent extra (`--es page mrms`, used by the emulator scripts), else Today
-        val start = intent?.getStringExtra("page") ?: "today"
+        val start = pageNamed(intent?.getStringExtra("page")) ?: "today"
         setContent {
             val dark = isSystemInDarkTheme()
-            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "point", "analysis", "compare", "outlook", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
+            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "point", "compare", "outlook", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
             fun open(p: String) { AppContainer.prefs.edit().putString("page", p).apply(); page = p }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 // a render that finished (or whose notification was tapped): the system share sheet for it
@@ -173,7 +172,7 @@ class MainActivity : ComponentActivity() {
                     // the page menu opens any page; the page being opened reads the favorites, places and settings the others may have changed
                     val go: (String) -> Unit = { p ->
                         open(p)
-                        when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "analysis" -> analysisViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
+                        when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
                     }
                     // the extended point view opens the synoptic set up of a time on the REFS page, or on the GFS page beyond its range
                     val toSynoptic: (Long, Cycle?) -> Unit = { valid, run ->
@@ -183,7 +182,7 @@ class MainActivity : ComponentActivity() {
                         val i = widgetIntent.value ?: return@LaunchedEffect
                         widgetIntent.value = null
                         // the page asked for (an app already open is not started again: it has to turn to it here)
-                        i.getStringExtra("page")?.takeIf { it in listOf("today", "spc", "mrms", "nbm", "gfs", "point", "analysis", "compare", "outlook", "overview") }?.let { go(it) }
+                        pageNamed(i.getStringExtra("page"))?.takeIf { it in listOf("today", "spc", "mrms", "nbm", "gfs", "point", "compare", "outlook", "overview") }?.let { go(it) }
                         i.getStringExtra("place")?.let { name -> go("today"); todayViewModel.showFromWidget(name, i.getStringExtra("hours")?.toIntOrNull()) }
                         // a widget's view: the model page, on its product, area and time
                         val widgetSector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
@@ -212,7 +211,6 @@ class MainActivity : ComponentActivity() {
                             else { viewModel.prepareWind(color, vort, Sector.all.firstOrNull { it.name == sector }); viewModel.showValid(valid, run); go("spc") }
                         }
                     }
-                    else if (page == "analysis") AnalysisScreen(analysisViewModel, go)
                     else if (page == "compare") CompareScreen(compareViewModel, go)
                     else if (page == "outlook") OutlookScreen(outlookViewModel, go)
                     else if (page == "overview") OverviewScreen(overviewViewModel, go, { sector -> mrmsViewModel.showAlertArea(sector); go("mrms") }) { valid, run, sector ->
@@ -1244,3 +1242,6 @@ private fun PlaceSearchBox(onPick: (simplemodelview.PlaceHit) -> Unit) {
         HorizontalDivider(Modifier.padding(top = 6.dp))
     }
 }
+
+/** A page asked for by name. The surface analysis page is gone: its fields are on the radar page, which an old link to it opens. */
+private fun pageNamed(name: String?): String? = if (name == "analysis") "mrms" else name
