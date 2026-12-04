@@ -2,6 +2,8 @@
 
 2026-12-03. Nothing built. For the radar (MRMS) page and the radar widget.
 
+**Decided:** winter mode is A and B together (MRMS type, with GFS saying where it is ice); NBM only suggests turning it on.
+
 ## A. MRMS only (observed)
 
 Echoes keep their intensity from composite reflectivity; the color family comes from MRMS PrecipFlag (same 0.01 degree grid, 2-minute files).
@@ -66,6 +68,7 @@ radar page opens or area changes
 - Widget: may switch on its own, and its caption says why.
 - Needs both chances if the type chances are conditional on precipitation (to be checked), or a dry cold day would trigger it.
 - Starting thresholds, to be tuned: wintry 30%, precipitation 20%, next 12 hours.
+- The banner need not warn that ice cannot be shown: winter mode gets it from GFS (say so only when no GFS run covers the time).
 - A failed read offers nothing and claims nothing: winter mode stays in the Overlays menu either way.
 - MRMS flag showing snow in view is a second trigger, needing no forecast.
 
@@ -76,5 +79,4 @@ One switch for A and B together ("Winter mode"), since the extra cost is small: 
 ## To settle
 
 - Where MRMS says snow and the model says ice: which wins? (Sketch: the model, hatched.)
-- Is B (ice from GFS) wanted at all, with winter mode offered this way?
 - Check B against station reports of sleet and freezing rain before trusting the edge.
