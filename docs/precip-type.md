@@ -2,6 +2,8 @@
 
 2026-12-03. Nothing built. For the radar (MRMS) page and the radar widget.
 
+Architecture: [precip-type-architecture.md](precip-type-architecture.md).
+
 **Decided:** winter mode is A and B together (MRMS type, with GFS saying where it is ice); NBM only suggests turning it on.
 
 ## A. MRMS only (observed)
