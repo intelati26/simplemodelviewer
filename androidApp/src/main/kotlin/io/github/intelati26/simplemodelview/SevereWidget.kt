@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Home-screen widget of the severe-weather setup (no radar): the REFS mean 500 mb height and wind barbs over the 2-m dewpoint, for the hour nearest now,
- * over the area chosen for each widget (CONUS by default; the whole area is always shown), with the SPC categorical outlook of the day in force as outlines and, as yellow
+ * over the area chosen for each widget (CONUS by default; the whole area is always shown), with the SPC categorical outlook valid at each picture's time (Days 1 to 3) as outlines and, as yellow
  * contours, the chance of a thunderstorm from each picture's hour to the end of its convective day ([ThunderRest]). Refreshes about hourly and when added; a tap opens the app.
  */
 class SevereWidgetProvider : AppWidgetProvider() {
@@ -270,11 +270,13 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val base = ids.associateWith { if (SevereWidgetSource.mixed(it)) SevereFrames.saved(applicationContext, it) else 0 }      // (a mixed widget's REFS slides are already kept)
         val valids = HashMap<Int, ArrayList<Long>>().also { m -> for (id in ids) if (base.getValue(id) > 0) m[id] = ArrayList(SevereFrames.validsOf(id).take(base.getValue(id))) }
         var first = true
+        val outlooks = SlideOutlooks(now)
         for (h in union) {
             val file = chosen[h] ?: continue
             val users = ids.filter { h in mine.getValue(it) }
             if (users.isEmpty()) continue
             try {
+                val outlook = outlooks.at(file.valid)
                 for (id in users) {
                     if (first && !SevereWidgetSource.mixed(id)) SevereFrames.begin(applicationContext, id)
                     val k = base.getValue(id) + mine.getValue(id).indexOf(h)
@@ -285,8 +287,8 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val values = gfs.loadWind(file, WindProducts.STACK, "td2m", grid, {}, region, true)
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
-                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = emptyList(), contours = true, barbDensity = 4)
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
+                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty(), contours = true, barbDensity = 4)
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name}${outlook?.caption ?: ""} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
                     System.gc()
@@ -330,10 +332,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val reached = steps.map { it.first }.toSet()
         val mine = ids.associateWith { id -> wanted.getValue(id).filter { it in reached } }
         val renderer = MapRenderer(core, AppContainer.lines)
-        // the SPC categorical outlook in force (Day 1: the convective day that contains now), drawn as outlines; left out when it cannot be read or has run out
-        val outlook = try { OutlookRepository(AppContainer.http).load(OutlookChoice(1, OutlookType.Categorical)).takeIf { it.expires == null || it.expires!! > now } }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-        val risk = outlook?.let { o -> o.shapes.maxByOrNull { it.rank }?.title?.removeSuffix(" Risk")?.replace("General Thunderstorms", "General Tstm") ?: "none" }
+        val outlooks = SlideOutlooks(now)
         val thunder = ThunderRest(repo, core, store, cycle)
         // one hour at a time: a whole-country frame of the stack is about 60 MB, so only one is held, drawn for every widget before the next is read
         var style: simplemodelview.Style? = null
@@ -348,18 +347,19 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                 val valid = if (times.isEmpty()) now else times[s]
                 val hour = if (times.isEmpty()) 0 else (valid - cycle.epochSeconds) / 3600
                 val storms = thunder.field(valid, product.grid)
+                val outlook = outlooks.at(valid)
                 for (id in users) {
                     if (n == 0) SevereFrames.begin(applicationContext, id)
                     val k = mine.getValue(id).indexOf(h)
                     done.getOrPut(id) { ArrayList() } += valid
                     val sector = SevereWidgetArea.of(id)
                     val view = if (sector.name == "CONUS") View.whole(product.grid) else sector.view(core, product.grid)
-                    val alerts = outlook?.let { outlookDrawsOfData(core, it, view) }.orEmpty()
+                    val alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty()
                     // a glance, not a chart: dense small barbs, no legend or title block
                     val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
                     if (storms != null) thunder.draw(map, storms, product.grid, view)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${risk?.let { " · SPC D1 $it" } ?: ""}${if (storms != null) " · \u26A1 to 12Z" else ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${outlook?.caption ?: ""}${if (storms != null) " · \u26A1 to 12Z" else ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
                     SevereFrames.put(applicationContext, id, k, picture, done.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
@@ -401,6 +401,36 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         canvas.drawRect(0f, area.toFloat(), width.toFloat(), height.toFloat(), android.graphics.Paint().apply { color = 0xFF14171A.toInt() })
         canvas.drawText(text, 8f, area + (band + paint.textSize * 0.72f) / 2f, paint)
         return out
+    }
+}
+
+/**
+ * The SPC categorical outlook valid at each slide's own time (Days 1 to 3; SPC issues no categories beyond). The file is chosen by the day it is valid for, so an outlook of
+ * another day is never drawn; a slide past Day 3, or whose file cannot be had, has none.
+ */
+private class SlideOutlooks(private val now: Long) {
+    class Slide(val data: simplemodelview.OutlookData, val caption: String)
+
+    private val read = HashMap<Int, simplemodelview.OutlookData?>()
+
+    private suspend fun file(day: Int) = if (day in read) read[day] else (
+        try { OutlookRepository(AppContainer.http).load(OutlookChoice(day, OutlookType.Categorical), now) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+    ).also { read[day] = it }
+
+    suspend fun at(valid: Long): Slide? {
+        val target = simplemodelview.convectiveDayStart(valid)
+        val day = ((target - simplemodelview.convectiveDayStart(now)) / 86400L).toInt() + 1
+        if (day !in 1..3) return null
+        // after 12Z, until SPC's next issue, today is still in the file of the next number
+        for (n in listOf(day, day + 1, day - 1).filter { it in 1..3 }) {
+            val data = file(n) ?: continue
+            val from = data.valid ?: continue
+            if (simplemodelview.convectiveDayStart(from) != target) continue
+            val risk = data.shapes.maxByOrNull { it.rank }?.title?.removeSuffix(" Risk")?.replace("General Thunderstorms", "General Tstm") ?: "none"
+            return Slide(data, " · SPC D$day $risk")
+        }
+        return null
     }
 }
 
