@@ -254,7 +254,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     )
                 }
                 LoopRangeBar(s.frames.map { it.valid }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopSpan(0) }
-                TimeStepRow(s.index, s.frames.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = true, kept = TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), vm::restartLoop) }
+                TimeStepRow(s.index, s.frames.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = true, kept = TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), s.frames.map { it.valid }, vm::restartLoop) }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
                 }
@@ -262,7 +262,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
         if (MinimalUi.on) MinimalChrome(
             s.file?.let { nbmFrameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "gfs", onOpenPage = onOpen,
             onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, d)?.let(vm::pickIndex) },
-            canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, 1) != null, step = { TimeStepMenu(vm.upperAir(s), vm::restartLoop) },
+            canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, 1) != null, step = { TimeStepMenu(vm.upperAir(s), s.frames.map { it.valid }, vm::restartLoop) },
         ) else if (wide) Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); foot() }
         else {
             Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { topPx = it.height }.statusBarsPadding()) { head() }

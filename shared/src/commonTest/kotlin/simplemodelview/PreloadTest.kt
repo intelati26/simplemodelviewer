@@ -14,6 +14,15 @@ class PreloadTest {
     }
 
     @Test
+    fun aStepThatPassesOverNothingIsEveryFrame() {
+        val hourly = (0..12).map { it * 3600L }
+        val halfDay = listOf(12, 24).map { it * 3600L }
+        assertEquals(true, stepsEveryFrame(hourly, 1))
+        assertEquals(false, stepsEveryFrame(hourly, 6))
+        assertEquals(true, stepsEveryFrame(halfDay, 6))
+    }
+
+    @Test
     fun twoOneWayAtTheEnds() {
         assertEquals(listOf(3, 6), preloadFrames(kept, 0))
         assertEquals(listOf(6, 3), preloadFrames(kept, 9))

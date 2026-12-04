@@ -98,16 +98,16 @@ internal object TimeStep {
     fun frames(valid: List<Long>, upperAir: Boolean): List<Int> = simplemodelview.stepIndices(valid, hours(upperAir))
 }
 
-/** "6 h \u25BE" on the line with the arrows: how far the arrows and Play go at a time. */
+/** "Step 6 h \u25BE" or "Every frame \u25BE" on the line with the arrows: how far the arrows and Play go at a time through [valid]. */
 @Composable
-internal fun TimeStepMenu(upperAir: Boolean, onChange: () -> Unit) {
+internal fun TimeStepMenu(upperAir: Boolean, valid: List<Long>, onChange: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-            Text("Step ${TimeStep.hours(upperAir)} h \u25BE", fontSize = 12.sp, maxLines = 1)
+            Text((if (simplemodelview.stepsEveryFrame(valid, TimeStep.hours(upperAir))) "Every frame" else "Step ${TimeStep.hours(upperAir)} h") + " \u25BE", fontSize = 12.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (h in simplemodelview.TIME_STEPS) DropdownMenuItem(text = { Text((if (h == TimeStep.hours(upperAir)) "\u2713 " else "") + "$h h") }, onClick = { open = false; TimeStep.set(upperAir, h); onChange() })
+            for (h in simplemodelview.TIME_STEPS) DropdownMenuItem(text = { Text((if (h == TimeStep.hours(upperAir)) "\u2713 " else "") + if (h <= 1) "Every frame" else "$h h") }, onClick = { open = false; TimeStep.set(upperAir, h); onChange() })
         }
     }
 }

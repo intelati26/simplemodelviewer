@@ -17,6 +17,9 @@ fun stepIndices(valid: List<Long>, hours: Int): List<Int> {
     return if (partEnd && kept.size > 1) kept.dropLast(1) else kept
 }
 
+/** True when a step of [hours] passes over nothing: an hour, or frames already as far apart as that. */
+fun stepsEveryFrame(valid: List<Long>, hours: Int): Boolean = hours <= 1 || (valid.size > 1 && stepIndices(valid, hours).size == valid.size)
+
 /** The next frame of [kept] before ([direction] below 0) or after [index], or null when there is none. */
 fun stepNeighbor(kept: List<Int>, index: Int, direction: Int): Int? =
     if (direction < 0) kept.lastOrNull { it < index } else kept.firstOrNull { it > index }
