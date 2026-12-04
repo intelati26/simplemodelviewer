@@ -24,7 +24,7 @@ android {
         applicationId = "io.github.intelati26.simplemodelview"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.5.6"
+        versionName = "0.5.7"
         versionCode = versionCodeOf(versionName!!)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
