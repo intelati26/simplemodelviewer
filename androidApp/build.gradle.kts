@@ -58,6 +58,8 @@ android {
         debug {
             // the alpha app: a separate app next to the release (beta) one, for the builds of the Actions; both can be installed, and neither replaces the other
             applicationIdSuffix = ".alpha"
+            // the native drawing code is optimized like the release's (a debug build leaves it unoptimized by default: the maps drew at less than half the speed)
+            externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } }
             versionNameSuffix = "-next"        // "0.5.2-next": a build after the last release; which one is its version code (below)
             signingConfigs.findByName("dev")?.let { signingConfig = it }
         }
