@@ -1,6 +1,6 @@
 # Overview + Outlook: merge sketch
 
-2026-12-03. A sketch, nothing built. The page keeps the name Overview; the Outlook page goes away.
+2026-12-03. A sketch; steps 1 and 2 are built (2026-12-04), 3 and 4 are not. The page keeps the name Overview; the Outlook page goes away.
 
 ## Layout
 
@@ -15,7 +15,7 @@ Alerts tab                    Day 1-3 tab
   > Tornado  2 warn, 1 watch    legend (tap a name: open its region)
   > Flooding 12                 Your places: ...
   heights & winds               NWS products by hazard, gusts, fire weather
-                                forecasters' discussion
+                                (the discussion: Day 1 only, see below)
 
 Days 4-8 tab
   five small severe-chance maps with dates (tap one: large, tap to read)
@@ -41,7 +41,23 @@ Days 4-8 tab
 
 The Outlook page stays until 2 and 3 have been tried on the phone.
 
+## Settled 2026-12-04
+
+- Mesoscale discussions: Day 1 tab only, below the outlooks and maps. In the list there only emergency and tagged warnings stand above them, as on the Alerts list.
+- Days 4-8 keeps its tab.
+
+- The forecasters' outlook text is always available somewhere.
+- A discussion shows its graphic as well as the outline on our map: SPC's mesoscale discussions and WPC's precipitation discussions alike. The radar page's reader already loads it (`AlertShape.imageUrl`): reuse that.
+
 ## To settle
 
-- Does the discussion sit above or below the NWS products on a day tab?
+- Where the outlook text sits: proposed for every day, at the bottom of each tab, collapsed to headline and summary.
+- With excessive rain picked: fetch WPC's own forecast text (new), or keep the fixed explanation?
 - Heights & winds: Alerts tab only, or on every day tab (as now)?
+
+## Step 2 as built (2026-12-04)
+
+- Day tabs have the chips All (everything together, as before), then that day's outlooks. The sketch started at Categorical; All was added so nothing on the old map is lost.
+- Outlook text is at the foot of every day tab. WPC's rainfall text is not fetched: Rain shows the explainer.
+- Heights & winds are unchanged, under the map.
+
