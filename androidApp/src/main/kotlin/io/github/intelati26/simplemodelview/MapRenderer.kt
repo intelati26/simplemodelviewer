@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import simplemodelview.combineKeys
 import simplemodelview.KeyBar
+import simplemodelview.WinterRadar
 import simplemodelview.ContourLine
 import simplemodelview.ContourSpec
 import simplemodelview.Contours
@@ -381,7 +382,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val bars = combineKeys(listOf(KeyBar(emptyList(), style, memberNames)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) })
+        val bars = byFamily(combineKeys(listOf(KeyBar(emptyList(), style, memberNames)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) }))
         val out = Bitmap.createBitmap(map.width, headerHeight + map.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
@@ -419,6 +420,12 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The room above a bar: for its name, or just for the unit over its right end. */
+    /** The winter radar's style is three color bars in plain dBZ (rain, snow, hail), not one of all its stops. */
+    private fun byFamily(bars: List<KeyBar>) = bars.flatMap { bar ->
+        if (bar.style != WinterRadar.style) listOf(bar)
+        else WinterRadar.keys.map { (family, style) -> KeyBar(listOf(family.label.replaceFirstChar { it.uppercase() }), style) }
+    }
+
     private fun barGap(bar: KeyBar, titleSize: Float) = (titleSize * if (bar.names.isEmpty()) 0.4f else 0.9f).toInt()
 
     private fun barsHeight(bars: List<KeyBar>, height: Int, titleSize: Float) = bars.sumOf { barGap(it, titleSize) + height }
@@ -485,7 +492,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val bars = combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) })
+        val bars = byFamily(combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) }))
         val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)

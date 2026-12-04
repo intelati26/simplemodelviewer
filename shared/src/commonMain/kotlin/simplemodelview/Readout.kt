@@ -30,6 +30,7 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
     val raw = values[row * grid.columns + column]
     if (raw.isNaN()) return where + "no data"
     val style = product.style
+    if (style == WinterRadar.style) return where + "${fixed(WinterRadar.plain(raw).toDouble(), style.digits)} dBZ \u00B7 ${WinterRadar.familyOfValue(raw).label} (MRMS)"
     if (PaintballLines.isPaintballLines(product.id)) {
         val n = members.size.takeIf { it > 0 } ?: 10
         val count = Integer.bitCount(raw.toInt())

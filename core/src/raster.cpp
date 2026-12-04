@@ -82,7 +82,9 @@ namespace Raster {
         const float b = values[static_cast<size_t>(r0) * w + c0 + 1];
         const float c = values[static_cast<size_t>(r0 + 1) * w + c0];
         const float d = values[static_cast<size_t>(r0 + 1) * w + c0 + 1];
-        if (std::isnan(a) || std::isnan(b) || std::isnan(c) || std::isnan(d)) {
+        // cells of two families (winter radar: rain, snow and hail are offset by a million) are never blended: the nearest one is taken
+        const bool apart = std::fabs(a - b) > 500000.0f || std::fabs(a - c) > 500000.0f || std::fabs(a - d) > 500000.0f;
+        if (apart || std::isnan(a) || std::isnan(b) || std::isnan(c) || std::isnan(d)) {
             return fx < 0.5 ? (fy < 0.5 ? a : c) : (fy < 0.5 ? b : d);
         }
         return static_cast<float>((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy);

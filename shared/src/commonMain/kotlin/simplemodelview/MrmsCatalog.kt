@@ -37,7 +37,7 @@ object MrmsCatalog {
     private fun banded(thresholds: List<Number>, colors: List<Int>, units: String, digits: Int, factor: Double = 1.0, offset: Double = 0.0) =
         Style(Kind.Banded, bands(thresholds, colors), factor = factor, offset = offset, units = units, digits = digits)
 
-    private val nwsReflectivity = listOf(0x04e9e7, 0x019ff4, 0x0300f4, 0x02fd02, 0x01c501, 0x008e00, 0xfdf802, 0xe5bc00, 0xfd9500, 0xfd0000,
+    internal val nwsReflectivity = listOf(0x04e9e7, 0x019ff4, 0x0300f4, 0x02fd02, 0x01c501, 0x008e00, 0xfdf802, 0xe5bc00, 0xfd9500, 0xfd0000,
         0xd40000, 0xbc0000, 0xf800fd, 0x9854c6, 0xfdfdfd)
 
     /** The NWS radar color table (5 dBZ steps); below 5 dBZ nothing is drawn. */

@@ -1,6 +1,6 @@
 # Winter mode: architecture sketch
 
-2026-12-03. Nothing built. What it does is in [precip-type.md](precip-type.md).
+2026-12-03. Steps 1 to 3 built (MRMS types only). What it does is in [precip-type.md](precip-type.md).
 
 ## Data flow
 
@@ -45,7 +45,8 @@ NBM type + precipitation chance (area, next 12 h) --> suggestion only (banner, w
 4. GFS ice and hatching.
 5. NBM suggestion, then the widget, then the globe.
 
-## Unknowns to check first
+## How two fields are colored (built)
 
-- That the renderer's native core can color by a second field, or whether the cells are recolored in Kotlin (speed).
-- How the globe takes a two-field picture.
+No second field in the renderer: after both are on one grid, the type is folded into each cell's value (rain = dBZ, snow = dBZ + 1,000,000, hail = + 2,000,000), drawn with one banded style holding all three tables. The native renderer takes the nearest cell, never a blend, where neighbors differ by more than 500,000. A frame whose type file cannot be had is shown plain and not cached.
+
+Checked on the emulator 2026-12-04 00Z: snow cells and a tapped point match MRMS' Precipitation Type picture; the loop plays (about 350 MB total, no figure without winter mode to compare); the shared picture has the three keys. Not checked: globe, loop video, compare, past dates, hail (none that evening).

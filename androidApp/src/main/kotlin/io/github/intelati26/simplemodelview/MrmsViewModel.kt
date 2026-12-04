@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import simplemodelview.WinterRadar
 import simplemodelview.AnalysisCatalog
 import simplemodelview.Underlay
 import simplemodelview.Contours
@@ -138,6 +139,7 @@ data class MrmsState(
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
     val rotationMin: Double = 4.0,                    // the weakest shear the main picture draws (x10^-3 /s): the noise floor is 2, ordinary storm shear lies under 4
     val rotationEcho: Boolean = true,                 // rotation (the shear, the tracks of the last hour) shows only where the radar saw an echo
+    val winter: Boolean = false,                      // the reflectivity colored by MRMS' precipitation type (rain, snow, hail)
     val refsGuidance: simplemodelview.RefsGuidance? = null,   // REFS probability contours over the picture
     val underHeight: Boolean = false,                 // the 500 mb height (REFS, the hour nearest the analysis) as lines
     val stations: Boolean = false,                    // METAR station plots over everything (aviationweather.gov)
@@ -226,6 +228,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underHeight = prefs.getBoolean("mrms_under_z500", false),
             refsGuidance = simplemodelview.RefsGuidance.of(prefs.getString("mrms_refs", null)),
             rotationEcho = prefs.getBoolean("mrms_rot_echo", true),
+            winter = prefs.getBoolean("mrms_winter", false),
             rotationMin = prefs.getFloat("mrms_rot_min", 4f).toDouble(),
             stations = prefs.getBoolean("mrms_stations", false),
             stationDensity = prefs.getInt("mrms_station_density", 2).coerceIn(1, 3),
@@ -255,7 +258,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun styleOf(product: MrmsProduct) = product.styleIn(_state.value.units)
 
     /** The style of the main picture: the product's own, and for rotation nothing below the chosen minimum (an overlay has its own minimum: see [styleForLayer]). */
-    private fun baseStyle(product: MrmsProduct) = styleOf(product).let { if (product.group == MrmsCatalog.ROTATION) it.copy(hideBelow = maxOf(it.hideBelow, _state.value.rotationMin)) else it }
+    private fun winterOn(product: MrmsProduct) = _state.value.winter && WinterRadar.applies(product)
+
+    private fun baseStyle(product: MrmsProduct) = if (winterOn(product)) WinterRadar.style else styleOf(product).let { if (product.group == MrmsCatalog.ROTATION) it.copy(hideBelow = maxOf(it.hideBelow, _state.value.rotationMin)) else it }
 
     /** Switches rain / hail (in or mm), temperature (F or C) and height (kft or km) units; the picture is redrawn from the cached data. */
     fun setUnits(units: Units) {
@@ -1109,6 +1114,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (shown != null && !_state.value.playing) showFrame()
     }
 
+    /** Turns winter mode on or off; the windows already decoded are let go (their values carry the type, or do not). */
+    fun setWinter(on: Boolean) {
+        prefs.edit().putBoolean("mrms_winter", on).apply()
+        update { it.copy(winter = on, readout = null, crosshair = null, tapLatLon = null) }
+        decoded.clear()
+        if (shown != null && !_state.value.playing) { if (_state.value.globe) requestGlobe(coarse = false) else showFrame() }
+    }
+
     /** The radar over the synoptic picture in one step: the temperature fill and the 500 mb height lines, and no other surface lines. */
     fun setSynoptic() = setUnder { it.copy(underTemp = true, underFill = Underlay.DEFAULT_FILL, underHeight = true, underDew = false, underTLines = false, underRh = false) }
 
@@ -1409,15 +1422,34 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         product: MrmsProduct, file: MrmsFile, label: String, box: DoubleArray, step: Int, cache: Boolean = true, target: FrameTarget = FrameTarget.LatLon,
     ): MrmsFrame {
         val echo = _state.value.rotationEcho && MrmsCatalog.echoGated(product)
-        val key = "${file.key}|$label|$step" + if (echo) "|echo" else ""
+        // the main pictures only: the radar used as an overlay, for a rain total or for the rotation check keeps its plain values
+        val winter = winterOn(product) && !label.startsWith("echo|") && !label.startsWith("rain|") && "overlay" !in label
+        var key = "${file.key}|$label|$step" + if (echo) "|echo" else if (winter) "|winter" else ""
         if (cache) decoded[key]?.let { return it }
         val analysis = product.analysisId != null
         val f = try {
             withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
         } finally { if (analysis) update { it.copy(loadStatus = null) } }
         if (echo) dropWithoutEcho(f, product, file, step)
-        if (cache) { decoded[key] = f; trimCache() }
+        // without its type file the frame stays plain and is not kept, so that the next look tries again
+        val typed = !winter || foldType(f, product, file, step)
+        if (cache && typed) { decoded[key] = f; trimCache() }
         return f
+    }
+
+    /** Winter mode: puts MRMS' precipitation type of the scan's time into [f] (see [WinterRadar]); false when it could not be had. */
+    private suspend fun foldType(f: MrmsFrame, product: MrmsProduct, file: MrmsFile, step: Int): Boolean {
+        val flag = MrmsCatalog.byId(WinterRadar.FLAG_ID) ?: return false
+        val grid = f.window.grid
+        return try {
+            val match = if (_state.value.history != null) repo.fileNear(flag, file.validTime, 300)
+                else gateFiles(flag).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 300 }
+            if (match == null) return false
+            val flagStep = maxOf(1, Math.round(step * product.cellDegrees / flag.cellDegrees).toInt())
+            val types = decode(flag, match, "winter|${grid.id}", gridCoverBox(core, grid), flagStep, false, FrameTarget.Onto(grid)).window.values
+            WinterRadar.fold(f.window.values, types)
+            true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
 
     private val gateListings = HashMap<String, Pair<Long, List<MrmsFile>>>()

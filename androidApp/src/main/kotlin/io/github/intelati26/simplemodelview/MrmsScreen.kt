@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
+import simplemodelview.WinterRadar
 import simplemodelview.Grid
 import simplemodelview.Product
 import simplemodelview.placeLabel
@@ -246,9 +247,9 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList())
             } else {
-                s.style?.let { Legend(it, emptyList()) }
+                s.style?.let { if (it == WinterRadar.style) WinterLegend() else Legend(it, emptyList()) }
             }
-            if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
+            if (s.compare && s.paneB != null) s.styleB?.let { if (it != WinterRadar.style) Legend(it, emptyList()) else if (s.style != it) WinterLegend() }
             if (s.files.size > 1 || s.history != null) {          // (in history the Loop menu is the way back, even when the span turned up nothing)
                 if (!AppMode.simple) LoopRangeBar(s.files.map { it.validTime }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
@@ -402,7 +403,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onProbSevereLink = { probSevereLink = true },
         contours = s.settings.contours, contoursAvailable = simplemodelview.Contours.specFor(s.product.directory, s.style?.units.orEmpty()) != null,
         onContours = { vm.setSettings(s.settings.copy(contours = it)) },
-        underTemp = s.underTemp, onUnderTemp = vm::setUnderTemp, underFill = s.underFill, onUnderFill = vm::setUnderFill, underBarbs = s.underBarbs, onUnderBarbs = vm::setUnderBarbs, underDew = s.underDew, onUnderDew = vm::setUnderDew, underTLines = s.underTLines, onUnderTLines = vm::setUnderTLines, underRh = s.underRh, onUnderRh = vm::setUnderRh, underHeight = s.underHeight, onUnderHeight = vm::setUnderHeight, onSynoptic = vm::setSynoptic, rotationEcho = s.rotationEcho, onRotationEcho = vm::setRotationEcho,
+        underTemp = s.underTemp, onUnderTemp = vm::setUnderTemp, underFill = s.underFill, onUnderFill = vm::setUnderFill, underBarbs = s.underBarbs, onUnderBarbs = vm::setUnderBarbs, underDew = s.underDew, onUnderDew = vm::setUnderDew, underTLines = s.underTLines, onUnderTLines = vm::setUnderTLines, underRh = s.underRh, onUnderRh = vm::setUnderRh, underHeight = s.underHeight, onUnderHeight = vm::setUnderHeight, onSynoptic = vm::setSynoptic, rotationEcho = s.rotationEcho, onRotationEcho = vm::setRotationEcho, winter = s.winter, onWinter = vm::setWinter,
         refs = s.refsGuidance, onRefs = vm::setRefsGuidance,
         stations = s.stations, onStations = vm::setStations, stationDensity = s.stationDensity, onStationDensity = vm::setStationDensity,
         onDismiss = { overlayTree = false },
@@ -544,4 +545,13 @@ private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Lon
         text = { Text(label) }, onClick = { val now = System.currentTimeMillis() / 1000; onSpan(now - hours * 3600L to now) },
     )
     DropdownMenuItem(text = { Text("Pick dates\u2026") }, onClick = onDates)
+}
+
+/** The color keys of winter mode: one bar per precipitation type, each named. */
+@Composable
+private fun WinterLegend() {
+    for ((family, style) in WinterRadar.keys) Row(verticalAlignment = Alignment.Top) {
+        Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(48.dp).padding(start = 12.dp), style = MaterialTheme.typography.labelSmall)
+        Box(Modifier.weight(1f)) { Legend(style, emptyList()) }
+    }
 }

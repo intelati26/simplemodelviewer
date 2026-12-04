@@ -88,6 +88,8 @@ internal fun OverlayTreeDialog(
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
     underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
+    /** Winter mode (MRMS page only; null: not offered). */
+    winter: Boolean? = null, onWinter: (Boolean) -> Unit = {},
     /** REFS probability guidance as contours (MRMS page only: [onRefs] null where it is not offered). */
     refs: simplemodelview.RefsGuidance? = null, onRefs: ((simplemodelview.RefsGuidance?) -> Unit)? = null,
     /** METAR station plots (MRMS page only; null: not offered). */
@@ -310,6 +312,17 @@ internal fun OverlayTreeDialog(
                             for ((level, name) in listOf(1 to "Normal", 2 to "Dense", 3 to "Densest")) FilterChip(stationDensity == level, { onStationDensity(level) }, label = { Text(name) })
                         }
                         Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). The chart's 5-minute wind is from the Iowa Environmental Mesonet, which has it.")
+                    }
+                    // winter mode
+                    if (winter != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Winter mode", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Reflectivity colored by MRMS' precipitation type: rain, snow, hail. It does not tell sleet or freezing rain apart.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = winter, onCheckedChange = onWinter)
                     }
                     // rotation
                     if (rotationEcho != null) TreeNode("Rotation", if (rotationEcho) "needs an echo" else "as is", "rotation" in open, { toggle("rotation") }) {

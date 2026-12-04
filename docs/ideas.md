@@ -26,7 +26,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Overlays
 
-- **Rain / snow / sleet on the radar page and the widget** (floated 2026-12-03; [two sketches](precip-type.md)). MRMS PrecipFlag has rain, snow and hail only; sleet and freezing rain need a model's type (GFS, NBM).
+- **Rain / snow / sleet on the radar page and the widget** (floated 2026-12-03; [two sketches](precip-type.md), [architecture](precip-type-architecture.md)). Built: Winter mode on the radar page with MRMS rain / snow / hail. Next: GFS ice hatching, the NBM suggestion, the widget. MRMS PrecipFlag has rain, snow and hail only; sleet and freezing rain need a model's type (GFS, NBM).
 - **A general REFS overlay** (floated 2026-12-03). First version built: the radar page, Overlays > REFS guidance (thunder 1 h / 4 h / rest of the convective day; GREFS tornado, wind and hail 4 h / 24 h), labeled contours from the newest run with the scan's time, in exports and on the globe. Still open: the REFS neighborhood probabilities (reflectivity, updraft helicity and the like), the other pages, more than one at a time.
 
 ## Now / location page
