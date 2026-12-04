@@ -1,6 +1,6 @@
 # Overview + Outlook: merge sketch
 
-2026-12-03. A sketch; steps 1 and 2 are built (2026-12-04), 3 and 4 are not. The page keeps the name Overview; the Outlook page goes away.
+2026-12-03. A sketch; steps 1 to 3 are built (2026-12-04), 4 is not. The page keeps the name Overview; the Outlook page goes away.
 
 ## Layout
 
@@ -60,4 +60,10 @@ The Outlook page stays until 2 and 3 have been tried on the phone.
 - Day tabs have the chips All (everything together, as before), then that day's outlooks. The sketch started at Categorical; All was added so nothing on the old map is lost.
 - Outlook text is at the foot of every day tab. WPC's rainfall text is not fetched: Rain shows the explainer.
 - Heights & winds are unchanged, under the map.
+
+## Step 3 as built (2026-12-04)
+
+- Days 4-8: five small severe-chance maps with dates and the highest level in words; a tap puts that day on the large map, where a tap reads a point.
+- Severe chance / Rain chips on Days 4 and 5. Your places lists only days that put one in an area. SPC's Days 4-8 text is at the foot. No heights & winds bar here.
+- Not yet seen with a risk area drawn (every day was empty when built).
 

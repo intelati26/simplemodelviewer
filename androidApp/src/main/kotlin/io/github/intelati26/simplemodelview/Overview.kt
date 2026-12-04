@@ -124,9 +124,15 @@ data class OverviewState(
     val discussions: List<DangerAlert> = emptyList(),               // Day 1: the mesoscale and precipitation discussions in force
     val text: simplemodelview.SpcDiscussion? = null,                // SPC's words for the day
     val textNote: String? = null,
+    // ---- Days 4-8 ----
+    val severe: Map<Int, OutlookData?> = emptyMap(),   // SPC's severe chance of each day; null: not read
+    val rainDays: Map<Int, OutlookData?> = emptyMap(), // WPC's excessive rain, Days 4 and 5
+    val day: Int = 4,                                  // the day on the large map
 )
 
-internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3")
+internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Days 4-8")
+
+private const val EXTENDED = 4
 
 /** The model's highest gust of a convective day, the underlay of the forecast maps: a product, its values on its grid. */
 class GustField(val product: Product, val values: FloatArray)
@@ -191,12 +197,65 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
     init { view = viewOf(_state.value.sector); refresh() }
 
+    private var extendedDay: Int? = null       // the day and kind last looked at on the Days 4-8 tab
+    private var extendedRain = false
+
+    /** The large map of the Days 4-8 tab: one day's severe chance, or on Days 4 and 5 the excessive rain. */
+    fun pickDay(day: Int, rain: Boolean = extendedRain) {
+        extendedDay = day; extendedRain = rain
+        kindJob?.cancel()
+        val st = _state.value
+        if (st.tab != EXTENDED) return
+        kindJob = viewModelScope.launch {
+            val shown = presentExtended(st)
+            if (_state.value.tab == EXTENDED) _state.value = shown.copy(busy = _state.value.busy, text = _state.value.text, textNote = _state.value.textNote)
+        }
+    }
+
+    private suspend fun presentExtended(st: OverviewState): OverviewState {
+        // as last picked, else the first day that has an area
+        val day = extendedDay ?: st.severe.entries.firstOrNull { it.value?.shapes?.isNotEmpty() == true }?.key ?: 4
+        val kind = if (extendedRain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
+        val data = (if (kind == OutlookType.Rainfall) st.rainDays else st.severe)[day]
+        val now = System.currentTimeMillis() / 1000
+        val times = data?.let { d -> listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null } }
+        // your places: only the days that put one in an area
+        val places = AppContainer.places.places.value.mapNotNull { p ->
+            val hits = (4..8).mapNotNull { d -> st.severe[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" Risk")}" } } +
+                (4..5).mapNotNull { d -> st.rainDays[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" rainfall risk")} rain" } }
+            if (hits.isEmpty()) null else p.name to hits.joinToString(", ")
+        }
+        val note = when {
+            data == null -> "Day $day could not be read."
+            data.shapes.isNotEmpty() -> null
+            data.note != null -> "SPC: ${data.note}."
+            kind == OutlookType.Rainfall -> "No excessive rain area is forecast for Day $day."
+            else -> "No area of 15% or more severe chance is forecast for Day $day (SPC draws one only at 15% or more)."
+        }
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList()) } }
+        return st.copy(day = day, kind = kind, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
+            lines = listOfNotNull(note?.let { OverviewLine(it) }), crosshair = null, tapped = null,
+            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+    }
+
+    private suspend fun loadExtended(now: Long): OverviewState {
+        val repo = OutlookRepository(http)
+        val (severe, rain) = coroutineScope {
+            val severe = (4..8).map { d -> d to async { tryRead { repo.load(outlookChoiceOf(d, OutlookType.Probability)) } } }
+            val rain = (4..5).map { d -> d to async { tryRead { repo.load(outlookChoiceOf(d, OutlookType.Rainfall)) } } }
+            severe.associate { (d, a) -> d to a.await() } to rain.associate { (d, a) -> d to a.await() }
+        }
+        if (severe.values.all { it == null } && rain.values.all { it == null }) throw IllegalStateException("Nothing could be read: is there a network?")
+        val all = severe.values.filterNotNull() + rain.values.filterNotNull()
+        return OverviewState(EXTENDED, false, readAt = now, severe = severe, rainDays = rain, hazardAreas = hazardRegions(all, emptyList(), null))
+    }
+
     /** The outlook the day tabs' map shows (null: everything together). */
     fun pickKind(type: OutlookType?) {
         kind = type
         kindJob?.cancel()
         val st = _state.value
-        if (st.tab == 0) return
+        if (st.tab == 0 || st.tab == EXTENDED) return
         kindJob = viewModelScope.launch {
             val shown = present(st, type)
             if (_state.value.tab == st.tab) _state.value = shown.copy(busy = _state.value.busy, text = _state.value.text, textNote = _state.value.textNote, checking = _state.value.checking)
@@ -256,7 +315,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         if (cached != null) {
             job?.cancel(); textJob?.cancel()
             _state.value = cached.copy(busy = false)
-            if (tab != 0) { pickKind(kind); loadText(tab) }
+            if (tab == EXTENDED) { pickDay(extendedDay ?: cached.day); loadText(tab) } else if (tab != 0) { pickKind(kind); loadText(tab) }
             return
         }
         update { OverviewState(tab = tab, sector = it.sector, hazardAreas = it.hazardAreas) }
@@ -291,9 +350,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             update { it.copy(busy = true, note = null) }
             try {
                 val now = System.currentTimeMillis() / 1000
-                val loaded = (if (tab == 0) loadNow(now) else loadForecast(tab, now)).copy(sector = sector)
+                val loaded = (when (tab) { 0 -> loadNow(now); EXTENDED -> loadExtended(now); else -> loadForecast(tab, now) }).copy(sector = sector)
                 cache[tab] = loaded
-                val result = if (tab == 0) loaded else present(loaded, kind)
+                val result = when (tab) { 0 -> loaded; EXTENDED -> presentExtended(loaded); else -> present(loaded, kind) }
                 if (_state.value.tab == tab) _state.value = result.copy(text = _state.value.text, textNote = _state.value.textNote)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(busy = false, note = e.message ?: "The overview could not be read.") }
@@ -584,10 +643,17 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 SettingsMenuButton()
             }
             UpdateBanner()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((i, name) in OVERVIEW_TABS.withIndex()) FilterChip(selected = s.tab == i, onClick = { vm.pickTab(i) }, label = { Text(name) })
             }
-            if (s.tab != 0) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (s.tab == EXTENDED) {
+                ExtendedDays(s) { vm.pickDay(it) }
+                if (s.day <= 5) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = s.kind != OutlookType.Rainfall, onClick = { vm.pickDay(s.day, rain = false) }, label = { Text("Severe chance") })
+                    FilterChip(selected = s.kind == OutlookType.Rainfall, onClick = { vm.pickDay(s.day, rain = true) }, label = { Text("Rain") })
+                }
+            }
+            if (s.tab != 0 && s.tab != EXTENDED) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
                 for (t in outlookKindsFor(s.tab)) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
             }
@@ -600,7 +666,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             s.tapped?.let { Text(it, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
             // like the Extended page: the time of the tab, and the model's heights and winds of it (REFS, else GFS)
             val valid = vm.validOf(s.tab)
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (s.tab != EXTENDED) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(formatUtc(valid), fontWeight = FontWeight.Bold)
                     Text(java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(valid), java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE h a")), style = MaterialTheme.typography.bodySmall)
@@ -616,7 +682,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                     Text(" $name", fontSize = 11.sp)
                 }
             }
-            if (s.tab != 0 && s.places.isNotEmpty()) Text("Your places: " + s.places.joinToString("  ·  ") { (n, r) -> "$n – $r" }, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+            if (s.tab != 0 && (s.places.isNotEmpty() || s.tab == EXTENDED && s.severe.isNotEmpty())) Text("Your places: " + if (s.places.isEmpty()) "no day from 4 to 8 puts one in an area" else s.places.joinToString("  ·  ") { (n, r) -> "$n – $r" }, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (l in s.lines) Text(
                     l.text, fontSize = if (l.tier < 0) 12.sp else 14.sp,
@@ -657,11 +723,32 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 }
             }
             if (s.tab != 0) {          // the forecasters' words for the day, at the foot
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                if (s.tab != EXTENDED) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 if (s.kind == OutlookType.Rainfall) RainfallExplainer()
                 OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
             }
             Text("Unofficial copy of public NWS, SPC and WPC data, read every few minutes: it can be late or incomplete. Use weather.gov for warnings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+/** Days 4 to 8 side by side as small severe-chance maps with their dates: a tap puts the day on the large map. */
+@Composable
+private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
+    val start = convectiveDayStart(System.currentTimeMillis() / 1000)
+    val format = java.time.format.DateTimeFormatter.ofPattern("EEE d")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (d in 4..8) {
+            val data = s.severe[d]
+            val date = java.time.Instant.ofEpochSecond(start + (d - 1) * 86400L).atZone(java.time.ZoneOffset.UTC).format(format)
+            Column(Modifier.weight(1f).clickable { onPick(d) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(date, fontSize = 12.sp, fontWeight = if (s.day == d) FontWeight.Bold else FontWeight.Normal)
+                val frame = Modifier.fillMaxWidth().aspectRatio(1.5f)
+                if (data != null) OutlookThumb(data.shapes, null, null, frame, filled = true) else Box(frame)
+                // (said in words too: an empty small map is not the same as one that could not be read)
+                Text(if (s.severe.isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Box(Modifier.fillMaxWidth().height(2.dp).background(if (s.day == d) MaterialTheme.colorScheme.primary else Color.Transparent))
+            }
         }
     }
 }
