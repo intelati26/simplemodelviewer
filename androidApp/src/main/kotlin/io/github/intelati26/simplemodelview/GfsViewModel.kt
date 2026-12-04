@@ -93,6 +93,7 @@ data class GfsState(
     val compare: Boolean = false,
     val activePane: Int = 0,                  // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val paneB: List<Bitmap>? = null,          // that product's own field and, over it, the shared lines
+    val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val styleB: Style? = null,
 ) {
@@ -355,7 +356,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val o = st.other ?: return false
         if (!st.compare || st.activePane != 1) return false
-        update { it.copy(other = pick(o), paneB = null, titleB = null, styleB = null) }
+        update { it.copy(other = pick(o), paneB = null, paneBLoading = true, titleB = null, styleB = null) }
         showFrame()
         return true
     }
@@ -371,7 +372,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val o = st.other ?: return
         stopPlaying()
         prefs.edit().putString("gfs_product", o.product).putInt("gfs_level", o.level).putString("gfs_color", o.color).apply()
-        update { it.copy(product = o.product, level = o.level, color = o.color, since = o.since, other = GfsPick(st.product, st.level, st.color, st.since), paneB = null, titleB = null, styleB = null) }
+        update { it.copy(product = o.product, level = o.level, color = o.color, since = o.since, other = GfsPick(st.product, st.level, st.color, st.since), paneB = null, paneBLoading = true, titleB = null, styleB = null) }
         showFrame()
     }
 
@@ -660,19 +661,19 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** The pane the next product picked goes into (the picker's 1 / 2): the second one starts the compare when it is off. */
     fun usePane(i: Int) {
         if (AppMode.simple || i != 1 || _state.value.compare) { selectPane(i); return }
-        update { it.copy(compare = true, activePane = 1, other = it.other ?: GfsPick(it.product, it.level, it.color, it.since), paneB = null, titleB = null, styleB = null) }
+        update { it.copy(compare = true, activePane = 1, other = it.other ?: GfsPick(it.product, it.level, it.color, it.since), paneB = null, paneBLoading = true, titleB = null, styleB = null) }
     }
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedPick()?.takeIf { it != _state.value.let { s -> GfsPick(s.product, s.level, s.color, s.since) } } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }
 
     /** The compare's second picture: the other product at this same frame, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
     /** What a compare's lower picture holds, for the tapped read-out. */
     private var secondShown: SecondShown? = null
@@ -683,13 +684,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var paneSource: (suspend () -> Unit)? = null
     private var paneJob: Job? = null
 
-    private suspend fun computePaneB(product: Product, values: FloatArray, view: View, file: NbmFile, target: Grid) {
+    private suspend fun computePaneB(product: Product, values: FloatArray, view: View, file: NbmFile, target: Grid, quiet: Boolean = false) {
         secondShown = null
-        paneSource = { computePaneB(product, values, view, file, target) }
+        paneSource = { computePaneB(product, values, view, file, target, quiet = true) }
         paneZoom = zoomNow()
         val barbZoom = paneZoom
         val st = _state.value
         val b = st.other
+        if (st.compare && !st.playing && b != null) update { it.copy(paneBLoading = !quiet) }
         showSecondPane(st.compare && !st.playing && b != null, st.paneB != null, SECOND) {
             val (valuesB, productB, titleB) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), file, target)
             val settings = st.settings

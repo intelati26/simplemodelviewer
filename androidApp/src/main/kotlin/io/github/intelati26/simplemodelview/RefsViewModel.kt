@@ -108,6 +108,7 @@ data class UiState(
     val compare: Boolean = false,
     val activePane: Int = 0,                     // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val paneB: List<Bitmap>? = null,             // the other product's own field and, over it, the shared lines
+    val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val styleB: Style? = null,
 ) {
@@ -340,7 +341,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val cur = _state.value
         if (cur.compare && cur.activePane == 1 && cur.other != null) {
             // the pane below: only that picture is replaced (the time, zoom and the other pane stay)
-            update { it.copy(other = product, paneB = null, titleB = null, styleB = null) }
+            update { it.copy(other = product, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
             viewModelScope.launch { rerender() }
             return
         }
@@ -388,24 +389,25 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The pane the next product picked goes into (the picker's 1 / 2): the second one starts the compare when it is off. */
     fun usePane(i: Int) {
         if (AppMode.simple || i != 1 || _state.value.compare) { selectPane(i); return }
-        update { it.copy(compare = true, activePane = 1, other = it.other ?: it.product, paneB = null, titleB = null, styleB = null) }
+        update { it.copy(compare = true, activePane = 1, other = it.other ?: it.product, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
     }
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedProduct()?.takeIf { it.id != _state.value.product?.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { rerender() }
     }
 
     /** The compare's second picture: the other product at the time nearest the one shown, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
     private suspend fun computePaneB(product: Product, data: FloatArray, v: View, valid: Long?) {
         val st = _state.value
         val s = store
         val b = st.other
+        if (st.compare && !st.playing && s != null && b != null && valid != null) update { it.copy(paneBLoading = true) }
         showSecondPane(st.compare && !st.playing && s != null && b != null && valid != null, st.paneB != null, SECOND) {
             val times = repo.validTimes(s!!, b!!)
             val idx = times.indices.minByOrNull { kotlin.math.abs(times[it] - valid!!) }?.takeIf { kotlin.math.abs(times[it] - valid!!) <= 1800 }
@@ -441,7 +443,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val o = st.other ?: return
         val mine = st.product ?: return
         stopPlaying()
-        update { it.copy(other = mine, paneB = null, titleB = null, styleB = null, busy = true, error = null) }
+        update { it.copy(other = mine, paneB = null, paneBLoading = true, titleB = null, styleB = null, busy = true, error = null) }
         viewModelScope.launch {
             try { selectProductInternal(o, keepHour = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, error = e.message) } }
         }

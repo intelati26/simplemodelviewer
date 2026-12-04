@@ -108,9 +108,12 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
                 }
                 s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "GFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, polar = s.polar, onPolarGesture = vm::polarGesture)
-                bitmap != null && s.compare && s.paneB != null && s.other != null && !s.playing ->
-                    ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB!!, s.title, s.titleB.orEmpty(), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane)
-                bitmap != null -> ZoomableMap(bitmap, s.crosshair, "GFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied)
+                bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && s.other != null && !s.playing ->
+                    ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, s.title, s.titleB ?: gfsName(s.other?.product.orEmpty()), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane, loadingA = gfsName(s.product).takeIf { s.busy }, loadingB = gfsName(s.other?.product.orEmpty()).takeIf { s.busy || (s.paneBLoading && s.error == null) })
+                bitmap != null -> {
+                    ZoomableMap(bitmap, s.crosshair, "GFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied)
+                    LoadingCover(gfsName(s.product).takeIf { s.busy && !s.playing })
+                }
                 else -> BusySpinner(big = true)
             }
         }
@@ -309,32 +312,10 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
         }
     }
 
-    if (pickDates) {
-        val now = System.currentTimeMillis()
-        val first = simplemodelview.GfsHistory.FIRST_RUN * 1000L
-        val state = androidx.compose.material3.rememberDateRangePickerState(
-            selectableDates = object : androidx.compose.material3.SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in (first - 86_400_000L)..now
-            },
-        )
-        androidx.compose.material3.DatePickerDialog(
-            onDismissRequest = { pickDates = false },
-            confirmButton = {
-                TextButton(
-                    enabled = state.selectedStartDateMillis != null,
-                    onClick = {
-                        val a = state.selectedStartDateMillis ?: return@TextButton
-                        val b = state.selectedEndDateMillis ?: a
-                        pickDates = false
-                        vm.setHistoryRange(a / 1000L, minOf(now / 1000L, b / 1000L + 18 * 3600L))      // the end day's runs are included
-                    },
-                ) { Text("Show") }
-            },
-            dismissButton = { TextButton(onClick = { pickDates = false }) { Text("Cancel") } },
-        ) {
-            androidx.compose.material3.DateRangePicker(state, modifier = Modifier.weight(1f, fill = false), title = { Text("Analyses from … to …", Modifier.padding(start = 24.dp, top = 16.dp)) })
-        }
-    }
+    if (pickDates) DateRangeDialog(
+        "Analyses from … to …", first = simplemodelview.GfsHistory.FIRST_RUN - 86_400L, lastHour = 18,      // the end day's runs are included
+        onPick = { pickDates = false; vm.setHistoryRange(it.first, it.second) }, onDismiss = { pickDates = false },
+    )
 
     if (rendersOpen) RendersDialog { rendersOpen = false }
     if (s.contactPrompt) ContactDialog(
@@ -351,3 +332,6 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for safety decisions; follow official NWS products.",
     )
 }
+
+/** The name of a pick's product for the loading label: the surface product's title, else the heights and winds. */
+private fun gfsName(product: String): String = simplemodelview.GfsCatalog.surfaceById(product)?.title ?: if (product == simplemodelview.GfsHistory.SINCE_ID) "precipitation" else "heights and winds"

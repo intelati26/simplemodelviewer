@@ -438,11 +438,13 @@ private fun GlobeView(s: UiState, vm: RefsViewModel) {
 private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBottom: Dp = 0.dp) {
     val bitmap = s.map ?: return
     val second = s.paneB
-    if (s.compare && second != null && s.other != null && !s.playing) {
-        ComparePanes(Modifier.padding(top = insetTop, bottom = insetBottom), bitmap, second, s.product?.title.orEmpty(), s.titleB.orEmpty(), if (isSystemInDarkTheme()) Color(0xFF202428) else Color(0xFFEDEFF2), s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane)
+    if (s.compare && (second != null || s.paneBLoading) && s.other != null && !s.playing) {
+        ComparePanes(Modifier.padding(top = insetTop, bottom = insetBottom), bitmap, second, s.product?.title.orEmpty(), s.titleB ?: s.other.title, if (isSystemInDarkTheme()) Color(0xFF202428) else Color(0xFFEDEFF2), s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
+            loadingA = s.product?.title.orEmpty().takeIf { s.busy }, loadingB = s.other.title.takeIf { s.busy || (s.paneBLoading && s.error == null) })
         return
     }
     ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied)
+    LoadingCover(s.product?.title.orEmpty().takeIf { s.busy && !s.playing })
 }
 
 /** How far along a color bar (0 to 1) a value falls: each stop owns an equal part of the bar, from its value to the next stop's (the last to [top], else as far as the one before it). */

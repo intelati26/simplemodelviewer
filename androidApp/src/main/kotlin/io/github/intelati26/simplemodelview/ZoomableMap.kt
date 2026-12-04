@@ -211,11 +211,13 @@ internal fun ZoomableMap(
 /** Two products of the same area and time one above the other (side by side when that shows the maps larger): A is the page's full picture; B is its own field on the shared lines. Zoom, pan and the crosshair are shared. */
 @Composable
 internal fun ComparePanes(
-    modifier: Modifier, a: android.graphics.Bitmap, b: List<android.graphics.Bitmap>, titleA: String, titleB: String, background: Color, crosshair: Pair<Float, Float>?,
+    modifier: Modifier, a: android.graphics.Bitmap, b: List<android.graphics.Bitmap>?, titleA: String, titleB: String, background: Color, crosshair: Pair<Float, Float>?,
     detail: DetailLayer?, onViewport: (Float, Float, Float, Float) -> Unit, onTap: (Float, Float) -> Unit, onScrub: (Float, Float) -> Unit,
     focus: simplemodelview.MapFocus?, onFocusApplied: () -> Unit,
     /** Which pane the product controls change (0 above, 1 below): a tap on a pane selects it. */
     active: Int = 0, onSelect: (Int) -> Unit = {},
+    /** What each pane is loading, null when its picture is the current one. */
+    loadingA: String? = null, loadingB: String? = null,
 ) {
     val zoom = remember(a.width, a.height) { ZoomState() }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
@@ -230,11 +232,14 @@ internal fun ComparePanes(
         )
         val paneA: @Composable (Modifier) -> Unit = { m -> Box(m) {
             ZoomableMap(a, crosshair, "First product", detail = detail, onViewport = onViewport, onTap = { x, y -> onSelect(0); onTap(x, y) }, onScrub = onScrub, focus = focus, onFocusApplied = onFocusApplied, zoom = zoom)
+            LoadingCover(loadingA)
             label("1 \u00B7 $titleA", active == 0)
             if (active == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
         val paneB: @Composable (Modifier) -> Unit = { m -> Box(m) {
-            ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
+            if (b != null) ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
+            else Box(Modifier.fillMaxSize().background(background))
+            LoadingCover(loadingB)
             label("2 \u00B7 $titleB", active == 1)
             if (active == 1) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }

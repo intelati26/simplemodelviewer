@@ -59,6 +59,7 @@ data class NbmState(
     val compare: Boolean = false,
     val activePane: Int = 0,                          // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val paneB: List<Bitmap>? = null,                  // the other product's own field and, over it, the shared lines
+    val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val styleB: Style? = null,
     val sector: Sector = Sector.all[0],
@@ -242,7 +243,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val o = st.other ?: return
         prefs.edit().putString("nbm_product", o.id).apply()
-        update { it.copy(product = o, other = st.product, paneB = null, titleB = null, styleB = null) }
+        update { it.copy(product = o, other = st.product, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
         load()
     }
 
@@ -250,7 +251,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val cur = _state.value
         if (cur.compare && cur.activePane == 1 && cur.other != null) {
             // the pane below: only that picture is replaced (the run, time and zoom stay)
-            update { it.copy(other = picked, paneB = null, titleB = null, styleB = null) }
+            update { it.copy(other = picked, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
             viewModelScope.launch { showCurrent() }
             return
         }
@@ -358,24 +359,25 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     /** The pane the next product picked goes into (the picker's 1 / 2): the second one starts the compare when it is off. */
     fun usePane(i: Int) {
         if (AppMode.simple || i != 1 || _state.value.compare) { selectPane(i); return }
-        update { it.copy(compare = true, activePane = 1, other = it.other ?: it.product, paneB = null, titleB = null, styleB = null) }
+        update { it.copy(compare = true, activePane = 1, other = it.other ?: it.product, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
     }
 
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) NbmCatalog.byId(compareMemory.saved)?.takeIf { it.id != _state.value.product.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { showCurrent() }
     }
 
     /** The compare's second picture: the other product in the same run at the frame nearest this time, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
     private suspend fun computePaneB(product: Product, field: GridField, v: View, file: NbmFile) {
         val st = _state.value
         val b = st.other
         val cycle = st.cycle
+        if (st.compare && !st.playing && b != null && cycle != null) update { it.copy(paneBLoading = true) }
         showSecondPane(st.compare && !st.playing && b != null && cycle != null, st.paneB != null, SECOND) {
             val frames = repo.listFrames(b!!.id, cycle!!)
             val fb = frames.minByOrNull { kotlin.math.abs(it.valid - file.valid) }?.takeIf { kotlin.math.abs(it.valid - file.valid) <= 5400 }
