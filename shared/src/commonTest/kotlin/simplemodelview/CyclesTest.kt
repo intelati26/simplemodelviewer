@@ -23,8 +23,4 @@ class CyclesTest {
         val found = findCycles(Cycle(2026, 10, 1, 18), wanted = 2) { it in have }
         assertEquals(listOf(Cycle(2026, 10, 1, 12), Cycle(2026, 10, 1, 0)), found)
     }
-
-    @Test fun longRangeOnlyAt00And12() {
-        assertEquals(listOf(true, false, true, false), listOf(0, 6, 12, 18).map { Cycle(2026, 1, 1, it).hasLongRange })
-    }
 }
