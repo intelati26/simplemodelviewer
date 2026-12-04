@@ -72,11 +72,16 @@ radar page opens or area changes
 - A failed read offers nothing and claims nothing: winter mode stays in the Overlays menu either way.
 - MRMS flag showing snow in view is a second trigger, needing no forecast.
 
+## Where they disagree: show both
+
+The echo keeps its MRMS color; GFS ice is hatching on top (pink lines freezing rain, purple lines sleet / mix), never a replacement. A tap says both: "38 dBZ · snow (MRMS) · sleet (GFS 18Z +6 h)". This replaces B's recoloring above.
+
+Sleet and freezing rain belong to the transition zone between rain and snow (snow melts in a warm layer aloft; with a deep enough cold layer below it refreezes to sleet, otherwise it falls as freezing rain), so expect the hatching along the MRMS rain / snow edge.
+
 ## Winter mode
 
 One switch for A and B together ("Winter mode"), since the extra cost is small: the flag per frame, and a GFS crop of the four type fields (tens of KB) once per model hour.
 
 ## To settle
 
-- Where MRMS says snow and the model says ice: which wins? (Sketch: the model, hatched.)
 - Check B against station reports of sleet and freezing rain before trusting the edge.
