@@ -11,9 +11,11 @@ A running list, so an idea survives a crash or a closed session. One or two line
     - On the radar page now (tested): the 12 fields as a group, hourly history from 2013 and the picked dates, the 6-hour loop (Loop menu), the source on the Valid line, the T / Td / RH buttons (colored: they are the line key), the time picker (wheels for year, month, day and hour; a time with no file says so and shows the closest), the arrows stepping among the 12 fields, the Analysis page's line and second-pane choices taken over once, compare of two fields, the globe, a shared picture with its key.
     - Done 2026-12-03: analysis loops download ahead; a time with no analysis says "no file" (header and middle of the page), a loop passes over it and a loop video leaves it out; Loop > Pick dates stops at the radar archive's start for radar products (not opened on screen).
     - Checked 2026-12-03 on the emulator: an analysis field redraws sharply when zoomed in; its loop video is right; sharpness is about the Analysis page's (slightly more stepped edges). The missing time was tested with a build that faked one.
+    - Checked again 2026-12-04 (code, and an analysis temperature field on the emulator): nothing missing found. Removing the page also means keeping the shared analysis code and the old setting names, and sending a saved start page of "analysis" to the radar page.
     - Still to do before retiring the page: the owner's try on the phone.
-    - Differences to know about, not gaps: the radar page opens on radar and keeps 3 hours of frames by default (Analysis: 6); temperatures follow the unit setting; the Contours setting does not draw the field's own lines (the buttons do); the same 6 MB messages are shared through one disk cache, so a field and its lines are not downloaded twice.
+    - Differences to know about, not gaps: the radar page opens on radar; by default a radar loop is 30 scans (1 hour) and an analysis field's is 3 hours (Analysis: 6); temperatures follow the unit setting; the Contours setting does not draw the field's own lines (the buttons do); the same 6 MB messages are shared through one disk cache, so a field and its lines are not downloaded twice.
   - **MRMS time picker** (built: tap "Valid at ..." under the title), like the NSSL viewer's (not a list): UTC year, month, day, hour and minute fields, the minutes snapping to the product's scan interval, step buttons beside them (2 min, 4 min, 10 min, 30 min, 1 hr, 6 hr, 1 dy), "Current Time" and an auto-update tick. In the app: opens the scan nearest the time picked (archive back to 2020-10-14; analysis fields every 15 min, hourly further back), and the steps move by that size.
+  - **Loop spacing switch** (built 2026-12-04): a header chip on the radar page, 2m (every scan) or 15m (the analysis times, 6 hours). Not offered with an analysis field as the main picture, or in history.
   - Cheaper alternative: keep both pages and add "same time" hop buttons, as between GFS and REFS.
 - **Overview + Outlook**, the same way ([sketch](overview-outlook-merge.md)). Compared in the code 2026-12-03 (not on the emulator); nothing changed yet.
   - Both: the SPC categorical risk and WPC excessive rain, Days 1 to 3.
@@ -25,6 +27,8 @@ A running list, so an idea survives a crash or a closed session. One or two line
 - **Overview's Now list: sort and group by region or hazard, in collapsing lists** (floated 2026-12-03; built the same day, the tab is now "Alerts"). Group by hazard or region, with severity inside each group (not a grouping of its own). Today: five fixed severity groups, always open, at most 15 rows each.
 
 - **Days 4-8 card with no risk at the place** (floated 2026-12-04, on hold: no design yet). Perhaps the card for days with no local risk belongs only on Overview, not on Today.
+
+- **Show what is downloading on the map** (floated 2026-12-04): a slow product (the humidity / wind / vorticity stack as a second pane) looks stuck, most of all in the minimal layout. Built for REFS, GFS and NBM (a cover on each map or pane); still open: MRMS and Analysis, progress counts, loading the two panes at once.
 
 ## Overlays
 
