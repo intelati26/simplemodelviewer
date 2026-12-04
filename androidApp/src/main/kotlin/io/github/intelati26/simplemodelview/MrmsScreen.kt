@@ -174,10 +174,13 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // (with the frame spacing chip beside it the line drops "Valid at" to make room)
+                    val spacing = s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)
                     Text(
-                        s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}   frame ${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) "   \u25CF live" else "" } ?: "",
+                        s.file?.let { "${if (spacing) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
                         Modifier.weight(1f).clickable { timePicker = true }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
                     SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null)
                     TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
@@ -264,9 +267,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
+        val spacingChip: (@Composable () -> Unit)? = if (s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)) ({ FrameSpacingChip(s.frames15, vm::setFrames15) }) else null
         if (MinimalUi.on) MinimalChrome(
-            s.file?.let { "Valid at ${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
-            s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "mrms", onOpenPage = onOpen,
+            s.file?.let { "${if (spacingChip != null) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
+            s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "mrms", onOpenPage = onOpen, trailing = spacingChip,
             onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.files.size - 1,
         ) else if (wide) {
             Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); readoutBlock(); controlsBlock() }
@@ -281,7 +285,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         provider = "NOAA", server = "NOAA's servers",
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
-    if (pickDates) HistoryDatesDialog(first = if (s.product.analysisId != null) simplemodelview.AnalysisBuckets.FIRST_RTMA else MrmsCatalog.ARCHIVE_START, onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
+    if (pickDates) DateRangeDialog("Hourly frames from \u2026 to \u2026", first = if (s.product.analysisId != null) simplemodelview.AnalysisBuckets.FIRST_RTMA else MrmsCatalog.ARCHIVE_START, onPick = { pickDates = false; vm.setHistory(it) }, onDismiss = { pickDates = false })
     if (timePicker) {
         val analysis = s.product.analysisId != null
         TimePickerDialog(
@@ -553,5 +557,21 @@ private fun WinterLegend() {
     for ((family, style) in WinterRadar.keys) Row(verticalAlignment = Alignment.Top) {
         Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(48.dp).padding(start = 12.dp), style = MaterialTheme.typography.labelSmall)
         Box(Modifier.weight(1f)) { Legend(style, emptyList()) }
+    }
+}
+
+/** What a radar loop's frames follow: every scan (about an hour of them) or the analysis times (a quarter hour apart over 6 hours). */
+@Composable
+private fun FrameSpacingChip(frames15: Boolean, onPick: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(if (frames15) "15m \u25BE" else "2m \u25BE", fontSize = 13.sp, maxLines = 1)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((value, label) in listOf(false to "Radar scans (2 min)", true to "Analysis times (15 min, ${simplemodelview.SPACED_HOURS} h)")) DropdownMenuItem(
+                text = { Text(label, fontWeight = if (value == frames15) FontWeight.Bold else FontWeight.Normal) }, onClick = { open = false; onPick(value) },
+            )
+        }
     }
 }

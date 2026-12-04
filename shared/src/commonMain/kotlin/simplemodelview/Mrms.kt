@@ -276,6 +276,12 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         return emptyList()
     }
 
+    /** The scans of the last [hours] hours thinned to one a quarter hour (see [spacedFiles]), for a loop that follows the analysis times. */
+    suspend fun listSpaced(product: MrmsProduct, nowEpochSeconds: Long, hours: Int = SPACED_HOURS): List<MrmsFile> {
+        val since = nowEpochSeconds - hours * 3600L
+        return spacedFiles(listFilesSince(product, since, nowEpochSeconds), since).ifEmpty { listFiles(product, nowEpochSeconds) }
+    }
+
     /**
      * Every file of [product] with a valid time from [sinceEpochSeconds] to [nowEpochSeconds], oldest first (an overlay needs the files that fall in the
      * span of the radar frames being shown; its own newest-N window would not line up with them).
@@ -346,4 +352,27 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
             else -> throw RefsException("the MRMS file could not be downloaded (HTTP ${result.status})")
         }
     }
+}
+
+/** How far back a radar loop that follows the analysis times reaches. */
+const val SPACED_HOURS = 6
+
+/** Whether [product]'s scans come often enough to be thinned to the analysis' quarter hours. */
+fun canSpaceFrames(product: MrmsProduct): Boolean = product.analysisId == null && product.cadenceMinutes < 15 && product.rainDays == 0
+
+/**
+ * Of [files] (oldest first), the one nearest each [step] of the clock from [since] on (none where nothing is within half a step), and always the newest,
+ * so the picture stays current.
+ */
+fun spacedFiles(files: List<MrmsFile>, since: Long, step: Long = 900L): List<MrmsFile> {
+    val newest = files.lastOrNull() ?: return emptyList()
+    val out = ArrayList<MrmsFile>()
+    var t = (since + step - 1) / step * step
+    while (t <= newest.validTime) {
+        val near = files.minByOrNull { kotlin.math.abs(it.validTime - t) }
+        if (near != null && kotlin.math.abs(near.validTime - t) <= step / 2 && out.lastOrNull()?.key != near.key) out += near
+        t += step
+    }
+    if (out.lastOrNull()?.key != newest.key) out += newest
+    return out
 }

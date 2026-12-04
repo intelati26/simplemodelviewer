@@ -57,6 +57,8 @@ internal fun BoxScope.MinimalChrome(
     onStep: ((Int) -> Unit)? = null, canBack: Boolean = false, canForward: Boolean = false,
     /** The time step control, floating between the arrows. */
     step: (@Composable () -> Unit)? = null,
+    /** A small control after the status pill (the radar page's frame spacing); the pill gives up room to it. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -70,12 +72,13 @@ internal fun BoxScope.MinimalChrome(
         if (page != null && onOpenPage != null) Surface(shape = RoundedCornerShape(16.dp), color = panel, shadowElevation = 2.dp) { PageMenu(page, onOpenPage) }
         // the pan lock stays on the map in the minimal layout, where the header is folded into the sheet
         if (page != null) Surface(shape = CircleShape, color = panel, shadowElevation = 2.dp) { Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { PanLockButton() } }
-        if (summary.isNotEmpty() || busy) Surface(shape = RoundedCornerShape(16.dp), color = panel) {
+        if (summary.isNotEmpty() || busy) Surface(shape = RoundedCornerShape(16.dp), color = panel, modifier = Modifier.weight(1f, fill = false)) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (busy) BusySpinner(size = 14.dp)
                 Text(summary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (trailing != null) Surface(shape = RoundedCornerShape(16.dp), color = panel, shadowElevation = 2.dp) { trailing() }
     }
     // the strip sits above the navigation bar and has a background only while it has something to show (a tapped point)
     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding()) {

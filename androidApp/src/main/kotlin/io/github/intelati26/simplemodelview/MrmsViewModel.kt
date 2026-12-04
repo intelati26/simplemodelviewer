@@ -118,6 +118,7 @@ data class MrmsState(
     val contactPrompt: Boolean = false,
     val units: Units = Units(),
     val live: Boolean = false,                   // the page is on screen and checks for newer scans by itself
+    val frames15: Boolean = false,                // a radar loop follows the analysis times (every 15 minutes, 6 hours) instead of every scan
     val loopLength: Int = 0,                     // how many of the newest scans Play and a loop video cover; 0 = all
     val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the length / span below)
     val rotationChoice: String = OverlayPresets.DEFAULT_ROTATION,   // the product of the Rotation switch
@@ -219,6 +220,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             settings = readSettings(),
             units = readUnits(),
             loopLength = prefs.getInt("mrms_loop_frames", 0),
+            frames15 = prefs.getBoolean("mrms_frames_15m", false),
             underTemp = prefs.getBoolean("mrms_under_t", false),
             underFill = AnalysisCatalog.byId(prefs.getString("mrms_under_field", null))?.id ?: Underlay.DEFAULT_FILL,
             underBarbs = prefs.getString("mrms_under_barbs", null)?.takeIf { v -> Underlay.BARBS.any { it.first == v } } ?: "off",
@@ -285,6 +287,26 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(), places = decodePlaces(prefs.getString("places", "").orEmpty())) }
         setSettings(readSettings())
         readUnits().let { if (it != _state.value.units) setUnits(it) }
+        prefs.getBoolean("mrms_frames_15m", false).let { if (it != _state.value.frames15) setFrames15(it) }
+    }
+
+    /** Whether the newest scans on show are the quarter-hour ones. */
+    private fun spacedNow(st: MrmsState = _state.value) = st.frames15 && st.history == null && simplemodelview.canSpaceFrames(st.product)
+
+    /** The newest files of [product]: every scan, or with the loop following the analysis times one a quarter hour over a longer span. */
+    private suspend fun newestScans(product: MrmsProduct, now: Long): List<MrmsFile> =
+        if (_state.value.frames15 && simplemodelview.canSpaceFrames(product)) repo.listSpaced(product, now) else repo.listFiles(product, now)
+
+    /** The header's frame spacing: every radar scan, or the analysis times. The time on show is kept. */
+    fun setFrames15(on: Boolean) {
+        if (on == _state.value.frames15) return
+        prefs.edit().putBoolean("mrms_frames_15m", on).apply()
+        stopPlaying()
+        otherFiles.clear()
+        synchronized(gateListings) { gateListings.clear() }
+        val shown = _state.value.file?.validTime
+        update { it.copy(frames15 = on, loopTimes = null) }
+        if (_state.value.history == null) { keepTime = shown; load() }
     }
 
     private var keepTime: Long? = null
@@ -322,7 +344,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val past = _state.value.history
                     val now = System.currentTimeMillis() / 1000
-                    val files = if (past == null) repo.listFiles(_state.value.product, now)
+                    val files = if (past == null) newestScans(_state.value.product, now)
                         else if (_state.value.historyNative) repo.listWindow(_state.value.product, past.first, past.second, now)
                         else repo.listHistory(_state.value.product, past.first, past.second, now)
                     if (files.isEmpty()) throw IllegalStateException(if (past != null) "No ${_state.value.product.title} files in that span." else "No recent ${_state.value.product.title} files on the MRMS server.")
@@ -366,7 +388,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         if (st.playing || st.busy || st.error != null || st.files.isEmpty() || st.rainSince != null || st.history != null) return
         try {
-            val files = repo.listFiles(st.product, System.currentTimeMillis() / 1000)
+            val files = newestScans(st.product, System.currentTimeMillis() / 1000)
             lastLoad = System.currentTimeMillis()
             if (files.isEmpty() || files.last().key == st.files.last().key || _state.value.product.id != st.product.id) return
             val atNewest = st.index == st.files.size - 1
@@ -432,7 +454,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val product = spec.product
         val cacheKey = "${product.id}|${product.level}"
         val cached = otherFiles[cacheKey]?.takeIf { now - it.first < 90 }?.second
-        val files = if (_state.value.history != null) listOfNotNull(repo.fileNear(product, validTime, maxOf(600L, tolerance))) else cached ?: repo.listFiles(product, now).also { otherFiles[cacheKey] = now to it }
+        val files = if (_state.value.history != null) listOfNotNull(repo.fileNear(product, validTime, maxOf(600L, tolerance))) else cached ?: newestScans(product, now).also { otherFiles[cacheKey] = now to it }
         val file = nearestFile(files, validTime, tolerance) ?: return null
         val frame = decode(product, file, sector.name, sectorBox(sector), stepFor(product, sector), target = FrameTarget.Planned)
         return SpecField(frame.window.values, frame.window.grid, synthetic(product, frame.window.grid), mrmsHasHalo(product))
@@ -825,7 +847,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val files = st.files
         val inWindow = st.rainSince == null && files.isNotEmpty() && t >= files.first().validTime - cadence &&
             (if (st.history == null) true else st.historyNative && t <= files.last().validTime + cadence)
-        if (inWindow && product.analysisId == null) {         // (a radar scan listed is a scan there is)
+        if (inWindow && product.analysisId == null && (!spacedNow(st) || files.any { kotlin.math.abs(it.validTime - t) <= cadence })) {         // (a radar scan listed is a scan there is)
             val i = files.indices.minByOrNull { kotlin.math.abs(files[it].validTime - t) } ?: return
             pickIndex(i)
             noteIfNotExact(product, t, files[i].validTime)
@@ -1458,7 +1480,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun gateFiles(product: MrmsProduct): List<MrmsFile> {
         val now = System.currentTimeMillis() / 1000
         synchronized(gateListings) { gateListings[product.id]?.let { if (now - it.first < 60) return it.second } }
-        val files = try { repo.listFiles(product, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        val files = try { newestScans(product, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
         synchronized(gateListings) { gateListings[product.id] = now to files }
         return files
     }
@@ -2034,9 +2056,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val under = underParts(file, box, st)
                 val plots = plotsFor(file, box, gridCoverBox(core, box.grid), st)
                 RenderExtras(
-                    overlays.map { it.layer }, outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime),
+                    overlays.map { it.layer }, alertDraws(box, alertShapesFor(file, st)) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime),
                     under.fill, under.lines, plots, halo = mrmsHasHalo(product), surfaceWind = under.wind,
                     keys = overlayKeys(st) + listOfNotNull(under.fillKey),
+                    lineKeys = LineKey.alerts(exportAlerts, coords),
                 )
             },
             window = { g -> View(viewName, 0, 0, g.columns, g.rows, exportScale(g.columns, g.rows), 1, g) },
@@ -2099,7 +2122,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 alerts = alerts, counties = settings.counties, overlays = layers, baseHalo = mrmsHasHalo(product), underlay = underlay, fieldLines = fieldLines,
             )
         }
-        return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines)
+        return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines, globeKeys = LineKey.alerts(exportAlerts, null))
     }
 
     /**
@@ -2108,6 +2131,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      */
     /** What each frame of the export was read from, by scan time: the analysis field itself ("RTMA-RU"), and the analysis under the radar ("RTMA 21:00Z", or the NBM forecast when there is none). The header names them. */
     private val exportSources = HashMap<String, String>()
+    /** The outlines of every frame of the export: one key for all of them, so a video's pictures stay the same shape. */
+    private var exportAlerts: List<AlertShape> = emptyList()
 
     private suspend fun exportJob(area: ShareArea, asked: List<MrmsFile>, x: ExportCtx<MrmsState>): ExportJob {
         exportSources.clear()
@@ -2115,14 +2140,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         // a time with no analysis is left out of a loop, not drawn with another time's picture under its name
         val files = if (st.product.analysisId == null || st.rainSince != null) asked else asked.filter { repo.prefetch(it) }.ifEmpty { asked }
         val settings = st.settings.forExport()
+        exportAlerts = files.flatMap { alertShapesFor(it, st) }
         val spec = specOf(st)
         val cmp = compareOf(st, area)
         val now = System.currentTimeMillis() / 1000
-        val filesB = cmp?.takeIf { !it.isTotal && st.history == null }?.let { repo.listFiles(it.product, now) }
+        val filesB = cmp?.takeIf { !it.isTotal && st.history == null }?.let { newestScans(it.product, now) }
         val totals = HashMap<PaneSpec, PaneField>()       // a total is made once, for every frame
         suspend fun pane(sp: PaneSpec, file: MrmsFile?, valid: Long): PaneField? {
             if (sp.isTotal) return totals[sp] ?: totalField(area, sp, valid, x)?.also { totals[sp] = it }
-            val use = file ?: (if (st.history != null) repo.fileNear(sp.product, valid, 600) else nearestFile(filesB ?: repo.listFiles(sp.product, now), valid, 600)) ?: return null
+            val use = file ?: (if (st.history != null) repo.fileNear(sp.product, valid, 600) else nearestFile(filesB ?: newestScans(sp.product, now), valid, 600)) ?: return null
             return scanField(area, sp.product, use, x)
         }
         val panes = buildList {
