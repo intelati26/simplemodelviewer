@@ -151,6 +151,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)   // visible part of the picture as fractions: left, top, right, bottom
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
+    private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
     private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
     private var forward = true
     private val guidanceDrawer = GuidanceDrawer()
@@ -249,6 +250,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun load() {
         viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
+            placeholder()
             // a network that is not ready yet (just after boot, a train tunnel) fixes itself: try again a few times before giving up
             var failure: Exception? = null
             for (attempt in 0..3) {
@@ -548,7 +550,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun pickSector(sector: Sector) {
         prefs.edit().putString("sector", sector.name).apply()
         update { it.copy(sector = sector, crosshair = null, readout = null) }
-        viewModelScope.launch { rerender() }
+        viewModelScope.launch { placeholder(); rerender() }
     }
 
     fun setDark(isDark: Boolean) {
@@ -572,12 +574,25 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Until there is a picture of the chosen region, its bare map stands in (stepping and changing products keep the picture there is). */
+    private suspend fun placeholder() {
+        val st = _state.value
+        if (st.globe || st.compare || st.playing || (st.map != null && mapRegion == st.sector.name)) return
+        val night = systemDark(getApplication())
+        val bare = try { withContext(Dispatchers.Default) { renderer.basemap(if (st.sector.name == "CONUS") View.whole(st.product?.grid ?: Grid.REFS) else st.sector.view(core, st.product?.grid ?: Grid.REFS), night, st.settings.counties) } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { return } catch (_: OutOfMemoryError) { return }
+        if (_state.value.sector != st.sector) return
+        mapRegion = st.sector.name
+        update { it.copy(map = bare, detail = null, busy = true) }
+    }
+
     private suspend fun loadFrame() {
         val s = store ?: return
         val st = _state.value
         val product = st.product ?: return
         preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
+        placeholder()
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
         values = frame.values
         update { it.copy(fileTime = frame.fileTime) }
@@ -620,6 +635,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             Triple(renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines)), style, v)
         }
         view = v
+        mapRegion = sector.name
         update { it.copy(map = bitmap, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
         computePaneB(product, data, v, valid)
         scheduleDetail()

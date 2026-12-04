@@ -104,6 +104,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private var dark = false
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
+    private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
     private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
     private var forward = true
     private var playJob: Job? = null
@@ -164,6 +165,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
+            placeholder()
             var failure: Exception? = null
             for (attempt in 0..3) {       // a network that is not ready yet fixes itself: retry a few times
                 try {
@@ -420,11 +422,24 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private fun synthetic(product: NbmProduct, grid: Grid) =
         Product(product.pickerId, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = grid)
 
+    /** Until there is a picture of the chosen region, its bare map stands in (stepping and changing products keep the picture there is). */
+    private suspend fun placeholder() {
+        val st = _state.value
+        if (st.globe || st.compare || st.playing || (st.map != null && mapRegion == st.sector.name)) return
+        val night = systemDark(getApplication())
+        val bare = try { withContext(Dispatchers.Default) { renderer.basemap(shown?.first?.grid?.let { viewFor(st.sector, it) } ?: plannedView(core, st.sector), night, if (st.settings.counties == 0 && st.sector.name == "CONUS") 2 else st.settings.counties) } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { return } catch (_: OutOfMemoryError) { return }
+        if (_state.value.sector != st.sector) return
+        mapRegion = st.sector.name
+        update { it.copy(map = bare, detail = null, busy = true) }
+    }
+
     private suspend fun showCurrent() {
         val st = _state.value
         val file = st.file ?: return
         preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
+        placeholder()
         val field = decode(file)
         val grid = field.grid
         if (st.globe) {
@@ -441,6 +456,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         }
         view = v
         shown = product to field.values
+        mapRegion = st.sector.name
         update { it.copy(map = bitmap, style = product.style, busy = false, detail = null, focus = handoff.takeFocus(v)) }
         computePaneB(product, field, v, file)
         scheduleDetail()

@@ -120,6 +120,10 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         return bitmap
     }
 
+    /** The borders (and counties) of [view] alone, on nothing: what stands in a picture's place while it is made. */
+    fun basemap(view: View, dark: Boolean, counties: Int): Bitmap =
+        Bitmap.createBitmap(view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888).also { lines.draw(Canvas(it), view, dark, counties) }
+
     // the traced lines of the last few fields and views (a loop over an hourly field draws the same lines on every frame of the hour)
     private val fieldLineCache = LinkedHashMap<Pair<String, View>, List<ContourLine>>(8, 0.75f, true)
 

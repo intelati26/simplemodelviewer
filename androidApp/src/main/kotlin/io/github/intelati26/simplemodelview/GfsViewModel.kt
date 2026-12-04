@@ -114,6 +114,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var dark = false
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
+    private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
     private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
     private var forward = true
     private var playJob: Job? = null
@@ -251,6 +252,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
+            placeholder()
             var failure: Exception? = null
             for (attempt in 0..3) {
                 try {
@@ -726,12 +728,25 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Until there is a picture of the chosen region, its bare map stands in (stepping and changing products keep the picture there is). */
+    private suspend fun placeholder() {
+        val st = _state.value
+        if (st.globe || st.compare || st.playing || (st.map != null && mapRegion == st.sector.name)) return
+        val night = systemDark(getApplication())
+        val bare = try { withContext(Dispatchers.Default) { renderer.basemap(gridFor(st.sector).let { g -> View(st.sector.name, 0, 0, g.columns, g.rows, (1400 / g.columns).coerceIn(2, 8), 1, g) }, night, st.settings.counties) } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { return } catch (_: OutOfMemoryError) { return }
+        if (_state.value.sector != st.sector) return
+        mapRegion = st.sector.name
+        update { it.copy(map = bare, detail = null, busy = true) }
+    }
+
     private suspend fun showCurrent() {
         val st = _state.value
         val file = st.file ?: return
         preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
         if (st.globe) { showGlobeFrame(st, file); preload(); return }
+        placeholder()
         val target = gridFor(st.sector)
         // what is shown now against what was before: the compare keeps the one before
         val pick = GfsPick(st.product, st.level, st.color, st.since)
@@ -754,6 +769,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val detail = window?.let { w -> try { detailLayer(product, values, w, file.valid, file.run) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
         detailJob?.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
+        mapRegion = st.sector.name
         update { it.copy(map = bitmap, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
         computePaneB(product, values, view, file, target)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }

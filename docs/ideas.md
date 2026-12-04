@@ -32,6 +32,14 @@ A running list, so an idea survives a crash or a closed session. One or two line
 - **Preload the frames either side** (floated 2026-12-04): after a frame is shown, read the one back and the one forward at the chosen time step, so the arrows answer at once; at F00, with nothing behind, two steps forward.
   - Built 2026-12-04: REFS, GFS, NBM and the radar page, along the time step, two one way at either end; not on metered data when loops are Wi-Fi only.
 
+- **The basemap as its own layer** (floated 2026-12-04), at least for the regional views: drawn once for a region and size, kept, and laid over each frame, instead of baked into every picture. Half there: the renderer can draw the field and the lines apart (the compare uses it); contours and barbs would need to stay above the basemap. The aim (owner): see the basemap and lines at once while a product loads, instead of a spinner. Measured 2026-12-04 on the emulator: a region basemap is about 1 MB and draws in 7-40 ms (CONUS 6 MB, 75-130 ms); the wind stack takes 0.85-1.2 s to render after about 2 s of loading. So draw it when needed; no cache of all regions is called for.
+  - Built 2026-12-04: only the bare map standing in (first picture and region changes; REFS, GFS, NBM, radar). The layers are not split.
+
+- **Render time** (measured 2026-12-04, x86 emulator, alpha build, wind stack over dewpoint): the alpha build compiles the native drawing code without optimization (beta uses -O2); with -O2 the color raster halves (Midwest 590 to about 250 ms; whole frame about 1000 to 600 ms). Vorticity (a setting, in Kotlin) costs 200-300 ms, CONUS height contours about 200 ms; lines and barbs are small.
+  - Done 2026-12-04: the alpha build now compiles the native code with -O2. Vorticity and CONUS contours are as before.
+- **Time step label** (floated 2026-12-04): "Step 1 h" misleads where the frames are not an hour apart (24-h products, the later GFS and NBM hours).
+  - Done 2026-12-04: "Every frame" where the step passes over nothing.
+
 ## Overlays
 
 - **REFS hazards as one product each, with the window as a selection** (floated 2026-12-04): Thunder (1 h, 4 h, rest of the convective day), Tornado, Wind and Hail (4 h, 24 h), instead of nine list entries. The data has no 1-hour tornado / wind / hail and no 24-hour thunder, and no lightning-flash count. Added the same day: one "Day" slot holds the 24 h files and the rest-of-convective-day thunder (the map still says the real span); the thunder files as overlays, as the widget draws them, on the REFS page too.

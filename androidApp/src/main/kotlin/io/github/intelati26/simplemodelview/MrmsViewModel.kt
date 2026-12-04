@@ -191,6 +191,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var dark = false
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
+    private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
     private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
     private var forward = true
     private var detailJob: Job? = null
@@ -342,6 +343,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
+            placeholder()
             var failure: Exception? = null
             for (attempt in 0..3) {       // a network that is not ready yet fixes itself: retry a few times
                 try {
@@ -1533,6 +1535,18 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * underneath, the dewpoint lines. A layer that is already at hand (cached) is not shown on its own; only one that has to be downloaded or decoded first
      * lets the picture so far be shown while it is fetched. A playing loop shows each frame once, whole.
      */
+    /** Until there is a picture of the chosen region, its bare map stands in (stepping and changing products keep the picture there is). */
+    private suspend fun placeholder() {
+        val st = _state.value
+        if (st.globe || st.compare || st.playing || (st.map != null && mapRegion == st.sector.name)) return
+        val night = systemDark(getApplication())
+        val bare = try { withContext(Dispatchers.Default) { renderer.basemap(plannedView(core, st.sector), night, if (st.settings.counties == 0 && st.sector.name == "CONUS") 2 else st.settings.counties) } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { return } catch (_: OutOfMemoryError) { return }
+        if (_state.value.sector != st.sector) return
+        mapRegion = st.sector.name
+        update { it.copy(map = bare, detail = null, busy = true) }
+    }
+
     private suspend fun showCurrent() {
         val asked = _state.value.file
         try { paintCurrent() } catch (e: simplemodelview.RefsException) {
@@ -1549,6 +1563,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val file = st.file ?: return
         val product = st.product
         update { it.copy(busy = true, error = null) }
+        placeholder()
         val progressive = !st.playing
         if (st.globe) {
             outlook.want(file.validTime)
@@ -1599,6 +1614,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val alertShapes = alertShapesFor(file)
         view = v
         shownGrid = grid
+        mapRegion = sector.name
         shown = synthetic to window.values
         var ov: List<OverlayResult> = emptyList()
         var fill: Overlay? = null
