@@ -416,7 +416,7 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
                 })
             }
             Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            if (s.day >= 4) Text("The cards below are for ${names[s.day - 4]}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.day >= 4) Text("Further down the page, the outlook is for ${names[s.day - 4]}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
