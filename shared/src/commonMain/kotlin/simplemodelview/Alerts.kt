@@ -452,3 +452,35 @@ class AlertsRepository(private val http: Http) {
         const val SERVICE = "https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer"
     }
 }
+
+/**
+ * What the outlines on an exported picture mean, for its key: each kind of warning, watch and discussion among [shapes] once (warnings first), then the flags of
+ * severe thunderstorm warnings with their dashes. [box] (west, south, east, north) leaves out what is not on the picture; null keeps everything. Colors are 0xRRGGBB.
+ */
+object AlertKeys {
+    private val flags = listOf(
+        SvrTag.DESTRUCTIVE to "destructive severe thunderstorm", SvrTag.TORNADO to "severe thunderstorm, tornado possible", SvrTag.CONSIDERABLE to "considerable severe thunderstorm",
+    )
+
+    private fun name(a: AlertShape): String = when {
+        a.kind == AlertKind.Discussion -> if (a.color == AlertTypes.SPC_DISCUSSION) "SPC mesoscale discussion" else "WPC precipitation discussion"
+        a.kind == AlertKind.Watch -> a.title.trimEnd { it.isDigit() || it == ' ' }
+        else -> a.title
+    }
+
+    private fun within(a: AlertShape, box: DoubleArray): Boolean = a.rings.any { r ->
+        var s = 90.0; var n = -90.0; var w = 360.0; var e = -360.0
+        for (i in 0 until r.size / 2) { s = minOf(s, r[2 * i]); n = maxOf(n, r[2 * i]); w = minOf(w, r[2 * i + 1]); e = maxOf(e, r[2 * i + 1]) }
+        r.size >= 4 && s <= box[3] && n >= box[1] && w <= box[2] && e >= box[0]
+    }
+
+    fun entries(shapes: List<AlertShape>, box: DoubleArray? = null): List<LineEntry> {
+        val on = if (box == null) shapes else shapes.filter { within(it, box) }
+        val order = AlertTypes.warnings.keys.toList()
+        val kinds = on.sortedWith(compareBy<AlertShape>({ it.kind.ordinal }, { order.indexOf(it.title) }, { name(it) })).distinctBy { name(it) }
+            .map { LineEntry(listOf(it.color), name(it)) }
+        val base = AlertTypes.warnings.getValue("Severe Thunderstorm Warning")
+        val flagged = flags.filter { (tag, _) -> on.any { it.tag == tag } }.map { (tag, words) -> LineEntry(listOf(base), "$tag: $words", SvrTag.colors.getValue(tag)) }
+        return kinds + flagged
+    }
+}

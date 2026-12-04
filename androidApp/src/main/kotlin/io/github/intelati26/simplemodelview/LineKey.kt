@@ -25,7 +25,7 @@ import simplemodelview.Style
 import kotlin.math.roundToInt
 
 /** One entry of a map's line key: a short line in each of [colors] (the inks the lines are drawn in) and what the lines show. */
-class LineKeyItem(val colors: List<Int>, val text: String)
+class LineKeyItem(val colors: List<Int>, val text: String, val dash: Int? = null)
 
 /** The ink a contour in [color] is drawn in: the spec's own color on the light map, a lighter tint of it on the dark one (the plain dark-gray ones turn near-white). */
 internal fun contourInk(color: Int, dark: Boolean): Int {
@@ -46,6 +46,10 @@ internal object LineKey {
     }
 
     fun items(lines: List<LineDesc>): List<LineKeyItem> = LineKeys.entries(lines).map { LineKeyItem(it.colors, it.text) }
+
+    /** The key of the warning outlines on a picture (see [simplemodelview.AlertKeys]). */
+    fun alerts(shapes: List<simplemodelview.AlertShape>, box: DoubleArray?): List<LineKeyItem> =
+        simplemodelview.AlertKeys.entries(shapes, box).map { e -> LineKeyItem(e.colors.map { 0xFF000000.toInt() or it }, e.text, e.dash?.let { 0xFF000000.toInt() or it }) }
 
     fun of(product: Product, style: Style, contours: Boolean, fieldLines: List<FieldLines>, dark: Boolean): List<LineKeyItem> = items(lines(product, style, contours, fieldLines, dark))
 }

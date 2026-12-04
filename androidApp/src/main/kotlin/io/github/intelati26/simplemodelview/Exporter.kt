@@ -27,6 +27,8 @@ class RenderExtras(
     val overlays: List<Overlay> = emptyList(), val alerts: List<AlertDraw> = emptyList(), val underlay: Overlay? = null,
     val fieldLines: List<FieldLines> = emptyList(), val stations: List<StationPlot> = emptyList(), val halo: Boolean = false, val surfaceWind: SurfaceWind? = null,
     val keys: List<ColorKey> = emptyList(),
+    /** Entries for the line key that are not contours (what the warning outlines mean). */
+    val lineKeys: List<LineKeyItem> = emptyList(),
 )
 
 /** What an extractor gives for one pane at one time step: the field on its grid, the product (for the legend), and the page's extras for the window it is drawn on. */
@@ -36,7 +38,7 @@ class PaneField(
     /** For a pane that is not drawn like the others: its own window of the grid / drawing choices. */
     val window: ((Grid) -> View)? = null, val drawing: Drawing? = null,
     /** For a globe picture (its extras are drawn by the page): the color keys and line key of what is on it. */
-    val keys: List<ColorKey> = emptyList(), val globeLines: List<FieldLines> = emptyList(),
+    val keys: List<ColorKey> = emptyList(), val globeLines: List<FieldLines> = emptyList(), val globeKeys: List<LineKeyItem> = emptyList(),
 )
 
 /** A pane of the export (a compare has two). [field] extracts the pane's field for the frame at an index; null when it has none near. */
@@ -110,13 +112,14 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
         val frame = job.frames[i]
         job.globe?.let { drawGlobe ->
             val (map, pf) = drawGlobe(i, globeSide)
-            val lineKey = LineKey.of(pf.product, pf.style, (pf.drawing ?: job.drawing).contours, pf.globeLines, dark = false)
+            val lineKey = LineKey.of(pf.product, pf.style, (pf.drawing ?: job.drawing).contours, pf.globeLines, dark = false) + pf.globeKeys
             return renderer.shareImage(map, pf.product, pf.style, frame.header(), pf.members, lineKey, pf.keys)
         }
         val maps = ArrayList<Triple<Bitmap, PaneField, String>>()
         // the keys of every pane: the composer combines what they share
         val lines = ArrayList<simplemodelview.LineDesc>()
         val colorKeys = ArrayList<ColorKey>()
+        val marks = ArrayList<LineKeyItem>()
         for ((k, pane) in job.panes.withIndex()) {
             val pf = pane.field(i)?.also { last[k] = it } ?: last[k] ?: return null
             val view = (pf.window ?: job.window)(pf.grid)
@@ -128,10 +131,11 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
             }
             lines += LineKey.lines(pf.product, pf.style, d.contours, extras.fieldLines, dark = false)
             colorKeys += extras.keys
+            marks += extras.lineKeys
             maps += Triple(map, pf, pane.title)
         }
         val (a, pa, ta) = maps[0]
-        val lineKey = LineKey.items(lines)
+        val lineKey = LineKey.items(lines) + marks.distinctBy { it.text }
         if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, lineKey, colorKeys)
         val (b, pb, tb) = maps[1]
         return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys, lineKey)

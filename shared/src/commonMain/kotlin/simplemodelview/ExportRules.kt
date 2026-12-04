@@ -57,7 +57,8 @@ fun combineKeys(bars: List<KeyBar>): List<KeyBar> {
 data class LineDesc(val color: Int, val name: String, val spec: ContourSpec, val units: String)
 
 /** One line of the key: the inks of the lines it describes, and the words. */
-class LineEntry(val colors: List<Int>, val text: String)
+/** [dash]: a second color dashed over the first line (a flagged warning's outline). */
+class LineEntry(val colors: List<Int>, val text: String, val dash: Int? = null)
 
 object LineKeys {
     private fun number(v: Double) = if (abs(v - v.roundToInt()) < 1e-6) v.roundToInt().toString() else ((v * 10).roundToInt() / 10.0).toString()
