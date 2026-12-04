@@ -24,6 +24,8 @@ A running list, so an idea survives a crash or a closed session. One or two line
   - To settle: what a map tap does (zoom to the area, or read the point). Today's links to the outlook need to open the Day 1 tab. Outlook is nationwide only, so its places line and maps must also work with a region picked.
 - **Overview's Now list: sort and group by region or hazard, in collapsing lists** (floated 2026-12-03; built the same day, the tab is now "Alerts"). Group by hazard or region, with severity inside each group (not a grouping of its own). Today: five fixed severity groups, always open, at most 15 rows each.
 
+- **Days 4-8 card with no risk at the place** (floated 2026-12-04, on hold: no design yet). Perhaps the card for days with no local risk belongs only on Overview, not on Today.
+
 ## Overlays
 
 - **Rain / snow / sleet on the radar page and the widget** (floated 2026-12-03; [two sketches](precip-type.md), [architecture](precip-type-architecture.md)). Built: Winter mode on the radar page with MRMS rain / snow / hail. Next: GFS ice hatching, the NBM suggestion, the widget. MRMS PrecipFlag has rain, snow and hail only; sleet and freezing rain need a model's type (GFS, NBM).
