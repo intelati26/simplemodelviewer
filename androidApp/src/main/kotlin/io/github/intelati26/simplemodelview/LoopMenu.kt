@@ -80,6 +80,38 @@ internal object LoopBar {
     fun toggle() { open = !open; AppContainer.prefs.edit().putBoolean("loop_bar_open", open).apply() }
 }
 
+/**
+ * The step of the model pages' arrows and loops, in hours. Upper-air maps have their own, since they change slowly: a long step there does not carry over to
+ * the surface maps.
+ */
+internal object TimeStep {
+    var upper by mutableStateOf(AppContainer.prefs.getInt("time_step_upper", 1))
+        private set
+    var surface by mutableStateOf(AppContainer.prefs.getInt("time_step_surface", 1))
+        private set
+    fun hours(upperAir: Boolean): Int = if (upperAir) upper else surface
+    fun set(upperAir: Boolean, hours: Int) {
+        if (upperAir) upper = hours else surface = hours
+        AppContainer.prefs.edit().putInt(if (upperAir) "time_step_upper" else "time_step_surface", hours).apply()
+    }
+    /** The frames of [valid] that the arrows and loops visit. */
+    fun frames(valid: List<Long>, upperAir: Boolean): List<Int> = simplemodelview.stepIndices(valid, hours(upperAir))
+}
+
+/** "6 h \u25BE" on the line with the arrows: how far the arrows and Play go at a time. */
+@Composable
+internal fun TimeStepMenu(upperAir: Boolean, onChange: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text("Step ${TimeStep.hours(upperAir)} h \u25BE", fontSize = 12.sp, maxLines = 1)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (h in simplemodelview.TIME_STEPS) DropdownMenuItem(text = { Text((if (h == TimeStep.hours(upperAir)) "\u2713 " else "") + "$h h") }, onClick = { open = false; TimeStep.set(upperAir, h); onChange() })
+        }
+    }
+}
+
 /** The small Loop button on the line with the arrows: opens and folds the range bar above it. */
 @Composable
 internal fun LoopToggle() {

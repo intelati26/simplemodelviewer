@@ -55,6 +55,8 @@ internal fun BoxScope.MinimalChrome(
     page: String? = null, onOpenPage: ((String) -> Unit)? = null,
     /** Floating arrows at the foot of the map: one frame back / forward in time ([onStep] gets -1 or +1), shown while there is more than one frame. */
     onStep: ((Int) -> Unit)? = null, canBack: Boolean = false, canForward: Boolean = false,
+    /** The time step control, floating between the arrows. */
+    step: (@Composable () -> Unit)? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -78,11 +80,14 @@ internal fun BoxScope.MinimalChrome(
     // the strip sits above the navigation bar and has a background only while it has something to show (a tapped point)
     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding()) {
         // the arrows float over the map at the two corners, above the read-out strip (which has a background only while it has something to show)
-        if (onStep != null && (canBack || canForward)) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            for ((delta, glyph, enabled) in listOf(Triple(-1, "\u2039", canBack), Triple(1, "\u203A", canForward)).map { Triple(it.first, it.second, it.third) }) Surface(
+        if (onStep != null && (canBack || canForward)) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            for ((delta, glyph, enabled) in listOf(Triple(-1, "\u2039", canBack), Triple(1, "\u203A", canForward))) {
+                if (delta > 0 && step != null) Surface(shape = RoundedCornerShape(16.dp), color = panel, shadowElevation = 2.dp) { step() }
+                Surface(
                 onClick = { onStep(delta) }, enabled = enabled, shape = CircleShape, color = panel.copy(alpha = if (enabled) 0.92f else 0.45f), shadowElevation = 2.dp,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = if (delta < 0) "Previous time" else "Next time" },
             ) { Box(contentAlignment = Alignment.Center) { Text(glyph, style = MaterialTheme.typography.headlineMedium) } }
+            }
         }
         Column(Modifier.fillMaxWidth().background(panel)) { readout() }
     }

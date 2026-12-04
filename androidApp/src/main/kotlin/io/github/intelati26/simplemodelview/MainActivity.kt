@@ -351,7 +351,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                     )
                 }
                 if (!AppMode.simple) LoopRangeBar(s.times, { vm.loopWindowFor(s) }, s.timeIndex, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
-                TimeStepRow(s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loopToggle = !AppMode.simple)
+                TimeStepRow(s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loopToggle = !AppMode.simple, kept = TimeStep.frames(s.times, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), vm::restartLoop) }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
@@ -361,7 +361,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             MinimalChrome(
                 listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
                 s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "spc", onOpenPage = onOpen,
-                onStep = { d -> vm.pickTime(s.timeIndex + d) }, canBack = s.timeIndex > 0, canForward = s.timeIndex < s.times.size - 1,
+                onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, d)?.let(vm::pickTime) },
+                canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, 1) != null, step = { TimeStepMenu(vm.upperAir(s), vm::restartLoop) },
             )
         } else if (wide) {
             Row(Modifier.fillMaxSize()) {

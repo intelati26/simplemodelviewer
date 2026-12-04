@@ -38,7 +38,6 @@ import simplemodelview.globeForward
 import simplemodelview.globeInverse
 import simplemodelview.formatUtc
 import simplemodelview.isValidEmail
-import simplemodelview.nbmDwellMillis
 import simplemodelview.nbmLoopWindow
 import simplemodelview.nbmStepHours
 import simplemodelview.playWhileLoading
@@ -581,10 +580,23 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         if (wasPlaying) startPlaying()
     }
 
-    /** The frames Play and a loop video cover: the range chosen on the time bar, else the span from the start (or from the frame shown). */
-    fun loopWindowFor(st: NbmState): IntRange =
-        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(st.frames.map { it.valid }, a, b) }
-            ?: nbmLoopWindow(st.frames, st.loopSpanHours, if (AppContainer.loopFromShown.value) st.index else 0)
+    /** The frames Play and a loop video show: those of the time step, within the range chosen on the time bar, else the span from the start (or from the frame shown). */
+    fun loopFramesFor(st: NbmState): List<Int> {
+        val valid = st.frames.map { it.valid }
+        val kept = TimeStep.frames(valid, false)
+        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(valid, a, b) }?.let { range -> return kept.filter { it in range }.ifEmpty { range.toList() } }
+        val shown = kept.indexOfFirst { it >= st.index }.let { if (it < 0) kept.lastIndex else it }
+        return kept.slice(nbmLoopWindow(kept.map { st.frames[it] }, st.loopSpanHours, if (AppContainer.loopFromShown.value) shown else 0))
+    }
+
+    /** From the first to the last of [loopFramesFor], for the range bar. */
+    fun loopWindowFor(st: NbmState): IntRange = loopFramesFor(st).let { if (it.isEmpty()) IntRange.EMPTY else it.first()..it.last() }
+
+    /** How long a loop holds frame [i], in forecast hours of [LOOP_BASE_MILLIS]: its own spacing, or the same short rest for every picture when a longer step skips frames. */
+    private fun holdFor(frames: List<NbmFile>, i: Int): Int = if (TimeStep.surface > 1) STEPPED_HOLD else nbmStepHours(frames, i)
+
+    /** A running loop starts over (after the time step changed). */
+    fun restartLoop() { if (_state.value.playing) { stopPlaying(); startPlaying() } }
 
     fun togglePlay() { if (_state.value.playing) stopPlaying() else startPlaying() }
 
@@ -604,7 +616,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         playJob = viewModelScope.launch {
             update { it.copy(playing = true, prefetch = 0f) }
             val frames = st.frames
-            val window = loopWindowFor(st)
+            val window = loopFramesFor(st)
             outlook.wantAllAs(window.map { frames[it].valid to frames[it].run })      // the outlook of every day the loop reaches, ready when the loop gets there
             try {
                 // each frame is held for as long as the forecast hours it stands for (1 x for hourly frames, 3 x for 3-hourly, 6 x for 6-hourly),
@@ -613,7 +625,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                     fetch = { i -> repo.prefetch(frames[i]); true },
                     onProgress = { p -> update { it.copy(prefetch = p) } },
                     show = { next -> update { it.copy(index = next) }; showCurrent() },
-                    dwell = { next -> nbmDwellMillis(frames, next, LOOP_BASE_MILLIS) })
+                    dwell = { next -> holdFor(frames, next) * LOOP_BASE_MILLIS })
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(playing = false, prefetch = null, busy = false, error = e.message) }
             }
@@ -689,18 +701,18 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun buildLoopFile(area: ShareArea, size: VideoSize, onProgress: (Int, Int) -> Unit): File? {
         val x = exportCtx()
         val st = x.st
-        val window = loopWindowFor(st)
+        val window = loopFramesFor(st)
         if (window.count() < 2) return null
         val files = window.map { st.frames[it] }
         val job = exportJob(area, files, x)
-        val held = ExportJob(job.frames.mapIndexed { k, f -> ExportFrame(f.header, nbmStepHours(st.frames, window.first + k)) }, job.panes, job.window, job.drawing, job.fileName, LOOP_BASE_MILLIS.toInt(), job.globe)
+        val held = ExportJob(job.frames.mapIndexed { k, f -> ExportFrame(f.header, holdFor(st.frames, window[k])) }, job.panes, job.window, job.drawing, job.fileName, LOOP_BASE_MILLIS.toInt(), job.globe)
         return exporter.loop(held, size, onProgress)
     }
 
     /** Estimated size of a loop video of the current field and area, for the share dialog. */
     fun estimateLoopMegabytes(area: ShareArea, size: VideoSize): Double {
         val grid = shown?.first?.grid ?: return 0.0
-        val frames = loopWindowFor(_state.value).count()       // a frame held for longer is encoded once: the cost is per picture
+        val frames = loopFramesFor(_state.value).count()       // a frame held for longer is encoded once: the cost is per picture
         val (w, h) = if (area == ShareArea.Globe) GLOBE_LOOP_SIDE to GLOBE_LOOP_SIDE else areaView(area, grid).let { it.pixelWidth to it.pixelHeight }
         return VideoSize.estimateMegabytes(size, w, h + w / 6, frames, frameMillis = LOOP_BASE_MILLIS.toInt())   // + header and legend
     }
@@ -708,5 +720,6 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         /** The time a loop shows one forecast hour of frame spacing. */
         const val LOOP_BASE_MILLIS = 150L
+        const val STEPPED_HOLD = 3
     }
 }

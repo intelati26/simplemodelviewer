@@ -875,7 +875,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startPlaying() {
         val st = _state.value
-        val window = loopWindowFor(st)
+        val window = loopFramesFor(st)
         if (window.count() < 2) return
         outlook.wantAllAs(window.map { st.frames[it].valid to st.frames[it].run })      // the outlook of every day the loop reaches, ready when the loop gets there
         frameJob?.cancel()
@@ -896,10 +896,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                     for (i in window) {
                         update { it.copy(index = i) }
                         showCurrent()
-                        val upcoming = window.firstOrNull { it > i } ?: window.first
+                        val upcoming = window.firstOrNull { it > i } ?: window.first()
                         prepareJob?.cancel()
                         prepareJob = viewModelScope.launch(Dispatchers.Default) { try { prepareFrame(upcoming) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
-                        delay(maxOf(if (st.history) 450L else nbmDwellMillis(_state.value.frames, i, 150L), if (i == window.last) 1200L else 0L))
+                        delay(maxOf(if (st.history || TimeStep.hours(upperAir(st)) > 1) 450L else nbmDwellMillis(_state.value.frames, i, 150L), if (i == window.last()) 1200L else 0L))
                     }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -908,10 +908,24 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The frames Play and a loop video cover: the range chosen on the time bar, else (a history loop: all of them) the span from the start or from the frame shown. */
-    fun loopWindowFor(st: GfsState): IntRange =
-        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(st.frames.map { it.valid }, a, b) }
-            ?: if (st.history) st.frames.indices else nbmLoopWindow(st.frames, st.loopSpanHours, if (AppContainer.loopFromShown.value) st.index else 0)
+    /** Heights and winds: they have a time step of their own. */
+    fun upperAir(st: GfsState): Boolean = st.product != GfsHistory.SINCE_ID && GfsCatalog.surfaceById(st.product) == null
+
+    /** The frames Play and a loop video show: those of the time step, within the range chosen on the time bar, else (a history loop: all of them) the span from the start or from the frame shown. */
+    fun loopFramesFor(st: GfsState): List<Int> {
+        val valid = st.frames.map { it.valid }
+        val kept = TimeStep.frames(valid, upperAir(st))
+        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(valid, a, b) }?.let { range -> return kept.filter { it in range }.ifEmpty { range.toList() } }
+        if (st.history) return kept
+        val shown = kept.indexOfFirst { it >= st.index }.let { if (it < 0) kept.lastIndex else it }
+        return kept.slice(nbmLoopWindow(kept.map { st.frames[it] }, st.loopSpanHours, if (AppContainer.loopFromShown.value) shown else 0))
+    }
+
+    /** From the first to the last of [loopFramesFor], for the range bar. */
+    fun loopWindowFor(st: GfsState): IntRange = loopFramesFor(st).let { if (it.isEmpty()) IntRange.EMPTY else it.first()..it.last() }
+
+    /** A running loop starts over (after the time step changed). */
+    fun restartLoop() { if (_state.value.playing) { stopPlaying(); startPlaying() } }
 
     /**
      * The loop (all the analyses in history, else the loop span) as an MP4, drawn from what the page showed when it was asked for: switching products,
@@ -919,10 +933,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun buildLoopFile(onProgress: (Int, Int) -> Unit): File? {
         val st = _state.value
-        val window = loopWindowFor(st)
+        val window = loopFramesFor(st)
         if (window.count() < 2) return null
         // (reading the frames reports on the page's status line: cleared when done, unless the page is loading something of its own)
-        return try { exporter.loop(exportJob(st, window.toList()), AppContainer.videoSize, onProgress) } finally { clearExportStatus() }
+        return try { exporter.loop(exportJob(st, window), AppContainer.videoSize, onProgress) } finally { clearExportStatus() }
     }
 
     // ---- sharing ----

@@ -774,7 +774,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val v = resolveView(area)
         val pictureW = if (area == ShareArea.Globe && globeW > 0) GLOBE_LOOP_SIDE else v.pixelWidth
         val pictureH = if (area == ShareArea.Globe && globeW > 0) GLOBE_LOOP_SIDE else v.pixelHeight
-        return VideoSize.estimateMegabytes(size, pictureW, pictureH + pictureW / 6, loopWindowFor(_state.value).count())   // + header and legend
+        return VideoSize.estimateMegabytes(size, pictureW, pictureH + pictureW / 6, loopFramesFor(_state.value).size)   // + header and legend
     }
 
     fun reportNotice(text: String) = update { it.copy(notice = text) }
@@ -800,10 +800,25 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         if (wasPlaying) startPlaying()
     }
 
-    /** The frames Play and a loop video cover: the range chosen on the time bar, else the first N (or from the one shown). */
-    fun loopWindowFor(st: UiState): IntRange =
-        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(st.times, a, b) }
-            ?: loopWindowAnchored(st.times.size, st.loopLength, st.timeIndex, AppContainer.loopFromShown.value)
+    /** Heights, upper-level temperatures and winds: these have a time step of their own. */
+    fun upperAir(st: UiState): Boolean {
+        val id = st.product?.id ?: return false
+        return simplemodelview.WindProducts.isWind(id) || listOf("z500", "z700", "z850", "t500", "t700", "t850").any { id.startsWith(it) }
+    }
+
+    /** The frames Play and a loop video show: those of the time step, within the range chosen on the time bar, else the first N of them (or from the one shown). */
+    fun loopFramesFor(st: UiState): List<Int> {
+        val kept = TimeStep.frames(st.times, upperAir(st))
+        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(st.times, a, b) }?.let { range -> return kept.filter { it in range }.ifEmpty { range.toList() } }
+        val shown = kept.indexOfFirst { it >= st.timeIndex }.let { if (it < 0) kept.lastIndex else it }
+        return kept.slice(loopWindowAnchored(kept.size, st.loopLength, shown, AppContainer.loopFromShown.value))
+    }
+
+    /** From the first to the last of [loopFramesFor], for the range bar. */
+    fun loopWindowFor(st: UiState): IntRange = loopFramesFor(st).let { if (it.isEmpty()) IntRange.EMPTY else it.first()..it.last() }
+
+    /** A running loop starts over (after the time step changed). */
+    fun restartLoop() { if (_state.value.playing) { stopPlaying(); startPlaying() } }
 
     fun togglePlay() { if (_state.value.playing) stopPlaying() else startPlaying() }
 
@@ -824,7 +839,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
         playJob = viewModelScope.launch {
             update { it.copy(playing = true, prefetch = 0f) }
-            val window = loopWindowFor(st)
+            val window = loopFramesFor(st)
             outlook.wantAll(window.map { st.times[it] })      // the outlook of every day the loop reaches, ready when the loop gets there
             try {
                 // downloaded in order, a few at a time (politely), while the slideshow runs on the frames that have arrived (the HTTP cache then serves each pass)
@@ -954,9 +969,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** Renders every forecast time of the current product / sector into an MP4 and returns the file. [onProgress] gets (done, total). Frames come from the HTTP cache when the loop has been played. */
     suspend fun buildLoopFile(area: ShareArea, size: VideoSize, onProgress: (Int, Int) -> Unit): File? {
         val st = _state.value
-        val window = loopWindowFor(st)
+        val window = loopFramesFor(st)
         if (window.count() < 2) return null
-        val job = exportJob(area, window.toList(), st, picture = false) ?: return null
+        val job = exportJob(area, window, st, picture = false) ?: return null
         return exporter.loop(job, size, onProgress)
     }
 

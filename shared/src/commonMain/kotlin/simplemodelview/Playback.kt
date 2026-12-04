@@ -67,7 +67,7 @@ fun loopWindowAnchored(total: Int, length: Int, shown: Int, fromShown: Boolean, 
  * loaded). [onProgress] gets the fraction downloaded, then null. Runs until cancelled; fails when no frame could be downloaded.
  */
 suspend fun playWhileLoading(
-    window: IntRange,
+    window: Iterable<Int>,
     size: Int,
     current: () -> Int,
     fetch: suspend (Int) -> Boolean,

@@ -200,13 +200,14 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                     )
                 }
                 LoopRangeBar(s.frames.map { it.valid }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopSpan(0) }
-                TimeStepRow(s.index, s.frames.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = true)
+                TimeStepRow(s.index, s.frames.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = true, kept = TimeStep.frames(s.frames.map { it.valid }, false)) { TimeStepMenu(false, vm::restartLoop) }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
         if (MinimalUi.on) MinimalChrome(
             s.file?.let { nbmFrameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "nbm", onOpenPage = onOpen,
-            onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.frames.size - 1,
+            onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, d)?.let(vm::pickIndex) },
+            canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, 1) != null, step = { TimeStepMenu(false, vm::restartLoop) },
         ) else if (wide) {
             Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); readoutBlock(); controlsBlock() }
         } else {
