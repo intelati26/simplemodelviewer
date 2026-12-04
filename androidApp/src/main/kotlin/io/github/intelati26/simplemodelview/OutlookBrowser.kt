@@ -228,15 +228,15 @@ internal fun OutlookScreen(vm: OutlookBrowserViewModel, onOpen: (String) -> Unit
             }
             if (s.placeRisks.isNotEmpty()) Text("Your places: " + s.placeRisks.joinToString("  ·  ") { (n, r) -> "$n – ${r.removeSuffix(" Risk")}" }, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            if (s.type == OutlookType.Rainfall) Text("Excessive rainfall: the Weather Prediction Center's outlook of the chance that rain exceeds flash-flood guidance within 25 miles of a point (Marginal 5%, Slight 15%, Moderate 40%, High 70% or more). Unofficial copy of public WPC data.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-            else Discussion(s.discussion, s.discussionNote, full) { full = !full }
+            if (s.type == OutlookType.Rainfall) RainfallExplainer()
+            else OutlookTextBlock(s.discussion, s.discussionNote, full) { full = !full }
         }
     }
 }
 
 /** The forecasters' discussion: the headline and summary first, the rest on a tap. */
 @Composable
-private fun Discussion(d: SpcDiscussion?, note: String?, full: Boolean, onToggle: () -> Unit) {
+internal fun OutlookTextBlock(d: SpcDiscussion?, note: String?, full: Boolean, onToggle: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("The forecasters' discussion", fontWeight = FontWeight.SemiBold)
         if (d == null) { Text(note ?: "Reading the discussion…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); return@Column }
@@ -251,3 +251,9 @@ private fun Discussion(d: SpcDiscussion?, note: String?, full: Boolean, onToggle
         if (full) d.forecaster?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+private const val RAINFALL_EXPLAINER = "Excessive rainfall: the Weather Prediction Center's outlook of the chance that rain exceeds flash-flood guidance within 25 miles of a point (Marginal 5%, Slight 15%, Moderate 40%, High 70% or more). Unofficial copy of public WPC data."
+
+/** What WPC's excessive rainfall levels mean (shown where the SPC text would be about something else). */
+@Composable
+internal fun RainfallExplainer() = Text(RAINFALL_EXPLAINER, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))

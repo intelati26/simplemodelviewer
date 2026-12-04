@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,6 +110,20 @@ data class OverviewState(
     val hazardAreas: List<String> = emptyList(),   // the regions (sector names) that have a hazard area in them: the area chooser offers CONUS and these
     val checking: Boolean = false,                 // looking for the REFS run that has the time of the tab
     val items: List<simplemodelview.AlertGroups.Item> = emptyList(),   // the Alerts tab's list, grouped on the screen
+    // ---- a day tab ----
+    val kind: OutlookType? = null,                 // the one outlook on the map; null: everything together
+    val outlooks: Map<OutlookType, OutlookData> = emptyMap(),      // the day's outlooks that could be read
+    val allMap: Bitmap? = null,                    // the picture and key of everything together
+    val allLegend: List<Pair<String, Int>> = emptyList(),
+    val allAreas: List<simplemodelview.OutlookShape> = emptyList(),
+    val times: String? = null,                     // when the outlook shown was issued, and what it is valid for
+    val places: List<Pair<String, String>> = emptyList(),          // your places and the risk each is in
+    val crosshair: Pair<Float, Float>? = null,
+    val tapped: String? = null,
+    val urgent: List<DangerAlert> = emptyList(),    // Day 1: emergency and tagged warnings in force, above everything else
+    val discussions: List<DangerAlert> = emptyList(),               // Day 1: the mesoscale and precipitation discussions in force
+    val text: simplemodelview.SpcDiscussion? = null,                // SPC's words for the day
+    val textNote: String? = null,
 )
 
 internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3")
@@ -168,7 +183,62 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private val cache = HashMap<Int, OverviewState>()
 
+    private var kind: OutlookType? = null
+    private var kindJob: Job? = null
+    private var textJob: Job? = null
+    private val texts = HashMap<Int, Pair<simplemodelview.SpcDiscussion, Long>>()
+    private val pictures = java.util.concurrent.ConcurrentHashMap<String, AlertShape>()      // a discussion's title to its outline and graphic
+
     init { view = viewOf(_state.value.sector); refresh() }
+
+    /** The outlook the day tabs' map shows (null: everything together). */
+    fun pickKind(type: OutlookType?) {
+        kind = type
+        kindJob?.cancel()
+        val st = _state.value
+        if (st.tab == 0) return
+        kindJob = viewModelScope.launch {
+            val shown = present(st, type)
+            if (_state.value.tab == st.tab) _state.value = shown.copy(busy = _state.value.busy, text = _state.value.text, textNote = _state.value.textNote, checking = _state.value.checking)
+        }
+    }
+
+    /** A day tab with [type] on its map. An outlook that could not be read gives no picture (never an empty one). */
+    private suspend fun present(st: OverviewState, type: OutlookType?): OverviewState {
+        val wanted = type?.takeIf { it in outlookKindsFor(st.tab) }
+        val data = st.outlooks[wanted ?: OutlookType.Categorical]
+        val times = data?.let { d ->
+            val now = System.currentTimeMillis() / 1000
+            listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null }
+        }
+        val places = data?.let { d -> AppContainer.places.places.value.map { p -> p.name to (outlookAt(d.shapes, p.lat, p.lon)?.title?.removeSuffix(" Risk") ?: "none") } }.orEmpty()
+        val base = st.copy(kind = wanted, times = times, places = places, crosshair = null, tapped = null)
+        if (wanted == null) return base.copy(map = st.allMap, legend = st.allLegend, areas = st.allAreas)
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList()) } }
+        return base.copy(map = bitmap, legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+    }
+
+    private fun loadText(day: Int) {
+        textJob?.cancel()
+        if (day == 0) return
+        texts[day]?.takeIf { System.currentTimeMillis() - it.second < 15 * 60_000L }?.let { (d, _) -> update { it.copy(text = d, textNote = null) }; return }
+        textJob = viewModelScope.launch {
+            try {
+                val parsed = simplemodelview.SpcDiscussionText.parse(simplemodelview.SpcDiscussionText.fetch(http, day)) ?: throw IllegalStateException("SPC has no discussion posted for this day yet.")
+                texts[day] = parsed to System.currentTimeMillis()
+                if (_state.value.tab == day) update { it.copy(text = parsed, textNote = null) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (_state.value.tab == day) update { it.copy(textNote = e.message ?: "The discussion could not be read.") }
+            }
+        }
+    }
+
+    /** SPC's or WPC's graphic of the discussion listed as [title], or null. */
+    suspend fun pictureOf(title: String): Bitmap? {
+        val shape = pictures[title] ?: return null
+        val bytes = tryRead { AlertsRepository(http).image(shape) } ?: return null
+        return withContext(Dispatchers.Default) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    }
 
     /** The regional view (the sectors of the model pages): the map is drawn zoomed to it, and the model button opens the same region. */
     fun pickSector(sector: Sector) {
@@ -183,8 +253,13 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     fun pickTab(tab: Int) {
         if (tab == _state.value.tab) return
         val cached = cache[tab]?.takeIf { it.readAt != null && System.currentTimeMillis() / 1000 - it.readAt < 180 }
-        if (cached != null) { job?.cancel(); _state.value = cached.copy(busy = false); return }
-        update { it.copy(tab = tab, map = null, lines = emptyList(), groups = emptyList(), note = null) }
+        if (cached != null) {
+            job?.cancel(); textJob?.cancel()
+            _state.value = cached.copy(busy = false)
+            if (tab != 0) { pickKind(kind); loadText(tab) }
+            return
+        }
+        update { OverviewState(tab = tab, sector = it.sector, hazardAreas = it.hazardAreas) }
         refresh()
     }
 
@@ -209,15 +284,17 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         job?.cancel()
+        loadText(_state.value.tab)
         val tab = _state.value.tab
         val sector = _state.value.sector
         job = viewModelScope.launch {
             update { it.copy(busy = true, note = null) }
             try {
                 val now = System.currentTimeMillis() / 1000
-                val result = (if (tab == 0) loadNow(now) else loadForecast(tab, now)).copy(sector = sector)
-                cache[tab] = result
-                if (_state.value.tab == tab) _state.value = result
+                val loaded = (if (tab == 0) loadNow(now) else loadForecast(tab, now)).copy(sector = sector)
+                cache[tab] = loaded
+                val result = if (tab == 0) loaded else present(loaded, kind)
+                if (_state.value.tab == tab) _state.value = result.copy(text = _state.value.text, textNote = _state.value.textNote)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(busy = false, note = e.message ?: "The overview could not be read.") }
             }
@@ -249,6 +326,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         // the alerts API gives no outline for an alert by county or zone: the map service has one for most statements, found by the alert's id
         val statements = statementsRead?.let { withRings(it, service.orEmpty().filter { sh -> sh.title == Danger.STATEMENT }) }
         if (nws == null && service == null && spc == null && ero == null) throw IllegalStateException("Nothing could be read: is there a network?")
+        for (d in discussions.orEmpty()) pictures[d.title] = d
         // the alerts: the API's (flags and text), or the map service's warnings and watches as plain ones
         val alerts = nws ?: service.orEmpty().filter { it.title != Danger.STATEMENT }.map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
         val warnings = alerts.filter { it.isWarning && it.rings.isNotEmpty() }.map {
@@ -298,7 +376,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val gust = async { tryRead { GustUnderlay.at(end, now) } }
-            arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await(), fire.await(), gust.await())
+            // Day 1 also has what is in force now and bears on it: the emergency and tagged warnings, and the discussions
+            val warnings = async { if (day != 1) null else tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
+            val disc = async { if (day != 1) null else tryRead { AlertsRepository(http).discussions(now) } }
+            arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await(), fire.await(), gust.await(), warnings.await(), disc.await())
         }
         val cat = loaded[0] as OutlookData?
         @Suppress("UNCHECKED_CAST") val hazardMaps = loaded[1] as List<Pair<OutlookType, OutlookData?>>
@@ -307,6 +388,12 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         @Suppress("UNCHECKED_CAST") val polygons = loaded[4] as List<AlertShape>?
         val fire = loaded[5] as OutlookData?
         val gust = loaded[6] as GustField?
+        @Suppress("UNCHECKED_CAST") val warnings = loaded[7] as List<DangerAlert>?
+        @Suppress("UNCHECKED_CAST") val discussions = loaded[8] as List<AlertShape>?
+        for (d in discussions.orEmpty()) pictures[d.title] = d
+        val urgent = warnings.orEmpty().map { AlertGroups.Item(it) }.filter { AlertGroups.level(it) <= 1 }
+            .sortedWith(compareBy<AlertGroups.Item> { AlertGroups.level(it) }.thenByDescending { Danger.rank(it.alert) }).map { it.alert }
+        val listed = discussions.orEmpty().map { d -> DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings) }
         if (cat == null && ero == null && api == null && polygons == null && hazardMaps.all { it.second == null }) throw IllegalStateException("Nothing could be read: is there a network?")
         val inDay = api.orEmpty().filter { Danger.overlaps(it, maxOf(start, if (day == 1) now else start), end) }
         // a shape of the map service is colored by the gust of its alert: 58 mph or more red, 50 mph or more orange
@@ -345,7 +432,15 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Flooding", inDay.filter { it.event.contains("Flood") }),
             group("Fog", inDay.filter { it.event.contains("Fog") }),
         ).filter { it.alerts.isNotEmpty() }.let(::ranked)
-        return OverviewState(day, false, null, bitmap, lines, groups, legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList()), api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areasOf(listOfNotNull(cat, ero, fire)))
+        val legend = legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList())
+        val areas = areasOf(listOfNotNull(cat, ero, fire))
+        val outlooks = buildMap {
+            cat?.let { put(OutlookType.Categorical, it) }
+            ero?.let { put(OutlookType.Rainfall, it) }
+            for ((t, d) in hazardMaps) d?.let { put(t, it) }
+        }
+        return OverviewState(day, false, null, bitmap, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
+            outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed)
     }
 
     private fun withRings(list: List<DangerAlert>, shapes: List<AlertShape>) = list.map { a ->
@@ -367,10 +462,18 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     /** A tap on the map, as fractions of the picture: the outlook area under it opens the region that fits it. */
     fun onTap(fx: Float, fy: Float) {
         if (fx !in 0f..1f || fy !in 0f..1f) return
-        val column = (fx * view.cols).coerceIn(0f, view.cols - 1f).toDouble()
-        val row = (view.rows - 1 - fy * view.rows).coerceIn(0f, view.rows - 1f).toDouble()
+        // (a region's picture starts at its own corner of the grid)
+        val column = (view.col0 + fx * view.cols - 0.5f).toDouble()
+        val row = (view.row0 + view.rows - 0.5f - fy * view.rows).toDouble()
         val ll = core.gridToLatLon(Grid.REFS, column, row)
-        val shape = outlookAt(_state.value.areas, ll[0], ll[1]) ?: return
+        val st = _state.value
+        if (st.tab != 0) {          // a day tab reads the point; the names under the map open regions
+            val data = st.outlooks[st.kind ?: OutlookType.Categorical] ?: return
+            val rain = st.outlooks[OutlookType.Rainfall]?.takeIf { st.kind == null }?.let { outlookAt(it.shapes, ll[0], ll[1])?.title }
+            update { it.copy(crosshair = fx to fy, tapped = "${simplemodelview.placeLabel(ll[0], ll[1])}: " + listOfNotNull(outlookAt(data.shapes, ll[0], ll[1])?.title ?: "no risk area here", rain).joinToString(" · ")) }
+            return
+        }
+        val shape = outlookAt(st.areas, ll[0], ll[1]) ?: return
         regionFor(shape.polygons.flatten(), Sector.all)?.let { pickSector(it) }
     }
 
@@ -427,9 +530,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
 private fun tierColor(tier: Int): Color = when (tier) { 3 -> Color(0xFFD500F9); 2 -> Color(0xFFE53935); 1 -> Color(0xFFEF9F27); else -> Color(0xFF8A8F98) }
 
+private fun keyOf(a: DangerAlert) = "${a.event}|${a.area}|${a.issued}|${a.expires}"
+
 /** One alert, discussion or statement of the list: a tap opens its text. */
 @Composable
-private fun AlertRow(a: DangerAlert, readAt: Long?, open: Boolean, toggle: () -> Unit, onRadar: (Sector) -> Unit) {
+private fun AlertRow(a: DangerAlert, readAt: Long?, open: Boolean, toggle: () -> Unit, onRadar: (Sector) -> Unit, picture: (suspend (String) -> Bitmap?)? = null) {
                     Column(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.align(Alignment.Top).padding(top = 6.dp).size(10.dp).background(tierColor(a.tier)))
@@ -448,6 +553,11 @@ private fun AlertRow(a: DangerAlert, readAt: Long?, open: Boolean, toggle: () ->
                                 a.expires?.let { "until ${formatClock(it, readAt ?: it)}" },
                             ).joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // a discussion's own graphic, over its words
+                        if (open && picture != null) {
+                            val bitmap by androidx.compose.runtime.produceState<Bitmap?>(null, a.event) { value = picture(a.event) }
+                            bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Graphic of ${a.event}", Modifier.fillMaxWidth().padding(top = 4.dp), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth) }
+                        }
                         if (open && a.description.isNotEmpty()) Text(a.description.trim().replace(Regex("(?<!\n)\n(?!\n)"), " ").take(1500), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         // the radar behind it: the MRMS page on the region it lies in, with the warning outlines on
                         if (open && a.rings.isNotEmpty()) androidx.compose.material3.FilledTonalButton(onClick = { regionFor(a.rings, Sector.all)?.let(onRadar) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Radar for this area (MRMS)", fontWeight = FontWeight.SemiBold) }
@@ -461,7 +571,8 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
     LaunchedEffect(Unit) { while (true) { delay(3 * 60_000L); vm.refresh() } }        // warnings come and go: read again every few minutes while the page is open
-    var open by remember { mutableStateOf<DangerAlert?>(null) }
+    var open by remember { mutableStateOf<String?>(null) }      // (by what it is, not by the object: a reload makes new ones)
+    var fullText by remember(s.tab) { mutableStateOf(false) }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -476,10 +587,17 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((i, name) in OVERVIEW_TABS.withIndex()) FilterChip(selected = s.tab == i, onClick = { vm.pickTab(i) }, label = { Text(name) })
             }
+            if (s.tab != 0) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
+                for (t in outlookKindsFor(s.tab)) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
+            }
+            if (s.tab != 0) s.times?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
             s.note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
             Box(Modifier.fillMaxWidth().then(s.map?.let { Modifier.aspectRatio(it.width.toFloat() / it.height).heightIn(max = 480.dp) } ?: Modifier.height(300.dp)).background(if (dark) Color(0xFF202428) else Color(0xFFEDEFF2))) {
-                s.map?.let { ZoomableMap(it, null, "Overview map", onViewport = { _, _, _, _ -> }, onTap = vm::onTap, panLock = false) }
+                s.map?.let { ZoomableMap(it, s.crosshair, "Overview map", onViewport = { _, _, _, _ -> }, onTap = vm::onTap, panLock = false) }
+                if (s.map == null && !s.busy && s.kind != null) Text("This outlook could not be read.", Modifier.align(Alignment.Center), fontSize = 13.sp)
             }
+            s.tapped?.let { Text(it, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
             // like the Extended page: the time of the tab, and the model's heights and winds of it (REFS, else GFS)
             val valid = vm.validOf(s.tab)
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -489,7 +607,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 }
                 Button(onClick = { vm.openSynoptic(onSynoptic) }, enabled = !s.checking) { Text(if (s.checking) "Looking for a REFS run…" else "Heights & winds (REFS, else GFS)") }
             }
-            if (s.areas.isNotEmpty()) Text("Tap a risk area on the map or its name below to open the region that fits it.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
+            if (s.areas.isNotEmpty()) Text(if (s.tab == 0) "Tap a risk area on the map or its name below to open the region that fits it." else "Tap the map to read a point; tap a name below it to open its region.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
             if (s.legend.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((name, color) in s.legend.distinctBy { it.first }) Row(
                     Modifier.then(if (s.areas.any { it.title.removeSuffix(" Risk") == name }) Modifier.clickable { vm.openRegionOf(name) } else Modifier), verticalAlignment = Alignment.CenterVertically,
@@ -498,6 +616,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                     Text(" $name", fontSize = 11.sp)
                 }
             }
+            if (s.tab != 0 && s.places.isNotEmpty()) Text("Your places: " + s.places.joinToString("  ·  ") { (n, r) -> "$n – $r" }, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (l in s.lines) Text(
                     l.text, fontSize = if (l.tier < 0) 12.sp else 14.sp,
@@ -506,9 +625,13 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 )
             }
             HorizontalDivider()
+            if (s.urgent.isNotEmpty()) Text("Emergency and tagged warnings now", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            for (a in s.urgent) AlertRow(a, s.readAt, open == keyOf(a), { open = if (open == keyOf(a)) null else keyOf(a); if (open == keyOf(a)) vm.zoomToRings(a.rings) }, onRadar)
+            if (s.discussions.isNotEmpty()) Text("Discussions in force", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            for (a in s.discussions) AlertRow(a, s.readAt, open == keyOf(a), { open = if (open == keyOf(a)) null else keyOf(a); if (open == keyOf(a)) vm.zoomToRings(a.rings) }, onRadar, vm::pictureOf)
             for (g in s.groups) {
                 Text(g.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                for (a in g.alerts) AlertRow(a, s.readAt, open === a, { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }, onRadar)
+                for (a in g.alerts) AlertRow(a, s.readAt, open == keyOf(a), { open = if (open == keyOf(a)) null else keyOf(a); if (open == keyOf(a)) vm.zoomToRings(a.rings) }, onRadar)
                 if (g.more > 0) Text("and ${g.more} more", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             }
             if (s.tab == 0 && s.items.isNotEmpty()) {
@@ -530,8 +653,13 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                         }
                         Text(if (shown) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (shown) for (i in g.items) { val a = i.alert; AlertRow(a, s.readAt, open === a, { open = if (open === a) null else a; if (open === a) vm.zoomToRings(a.rings) }, onRadar) }
+                    if (shown) for (i in g.items) { val a = i.alert; AlertRow(a, s.readAt, open == keyOf(a), { open = if (open == keyOf(a)) null else keyOf(a); if (open == keyOf(a)) vm.zoomToRings(a.rings) }, onRadar, vm::pictureOf.takeIf { i.kind == AlertGroups.Kind.Discussion }) }
                 }
+            }
+            if (s.tab != 0) {          // the forecasters' words for the day, at the foot
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                if (s.kind == OutlookType.Rainfall) RainfallExplainer()
+                OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
             }
             Text("Unofficial copy of public NWS, SPC and WPC data, read every few minutes: it can be late or incomplete. Use weather.gov for warnings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
         }
