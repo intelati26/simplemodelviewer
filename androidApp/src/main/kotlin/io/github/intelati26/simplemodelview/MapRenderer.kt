@@ -228,18 +228,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             // a watch is a patchwork of counties: shade and hatch each, but outline only the outer edge of the union, not the county lines inside it
             var outer: android.graphics.Path? = null
             if (a.shade && a.rings.size > 1) {
-                val union = android.graphics.Path()
-                var ok = true
-                for (ring in a.rings) {
-                    if (ring.size < 6) continue
-                    val p = android.graphics.Path()
-                    p.moveTo(ring[0], ring[1])
-                    var i = 2
-                    while (i + 1 < ring.size) { p.lineTo(ring[i], ring[i + 1]); i += 2 }
-                    p.close()
-                    if (union.isEmpty) union.set(p) else if (!union.op(p, android.graphics.Path.Op.UNION)) { ok = false; break }
-                }
-                if (ok) outer = union
+                outer = unionOf(a.rings)
             }
             for (ring in a.rings) {
                 if (ring.size < 6) continue
@@ -253,6 +242,36 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             }
             outer?.let { canvas.drawPath(it, casing); canvas.drawPath(it, line) }
         }
+    }
+
+    /**
+     * The outer edge of many outlines taken together, or null when it cannot be made. A day's forecast hazards are thousands of county and zone outlines, so the points
+     * are put on whole pixels (what falls on the same pixel is dropped; a shared border stays shared) and the outlines are merged in pairs, then the pairs, and so on:
+     * adding them one at a time to one growing shape takes minutes.
+     */
+    private fun unionOf(rings: List<FloatArray>): android.graphics.Path? {
+        var parts = rings.mapNotNull { ring ->
+            if (ring.size < 6) return@mapNotNull null
+            val p = android.graphics.Path()
+            var x = Math.round(ring[0]).toFloat(); var y = Math.round(ring[1]).toFloat()
+            p.moveTo(x, y)
+            var points = 1
+            var i = 2
+            while (i + 1 < ring.size) {
+                val nx = Math.round(ring[i]).toFloat(); val ny = Math.round(ring[i + 1]).toFloat()
+                if (nx != x || ny != y) { p.lineTo(nx, ny); x = nx; y = ny; points += 1 }
+                i += 2
+            }
+            p.close()
+            p.takeIf { points >= 3 }
+        }
+        while (parts.size > 1) {
+            parts = parts.chunked(2).map { pair ->
+                if (pair.size == 2 && !pair[0].op(pair[1], android.graphics.Path.Op.UNION)) return null
+                pair[0]
+            }
+        }
+        return parts.firstOrNull()
     }
 
     /**
@@ -467,6 +486,11 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                 for ((k, c) in i.colors.withIndex()) {
                     line.color = c; val from = cx + k * textSize * 2.3f
                     canvas.drawLine(from, base - textSize * 0.32f, from + textSize * 2f, base - textSize * 0.32f, line)
+                }
+                i.dash?.let { c ->
+                    val over = Paint(line).apply { color = c; style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT; pathEffect = android.graphics.DashPathEffect(floatArrayOf(textSize * 0.45f, textSize * 0.33f), 0f) }
+                    val path = android.graphics.Path().apply { moveTo(cx, base - textSize * 0.32f); lineTo(cx + textSize * 2f, base - textSize * 0.32f) }
+                    canvas.drawPath(path, over)
                 }
                 val textAt = cx + textSize * (2.3f * i.colors.size + 0.1f)
                 // words too long for the picture are drawn narrower, not cut off
