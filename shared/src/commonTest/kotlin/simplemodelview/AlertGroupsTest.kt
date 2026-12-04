@@ -36,6 +36,13 @@ class AlertGroupsTest {
         assertEquals(null, SvrTag.apply(listOf(shape), emptyList()).single().tag)
     }
 
+    @Test fun discussionsStandBelowTaggedWarningsAndAboveTheRest() {
+        val items = listOf(item("Tornado Watch"), item("Tornado Warning"), item("MD 12", kind = AlertGroups.Kind.Discussion, note = "Tornado potential"), item("Tornado Warning", tier = 2))
+        val group = AlertGroups.group(items, AlertGroups.By.Hazard) { null }.single()
+        assertEquals(listOf("Tornado Warning", "MD 12", "Tornado Warning", "Tornado Watch"), group.items.map { it.alert.event })
+        assertEquals("2 warnings, 1 watch, 1 discussion", group.counts)
+    }
+
     @Test fun groupsByRegion() {
         val groups = AlertGroups.group(listOf(item("Tornado Watch", area = "a"), item("Flood Warning", area = "b"), item("Flood Warning")), AlertGroups.By.Region) { it.area.ifEmpty { null } }
         assertEquals(setOf("a", "b", AlertGroups.NO_AREA), groups.map { it.title }.toSet())

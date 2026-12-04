@@ -18,14 +18,14 @@ object AlertGroups {
         else -> a.tier
     }
 
-    /** 0 emergency, 1 dangerous or tagged warning, 2 other warning, 3 watch, 4 discussion, 5 statement. */
+    /** 0 emergency, 1 dangerous or tagged warning, 2 discussion, 3 other warning, 4 watch (or other product), 5 statement. */
     fun level(i: Item): Int = when {
-        i.kind == Kind.Discussion -> 4
+        i.kind == Kind.Discussion -> 2
         i.kind == Kind.Statement -> 5
         i.alert.isWarning && i.alert.tier >= 3 -> 0
         i.alert.isWarning && flag(i.alert) >= 1 -> 1
-        i.alert.isWarning -> 2
-        else -> 3
+        i.alert.isWarning -> 3
+        else -> 4
     }
 
     /** The hazard of an item: from the event of a warning or watch; of a discussion or statement from its words, and "Other" where they do not say. */
@@ -57,9 +57,9 @@ object AlertGroups {
     private fun counts(items: List<Item>): String {
         fun of(n: Int, one: String, many: String) = if (n == 0) null else "$n ${if (n == 1) one else many}"
         return listOfNotNull(
-            of(items.count { level(it) <= 2 }, "warning", "warnings"),
-            of(items.count { level(it) == 3 && it.alert.isWatch }, "watch", "watches"),
-            of(items.count { level(it) == 3 && !it.alert.isWatch }, "other", "others"),
+            of(items.count { level(it) <= 1 || level(it) == 3 }, "warning", "warnings"),
+            of(items.count { level(it) == 4 && it.alert.isWatch }, "watch", "watches"),
+            of(items.count { level(it) == 4 && !it.alert.isWatch }, "other", "others"),
             of(items.count { it.kind == Kind.Discussion }, "discussion", "discussions"),
             of(items.count { it.kind == Kind.Statement }, "statement", "statements"),
         ).joinToString(", ")
