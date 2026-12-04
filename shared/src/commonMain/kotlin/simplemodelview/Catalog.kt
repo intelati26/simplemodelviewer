@@ -197,5 +197,12 @@ object Catalog {
     }
 
     /** What the picker lists: the virtual wind products of every level and color are folded into their one chooser entry. */
-    fun forPicker(products: List<Product>): List<Product> = products.filter { !WindProducts.isWind(it.id) }
+    fun forPicker(products: List<Product>): List<Product> {
+        val listed = HashSet<RefsHazard>()
+        return products.filter { !WindProducts.isWind(it.id) }.mapNotNull { p ->
+            // each hazard's windows are one entry too, where its first product was
+            val hazard = RefsGuidance.of(p.id)?.hazard ?: return@mapNotNull p
+            if (listed.add(hazard)) p.copy(id = hazard.chooserId, title = hazard.productTitle) else null
+        }
+    }
 }

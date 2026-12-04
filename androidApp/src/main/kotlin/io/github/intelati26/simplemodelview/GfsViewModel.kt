@@ -113,6 +113,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private val renderer = MapRenderer(core, AppContainer.lines)
     private var dark = false
     private var frameJob: Job? = null
+    private var preloadJob: Job? = null
+    private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
+    private var forward = true
     private var playJob: Job? = null
     private var shown: Triple<Product, FloatArray, View>? = null
     private var globeShown: Pair<Product, FloatArray>? = null           // what the globe shows: the product and its values on GFS's own grid
@@ -445,6 +448,23 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun gridFor(sector: Sector): Grid = grids.getOrPut(sector.name) { core.planLambertBox(sector.west, sector.south, sector.east, sector.north, 25_000.0) }
 
+    /** With a frame on screen, the ones the arrows would show next are downloaded (not while a loop runs, which downloads its own). */
+    private fun preload() {
+        val st = _state.value
+        if (st.index != shownIndex) { forward = st.index > shownIndex; shownIndex = st.index }
+        preloadJob?.cancel()
+        if (st.playing || (prefs.getBoolean("wifi_only", false) && AppContainer.isMetered())) return
+        val next = simplemodelview.preloadFrames(TimeStep.frames(st.frames.map { it.valid }, upperAir(st)), st.index, forward)
+        preloadJob = viewModelScope.launch {
+            for (i in next) {
+                if (st.product != GfsHistory.SINCE_ID) {
+                    val surface = GfsCatalog.surfaceById(st.product)
+                    try { if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, null, false) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                }
+            }
+        }
+    }
+
     private fun showFrame() {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
@@ -709,8 +729,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun showCurrent() {
         val st = _state.value
         val file = st.file ?: return
+        preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
-        if (st.globe) { showGlobeFrame(st, file); return }
+        if (st.globe) { showGlobeFrame(st, file); preload(); return }
         val target = gridFor(st.sector)
         // what is shown now against what was before: the compare keeps the one before
         val pick = GfsPick(st.product, st.level, st.color, st.since)
@@ -736,6 +757,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(map = bitmap, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
         computePaneB(product, values, view, file, target)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
+        preload()
     }
 
     // ---- taps ----

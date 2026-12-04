@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -272,16 +273,18 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
           androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val activeProduct = vm.activeProduct(s)
-                val at = s.products.indexOfFirst { it.id == activeProduct?.id }
+                val stepped = vm.steppable(s)
+                val at = stepped.indexOfFirst { it.id == activeProduct?.id }
                 ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
                 AssistChip(onClick = { picker = true }, label = { Text(activeProduct?.title ?: "Product", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f))
-                ProductStepButton(next = true, enabled = at in 0 until s.products.size - 1) { vm.stepProduct(1) }
+                ProductStepButton(next = true, enabled = at in 0 until stepped.size - 1) { vm.stepProduct(1) }
                 CycleMenu(s.cycle, s.cycles, vm::pickCycle)
                 PageMenu("spc", onOpen)
                 PanLockButton()
                 MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
             }
+            RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
             if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, s.member, vm::pickMember)
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
@@ -325,6 +328,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            s.overlayNote?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
             s.readout?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -378,7 +382,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
     var intoPane by remember(picker) { mutableStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
     val paneRow: (@Composable () -> Unit)? = if (AppMode.simple || s.globe) null else ({ PaneNumbers(intoPane) { intoPane = it } })
-    if (picker) ProductPicker(simplemodelview.Catalog.forPicker(s.products), vm.activeProduct(s)?.takeIf { !simplemodelview.WindProducts.isWind(it.id) } ?: s.products.firstOrNull { it.id == simplemodelview.WindProducts.CHOOSER_ID }, s.favorites, onToggle = vm::toggleFavorite, onPick = { picker = false; vm.usePane(intoPane); vm.pickProduct(it) }, onDismiss = { picker = false }, simpleIds = simplemodelview.SimpleProducts.refs, topItem = paneRow)
+    if (picker) ProductPicker(simplemodelview.Catalog.forPicker(s.products), pickerCurrent(s.products, vm.activeProduct(s)), s.favorites, onToggle = vm::toggleFavorite, onPick = { picker = false; vm.usePane(intoPane); vm.pickProduct(it) }, onDismiss = { picker = false }, simpleIds = simplemodelview.SimpleProducts.refs, topItem = paneRow)
     if (outlookDialog) OutlookDialog(outlookState.type, onPick = { outlookDialog = false; AppContainer.outlook.setType(it) }, onDismiss = { outlookDialog = false })
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(placeLabel(lat, lon)) }
@@ -633,6 +637,37 @@ internal fun PaneNumbers(pane: Int, onPane: (Int) -> Unit) {
         Text("Into pane", style = MaterialTheme.typography.labelLarge)
         for (i in 0..1) FilterChip(pane == i, { onPane(i) }, label = { Text("${i + 1}", fontWeight = FontWeight.Bold) })
     }
+}
+
+/** The picker's entry for the product on screen: the wind and hazard products are folded into one entry each. */
+private fun pickerCurrent(products: List<Product>, shown: Product?): Product? {
+    val id = shown?.id ?: return null
+    val entry = if (simplemodelview.WindProducts.isWind(id)) simplemodelview.WindProducts.CHOOSER_ID else simplemodelview.RefsGuidance.of(id)?.hazard?.chooserId
+    return if (entry == null) shown else simplemodelview.Catalog.forPicker(products).firstOrNull { it.id == entry }
+}
+
+/** Under the header: a hazard's window chips and the period they cover, and the guidance overlay. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RefsHazardRow(s: UiState, shown: Product?, onProduct: (String) -> Unit, onOverlay: (simplemodelview.RefsGuidance?) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    val guidance = simplemodelview.RefsGuidance.of(shown?.id)
+    val overlayChip = !AppMode.simple || s.overlay != null
+    if (guidance == null && !overlayChip) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            guidance?.let { g -> RefsWindowChips(g, { onProduct(it.productId) }, s.products.mapTo(HashSet()) { it.id }) }
+            if (overlayChip) AssistChip(onClick = { choosing = true }, label = { Text(s.overlay?.let { "+ ${it.hazard.label} ${it.window.chip} \u25BE" } ?: "Overlay \u25BE", maxLines = 1) })
+        }
+        val valid = s.times.getOrNull(s.timeIndex)
+        if (guidance != null && valid != null && shown?.id == s.product?.id) Text("For ${guidance.span(valid, System.currentTimeMillis() / 1000)}", style = MaterialTheme.typography.bodySmall)
+    }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text("REFS guidance overlay") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { RefsGuidancePicker(s.overlay, onOverlay) } },
+        confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
+    )
 }
 
 /** The product list in collapsible buckets like SPC's own menu (Guidance, Synoptic, Severe, ...), with Favorites first. All start collapsed. */

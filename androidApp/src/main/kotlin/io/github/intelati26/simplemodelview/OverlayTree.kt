@@ -290,12 +290,7 @@ internal fun OverlayTreeDialog(
                         }
                     }
                     if (onRefs != null) TreeNode("REFS guidance", refs?.label ?: "off", "refs" in open, { toggle("refs") }) {
-                        for (g in listOf<simplemodelview.RefsGuidance?>(null) + simplemodelview.RefsGuidance.entries) {
-                            Row(Modifier.fillMaxWidth().clickable { onRefs(g) }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.material3.RadioButton(selected = g == refs, onClick = { onRefs(g) })
-                                Text(g?.label ?: "Off")
-                            }
-                        }
+                        RefsGuidancePicker(refs, onRefs)
                         Note("SPC's REFS-based probabilities as labeled contours, from the newest run that has the scan's time. A forecast, not an observation: the line under the map names the run and the time.")
                     }
                     // METAR stations

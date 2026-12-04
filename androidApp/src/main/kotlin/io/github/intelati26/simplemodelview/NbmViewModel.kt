@@ -103,6 +103,9 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
 
     private var dark = false
     private var frameJob: Job? = null
+    private var preloadJob: Job? = null
+    private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
+    private var forward = true
     private var playJob: Job? = null
     private var shown: Pair<Product, FloatArray>? = null      // what the picture shows, for the read-out
     private var view: View? = null
@@ -318,6 +321,20 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(favorites = favorites) }
     }
 
+    /** With a frame on screen, the ones the arrows would show next are downloaded (not while a loop runs, which downloads its own). */
+    private fun preload() {
+        val st = _state.value
+        if (st.index != shownIndex) { forward = st.index > shownIndex; shownIndex = st.index }
+        preloadJob?.cancel()
+        if (st.playing || (wifiOnlyLoop && AppContainer.isMetered())) return
+        val next = simplemodelview.preloadFrames(TimeStep.frames(st.frames.map { it.valid }, false), st.index, forward)
+        preloadJob = viewModelScope.launch {
+            for (i in next) {
+                try { repo.prefetch(st.frames[i]) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
+        }
+    }
+
     private fun showFrame() {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
@@ -406,12 +423,14 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun showCurrent() {
         val st = _state.value
         val file = st.file ?: return
+        preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
         val field = decode(file)
         val grid = field.grid
         if (st.globe) {
             shown = synthetic(st.product, grid) to field.values
             if (globeW > 0) renderGlobeNow(1) else update { it.copy(busy = false) }
+            preload()
             return
         }
         outlook.want(file.valid, file.run)
@@ -426,6 +445,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         computePaneB(product, field, v, file)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
+        preload()
     }
 
     // ---- taps and read-outs ----

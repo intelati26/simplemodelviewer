@@ -107,6 +107,8 @@ data class UiState(
     val other: Product? = null,                  // the product shown before this one (the compare shows it under this one)
     val compare: Boolean = false,
     val activePane: Int = 0,                     // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
+    val overlay: simplemodelview.RefsGuidance? = null,   // REFS guidance drawn as lines over the picture
+    val overlayNote: String? = null,             // what those lines are from and for
     val paneB: List<Bitmap>? = null,             // the other product's own field and, over it, the shared lines
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
@@ -148,11 +150,16 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private var dark = false
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)   // visible part of the picture as fractions: left, top, right, bottom
     private var frameJob: Job? = null
+    private var preloadJob: Job? = null
+    private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
+    private var forward = true
+    private val guidanceDrawer = GuidanceDrawer()
     private var playJob: Job? = null
 
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(
         UiState(
-            favorites = migrateWindFavorites(prefs.getStringSet("favorites", emptySet()).orEmpty()),
+            favorites = simplemodelview.RefsHazard.foldIds(migrateWindFavorites(prefs.getStringSet("favorites", emptySet()).orEmpty())),
+            overlay = simplemodelview.RefsGuidance.of(prefs.getString("refs_overlay", null)),
             settings = Settings(prefs.getBoolean("wifi_only", false), prefs.getBoolean("data_saver", false), prefs.getInt("cache_mb", 150), prefs.getString("contact_email", "").orEmpty(), prefs.getBoolean("contours", true), prefs.getBoolean("minimal_ui", false)).withDisplayPrefs(prefs),
             places = decodePlaces(prefs.getString("places", "").orEmpty()),
             sector = Sector.all.firstOrNull { it.name == prefs.getString("sector", null) } ?: Sector.all[0],
@@ -283,7 +290,10 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             (opened.products.firstOrNull { it.id == WindProducts.id(WIND_LEVEL_FOR_SETUP, color) } ?: opened.products.firstOrNull { it.id == WindProducts.id(WIND_LEVEL_FOR_SETUP) }).also { if (it != null) wantWind = false }
         }
         val named = wantedProduct?.let { id -> opened.products.firstOrNull { it.id == id } }.also { if (it != null) wantedProduct = null }
+        // (a run without the 24-hour files: the same hazard over 4 hours, not another product)
+        val sameHazard = simplemodelview.RefsGuidance.of(last)?.let { g -> simplemodelview.RefsGuidance.pick(g.hazard, g.window, opened.products.mapTo(HashSet()) { it.id }) }
         val product = named ?: wind ?: opened.products.firstOrNull { it.id == last }
+            ?: sameHazard?.let { g -> opened.products.firstOrNull { it.id == g.productId } }
             ?: opened.products.firstOrNull { it.id == "cref" } ?: opened.products.firstOrNull { it.id == "cref_max" } ?: opened.products.first()   // (starts at F000 / F001, unlike the 4-h products)
         val members = repo.members(opened)
         // a (new) run always opens at its earliest time step: F000 / F001, not wherever the previous run's slider was
@@ -337,7 +347,11 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickProduct(picked: Product) {
         // the picker's single Heights & Winds entry opens the level and color last used
-        val product = if (picked.id == WindProducts.CHOOSER_ID) windProduct(_state.value.windLevel, _state.value.windColor) ?: windProduct(_state.value.windLevel, "speed") ?: return else picked
+        // a hazard's single entry opens the window last used (4 hours when it has no such window)
+        val hazard = simplemodelview.RefsHazard.ofChooser(picked.id)
+        val product = if (picked.id == WindProducts.CHOOSER_ID) windProduct(_state.value.windLevel, _state.value.windColor) ?: windProduct(_state.value.windLevel, "speed") ?: return
+            else if (hazard != null) hazardProduct(hazard) ?: return
+            else picked
         val cur = _state.value
         if (cur.compare && cur.activePane == 1 && cur.other != null) {
             // the pane below: only that picture is replaced (the time, zoom and the other pane stay)
@@ -362,6 +376,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun selectProductInternal(product: Product, keepHour: Boolean) {
         val s = store ?: return
         prefs.edit().putString("product", product.id).apply()
+        simplemodelview.RefsGuidance.of(product.id)?.let { prefs.edit().putString("refs_window", it.window.name).apply() }
         WindProducts.parse(product.id)?.let { (level, color) -> update { it.copy(windLevel = level, windColor = color.key) } }
         val times = repo.validTimes(s, product)
         val before = _state.value
@@ -415,13 +430,14 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val frame = repo.readFrameTimed(s, b, idx, st.member)
             val sector = st.sector
             val settings = st.settings
+            val guide = overlayLines(valid, product.grid)
             withContext(Dispatchers.Default) {
                 val bv = if (b.grid == product.grid) v else if (sector.name == "CONUS") View.whole(b.grid) else sector.view(core, b.grid)
                 val style = withAutoStops(b.style, frame.values)
                 secondShown = SecondShown(b, frame.values, st.members)
                 SecondPane(
                     renderer.render(b, style, frame.values, st.members, bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
-                    renderer.render(product, product.style, data, st.members, v, dark, alerts = outlookDraws(core, outlook, v, valid!!), counties = settings.counties, part = RenderPart.Over),
+                    renderer.render(product, product.style, data, st.members, v, dark, alerts = outlookDraws(core, outlook, v, valid!!), counties = settings.counties, part = RenderPart.Over, fieldLines = listOfNotNull(guide?.lines)),
                     b.title, style,
                 )
             }
@@ -449,11 +465,42 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun hazardProduct(hazard: simplemodelview.RefsHazard, window: simplemodelview.RefsWindow? = null): Product? {
+        val st = _state.value
+        val wanted = window ?: simplemodelview.RefsGuidance.of(activeProduct(st)?.id)?.window
+            ?: simplemodelview.RefsWindow.entries.firstOrNull { it.name == prefs.getString("refs_window", null) } ?: simplemodelview.RefsWindow.Four
+        val found = simplemodelview.RefsGuidance.pick(hazard, wanted, st.products.mapTo(HashSet()) { it.id }) ?: return null
+        return st.products.firstOrNull { it.id == found.productId }
+    }
+
+    /** The products the arrows step through: one per hazard (the window of the one shown, else the usual one), the others as they are. */
+    fun steppable(st: UiState = _state.value): List<Product> {
+        val shown = activeProduct(st)?.id
+        val listed = HashSet<simplemodelview.RefsHazard>()
+        return st.products.mapNotNull { p ->
+            val hazard = simplemodelview.RefsGuidance.of(p.id)?.hazard ?: return@mapNotNull p
+            if (!listed.add(hazard)) null
+            else if (simplemodelview.RefsGuidance.of(shown)?.hazard == hazard) st.products.firstOrNull { it.id == shown } else hazardProduct(hazard)
+        }
+    }
+
     fun stepProduct(delta: Int) {
         val st = _state.value
-        val at = st.products.indexOfFirst { it.id == activeProduct(st)?.id }
-        st.products.getOrNull(at + delta)?.let { pickProduct(it) }
+        val list = steppable(st)
+        val at = list.indexOfFirst { it.id == activeProduct(st)?.id }
+        list.getOrNull(at + delta)?.let { pickProduct(it) }
     }
+
+    /** The guidance drawn as lines over the picture (null: none). */
+    fun setOverlay(guidance: simplemodelview.RefsGuidance?) {
+        prefs.edit().putString("refs_overlay", guidance?.productId ?: "").apply()
+        update { it.copy(overlay = guidance, overlayNote = null) }
+        viewModelScope.launch { rerender() }
+    }
+
+    /** The overlay's lines for [valid] on a picture of [target] (null: the globe, on the guidance's own grid). */
+    private suspend fun overlayLines(valid: Long?, target: Grid?, guidance: simplemodelview.RefsGuidance? = _state.value.overlay): GuidanceLines? =
+        if (guidance == null || valid == null) null else guidanceDrawer.at(guidance, valid, target, ending = true)
 
     /**
      * The frame that is valid now: from the newest run (opened when another run is shown), the time step nearest the current time (the last one
@@ -529,11 +576,30 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val s = store ?: return
         val st = _state.value
         val product = st.product ?: return
+        preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
         values = frame.values
         update { it.copy(fileTime = frame.fileTime) }
         rerender()
+        preload()
+    }
+
+    /** With a frame on screen, the ones the arrows would show next are downloaded (not while a loop runs, which downloads its own). */
+    private fun preload() {
+        val s = store ?: return
+        val st = _state.value
+        val product = st.product ?: return
+        if (st.timeIndex != shownIndex) { forward = st.timeIndex > shownIndex; shownIndex = st.timeIndex }
+        if (st.playing || (st.settings.wifiOnlyLoop && AppContainer.isMetered())) return
+        val next = simplemodelview.preloadFrames(TimeStep.frames(st.times, upperAir(st)), st.timeIndex, forward)
+        preloadJob = viewModelScope.launch {
+            for (t in next) {
+                try { repo.prefetchFrame(s, product, t, st.member) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                val valid = st.times.getOrNull(t)
+                if (valid != null) st.overlay?.let { guidanceDrawer.ready(it, valid, ending = true) }
+            }
+        }
     }
 
     private suspend fun rerender() {
@@ -545,18 +611,23 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val members = _state.value.members
         val valid = _state.value.times.getOrNull(_state.value.timeIndex)
         outlook.want(valid)
+        val overlay = _state.value.overlay
+        val guide = overlayLines(valid, product.grid)
         val (bitmap, style, v) = withContext(Dispatchers.Default) {
             val g = product.grid
             val v = if (sector.name == "CONUS") View.whole(g).decimated(if (_state.value.settings.dataSaver && g == Grid.REFS) 2 else 1) else sector.view(core, g)
             val style = withAutoStops(product.style, data)
-            Triple(renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity), style, v)
+            Triple(renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines)), style, v)
         }
         view = v
-        update { it.copy(map = bitmap, style = style, busy = false, detail = null, focus = handoff.takeFocus(v)) }
+        update { it.copy(map = bitmap, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
         computePaneB(product, data, v, valid)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
     }
+
+    private fun overlayNote(overlay: simplemodelview.RefsGuidance?, guide: GuidanceLines?): String? =
+        if (overlay == null) null else guide?.note ?: "No ${overlay.title} for this time."
 
     // ---- the globe ----
     /** Turns the globe view on or off (a sector choice turns it off). */
@@ -608,12 +679,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val valid = st.times.getOrNull(st.timeIndex)
         outlook.want(valid)
+        val guide = overlayLines(valid, null)
         val (bitmap, style) = withContext(Dispatchers.Default) {
             val style = withAutoStops(product.style, data)
             val alerts = outlookDrawsOn(outlook, valid) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
-            globeRenderer.render(product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties) to style
+            globeRenderer.render(product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, fieldLines = listOfNotNull(guide?.lines)) to style
         }
-        update { it.copy(map = bitmap, style = style, busy = false) }
+        update { it.copy(map = bitmap, style = style, busy = false, overlayNote = overlayNote(st.overlay, guide)) }
     }
 
     /** A tap on the picture, given as fractions of its width and height. */
@@ -644,7 +716,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** True when display or source choices were imported: the app restarts to take them up. */
     suspend fun importSettings(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean {
         val b = PageSettings.import(resolver, uri, prefs, _state.value.settings, { n -> update { it.copy(notice = n) } }, ::setSettings) ?: return false
-        update { it.copy(favorites = b.favorites.toSet(), places = b.places.map { p -> Place(p.name, p.lat, p.lon) }) }
+        update { it.copy(favorites = simplemodelview.RefsHazard.foldIds(b.favorites.toSet()), places = b.places.map { p -> Place(p.name, p.lat, p.lon) }) }
         if (isValidEmail(_state.value.settings.contactEmail)) dismissContactPrompt()
         val extras = SettingsTransfer.apply(prefs, b)
         Sector.all.firstOrNull { it.name == b.sector }?.let { setGlobe(false); pickSector(it) }
@@ -880,8 +952,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val valid = st.times.getOrNull(st.timeIndex)
                 val settings = _state.value.settings
                 val style = withAutoStops(product!!.style, data!!)
+                val guide = overlayLines(valid, product.grid)
                 val bitmap = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
+                    renderer.render(product, style, data, st.members, window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity, fieldLines = listOfNotNull(guide?.lines))
                 }
                 if (view === v && values === data && _state.value.product == product) update { it.copy(detail = DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 3.0)) }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
@@ -925,7 +998,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         // the vorticity layer (drawn on the winds of the REFS grid) is on the exported picture too: it gets a color key
         fun extras(valid: Long?, drawn: Product): suspend (View) -> RenderExtras = { v ->
             val vorticity = WindDraw.vorticity && drawn.grid == Grid.REFS && WindProducts.planeLevel(drawn.id) != null
-            RenderExtras(alerts = outlookDraws(core, outlook, v, valid), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
+            RenderExtras(alerts = outlookDraws(core, outlook, v, valid), fieldLines = listOfNotNull(overlayLines(valid, v.grid, st.overlay)?.lines), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
         }
         val panes = buildList {
             add(ExportPane(product.title) { i ->
@@ -949,6 +1022,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 globeRenderer.render(
                     product.grid, pf.values, pf.style, st.members, cam, side, side, 1, dark = false, product = product, contours = st.settings.contours, barbDensity = settings.barbDensity,
                     alerts = outlookDrawsOn(outlook, valid) { la, lo -> globeForward(cam, side, side, la, lo) }, counties = settings.counties,
+                    fieldLines = listOfNotNull(overlayLines(valid, null, st.overlay)?.lines),
                 )
             }
             bitmap to pf
@@ -959,7 +1033,11 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             ExportFrame({
                 val at = st.times.getOrNull(t)
                 val lead = at?.let { "  (f${((it - cycle.epochSeconds) / 3600).toString().padStart(2, '0')})" }.orEmpty()
-                simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.SPC), "Run ${cycle.label}", "Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead")
+                val now = System.currentTimeMillis() / 1000
+                // a probability's period, and the overlay's: the picture says both
+                val period = at?.let { a -> simplemodelview.RefsGuidance.of(product.id)?.span(a, now) }?.let { "For $it" }
+                val over = at?.let { a -> st.overlay?.let { g -> "+ ${g.title}" } }
+                simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.SPC), "Run ${cycle.label}", "Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead", period, over)
             })
         }
         return ExportJob(

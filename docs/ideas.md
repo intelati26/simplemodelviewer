@@ -29,8 +29,13 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 - **Show what is downloading on the map** (floated 2026-12-04): a slow product (the humidity / wind / vorticity stack as a second pane) looks stuck, most of all in the minimal layout. Built for REFS, GFS and NBM (a cover on each map or pane); still open: MRMS and Analysis, progress counts, loading the two panes at once.
 
+- **Preload the frames either side** (floated 2026-12-04): after a frame is shown, read the one back and the one forward at the chosen time step, so the arrows answer at once; at F00, with nothing behind, two steps forward.
+  - Built 2026-12-04: REFS, GFS, NBM and the radar page, along the time step, two one way at either end; not on metered data when loops are Wi-Fi only.
+
 ## Overlays
 
+- **REFS hazards as one product each, with the window as a selection** (floated 2026-12-04): Thunder (1 h, 4 h, rest of the convective day), Tornado, Wind and Hail (4 h, 24 h), instead of nine list entries. The data has no 1-hour tornado / wind / hail and no 24-hour thunder, and no lightning-flash count. Added the same day: one "Day" slot holds the 24 h files and the rest-of-convective-day thunder (the map still says the real span); the thunder files as overlays, as the widget draws them, on the REFS page too.
+  - Built 2026-12-04: four entries with 1 h / 4 h / Day chips (only the windows the run has; the 24-hour files come with the 00 and 12 UTC runs), and an Overlay chip on the REFS page for any one of them as lines.
 - **Rain / snow / sleet on the radar page and the widget** (floated 2026-12-03; [two sketches](precip-type.md), [architecture](precip-type-architecture.md)). Built: Winter mode on the radar page with MRMS rain / snow / hail. Next: GFS ice hatching, the NBM suggestion, the widget. MRMS PrecipFlag has rain, snow and hail only; sleet and freezing rain need a model's type (GFS, NBM).
 - **A general REFS overlay** (floated 2026-12-03). First version built: the radar page, Overlays > REFS guidance (thunder 1 h / 4 h / rest of the convective day; GREFS tornado, wind and hail 4 h / 24 h), labeled contours from the newest run with the scan's time, in exports and on the globe. Still open: the REFS neighborhood probabilities (reflectivity, updraft helicity and the like), the other pages, more than one at a time.
 

@@ -190,6 +190,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private var dark = false
     private var frameJob: Job? = null
+    private var preloadJob: Job? = null
+    private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
+    private var forward = true
     private var detailJob: Job? = null
     private var playJob: Job? = null
     private var shown: Pair<Product, FloatArray>? = null     // what the picture shows, for the read-out
@@ -362,6 +365,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     update { it.copy(files = listed, index = pickedIndex ?: near ?: (listed.size - 1)) }
                     refreshOverlayFiles()
                     showCurrent()
+                    preload()
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
@@ -738,7 +742,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             refreshOverlayFiles()
-            try { showCurrent() } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, error = e.message) } }
+            try { showCurrent(); preload() } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, error = e.message) } }
         }
     }
 
@@ -1317,7 +1321,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val heights = SynopticHeights(AppContainer.repo)
 
     // ---- REFS guidance over the picture ----
-    private val guidanceRepo = simplemodelview.RefsGuidanceRepository(AppContainer.repo) { System.currentTimeMillis() / 1000 }
+    private val guidanceDrawer = GuidanceDrawer()
 
     fun setRefsGuidance(guidance: simplemodelview.RefsGuidance?) {
         prefs.edit().putString("mrms_refs", guidance?.productId ?: "").apply()
@@ -1325,31 +1329,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
-    /** The lines of a guidance field for a picture, with what they are from ("REFS 06Z run, valid 15Z: 10, 40, 70%"). */
-    private class GuidanceLines(val lines: FieldLines, val from: String)
+    /** The guidance chosen, for the time of a scan (see [GuidanceDrawer.at]); null when off, or when no run has it. */
+    private suspend fun guidanceLines(st: MrmsState, time: Long, target: Grid?, dst: android.graphics.RectF?): GuidanceLines? =
+        st.refsGuidance?.let { guidanceDrawer.at(it, time, target, dst) }
 
-    /**
-     * The guidance chosen for the time of a scan, on [target] (a picture's coarse grid, whose cells cover [dst]), or on the guidance's own grid for the globe ([target]
-     * null). Null when off, or when no run has it for that time. The guidance is on 40 km cells: put on finer ones it is smoothed, so its lines are broad curves.
-     */
-    private suspend fun guidanceLines(st: MrmsState, time: Long, target: Grid?, dst: android.graphics.RectF?): GuidanceLines? {
-        val guidance = st.refsGuidance ?: return null
-        return try {
-            val field = guidanceRepo.at(guidance, time) ?: return null
-            val grid = target ?: field.grid
-            val values = if (target == null) field.values else withContext(Dispatchers.Default) {
-                simplemodelview.PaintballLines.blur(core.reproject(field.values, field.grid, target), target.columns, target.rows, 6)
-            }
-            val now = System.currentTimeMillis() / 1000
-            // the period the numbers are for: a window of hours ending at the stamp, or from the stamp to the end of the convective day
-            val period = if (guidance.hours == 0) "${formatClock(field.valid, now)} to 12Z" else "${formatClock(field.valid - guidance.hours * 3600L, now)} to ${formatClock(field.valid, now)}"
-            val from = "REFS ${field.cycle.hour.toString().padStart(2, '0')}Z run, $period"
-            GuidanceLines(
-                FieldLines(values, grid, Style(units = "%", digits = 0), guidance.spec(), "refs|${guidance.productId}|${field.cycle.label}|${field.valid}|${grid.id}", dst, name = guidance.title),
-                "$from: ${guidance.label.replaceFirstChar { it.lowercase() }} (${guidance.levels.joinToString(", ") { it.toInt().toString() }}%)",      // (the run and time first: the one-line note may be cut)
-            )
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
-    }
     private val heightCache = LinkedHashMap<String, SynopticHeight?>()
 
     /** The REFS 500 mb height for the hour of [t]'s analysis, put on [t]'s grid (the lines are drawn from a field on the picture's own grid). */
@@ -1370,7 +1353,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun underParts(base: MrmsFile, v: View, st: MrmsState = _state.value): UnderParts {
         val coarse = underGridFor(v.grid)
         val guide = guidanceLines(st, base.validTime, coarse, rectOn(coarse, v))
-        guide?.let { exportSources["refs|${base.validTime}"] = it.from }
+        guide?.let { exportSources["refs|${base.validTime}"] = it.note }
         val guided = listOfNotNull(guide?.lines)
         if (!st.underAny) return UnderParts(null, guided)
         val t = underTemp(base, coarse) ?: return UnderParts(null, guided)
@@ -1422,10 +1405,29 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(favorites = favorites) }
     }
 
+    /** With a frame on screen, the ones the arrows would show next are downloaded (not while a loop runs, which downloads its own). */
+    private fun preload() {
+        val st = _state.value
+        if (st.index != shownIndex) { forward = st.index > shownIndex; shownIndex = st.index }
+        preloadJob?.cancel()
+        if (st.playing || (wifiOnlyLoop && AppContainer.isMetered())) return
+        val next = simplemodelview.preloadFrames(st.files.indices.toList(), st.index, forward)
+        preloadJob = viewModelScope.launch {
+            for (i in next) {
+                val file = st.files[i]
+                try { repo.prefetch(file) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                for (layer in st.overlays) overlayFile(layer, file, st)?.let { f -> try { repo.prefetch(f) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+                if (st.underAny) underPick(file)?.let { pick -> try { surface.prefetch(pick) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+                st.refsGuidance?.let { guidanceDrawer.ready(it, file.validTime) }
+            }
+        }
+    }
+
     private fun showFrame() {
         frameJob?.cancel()
+        preloadJob?.cancel()
         frameJob = viewModelScope.launch {
-            try { showCurrent() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            try { showCurrent(); preload() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(busy = false, error = e.message) }
             }
         }
@@ -1657,7 +1659,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val coarse = underGridFor(grid)
             val guide = stage { guidanceLines(st, file.validTime, coarse, rectOn(coarse, v)) }
             if (guide == null) underInfo += "no ${st.refsGuidance.title} for this time"
-            else { lines = lines + guide.lines; underInfo += guide.from }
+            else { lines = lines + guide.lines; underInfo += guide.note }
             dirty = true
         }
         paint(final = true)
@@ -2112,7 +2114,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.underLines) fieldLines = underLineSet(st, t, null).lines
             }
         }
-        guidanceLines(st, file.validTime, null, null)?.let { fieldLines = fieldLines + it.lines; exportSources["refs|${file.validTime}"] = it.from }
+        guidanceLines(st, file.validTime, null, null)?.let { fieldLines = fieldLines + it.lines; exportSources["refs|${file.validTime}"] = it.note }
         val shapes = alertShapesFor(file, st)
         val settings = st.settings.forExport()
         val bitmap = withContext(Dispatchers.Default) {
