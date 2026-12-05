@@ -117,7 +117,7 @@ class NativeCore : Core {
     ) {
         val stops = CoreStops(style)
         renderGlobe(
-            grid.id, values, width, height, radius, centerLat, centerLon, stride, domainArgb, style.kind.ordinal,
+            grid.id, values, width, height, radius, centerLat, centerLon, stride, domainArgb, style.kind.ordinal or (if (style.cubic) 0x100 else 0),
             stops.values, stops.rgb, style.factor, style.offset, style.hideBelow, stops.hideAbove, style.opacity, memberRgb, argb,
         )
     }

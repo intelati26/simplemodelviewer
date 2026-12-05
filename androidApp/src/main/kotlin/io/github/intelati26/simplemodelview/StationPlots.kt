@@ -28,20 +28,23 @@ internal fun stationTextSize(pictureWidth: Int) = maxOf(11f, pictureWidth / 95f)
  */
 internal fun stationPlots(core: Core, metars: List<Metar>, view: View, celsius: Boolean, density: Int = 1): List<StationPlot> {
     val s = view.scale.toFloat() / view.step
-    val w = view.pixelWidth
-    val h = view.pixelHeight
+    return stationPlotsOn(metars, view.pixelWidth, view.pixelHeight, celsius, density) { lat, lon ->
+        val g = core.latLonToGrid(view.grid, lat, lon)
+        doubleArrayOf((g[0] - view.col0 + 0.5) * s, (view.row0 + view.rows - 0.5 - g[1]) * s)
+    }
+}
+
+/** [stationPlots] on any picture of [w] x [h] pixels: [project] puts a place on it, or gives null where it is out of sight (the far side of a globe). */
+internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolean, density: Int, project: PlaceProjection): List<StationPlot> {
     val ordered = metars.sortedWith(compareBy({ !it.id.startsWith("K") }, { it.id }))
     val xy = FloatArray(ordered.size * 2)
-    val inside = BooleanArray(ordered.size)
-    for ((i, m) in ordered.withIndex()) {
-        val g = core.latLonToGrid(view.grid, m.lat, m.lon)
-        val x = ((g[0] - view.col0 + 0.5) * s).toFloat()
-        val y = ((view.row0 + view.rows - 0.5 - g[1]) * s).toFloat()
-        xy[2 * i] = x; xy[2 * i + 1] = y
-        inside[i] = x in 0f..w.toFloat() && y in 0f..h.toFloat()
-    }
     val keepXy = ArrayList<Int>()
-    for (i in ordered.indices) if (inside[i]) keepXy += i
+    for ((i, m) in ordered.withIndex()) {
+        val p = project(m.lat, m.lon) ?: continue
+        val x = p[0].toFloat(); val y = p[1].toFloat()
+        xy[2 * i] = x; xy[2 * i + 1] = y
+        if (x in 0f..w.toFloat() && y in 0f..h.toFloat()) keepXy += i
+    }
     // a plot is wide and not very tall (temperature, dot and weather side by side; dewpoint under): the denser levels let stations sit closer up and down, not across
     val stretch = when (density) { 2 -> 1.6f; 3 -> 2.0f; else -> 1f }
     val packed = FloatArray(keepXy.size * 2) { k -> xy[2 * keepXy[k / 2] + k % 2] * (if (k % 2 == 1) stretch else 1f) }
@@ -51,9 +54,9 @@ internal fun stationPlots(core: Core, metars: List<Metar>, view: View, celsius: 
         val m = ordered[i]
         val x = xy[2 * i]; val y = xy[2 * i + 1]
         // which way north points on the picture here (a Lambert map turns a little from place to place)
-        val g2 = core.latLonToGrid(view.grid, m.lat + 0.2, m.lon)
-        var nx = ((g2[0] - view.col0 + 0.5) * s).toFloat() - x
-        var ny = ((view.row0 + view.rows - 0.5 - g2[1]) * s).toFloat() - y
+        val north = project(m.lat + 0.2, m.lon)
+        var nx = if (north == null) 0f else north[0].toFloat() - x
+        var ny = if (north == null) -1f else north[1].toFloat() - y
         val len = kotlin.math.hypot(nx, ny).takeIf { it > 1e-6f } ?: 1f
         nx /= len; ny /= len
         val ex = -ny; val ey = nx

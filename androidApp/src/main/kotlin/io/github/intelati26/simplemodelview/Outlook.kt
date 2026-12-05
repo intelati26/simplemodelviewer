@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import simplemodelview.AlertKind
 import simplemodelview.AlertShape
 import simplemodelview.Core
@@ -288,6 +290,115 @@ class ProbSevereModel(private val repo: simplemodelview.ProbSevereRepository, pr
     }
 }
 
+/** Storm motion arrows (from NOAA's MRMS ProbSevere JSON): on or off; [version] changes when there is something new to draw. */
+data class StormMotionState(val enabled: Boolean = false, val version: Int = 0, val asOf: Long? = null, val note: String? = null, val busy: Boolean = false)
+
+/** Holds the storm motion files for the process: one set of storms for each radar time looked at (the MRMS page draws them). */
+class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, private val prefs: SharedPreferences) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(StormMotionState(enabled = prefs.getBoolean("storm_motion", false)))
+    val state: StateFlow<StormMotionState> = _state
+    private val lock = Mutex()
+    @Volatile private var files: Map<Long, String> = emptyMap()
+    private var listedAt = 0L
+    private val sets = java.util.concurrent.ConcurrentHashMap<Long, List<simplemodelview.StormTrack>>()
+    private var job: Job? = null
+
+    private fun now() = System.currentTimeMillis() / 1000
+
+    fun setEnabled(on: Boolean) {
+        prefs.edit().putBoolean("storm_motion", on).apply()
+        job?.cancel()
+        _state.value = StormMotionState(enabled = on, version = _state.value.version + 1)
+    }
+
+    /** The storms for a radar frame of [at], if they have been read. */
+    fun tracks(at: Long): List<simplemodelview.StormTrack> =
+        if (!_state.value.enabled) emptyList() else simplemodelview.nearestStormTime(files.keys, at)?.let { sets[it] }.orEmpty()
+
+    /** Reads what is missing for [at] without holding up the picture; a change of [state] says when to draw again. */
+    fun want(at: Long) {
+        if (!_state.value.enabled) return
+        job?.cancel()
+        job = scope.launch { ensure(at) }
+    }
+
+    /** Reads what is missing for [at] and returns when it is there (or cannot be had). */
+    suspend fun ensure(at: Long) {
+        if (!_state.value.enabled) return
+        try {
+            lock.withLock {
+                val newest = files.keys.maxOrNull()
+                if ((newest == null || at > newest + 60) && now() - listedAt > 60 || simplemodelview.nearestStormTime(files.keys, at) == null && now() - listedAt > 300) {
+                    files = repo.list(); listedAt = now()
+                }
+                val time = simplemodelview.nearestStormTime(files.keys, at)
+                if (time == null) { _state.value = _state.value.copy(busy = false, note = "No storm motion is posted for this time"); return }
+                if (sets[time] == null) {
+                    _state.value = _state.value.copy(busy = true)
+                    val storms = repo.load(files.getValue(time))
+                    if (sets.size >= 40) sets.clear()
+                    sets[time] = storms
+                    if (_state.value.enabled) _state.value = StormMotionState(true, _state.value.version + 1, time, if (storms.isEmpty()) "No moving storms at this time" else null)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (_state.value.enabled) _state.value = _state.value.copy(busy = false, note = e.message ?: "Storm motion could not be read")
+        }
+    }
+}
+
+/** The arrow of one storm in picture pixels: from its middle an hour ahead, with a mark every quarter hour ([tick] is half a mark's length). */
+private fun stormLines(points: List<DoubleArray>, widest: Float): List<FloatArray> {
+    val shaft = FloatArray(points.size * 2) { i -> points[i / 2][i % 2].toFloat() }
+    val dx = shaft[shaft.size - 2] - shaft[0]; val dy = shaft[shaft.size - 1] - shaft[1]
+    val length = kotlin.math.hypot(dx, dy)
+    if (length < 12f) return emptyList()
+    val tick = minOf(widest, length / 12f)          // a short arrow (a wide view) gets small marks, so that they stay apart
+    val ux = dx / length; val uy = dy / length
+    val lines = arrayListOf(shaft)
+    for (i in 1 until points.size - 1) {
+        val x = shaft[2 * i]; val y = shaft[2 * i + 1]
+        lines += floatArrayOf(x - uy * tick, y + ux * tick, x, y, x + uy * tick, y - ux * tick)
+    }
+    val x = shaft[shaft.size - 2]; val y = shaft[shaft.size - 1]
+    val back = tick * 2.4f
+    lines += floatArrayOf(x - ux * back - uy * tick * 1.3f, y - uy * back + ux * tick * 1.3f, x, y, x - ux * back + uy * tick * 1.3f, y - uy * back - ux * tick * 1.3f)
+    return lines
+}
+
+/** White arrows on a dark edge, so they read over the light and the dark map and over echoes. */
+private fun stormStrokes(lines: List<FloatArray>): List<AlertDraw> = if (lines.isEmpty()) emptyList() else listOf(
+    AlertDraw(lines, 0x000000, dashed = false, fill = false, open = true, weight = 2.1f),
+    AlertDraw(lines, 0xFFFFFF, dashed = false, fill = false, open = true, weight = 1.01f),
+)
+
+private val STORM_MARKS = 0..simplemodelview.STORM_MINUTES step simplemodelview.STORM_TICK_MINUTES
+
+/** The storm motion arrows for a radar frame of [at] on the picture of [view]. */
+internal fun stormDraws(core: Core, model: StormMotionModel, view: View, at: Long): List<AlertDraw> {
+    val pixels = view.scale.toFloat() / view.step
+    val tick = maxOf(3f, view.cols * pixels / 90f)
+    return stormStrokes(model.tracks(at).flatMap { storm ->
+        stormLines(STORM_MARKS.map { minutes ->
+            val ll = storm.after(minutes)
+            val g = core.latLonToGrid(view.grid, ll[0], ll[1])
+            doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
+        }, tick)
+    })
+}
+
+/** [stormDraws] on any picture of [width] pixels (a globe's). */
+internal fun stormDrawsOn(model: StormMotionModel, at: Long, width: Int, project: PlaceProjection): List<AlertDraw> {
+    val tick = maxOf(3f, width / 90f)
+    return stormStrokes(model.tracks(at).flatMap { storm ->
+        val points = STORM_MARKS.mapNotNull { minutes -> storm.after(minutes).let { project(it[0], it[1]) } }
+        if (points.size < STORM_MARKS.count()) emptyList() else stormLines(points, tick)
+    })
+}
+
 /** The ProbSevere outlines valid at [at] (the radar frame's time) as lines in the pixels of the picture of [view], in the placefile's colors. */
 internal fun probSevereDraws(core: Core, state: ProbSevereState, view: View, at: Long?): List<AlertDraw> {
     if (!state.enabled) return emptyList()
@@ -305,6 +416,9 @@ internal fun probSevereDraws(core: Core, state: ProbSevereState, view: View, at:
         AlertDraw(listOf(out), shape.color, dashed = false, fill = false, open = !shape.closed)
     }
 }
+
+/** How much wider than an ordinary outline a LightningCast contour is drawn (solid too: thin and faint, it could not be seen over the radar). */
+private const val LIGHTNING_WEIGHT = 3f
 
 /**
  * The contours of the scan for [at] (epoch seconds; null: the newest) as lines in the pixels of the picture of [view], lowest chance first, in the colors of the
@@ -324,7 +438,7 @@ internal fun lightningDraws(core: Core, state: LightningState, view: View, at: L
             out[i + 1] = ((view.row0 + view.rows - 0.5 - g[1]) * pixels).toFloat()
             i += 2
         }
-        AlertDraw(listOf(out), contour.color, dashed = false, fill = false, open = true)
+        AlertDraw(listOf(out), contour.color, dashed = false, fill = false, open = true, weight = LIGHTNING_WEIGHT)
     }
 }
 
@@ -333,8 +447,8 @@ internal fun lightningDraws(core: Core, state: LightningState, view: View, at: L
  * emitted. [lightning]: LightningCast counts too (the MRMS page only: it is a now-and-next-hour product, so the model pages do not draw it).
  */
 internal fun overlayChanges(lightning: Boolean = true): kotlinx.coroutines.flow.Flow<List<Any?>> =
-    kotlinx.coroutines.flow.combine(AppContainer.outlook.state, AppContainer.lightning.state, AppContainer.probSevere.state) { o, l, ps ->
-        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf) else listOf(o.type, o.version)
+    kotlinx.coroutines.flow.combine(AppContainer.outlook.state, AppContainer.lightning.state, AppContainer.probSevere.state, AppContainer.stormMotion.state) { o, l, ps, sm ->
+        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf, sm.enabled, sm.version) else listOf(o.type, o.version)
     }
         .distinctUntilChanged().drop(1)
 
@@ -391,7 +505,7 @@ internal fun lightningDrawsOn(state: LightningState, at: Long?, project: PlacePr
     val frame = simplemodelview.lightningFrameFor(state.frames, at) ?: return emptyList()
     return frame.contours.sortedBy { it.percent }.mapNotNull { contour ->
         val (pieces, _) = projectRing(contour.points, project)
-        if (pieces.isEmpty()) null else AlertDraw(pieces, contour.color, dashed = false, fill = false, open = true)
+        if (pieces.isEmpty()) null else AlertDraw(pieces, contour.color, dashed = false, fill = false, open = true, weight = LIGHTNING_WEIGHT)
     }
 }
 

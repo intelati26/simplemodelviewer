@@ -61,7 +61,7 @@ object BackupPrefs {
 
     /** Where data comes from: the pasted placefile links (https only) and whether each is on, and the GFS crop switch (NOMADS cropped, else whole AWS files). */
     val sources: Map<String, Spec> = linkedMapOf(
-        "lightningcast_url" to Spec(Kind.LINK), "lightningcast" to bool(), "probsevere_url" to Spec(Kind.LINK), "probsevere" to bool(), "gfs_crop" to bool(),
+        "lightningcast_url" to Spec(Kind.LINK), "lightningcast" to bool(), "probsevere_url" to Spec(Kind.LINK), "probsevere" to bool(), "storm_motion" to bool(), "gfs_crop" to bool(),
     )
 
     private fun clean(spec: Spec, value: JsonElement): JsonElement? {

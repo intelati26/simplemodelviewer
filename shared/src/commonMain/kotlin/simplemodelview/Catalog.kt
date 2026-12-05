@@ -20,6 +20,8 @@ data class Style(
     val over: Int? = null,
     /** How opaque the data is drawn over the map (the viewer uses 0.9 for most fields). */
     val opacity: Double = 1.0,
+    /** The globe only: draw smoothly between the cells (clamped Catmull-Rom, rounded edges; the core's SPC_CUBIC). */
+    val cubic: Boolean = false,
 )
 
 /** An SPC REFS product: an array in the store plus how to show it. */

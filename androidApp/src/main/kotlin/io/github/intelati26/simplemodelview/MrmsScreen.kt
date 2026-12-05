@@ -105,6 +105,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { if (vm.importSettings(context.contentResolver, uri)) restartAsk = true }
     }
+    val stormMotionState by AppContainer.stormMotion.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) { vm.refreshIfStale(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); AppContainer.lightning.refreshIfStale(); AppContainer.probSevere.refreshIfStale(); vm.setLive(true); onPauseOrDispose { vm.setLive(false) } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
@@ -182,6 +183,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     )
                     if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
                     if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
+                    // to the newest frame (out of a history span or a rainfall total too), as on the model pages
+                    TextButton(onClick = vm::goToNow, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Now") }
                     SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null)
                     TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
                 }
@@ -230,7 +233,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             // (without the 48 dp a button reserves around itself: it left a band of empty space above and below the line)
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(28.dp).then(if (info != null) Modifier.widthIn(max = 170.dp) else Modifier), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, refs = s.refsGuidance?.title, surface = listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, stormMotion = stormMotionState.enabled, refs = s.refsGuidance?.title, surface = listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (info != null) Text(info, Modifier.weight(1f).clickable { infoOpen = !infoOpen }.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
             } }
@@ -405,6 +408,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onLightningLink = { lightningLink = true },
         probSevere = probSevereState, onProbSevere = { on -> if (on && AppContainer.probSevere.url == null) probSevereLink = true else AppContainer.probSevere.setEnabled(on) },
         onProbSevereLink = { probSevereLink = true },
+        stormMotion = stormMotionState, onStormMotion = { AppContainer.stormMotion.setEnabled(it) },
         contours = s.settings.contours, contoursAvailable = simplemodelview.Contours.specFor(s.product.directory, s.style?.units.orEmpty()) != null,
         onContours = { vm.setSettings(s.settings.copy(contours = it)) },
         underTemp = s.underTemp, onUnderTemp = vm::setUnderTemp, underFill = s.underFill, onUnderFill = vm::setUnderFill, underBarbs = s.underBarbs, onUnderBarbs = vm::setUnderBarbs, underDew = s.underDew, onUnderDew = vm::setUnderDew, underTLines = s.underTLines, onUnderTLines = vm::setUnderTLines, underRh = s.underRh, onUnderRh = vm::setUnderRh, underHeight = s.underHeight, onUnderHeight = vm::setUnderHeight, onSynoptic = vm::setSynoptic, rotationEcho = s.rotationEcho, onRotationEcho = vm::setRotationEcho, winter = s.winter, onWinter = vm::setWinter,

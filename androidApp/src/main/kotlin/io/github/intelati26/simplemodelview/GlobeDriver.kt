@@ -6,6 +6,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import simplemodelview.GlobeCamera
 
+/** How many times its smallest size the globe can be pinched to: far enough in that the screen is about half a degree across, as deep as the regional maps go. */
+internal const val GLOBE_DEEPEST = 400
+
+/** The zoom (times the smallest size) from which the radar globe draws the files' own cells: here one 1 km cell is about one pixel. */
+internal const val GLOBE_DETAIL_ZOOM = 18
+
+/** The zoom from which the radar globe draws rainfall amounts smoothly between the cells (not while it is dragged). */
+internal const val GLOBE_SMOOTH_ZOOM = 35
+
 /**
  * What every page with a globe does the same way: it knows the globe's size on screen, draws one picture at a time (requests that arrive meanwhile collapse
  * into one follow-up with the newest camera), and answers a drag or pinch with a coarse picture at once and the full one when the fingers rest.
@@ -39,7 +48,7 @@ class GlobeDriver(
     /** Drag ([dx], [dy] pixels) and pinch ([zoom] factor) on the globe. */
     fun gesture(dx: Float, dy: Float, zoom: Float) {
         val minR = 0.3 * minOf(w, h)
-        turnCamera { it.dragged(dx.toDouble(), dy.toDouble()).zoomed(zoom.toDouble(), minR, minR * 60) }
+        turnCamera { it.dragged(dx.toDouble(), dy.toDouble()).zoomed(zoom.toDouble(), minR, minR * GLOBE_DEEPEST) }
         settle()
     }
 

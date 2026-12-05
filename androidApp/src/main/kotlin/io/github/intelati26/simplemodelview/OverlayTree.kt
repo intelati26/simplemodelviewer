@@ -56,7 +56,7 @@ import simplemodelview.overlayThresholdChoices
 /** One line for the strip under the map: what is drawn over it ("Overlays: Rotation, Warnings, Day 2 tornado, LightningCast"), or "Overlays: none". */
 internal fun overlaySummary(
     layers: List<OverlayLayer>, alertKinds: Set<AlertKind>, outlook: OutlookState, valid: Long?, lightning: LightningState, contours: Boolean = false,
-    probSevere: ProbSevereState = ProbSevereState(), surface: String? = null, refs: String? = null,
+    probSevere: ProbSevereState = ProbSevereState(), stormMotion: Boolean = false, surface: String? = null, refs: String? = null,
 ): String {
     val now = System.currentTimeMillis() / 1000
     val parts = buildList {
@@ -65,6 +65,7 @@ internal fun overlaySummary(
         outlook.type?.let { add(outlookChoiceFor(it, valid ?: now, now)?.label ?: it.label) }
         if (lightning.enabled) add("LightningCast")
         if (probSevere.enabled) add("ProbSevere")
+        if (stormMotion) add("Storm motion")
         if (contours) add("Contours")
         surface?.let { add(it) }
         refs?.let { add(it) }
@@ -85,6 +86,7 @@ internal fun OverlayTreeDialog(
     outlook: OutlookState, valid: Long?, onOutlook: (OutlookType?) -> Unit,
     lightning: LightningState, onLightning: (Boolean) -> Unit, onLightningLink: () -> Unit = {},
     probSevere: ProbSevereState = ProbSevereState(), onProbSevere: (Boolean) -> Unit = {}, onProbSevereLink: () -> Unit = {},
+    stormMotion: StormMotionState = StormMotionState(), onStormMotion: (Boolean) -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
     underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
@@ -237,6 +239,22 @@ internal fun OverlayTreeDialog(
                         if (probSevere.busy) Note("Reading\u2026")
                         if (probSevere.enabled) probSevere.note?.let { Note(it, true) }
                         Note("Unofficial copy: use the NWS warnings for decisions.")
+                    }
+                    // storm motion
+                    TreeNode("Storm motion", if (stormMotion.enabled) "on" else "off", "stormmotion" in open, { toggle("stormmotion") }) {
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Arrows from each storm", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Where each storm of NOAA's ProbSevere would be in an hour at its present motion, with a mark every 15 minutes" + (stormMotion.asOf?.takeIf { stormMotion.enabled }?.let { " \u00B7 storms of ${formatClock(it)}" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = stormMotion.enabled, onCheckedChange = onStormMotion)
+                        }
+                        if (stormMotion.busy) Note("Reading\u2026")
+                        if (stormMotion.enabled) stormMotion.note?.let { Note(it, true) }
+                        Note("A straight-line extension, not a forecast: storms turn, grow and die.")
                     }
                     // the surface under the radar
                     if (underTemp != null) {

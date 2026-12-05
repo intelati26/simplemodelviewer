@@ -57,6 +57,10 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Overlays
 
+- **Regional / globe parity** (checked in the code 2026-12-05): the globe has no two-pane compare, no hold-and-drag read-out and no read-ahead of frames; a rainfall-since total is drawn flat; overlays stay at 5 km in the zoomed 1 km picture; the overlay notes and color keys are not refreshed there; pinching zooms about the middle, not the fingers. The regional map lacks the globe's smooth rainfall drawing.
+
+- **Storm motion on the radar page** (asked and built 2026-12-05): arrows from the storm objects of NOAA's MRMS ProbSevere JSON. Left: speed on tap; wX's per-radar Level III tracks (NexradLevel3StormInfo) are not used.
+
 - **REFS hazards as one product each, with the window as a selection** (floated 2026-12-04): Thunder (1 h, 4 h, rest of the convective day), Tornado, Wind and Hail (4 h, 24 h), instead of nine list entries. The data has no 1-hour tornado / wind / hail and no 24-hour thunder, and no lightning-flash count. Added the same day: one "Day" slot holds the 24 h files and the rest-of-convective-day thunder (the map still says the real span); the thunder files as overlays, as the widget draws them, on the REFS page too.
   - Built 2026-12-04: four entries with 1 h / 4 h / Day chips (only the windows the run has; all four runs have the 24-hour files), and an Overlay chip on the REFS page for any one of them as lines.
 - **Rain / snow / sleet on the radar page and the widget** (floated 2026-12-03; [two sketches](precip-type.md), [architecture](precip-type-architecture.md)). Built: Winter mode on the radar page with MRMS rain / snow / hail. Next: GFS ice hatching, the NBM suggestion, the widget. MRMS PrecipFlag has rain, snow and hail only; sleet and freezing rain need a model's type (GFS, NBM).

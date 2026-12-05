@@ -32,7 +32,7 @@ internal class GlobeHandoff(private val core: Core) {
     /** A globe that has [box] filling a [w] x [h] screen. */
     fun fit(box: DoubleArray, w: Int, h: Int): GlobeCamera {
         val minR = 0.3 * minOf(w, h)
-        return globeFitting(box, w, h, minR, minR * 60)
+        return globeFitting(box, w, h, minR, minR * GLOBE_DEEPEST)
     }
 
     /** What the map's picture [v] should zoom to, once: the part of it the globe showed, or null. */

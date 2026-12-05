@@ -35,7 +35,7 @@ class Overlay(
  * [open]: the rings are lines, not outlines (LightningCast contours): not closed, not filled, a little thinner.
  * [combined]: the rings are one polygon (the outer ring, then its holes), filled together by the even-odd rule so a hole stays empty (SPC outlooks).
  */
-class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean, val fill: Boolean, val combined: Boolean = false, val open: Boolean = false, val hatch: Int = 1, val strong: Boolean = false, val shade: Boolean = false, val heavy: Boolean = false)   // 1 = "/", 2 = "\\", 3 = both
+class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean, val fill: Boolean, val combined: Boolean = false, val open: Boolean = false, val hatch: Int = 1, val strong: Boolean = false, val shade: Boolean = false, val heavy: Boolean = false, val weight: Float = 1f)   // 1 = "/", 2 = "\\", 3 = both
 
 /**
  * Contour lines of a second field (the dewpoint under the MRMS radar): [values] on [grid] (the picture's own grid), shown in [style]'s units at [spec]'s levels.
@@ -47,6 +47,11 @@ class FieldLines(val values: FloatArray, val grid: simplemodelview.Grid, val sty
 
 /** How many barbs the density levels (1 to 5) put across a picture's width: 10 (sparse) to 42, about what SPC's mesoanalysis charts draw across the country; the default is 24. */
 internal fun barbsAcross(barbDensity: Int): Float = when (barbDensity) { 1 -> 10f; 2 -> 16f; 3 -> 24f; 4 -> 34f; else -> 42f }
+
+/** A strike cross: the length of each arm from the middle, and the widths of its color and its dark rim, in pixels of a 900 pixel wide picture. */
+internal const val MARKER_ARM = 6.8f
+internal const val MARKER_INK = 3.0f
+internal const val MARKER_RIM = 5.6f
 
 /** Draws one finished map picture: background, data (native rasteriser), an optional overlay, lines. */
 /** What [MapRenderer.render] draws: the whole picture, or (for a compare) only the product's own part on a see-through bitmap, or only what lies over it (lines, stations, alerts). */
@@ -217,9 +222,10 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val gap = maxOf(12f, pictureWidth / 80f)
         val shadeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         for (a in alerts) {
-            line.strokeWidth = (if (a.open) width * 0.75f else width) * (if (a.heavy) 1.6f else 1f)
+            line.strokeWidth = (if (a.open) width * 0.75f else width) * (if (a.heavy) 1.6f else 1f) * a.weight
             casing.strokeWidth = line.strokeWidth + 2f
-            line.color = (if (a.heavy) 0xCC000000.toInt() else 0x66000000) or a.color
+            line.color = (if (a.weight > 1f) 0xF2000000.toInt() else if (a.heavy) 0xCC000000.toInt() else 0x66000000) or a.color
+            casing.color = if (a.weight > 1f) 0x99000000.toInt() else 0x4D000000
             line.pathEffect = if (a.dashed) android.graphics.DashPathEffect(floatArrayOf(width * 4f, width * 3f), 0f) else null
             casing.pathEffect = line.pathEffect
             shadeFill.color = 0x30000000 or a.color
@@ -295,9 +301,9 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val pixels = IntArray(bw * bh)
         overlay.bitmap.getPixels(pixels, 0, bw, 0, 0, bw, bh)
         val unit = maxOf(1f, pictureWidth / 900f) * overlay.markerScale
-        val arm = 3.4f * unit
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.9f * unit; strokeCap = Paint.Cap.BUTT }
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3.7f * unit; strokeCap = Paint.Cap.BUTT; color = Color.BLACK }
+        val arm = MARKER_ARM * unit
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = MARKER_INK * unit; strokeCap = Paint.Cap.BUTT }
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = MARKER_RIM * unit; strokeCap = Paint.Cap.BUTT; color = Color.BLACK }
         val cw = overlay.dst.width() / bw
         val ch = overlay.dst.height() / bh
         for (i in pixels.indices) {

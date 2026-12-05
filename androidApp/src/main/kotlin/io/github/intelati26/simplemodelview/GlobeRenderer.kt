@@ -106,6 +106,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         counties: Int = 0, overlays: List<GlobeOverlay> = emptyList(), baseHalo: Boolean = false, frameKey: String? = null,
         /** A field under the data (the MRMS temperature) and lines of another field over everything but the alerts (the dewpoint). */
         underlay: GlobeOverlay? = null, fieldLines: List<FieldLines> = emptyList(),
+        /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
+        surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
         val pictureStart = System.nanoTime()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -162,7 +164,11 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             val geo = cachedGeo(key) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(key, it) }
             drawContourLines(canvas, projectedContours(geo, cam, polar, width, height), f.spec.color, dark, width)
         }
+        if (surfaceWind != null) Timings.timed("barbs") {
+            drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), surfaceWind.grid, surfaceWind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, trueFrame = true)
+        }
         if (alerts.isNotEmpty()) Timings.timed("alerts") { alertPainter.drawAlerts(canvas, alerts, width) }       // watches, warnings and outlooks over everything
+        if (stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, (width * stationGrowth(width, r)).toInt()) }
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
 
         canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -365,9 +371,9 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         val st = ov.style
         val f = if (st.factor == 0.0) 1.0 else st.factor
         val unit = maxOf(1f, width / 900f) * ov.markerScale
-        val arm = 3.4f * unit
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.9f * unit; strokeCap = Paint.Cap.BUTT }
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3.7f * unit; strokeCap = Paint.Cap.BUTT; color = Color.BLACK }
+        val arm = MARKER_ARM * unit
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = MARKER_INK * unit; strokeCap = Paint.Cap.BUTT }
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = MARKER_RIM * unit; strokeCap = Paint.Cap.BUTT; color = Color.BLACK }
         var drawn = 0
         for (r in 0 until g.rows) {
             for (c in 0 until g.columns) {
@@ -407,4 +413,13 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         }
         drawPaintballContourLines(canvas, projectedContours(paintGeo, cam, polar, width, height), dark, width)
     }
+}
+
+/**
+ * How much larger the station plots are drawn when the globe is zoomed in: as on the zoomed-in regional map, from the usual size with 8 degrees or more across
+ * the picture to 1.8 times it with 2 degrees or less ([radius] is the globe's, in the picture's pixels).
+ */
+private fun stationGrowth(width: Int, radius: Float): Float {
+    val across = Math.toDegrees((width / radius).toDouble())
+    return (1.0 + 0.8 * (kotlin.math.ln(8.0 / across) / kotlin.math.ln(4.0)).coerceIn(0.0, 1.0)).toFloat()
 }

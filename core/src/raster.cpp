@@ -70,6 +70,45 @@ namespace Raster {
         return static_cast<float>((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy);
     }
 
+    // clamped Catmull-Rom through the 4 x 4 cells around the point (see SPC_CUBIC)
+    float sampleCubic(const float * values, int w, int h, double column, double row) {
+        const double cc = std::clamp(column, 0.0, w - 1.0);
+        const double rr = std::clamp(row, 0.0, h - 1.0);
+        const int c0 = std::min(static_cast<int>(cc), w - 2);
+        const int r0 = std::min(static_cast<int>(rr), h - 2);
+        const double fx = cc - c0;
+        const double fy = rr - r0;
+        const auto at = [&](int c, int r) { return values[static_cast<size_t>(std::clamp(r, 0, h - 1)) * w + std::clamp(c, 0, w - 1)]; };
+        const float inner[4] = {at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
+        const double share[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+        double covered = 0.0, sum = 0.0;
+        float low = INFINITY, high = -INFINITY;
+        for (int i = 0; i < 4; i += 1) {
+            if (std::isnan(inner[i])) continue;
+            covered += share[i];
+            sum += share[i] * inner[i];
+            low = std::min(low, inner[i]);
+            high = std::max(high, inner[i]);
+        }
+        if (std::isnan(inner[0]) || std::isnan(inner[1]) || std::isnan(inner[2]) || std::isnan(inner[3])) {
+            // the edge of the data: the cells with a value decide, and a cell without one does not pull them down
+            return covered >= 0.5 ? static_cast<float>(sum / covered) : std::nanf("");
+        }
+        const auto curve = [](double a, double b, double c, double d, double t) {
+            return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+        };
+        double rows[4];
+        for (int j = 0; j < 4; j += 1) {
+            double v[4];
+            for (int i = 0; i < 4; i += 1) {
+                v[i] = at(c0 - 1 + i, r0 - 1 + j);
+                if (std::isnan(v[i])) v[i] = inner[(j >= 2 ? 2 : 0) + (i >= 2 ? 1 : 0)];       // an outer cell without a value: its inner neighbor's
+            }
+            rows[j] = curve(v[0], v[1], v[2], v[3], fx);
+        }
+        return std::clamp(static_cast<float>(curve(rows[0], rows[1], rows[2], rows[3], fy)), low, high);
+    }
+
     namespace {
         uint32_t shadeOpaque(const float * values, int w, int h, double column, double row, bool smooth, const spc_style& style);
     }
@@ -221,7 +260,10 @@ namespace Raster {
         }
     }   // namespace
 
-    void renderGlobe(const float * values, const spc_globe& globe, const spc_style& style, uint32_t * out) {
+    void renderGlobe(const float * values, const spc_globe& globe, const spc_style& asked, uint32_t * out) {
+        const bool cubic = (asked.kind & SPC_CUBIC) != 0;
+        spc_style style = asked;
+        style.kind &= ~SPC_CUBIC;
         const GridBase& grid = Grids::get(globe.grid);
         const Grids::Window win = Grids::window(globe.grid);
         const double pi = 3.14159265358979323846;
@@ -265,7 +307,11 @@ namespace Raster {
             return x * x + y * y < 0.9 * globe.radius * globe.radius;
         };
         drawProjected(globe.width, globe.height, stride, grid.columns, grid.rows, out, place, straight, [&](double column, double row) {
-            const uint32_t color = shade(values, grid.columns, grid.rows, column, row, true, style);
+            uint32_t color;
+            if (cubic && (style.kind == SPC_BLENDED || style.kind == SPC_BANDED)) {
+                const float value = sampleCubic(values, grid.columns, grid.rows, column, row);
+                color = shade(&value, 1, 1, 0.0, 0.0, false, style);          // the same colors and opacity as a cell of that value
+            } else color = shade(values, grid.columns, grid.rows, column, row, true, style);
             return color == 0 ? static_cast<uint32_t>(globe.domain_argb) : color;   // inside the grid but nothing to show
         });
     }

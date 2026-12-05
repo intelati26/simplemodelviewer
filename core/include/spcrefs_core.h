@@ -49,6 +49,9 @@ typedef struct {
 
 /* SPC_CATEGORICAL: the stored values are category codes: a cell is drawn in the color of the stop whose value equals its (shown) value, else transparent; never blended or smoothed. */
 enum { SPC_BLENDED = 0, SPC_BANDED = 1, SPC_PAINTBALL = 2, SPC_CATEGORICAL = 3 };
+/* Added to a blended or banded kind, for spc_render_globe only: draw between the cells with a clamped Catmull-Rom curve (a cell keeps its value at its center and
+ * nothing goes outside the four cells around a point), and round off the edge of the data (drawn where at least half of the four cells around have a value). */
+enum { SPC_CUBIC = 0x100 };
 
 typedef struct {
     int kind;                 /* SPC_BLENDED / SPC_BANDED / SPC_PAINTBALL / SPC_CATEGORICAL */

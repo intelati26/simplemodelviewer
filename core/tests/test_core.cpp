@@ -127,6 +127,17 @@ static void testGlobe() {
     spc_globe coarse{SPC_GRID_REFS, 200, 200, 90.0, 38.5, -98.0, 4, 0x40FFFFFFu};
     spc_render_globe(values.data(), &coarse, &style, img.data());
     CHECK(img[100 * 200 + 100] == img[101 * 200 + 101]);
+    // smooth drawing: a uniform field looks the same, and a field with no data stays the domain color
+    std::vector<uint32_t> plain(200 * 200), smooth(200 * 200);
+    spc_globe close{SPC_GRID_REFS, 200, 200, 20000.0, 38.5, -98.0, 1, 0x40FFFFFFu};
+    spc_style cubic = style;
+    cubic.kind = SPC_BLENDED | SPC_CUBIC;
+    spc_render_globe(values.data(), &close, &style, plain.data());
+    spc_render_globe(values.data(), &close, &cubic, smooth.data());
+    CHECK(plain == smooth);
+    std::vector<float> empty(values.size(), std::nanf(""));
+    spc_render_globe(empty.data(), &close, &cubic, smooth.data());
+    CHECK(smooth[100 * 200 + 100] == 0x40FFFFFFu);
     // NaN data inside the grid -> the domain color
     std::vector<float> none(values.size(), std::nanf(""));
     spc_render_globe(none.data(), &globe, &style, img.data());
