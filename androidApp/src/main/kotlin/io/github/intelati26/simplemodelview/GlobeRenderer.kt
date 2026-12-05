@@ -194,8 +194,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             }
         }
         if (windLevel != null) {
-            // the globe is crowded sooner than a flat map (the barbs sit over the data and the lines, and thin out toward the limb): one density level down
-            val across = barbsAcross((barbDensity - 1).coerceAtLeast(1)) * if (level(windLevel, values, cells)) STACK_DENSITY else 1f
+            // the barbs of the flat map: as long and as far apart on screen at the same density setting
+            val across = barbsAcross(barbDensity) * if (level(windLevel, values, cells)) STACK_DENSITY else 1f
             Timings.timed("barbs") { drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame) }
         }
     }
