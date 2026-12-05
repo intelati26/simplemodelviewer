@@ -1,5 +1,6 @@
 package simplemodelview
 
+import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.asin
@@ -34,6 +35,34 @@ fun globeForward(cam: GlobeCamera, width: Int, height: Int, lat: Double, lon: Do
     val x = cos(phi) * sin(dl)
     val y = cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(dl)
     return doubleArrayOf(width / 2.0 + x * cam.radius, height / 2.0 - y * cam.radius)
+}
+
+/**
+ * [GlobeCamera.zoomed] about the fingers: what was under the pixel ([px], [py]) stays under it, as on the flat maps. Off the sphere (or where the globe cannot
+ * turn that far, past a pole) it zooms about the middle.
+ */
+fun GlobeCamera.zoomedAt(factor: Double, minRadius: Double, maxRadius: Double, width: Int, height: Int, px: Double, py: Double): GlobeCamera {
+    var cam = zoomed(factor, minRadius, maxRadius)
+    if (cam.radius == radius) return cam
+    val under = globeInverse(this, width, height, px, py) ?: return cam
+    // the camera is turned until the place projects back to the pixel: Newton's method on its latitude and longitude
+    val centered = cam
+    val d = 1e-3 * 180.0 / PI / cam.radius * 100          // a small turn, about a tenth of a pixel
+    repeat(12) {
+        val p = globeForward(cam, width, height, under[0], under[1]) ?: return centered
+        val ex = px - p[0]; val ey = py - p[1]
+        if (abs(ex) < 0.05 && abs(ey) < 0.05) return cam
+        val a = globeForward(cam.copy(lat = cam.lat + d), width, height, under[0], under[1]) ?: return centered
+        val b = globeForward(cam.copy(lon = cam.lon + d), width, height, under[0], under[1]) ?: return centered
+        val j11 = (a[0] - p[0]) / d; val j12 = (b[0] - p[0]) / d; val j21 = (a[1] - p[1]) / d; val j22 = (b[1] - p[1]) / d
+        val det = j11 * j22 - j12 * j21
+        if (abs(det) < 1e-9) return centered
+        val dLat = (ex * j22 - ey * j12) / det
+        val dLon = (ey * j11 - ex * j21) / det
+        cam = cam.copy(lat = (cam.lat + dLat.coerceIn(-10.0, 10.0)).coerceIn(-90.0, 90.0), lon = ((cam.lon + dLon.coerceIn(-10.0, 10.0) + 540.0) % 360.0) - 180.0)
+    }
+    val p = globeForward(cam, width, height, under[0], under[1]) ?: return centered
+    return if (abs(px - p[0]) < 3 && abs(py - p[1]) < 3) cam else centered
 }
 
 /** Latitude / longitude under a pixel; null when the pixel is outside the sphere. */

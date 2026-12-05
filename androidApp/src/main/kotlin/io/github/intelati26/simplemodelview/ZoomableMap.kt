@@ -252,13 +252,17 @@ internal fun ComparePanes(
 @Composable
 internal fun GlobeSurface(
     bitmap: android.graphics.Bitmap?, cam: GlobeCamera, tapLatLon: Pair<Double, Double>?, description: String,
-    onSize: (Int, Int) -> Unit, onGesture: (Float, Float, Float) -> Unit, onTap: (Float, Float) -> Unit,
+    onSize: (Int, Int) -> Unit, onGesture: (Float, Float, Float, Float, Float) -> Unit, onTap: (Float, Float) -> Unit,
+    /** Touch and hold, then drag: the read-out follows the finger, as on the flat maps. */
+    onScrub: (Float, Float) -> Unit = onTap,
     polar: simplemodelview.PolarCamera? = null, onPolarGesture: ((Float, Float, Float, Float, Float) -> Unit)? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
         Modifier.fillMaxSize().onSizeChanged { size = it; onSize(it.width, it.height) }
-            .pointerInput(Unit) { detectTransformGestures { centroid, pan, zoom, _ -> if (polar != null && onPolarGesture != null) onPolarGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) else onGesture(pan.x, pan.y, zoom) } }
+            .pointerInput(Unit) { detectTransformGestures { centroid, pan, zoom, _ -> if (polar != null && onPolarGesture != null) onPolarGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) else onGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) } }
+            // (after the turning handler, so it sees the events first: what it takes does not turn the globe)
+            .pointerInput(Unit) { detectDragGesturesAfterLongPress(onDragStart = { p -> onScrub(p.x, p.y) }, onDrag = { change, _ -> change.consume(); onScrub(change.position.x, change.position.y) }) }
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
     ) {
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }

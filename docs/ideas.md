@@ -57,7 +57,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Overlays
 
-- **Regional / globe parity** (checked in the code 2026-12-05): the globe has no two-pane compare, no hold-and-drag read-out and no read-ahead of frames; a rainfall-since total is drawn flat; overlays stay at 5 km in the zoomed 1 km picture; the overlay notes and color keys are not refreshed there; pinching zooms about the middle, not the fingers. The regional map lacks the globe's smooth rainfall drawing.
+- **Regional / globe parity** (2026-12-05): left over: the globe has no two-pane compare (turning it on goes to the nearest region); warnings and storm arrows show over a rainfall-since total on the globe but not on the regional map; smooth rainfall drawing is only on the globe. Done the same day: zoom about the fingers, hold-and-drag read-out, 1 km overlays when zoomed, frames made ready ahead, rainfall since a time, color keys and notes.
 
 - **Storm motion on the radar page** (asked and built 2026-12-05): arrows from the storm objects of NOAA's MRMS ProbSevere JSON. Left: speed on tap; wX's per-radar Level III tracks (NexradLevel3StormInfo) are not used.
 

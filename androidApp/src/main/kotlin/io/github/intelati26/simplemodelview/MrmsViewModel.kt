@@ -927,14 +927,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The overlay fields for the globe: each decoded onto the globe's own grid [grid], with how it is drawn and what a tap reads from it. */
-    private suspend fun globeOverlays(baseFile: MrmsFile, grid: Grid, st: MrmsState = _state.value): List<Pair<GlobeOverlay, ShownOverlay>> {
+    private suspend fun globeOverlays(
+        baseFile: MrmsFile, grid: Grid, st: MrmsState = _state.value,
+        stepOf: (MrmsProduct) -> Int = { globeStep(it) }, label: String = "globe|overlay|${grid.id}", cache: Boolean = true,
+    ): List<Pair<GlobeOverlay, ShownOverlay>> {
         val layers = st.overlays
         val out = ArrayList<Pair<GlobeOverlay, ShownOverlay>>()
         for (layer in layers) {
             val ov = layer.product
             val file = overlayFile(layer, baseFile, st) ?: continue
-            val label = "globe|overlay|${grid.id}"
-            val frame = try { decode(ov, file, label, gridCoverBox(core, grid), globeStep(ov), true, FrameTarget.Onto(grid)) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val frame = try { decode(ov, file, label, gridCoverBox(core, grid), stepOf(ov), cache, FrameTarget.Onto(grid)) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
             val g = frame.window.grid
             val style = styleForLayer(layer)
             val shortName = layerLabel(layer, layers.size)
@@ -968,7 +970,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var globeWind: SurfaceWind? = null
 
     /** The part of the globe on screen drawn from the files' own cells, once zoomed in far enough that they show (see [scheduleGlobeDetail]). */
-    private class GlobeDetail(val key: String, val box: DoubleArray, val product: Product, val values: FloatArray, val cellKilometers: Double)
+    private class GlobeDetail(val key: String, val box: DoubleArray, val product: Product, val values: FloatArray, val cellKilometers: Double, val overlays: List<GlobeOverlay>)
     private var globeDetail: GlobeDetail? = null
     private var globeDetailJob: Job? = null
 
@@ -1022,7 +1024,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (since != null && _state.value.history != null) { setHistory(null) }       // (a total up to now has no history: back to the newest scans first)
         val before = _state.value
         if (since != null && !before.compare && specOf(before) != PaneSpec(before.product, since)) update { it.copy(other = specOf(before)) }
-        update { it.copy(rainSince = since, rainInfo = null, globe = if (since != null) false else it.globe, crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(rainSince = since, rainInfo = null, crosshair = null, readout = null, tapLatLon = null) }
         showFrame()
     }
 
@@ -1101,9 +1103,26 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun showRain(st: MrmsState, since: Long) {
         update { it.copy(busy = true, error = null, rainInfo = "Finding the newest totals\u2026") }
-        val r = rainTotal(st.sector, since, report = true) ?: return
+        // on the globe the total covers everything the globe's radar does, at its cells
+        val r = (if (st.globe) rainTotalOf(globeBox, "globe", { p -> globeStep(p) }, since, report = true, first = FrameTarget.LatLon) else rainTotal(st.sector, since, report = true)) ?: return
         val sector = st.sector
         val g = r.grid; val values = r.values; val product = r.product; val plan = r.plan
+        val sources = buildString {
+            append("${formatClock(plan.start, 0)} \u2192 ${formatClock(plan.end, 0)}")
+            if (plan.multiFrom != null && plan.multiTo != null) append("  \u00B7  multi-sensor ${formatClock(plan.multiFrom, 0)} \u2192 ${formatClock(plan.multiTo, 0)}, radar-only the rest") else append("  \u00B7  radar-only")
+            if (r.fellBack > 0) append("  \u00B7  ${r.fellBack} multi-sensor total${if (r.fellBack > 1) "s" else ""} missing, radar-only used")
+            if (r.missing > 0) append("  \u00B7  ${r.missing} piece${if (r.missing > 1) "s" else ""} missing (not counted)")
+        }
+        if (st.globe) {
+            shownGrid = g
+            shown = product to values
+            globeDetail = null; globeDetailJob?.cancel()
+            globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); globeWind = null; globeReports = emptyList(); shownPlots = emptyList(); shownOverlays = emptyList()
+            update { it.copy(style = product.style, busy = false, rainInfo = sources, overlayStyles = emptyList(), underMarks = emptyList(), overlayInfo = null) }
+            if (globeW > 0) renderGlobeNow(1)
+            _state.value.tapLatLon?.let { (lat, lon) -> globeForward(_state.value.cam, globeW, globeH, lat, lon)?.let { onGlobeScrub(it[0].toFloat(), it[1].toFloat()) } }
+            return
+        }
         val v = View(sector.name, 0, 0, g.columns, g.rows, pixelScale(g), 1, g)
         val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), v, dark, contours = false, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity) } }
         view = v
@@ -1111,12 +1130,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         shown = product to values
         shownOverlays = emptyList()
         shownPlots = emptyList()          // (no station plots over the total)
-        val sources = buildString {
-            append("${formatClock(plan.start, 0)} \u2192 ${formatClock(plan.end, 0)}")
-            if (plan.multiFrom != null && plan.multiTo != null) append("  \u00B7  multi-sensor ${formatClock(plan.multiFrom, 0)} \u2192 ${formatClock(plan.multiTo, 0)}, radar-only the rest") else append("  \u00B7  radar-only")
-            if (r.fellBack > 0) append("  \u00B7  ${r.fellBack} multi-sensor total${if (r.fellBack > 1) "s" else ""} missing, radar-only used")
-            if (r.missing > 0) append("  \u00B7  ${r.missing} piece${if (r.missing > 1) "s" else ""} missing (not counted)")
-        }
         update { it.copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = product.style, busy = false, rainInfo = sources, overlayStyles = emptyList(), overlayInfo = null) }
         // a compare: the other pane's field (a scan near now, or another total) on the same lines
         val other = _state.value.other
@@ -1466,7 +1479,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun ready(st: MrmsState, file: MrmsFile) {
         val product = st.product
-        if ((product.analysisId == null && !st.underAny) || st.globe || dataSaver) return
+        if ((product.analysisId == null && !st.underAny) || dataSaver) return
+        if (st.globe) {
+            val grid = decode(product, file, "globe", globeBox, globeStep(product), quiet = true).window.grid
+            if (st.underAny) underTemp(file, grid)
+            return
+        }
         startUnder(st, file)
         val sector = st.sector
         val grid = decode(product, file, sector.name, sectorBox(sector), stepFor(product, sector), target = FrameTarget.Planned, quiet = true).window.grid
@@ -1636,10 +1654,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             var dirty = true
             val under = ArrayList<ShownOverlay>()
             var overlayShown: List<ShownOverlay> = emptyList()
+            var globeFillStyle: Style? = null
+            var globeFillMarks: List<Float> = emptyList()
+            var globeOverlayNote: String? = null
+            val globeUnderNotes = ArrayList<String>()
             suspend fun paint(final: Boolean) {
                 if (dirty) {
                     dirty = false
                     shownOverlays = overlayShown + under
+                    // the color keys and the note under the map, as the flat map sets them
+                    update { it.copy(overlayStyles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(globeFillStyle), underMarks = globeFillMarks, overlayInfo = joinInfo(globeOverlayNote, globeUnderNotes)) }
                     if (globeW > 0) renderGlobeNow(1, busy = !final)
                 }
                 if (final) update { it.copy(busy = false) }
@@ -1647,11 +1671,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
             val layers = stage { globeOverlays(file, grid) }
             if (layers.isNotEmpty()) { globeLayers = layers.map { it.first }; overlayShown = layers.map { it.second }; dirty = true }
+            if (st.overlays.isNotEmpty()) {
+                globeOverlayNote = if (layers.isEmpty()) "No ${overlayName(st.overlays)} data near this time" else if (layers.size < st.overlays.size) "${st.overlays.size - layers.size} overlay(s) without data" else null
+                dirty = true
+            }
             if (st.underAny) {
                 val t = stage { underTemp(file, grid) }
+                if (t == null) { globeUnderNotes += "No surface temperature near this time"; dirty = true }
                 if (t != null) {
                     under += tempShown(t)
-                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); under += fillShown(t, f); dirty = true }
+                    globeUnderNotes += t.pick.label; dirty = true
+                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; globeFillMarks = fillMarks(f); under += fillShown(t, f); dirty = true }
                     if (st.underLines) stage { underLineSet(st, t, null) }.let { set ->
                         globeLines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
                     }
@@ -1829,10 +1859,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onGlobeTap(px: Float, py: Float) {
+    fun onGlobeTap(px: Float, py: Float) = globeRead(px, py, openStations = true)
+
+    /** The held finger moving: the read-out only (a station would pop up under it, as on the flat map). */
+    fun onGlobeScrub(px: Float, py: Float) = globeRead(px, py, openStations = false)
+
+    private fun globeRead(px: Float, py: Float, openStations: Boolean) {
         var (product, values) = shown ?: return
         globeDetailFor(_state.value)?.let { product = it.product; values = it.values }       // the cells that are drawn
-        if (_state.value.stations && shownPlots.isNotEmpty()) {
+        if (openStations && _state.value.stations && shownPlots.isNotEmpty()) {
             val reach = stationTextSize(globeW) * 1.6f
             shownPlots.minByOrNull { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) }
                 ?.takeIf { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) <= reach * reach }?.let { openStation(it.metar) }
@@ -1961,7 +1996,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
 
-    fun globeGesture(dx: Float, dy: Float, zoom: Float) = globe.gesture(dx, dy, zoom)
+    fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
 
     private fun requestGlobe(coarse: Boolean) = globe.request(coarse)
 
@@ -1981,9 +2016,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val plots = if (reports.isEmpty() || stride > 1) emptyList() else stationPlotsOn(reports, width, height, st.units.celsius, st.stationDensity, project)       // (not while dragging)
             shownPlots = plots
             val alerts = if (file == null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
-            val amounts = st.product.id.startsWith("MultiSensor_QPE") || st.product.id.startsWith("RadarOnly_QPE")
+            val amounts = st.rainSince != null || st.product.id.startsWith("MultiSensor_QPE") || st.product.id.startsWith("RadarOnly_QPE")
             val smooth = amounts && stride == 1 && st.cam.radius >= GLOBE_SMOOTH_ZOOM * 0.3 * minOf(width, height)
-            globeRenderer.render(product.grid, values, if (smooth) product.style.copy(cubic = true) else product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots)
+            globeRenderer.render(product.grid, values, if (smooth) product.style.copy(cubic = true) else product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots)
         }
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
         update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers) }
@@ -2002,10 +2037,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return box.takeIf { it[0] < it[2] && it[1] < it[3] }
     }
 
-    private fun globeDetailKey(st: MrmsState) = "${st.file?.key}|${st.product.id}|${st.rotationEcho}|${winterOn(st.product)}|${st.settings.dataSaver}"
+    private fun globeDetailKey(st: MrmsState) = "${st.file?.key}|${st.overlays.joinToString { it.product.directory + it.thresholdIndex + "@" + it.opacity }}|${st.product.id}|${st.rotationEcho}|${winterOn(st.product)}|${st.settings.dataSaver}"
 
     /** The finer drawing to use for this view: only while it still holds all that is on screen. */
     private fun globeDetailFor(st: MrmsState): GlobeDetail? {
+        if (st.rainSince != null) return null
         val d = globeDetail ?: return null
         val v = globeDetailView(st.cam) ?: return null
         return d.takeIf { it.key == globeDetailKey(st) && v[0] >= it.box[0] && v[1] >= it.box[1] && v[2] <= it.box[2] && v[3] <= it.box[3] }
@@ -2028,9 +2064,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val box = doubleArrayOf(view[0] - dx, view[1] - dy, view[2] + dx, view[3] + dy)
                 val step = mrmsStep(product.cellDegrees, box[0], box[2], 3500, dataSaver)
                 val frame = decode(product, file, "globe-detail", box, step, cache = false)
+                // the overlays at the same cells, as the flat map's zoomed drawing has them
+                val over = globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, box[0], box[2], 3500, dataSaver) }, "globe-detail|overlay", cache = false).map { it.first }
                 val now = _state.value
                 if (!now.globe || globeDetailKey(now) != key) return@launch
-                globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0)
+                globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0, over)
                 requestGlobe(coarse = false)
             } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { globeDetail = null }
         }

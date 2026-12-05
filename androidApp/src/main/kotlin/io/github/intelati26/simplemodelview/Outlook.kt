@@ -351,29 +351,43 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
 }
 
 /** The arrow of one storm in picture pixels: from its middle an hour ahead, with a mark every quarter hour ([tick] is half a mark's length). */
-private fun stormLines(points: List<DoubleArray>, widest: Float): List<FloatArray> {
+private fun stormLines(points: List<DoubleArray>, widest: Float, stroke: Float): StormArrow? {
     val shaft = FloatArray(points.size * 2) { i -> points[i / 2][i % 2].toFloat() }
     val dx = shaft[shaft.size - 2] - shaft[0]; val dy = shaft[shaft.size - 1] - shaft[1]
     val length = kotlin.math.hypot(dx, dy)
-    if (length < 12f) return emptyList()
-    val tick = minOf(widest, length / 12f)          // a short arrow (a wide view) gets small marks, so that they stay apart
+    if (length < 12f) return null
+    // small marks on a short arrow (a wide view) so that they stay apart, but always reaching past the sides of the line, or they would not show
+    val tick = maxOf(stroke * 0.95f, minOf(widest, length / 12f))
+    val mark = stroke * 1.7f                 // half a quarter-hour mark: well past the sides of the line, like the arm of a small cross
     val ux = dx / length; val uy = dy / length
     val lines = arrayListOf(shaft)
+    val marks = ArrayList<FloatArray>()
     for (i in 1 until points.size - 1) {
         val x = shaft[2 * i]; val y = shaft[2 * i + 1]
-        lines += floatArrayOf(x - uy * tick, y + ux * tick, x, y, x + uy * tick, y - ux * tick)
+        marks += floatArrayOf(x - uy * mark, y + ux * mark, x, y, x + uy * mark, y - ux * mark)
     }
     val x = shaft[shaft.size - 2]; val y = shaft[shaft.size - 1]
     val back = tick * 2.4f
     lines += floatArrayOf(x - ux * back - uy * tick * 1.3f, y - uy * back + ux * tick * 1.3f, x, y, x - ux * back + uy * tick * 1.3f, y - uy * back - ux * tick * 1.3f)
-    return lines
+    return StormArrow(lines, marks)
 }
 
-/** White arrows on a dark edge, so they read over the light and the dark map and over echoes. */
-private fun stormStrokes(lines: List<FloatArray>): List<AlertDraw> = if (lines.isEmpty()) emptyList() else listOf(
-    AlertDraw(lines, 0x000000, dashed = false, fill = false, open = true, weight = 2.1f),
-    AlertDraw(lines, 0xFFFFFF, dashed = false, fill = false, open = true, weight = 1.01f),
+/** An arrow's thick part (shaft and head) and its thin quarter-hour marks. */
+private class StormArrow(val body: List<FloatArray>, val marks: List<FloatArray>)
+
+/** White, as other weather programs draw storm tracks; the thin dark edge [MapRenderer.drawAlerts] gives a heavy stroke keeps it clear of the light map. */
+private const val STORM_COLOR = 0xFFFFFF
+
+/** How wide the arrows are drawn on a picture of [width] pixels (an open, weighted stroke of [MapRenderer.drawAlerts]). */
+private fun stormStroke(width: Float) = maxOf(2f, width / 600f) * 0.75f * LIGHTNING_WEIGHT
+
+/** White: the arrows as wide as LightningCast's contours, the marks across them thinner, so that they read as small cross points. */
+private fun stormStrokes(arrows: List<StormArrow>): List<AlertDraw> = if (arrows.isEmpty()) emptyList() else listOf(
+    AlertDraw(arrows.flatMap { it.marks }, STORM_COLOR, dashed = false, fill = false, open = true, weight = STORM_MARK_WEIGHT),
+    AlertDraw(arrows.flatMap { it.body }, STORM_COLOR, dashed = false, fill = false, open = true, weight = LIGHTNING_WEIGHT),
 )
+
+private const val STORM_MARK_WEIGHT = 1.3f
 
 private val STORM_MARKS = 0..simplemodelview.STORM_MINUTES step simplemodelview.STORM_TICK_MINUTES
 
@@ -381,21 +395,21 @@ private val STORM_MARKS = 0..simplemodelview.STORM_MINUTES step simplemodelview.
 internal fun stormDraws(core: Core, model: StormMotionModel, view: View, at: Long): List<AlertDraw> {
     val pixels = view.scale.toFloat() / view.step
     val tick = maxOf(3f, view.cols * pixels / 90f)
-    return stormStrokes(model.tracks(at).flatMap { storm ->
+    return stormStrokes(model.tracks(at).mapNotNull { storm ->
         stormLines(STORM_MARKS.map { minutes ->
             val ll = storm.after(minutes)
             val g = core.latLonToGrid(view.grid, ll[0], ll[1])
             doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
-        }, tick)
+        }, tick, stormStroke(view.cols * pixels))
     })
 }
 
 /** [stormDraws] on any picture of [width] pixels (a globe's). */
 internal fun stormDrawsOn(model: StormMotionModel, at: Long, width: Int, project: PlaceProjection): List<AlertDraw> {
     val tick = maxOf(3f, width / 90f)
-    return stormStrokes(model.tracks(at).flatMap { storm ->
+    return stormStrokes(model.tracks(at).mapNotNull { storm ->
         val points = STORM_MARKS.mapNotNull { minutes -> storm.after(minutes).let { project(it[0], it[1]) } }
-        if (points.size < STORM_MARKS.count()) emptyList() else stormLines(points, tick)
+        if (points.size < STORM_MARKS.count()) null else stormLines(points, tick, stormStroke(width.toFloat()))
     })
 }
 

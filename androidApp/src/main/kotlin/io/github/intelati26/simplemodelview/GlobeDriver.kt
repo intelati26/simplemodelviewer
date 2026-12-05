@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import simplemodelview.GlobeCamera
+import simplemodelview.zoomedAt
 
 /** How many times its smallest size the globe can be pinched to: far enough in that the screen is about half a degree across, as deep as the regional maps go. */
 internal const val GLOBE_DEEPEST = 400
@@ -45,10 +46,10 @@ class GlobeDriver(
         if (ready()) request(coarse = false)
     }
 
-    /** Drag ([dx], [dy] pixels) and pinch ([zoom] factor) on the globe. */
-    fun gesture(dx: Float, dy: Float, zoom: Float) {
+    /** Drag ([dx], [dy] pixels) and pinch ([zoom] factor, about the fingers at [px], [py]) on the globe. */
+    fun gesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) {
         val minR = 0.3 * minOf(w, h)
-        turnCamera { it.dragged(dx.toDouble(), dy.toDouble()).zoomed(zoom.toDouble(), minR, minR * GLOBE_DEEPEST) }
+        turnCamera { it.zoomedAt(zoom.toDouble(), minR, minR * GLOBE_DEEPEST, w, h, px.toDouble(), py.toDouble()).dragged(dx.toDouble(), dy.toDouble()) }
         settle()
     }
 
