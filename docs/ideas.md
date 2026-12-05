@@ -47,6 +47,10 @@ A running list, so an idea survives a crash or a closed session. One or two line
   - Idea (owner asked 2026-12-04: can preparation cover everything?): draw the neighboring frames' pictures ahead and keep them, through each page's own draw path; a step is then a swap. About 25 MB a CONUS picture; the key must hold everything that changes the picture.
   - Done 2026-12-04, not yet pushed: the resampling of one grid onto another keeps its cell mapping per pair of grids, and works it out by projecting every 8th cell (output identical). This, not the file decoding (about 30 ms for 3.7 million cells), was the cost of every surface field. With files downloaded and nothing prepared ahead, tap to finished map: analysis temperature + Td 2.4 s / about 0.65 s, radar with analysis layers 1.9 s / 0.9 s.
   - Idea (owner): smaller value types. Fields are 4-byte floats in memory; int16 would halve memory but saves little time now that the mapping is kept.
+  - Globe and polar views, done 2026-12-05: every 8th pixel is projected and the rest filled in, with the limb, poles, seam and grid edges projected exactly. On 4 cores of the computer, zoomed in went from about 45-60 to 12-20 ms, the world grid about 25-50 to 14-20 ms; off-grid views about 1-4 ms slower; only color shades differ.
+  - Done 2026-12-05: globe and polar contour lines are kept as directions on the sphere, so projecting them takes no trig (emulator, GFS globe: 100-170 to 11-20 ms; the whole picture 280 to 170 ms median).
+  - Next for the globe: barbs (about 50 ms) and drawing the contour lines (25-35 ms).
+  - Noticed 2026-12-05: a one-cell gap shows along the date line on the GFS globe / polar colors (the world grid's last column is not joined to its first).
   - Next: vorticity in the native code (about 145 ms of the stack).
 - **Time step label** (floated 2026-12-04): "Step 1 h" misleads where the frames are not an hour apart (24-h products, the later GFS and NBM hours).
   - Done 2026-12-04: "Every frame" where the step passes over nothing.

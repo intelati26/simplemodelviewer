@@ -17,6 +17,7 @@ import simplemodelview.Grid
 import simplemodelview.Palettes
 import simplemodelview.PolarCamera
 import simplemodelview.Product
+import simplemodelview.SpherePoints
 import simplemodelview.Style
 import simplemodelview.View
 import simplemodelview.WindProducts
@@ -26,8 +27,8 @@ import simplemodelview.globeForward
 internal const val GLOBE_EXPORT_SIDE = 3000
 internal const val GLOBE_LOOP_SIDE = 2000
 
-/** How many coordinates of contour lines a globe renderer keeps for the frames of a loop (4 bytes each). */
-private const val GEO_BUDGET = 12_000_000L
+/** How many coordinates of contour lines a globe renderer keeps for the frames of a loop (4 bytes each, three to a point). */
+private const val GEO_BUDGET = 18_000_000L
 
 /** A second field over the globe's data (the MRMS overlays): its [values] on [grid], drawn with [style]; [marker] fields are a cross per cell, [halo] ones edged and haloed. */
 class GlobeOverlay(
@@ -41,14 +42,14 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     private val alertPainter = MapRenderer(core, lines)
     private var layerBuffer = IntArray(0)
 
-    /** A contour line in latitude / longitude (lat0, lon0, lat1, lon1, ...), so any camera can project it. */
-    private class GeoLine(val level: Double, val bold: Boolean, val label: String, val points: FloatArray)       // (float is a metre or so: half the memory of a double)
+    /** A contour line on the sphere ([SpherePoints], three numbers to a point), so any camera can project it. */
+    private class GeoLine(val level: Double, val bold: Boolean, val label: String, val points: FloatArray)       // (float is a meter or so: half the memory of a double)
     private var geoKey: Any? = null
     private var geoLines: List<GeoLine> = emptyList()
 
     /**
-     * The contour lines of frames a loop plays, by the frame's name: tracing a field and turning every vertex into a latitude / longitude is the costly part of a
-     * frame, and a loop shows the same frames again and again. Kept until about [GEO_BUDGET] coordinates (some 50 MB) are held, the least recently used going first.
+     * The contour lines of frames a loop plays, by the frame's name: tracing a field and turning every vertex into a place on the sphere is the costly part of a
+     * frame, and a loop shows the same frames again and again. Kept until about [GEO_BUDGET] coordinates (some 70 MB) are held, the least recently used going first.
      */
     private val geoCache = LinkedHashMap<String, List<GeoLine>>(32, 0.75f, true)
     private var geoCacheSize = 0L
@@ -81,7 +82,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     private fun traceGeo(grid: Grid, values: FloatArray, style: Style, spec: ContourSpec, windLevel: Int?): List<GeoLine> {
         val field = if (windLevel != null) WindProducts.plane(values, grid.cells, WindProducts.HEIGHT) else values
         val cstyle = if (windLevel != null) Style() else style
-        // the lines are traced on the whole grid (pixels of a one-pixel-per-cell view), then every vertex becomes a latitude / longitude
+        // the lines are traced on the whole grid (pixels of a one-pixel-per-cell view), then every vertex becomes a place on the sphere
         val whole = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
         return Contours.lines(field, grid, whole, cstyle, spec).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line)) }
     }
@@ -159,7 +160,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         for (f in fieldLines) Timings.timed("contours") {
             val key = "field|${f.key}|${f.grid.id}"
             val geo = cachedGeo(key) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(key, it) }
-            drawContourLines(canvas, projectedContours(geo, width, height) { la, lo -> if (polar != null) polar.project(width, height, la, lo) else globeForward(cam, width, height, la, lo) }, f.spec.color, dark, width)
+            drawContourLines(canvas, projectedContours(geo, cam, polar, width, height), f.spec.color, dark, width)
         }
         if (alerts.isNotEmpty()) Timings.timed("alerts") { alertPainter.drawAlerts(canvas, alerts, width) }       // watches, warnings and outlooks over everything
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
@@ -189,7 +190,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                     if (geoKey != key) { Timings.timed("contours") { geoLines = traceGeo(grid, values, style, spec, wind) }; geoKey = key }
                     geoLines
                 }
-                drawContourLines(canvas, projectedContours(lines, width, height) { la, lo -> if (polar != null) polar.project(width, height, la, lo) else globeForward(cam, width, height, la, lo) }, spec.color, dark, width)
+                drawContourLines(canvas, projectedContours(lines, cam, polar, width, height), spec.color, dark, width)
             }
         }
         if (windLevel != null) {
@@ -221,46 +222,39 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
 
     private fun toLatLon(grid: Grid, whole: View, line: ContourLine): FloatArray {
         val p = line.points
-        val out = FloatArray(p.size)
+        val out = FloatArray(p.size / 2 * 3)
         val a = affineOf(grid)
-        if (a != null) {
-            var k = 0
-            while (k + 1 < p.size) {
-                val col = p[k] - 0.5 + whole.col0
-                val row = whole.row0 + whole.rows - 0.5 - p[k + 1]
-                out[k] = (a[0] + col * a[1] + row * a[2]).toFloat(); out[k + 1] = (a[3] + col * a[4] + row * a[5]).toFloat()
-                k += 2
-            }
-            return out
-        }
         var i = 0
+        var k = 0
         while (i + 1 < p.size) {
             val col = p[i] - 0.5 + whole.col0
             val row = whole.row0 + whole.rows - 0.5 - p[i + 1]
-            val ll = core.gridToLatLon(grid, col, row)
-            out[i] = ll[0].toFloat(); out[i + 1] = ll[1].toFloat()
+            if (a != null) SpherePoints.put(a[0] + col * a[1] + row * a[2], a[3] + col * a[4] + row * a[5], out, k)
+            else core.gridToLatLon(grid, col, row).let { SpherePoints.put(it[0], it[1], out, k) }
             i += 2
+            k += 3
         }
         return out
     }
 
-    /** The contour lines as the camera sees them, in picture pixels: broken where a line goes over the horizon, a label on the longest piece of each level. */
     /**
      * The contour lines as the camera sees them, in picture pixels: broken where a line goes over the horizon. Labels as on the flat map: one per level, on its
      * longest piece, and at most two more on pieces that cross a good part of the picture (far from the level's other labels); the many small rings of a
      * noisy field (a dewpoint analysis) get none.
      */
-    private fun projectedContours(lines: List<GeoLine>, width: Int, height: Int, project: (Double, Double) -> DoubleArray?): List<ContourLine> {
+    private fun projectedContours(lines: List<GeoLine>, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int): List<ContourLine> {
         class Piece(val line: GeoLine, val pts: FloatArray, val length: Float)
         val pieces = ArrayList<Piece>()
+        val view = if (polar != null) SpherePoints.polar(polar, width, height) else SpherePoints.globe(cam, width, height)
+        var current = FloatArray(4096)
+        var n = 0
         for (line in lines) {
-            var current = ArrayList<Float>()
-            fun close() { if (current.size >= 4) { val pts = current.toFloatArray(); pieces += Piece(line, pts, screenLength(pts)) }; current = ArrayList() }
+            if (current.size < line.points.size / 3 * 2) current = FloatArray(line.points.size / 3 * 2)
+            fun close() { if (n >= 4) { val pts = current.copyOf(n); pieces += Piece(line, pts, screenLength(pts)) }; n = 0 }
             var i = 0
-            while (i + 1 < line.points.size) {
-                val p = project(line.points[i].toDouble(), line.points[i + 1].toDouble())
-                if (p == null) close() else { current.add(p[0].toFloat()); current.add(p[1].toFloat()) }
-                i += 2
+            while (i + 2 < line.points.size) {
+                if (view.project(line.points, i, current, n)) n += 2 else close()
+                i += 3
             }
             close()
         }
@@ -411,6 +405,6 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             paintGeo = Contours.lines(share, grid, whole, Style(), spec, smoothing = 1, levelsOverride = PaintballLines.levels).map { GeoLine(it.level, it.bold, it.label, toLatLon(grid, whole, it)) }
             paintKey = key
         }
-        drawPaintballContourLines(canvas, projectedContours(paintGeo, width, height) { la, lo -> if (polar != null) polar.project(width, height, la, lo) else globeForward(cam, width, height, la, lo) }, dark, width)
+        drawPaintballContourLines(canvas, projectedContours(paintGeo, cam, polar, width, height), dark, width)
     }
 }

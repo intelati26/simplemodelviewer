@@ -141,6 +141,86 @@ namespace Raster {
         });
     }
 
+    namespace {
+        // where a screen point falls on the data grid
+        struct Spot {
+            bool on = false;     // on the globe / inside the map's circle, and not rejected as far from the grid
+            double column = 0.0;
+            double row = 0.0;
+        };
+
+        constexpr int kEvery = 8;              // blocks between the points that are really projected
+        constexpr double kBend = 0.05;         // cells: how far a tile may be from straight and still be filled in
+        constexpr double kNearEdge = 0.2;      // cells: this close to the grid's border a filled-in point is projected after all
+
+        // Fills a screen of stride x stride blocks from a projection. Projecting costs far more than coloring, so it is
+        // done for every kEvery-th block each way and filled in between. A tile that is not nearly straight (the globe's
+        // limb, a pole, the seam of a world grid) or not wholly on the map is projected block by block.
+        template<typename Place, typename Straight, typename Color>
+        void drawProjected(int width, int height, int stride, int columns, int rows, uint32_t * out,
+                           const Place& place, const Straight& straight, const Color& colorAt) {
+            const int blocksX = (width + stride - 1) / stride;
+            const int blocksY = (height + stride - 1) / stride;
+            const int tilesX = (blocksX + kEvery - 1) / kEvery;
+            const int tilesY = (blocksY + kEvery - 1) / kEvery;
+            const double half = stride / 2.0;
+            const int span = kEvery * stride;
+            Parallel::parallelRows(tilesY, [&](int first, int step) {
+                std::vector<Spot> above(tilesX + 1);
+                std::vector<Spot> below(tilesX + 1);
+                for (int ty = first; ty < tilesY; ty += step) {
+                    const double top = ty * span + half;
+                    for (int tx = 0; tx <= tilesX; tx += 1) {
+                        above[tx] = place(tx * span + half, top);
+                        below[tx] = place(tx * span + half, top + span);
+                    }
+                    for (int tx = 0; tx < tilesX; tx += 1) {
+                        const Spot& a = above[tx];
+                        const Spot& b = above[tx + 1];
+                        const Spot& c = below[tx];
+                        const Spot& d = below[tx + 1];
+                        const double left = tx * span + half;
+                        bool fill = a.on && b.on && c.on && d.on && straight(left, top, left + span, top + span);
+                        if (fill) {
+                            // the middles of the edges, not of the tile: there the bends of these projections cancel out
+                            const auto halfway = [](const Spot& m, const Spot& p, const Spot& q) {
+                                return m.on && std::fabs((p.column + q.column) / 2 - m.column) < kBend && std::fabs((p.row + q.row) / 2 - m.row) < kBend;
+                            };
+                            fill = halfway(place(left + span / 2.0, top), a, b) && halfway(place(left, top + span / 2.0), a, c)
+                                && halfway(place(left + span / 2.0, top + span), c, d) && halfway(place(left + span, top + span / 2.0), b, d);
+                        }
+                        for (int by = ty * kEvery; by < std::min((ty + 1) * kEvery, blocksY); by += 1) {
+                            const double v = static_cast<double>(by - ty * kEvery) / kEvery;
+                            for (int bx = tx * kEvery; bx < std::min((tx + 1) * kEvery, blocksX); bx += 1) {
+                                Spot spot;
+                                bool exact = !fill;
+                                if (fill) {
+                                    const double u = static_cast<double>(bx - tx * kEvery) / kEvery;
+                                    spot.on = true;
+                                    spot.column = (a.column + (b.column - a.column) * u) * (1 - v) + (c.column + (d.column - c.column) * u) * v;
+                                    spot.row = (a.row + (b.row - a.row) * u) * (1 - v) + (c.row + (d.row - c.row) * u) * v;
+                                    exact = std::fabs(spot.column) < kNearEdge || std::fabs(spot.column - (columns - 1)) < kNearEdge
+                                        || std::fabs(spot.row) < kNearEdge || std::fabs(spot.row - (rows - 1)) < kNearEdge;
+                                }
+                                if (exact) {
+                                    spot = place(bx * stride + half, by * stride + half);
+                                }
+                                const bool inGrid = spot.on && spot.column >= 0.0 && spot.column <= columns - 1 && spot.row >= 0.0 && spot.row <= rows - 1;
+                                const uint32_t color = inGrid ? colorAt(spot.column, spot.row) : 0u;
+                                const int x0 = bx * stride;
+                                const int x1 = std::min(x0 + stride, width);
+                                for (int yy = by * stride; yy < std::min((by + 1) * stride, height); yy += 1) {
+                                    uint32_t * line = out + static_cast<size_t>(yy) * width;
+                                    std::fill(line + x0, line + x1, color);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }   // namespace
+
     void renderGlobe(const float * values, const spc_globe& globe, const spc_style& style, uint32_t * out) {
         const GridBase& grid = Grids::get(globe.grid);
         const Grids::Window win = Grids::window(globe.grid);
@@ -152,54 +232,41 @@ namespace Raster {
         const double cx = globe.width / 2.0;
         const double cy = globe.height / 2.0;
         const int stride = std::max(globe.stride, 1);   // >1: coarse preview while the globe is being dragged (stride x stride blocks)
-        const int blocksX = (globe.width + stride - 1) / stride;
-        const int blocksY = (globe.height + stride - 1) / stride;
-        Parallel::parallelRows(blocksY, [&](int first, int step) {
-        for (int by = first; by < blocksY; by += step) {
-            for (int bx = 0; bx < blocksX; bx += 1) {
-                const double px = bx * stride + stride / 2.0;
-                const double py = by * stride + stride / 2.0;
-                const double x = (px - cx) / globe.radius;
-                const double y = (cy - py) / globe.radius;
-                const double rho2 = x * x + y * y;
-                uint32_t color = 0;
-                if (rho2 <= 1.0) {
-                    const double rho = std::sqrt(rho2);
-                    const double c = std::asin(rho);
-                    const double sinC = std::sin(c);
-                    const double cosC = std::cos(c);
-                    double lat = lat0;
-                    double lon = lon0;
-                    if (rho > 1e-12) {
-                        lat = std::asin(cosC * sinLat0 + y * sinC * cosLat0 / rho);
-                        lon = lon0 + std::atan2(x * sinC, rho * cosLat0 * cosC - y * sinLat0 * sinC);
-                    }
-                    const double latDeg = lat * 180.0 / pi;
-                    if (latDeg > win.latMin && latDeg < win.latMax) {   // quick reject before the Lambert projection
-                        double lonDeg = std::fmod(lon * 180.0 / pi + 540.0, 360.0) - 180.0;
-                        if (lonDeg > win.lonMin && lonDeg < win.lonMax) {
-                            double column = 0.0, row = 0.0;
-                            grid.toGrid(latDeg, lonDeg, column, row);
-                            if (column >= 0.0 && column <= grid.columns - 1 && row >= 0.0 && row <= grid.rows - 1) {
-                                color = shade(values, grid.columns, grid.rows, column, row, true, style);
-                                if (color == 0) {
-                                    color = globe.domain_argb;   // inside the REFS grid but nothing to show
-                                }
-                            }
-                        }
-                    }
-                }
-                for (int dy = 0; dy < stride; dy += 1) {
-                    const int yy = by * stride + dy;
-                    if (yy >= globe.height) break;
-                    for (int dx = 0; dx < stride; dx += 1) {
-                        const int xx = bx * stride + dx;
-                        if (xx >= globe.width) break;
-                        out[static_cast<size_t>(yy) * globe.width + xx] = color;
-                    }
+        auto place = [&](double px, double py) {
+            Spot spot;
+            const double x = (px - cx) / globe.radius;
+            const double y = (cy - py) / globe.radius;
+            const double rho2 = x * x + y * y;
+            if (rho2 > 1.0) return spot;
+            const double rho = std::sqrt(rho2);
+            const double c = std::asin(rho);
+            const double sinC = std::sin(c);
+            const double cosC = std::cos(c);
+            double lat = lat0;
+            double lon = lon0;
+            if (rho > 1e-12) {
+                lat = std::asin(cosC * sinLat0 + y * sinC * cosLat0 / rho);
+                lon = lon0 + std::atan2(x * sinC, rho * cosLat0 * cosC - y * sinLat0 * sinC);
+            }
+            const double latDeg = lat * 180.0 / pi;
+            if (latDeg > win.latMin && latDeg < win.latMax) {   // quick reject before the Lambert projection
+                const double lonDeg = std::fmod(lon * 180.0 / pi + 540.0, 360.0) - 180.0;
+                if (lonDeg > win.lonMin && lonDeg < win.lonMax) {
+                    spot.on = true;
+                    grid.toGrid(latDeg, lonDeg, spot.column, spot.row);
                 }
             }
-        }
+            return spot;
+        };
+        // near the limb the ground under a pixel runs away too fast to be filled in
+        auto straight = [&](double x0, double y0, double x1, double y1) {
+            const double x = std::max(std::fabs(x0 - cx), std::fabs(x1 - cx));
+            const double y = std::max(std::fabs(y0 - cy), std::fabs(y1 - cy));
+            return x * x + y * y < 0.9 * globe.radius * globe.radius;
+        };
+        drawProjected(globe.width, globe.height, stride, grid.columns, grid.rows, out, place, straight, [&](double column, double row) {
+            const uint32_t color = shade(values, grid.columns, grid.rows, column, row, true, style);
+            return color == 0 ? static_cast<uint32_t>(globe.domain_argb) : color;   // inside the grid but nothing to show
         });
     }
 
@@ -222,35 +289,19 @@ namespace Raster {
         const double cx = polar.width / 2.0;
         const double cy = polar.height / 2.0;
         const int stride = std::max(polar.stride, 1);
-        const int blocksX = (polar.width + stride - 1) / stride;
-        const int blocksY = (polar.height + stride - 1) / stride;
-        Parallel::parallelRows(blocksY, [&](int first, int step) {
-        for (int by = first; by < blocksY; by += step) {
-            for (int bx = 0; bx < blocksX; bx += 1) {
-                const double px = bx * stride + stride / 2.0;
-                const double py = by * stride + stride / 2.0;
-                uint32_t color = 0;
-                double lat = 0.0, lon = 0.0;
-                if (polarToLatLon(polar.north != 0, polar.center_lon, polar.edge_lat, (px - cx) / polar.radius, (cy - py) / polar.radius, lat, lon)) {
-                    const double lonDeg = std::fmod(std::fmod(lon + 540.0, 360.0) + 360.0, 360.0) - 180.0;
-                    double column = 0.0, row = 0.0;
-                    grid.toGrid(lat, lonDeg, column, row);
-                    if (column >= 0.0 && column <= grid.columns - 1 && row >= 0.0 && row <= grid.rows - 1) {
-                        color = shade(values, grid.columns, grid.rows, column, row, true, style);
-                        if (color == 0) color = polar.domain_argb;
-                    }
-                }
-                for (int dy = 0; dy < stride; dy += 1) {
-                    const int yy = by * stride + dy;
-                    if (yy >= polar.height) break;
-                    for (int dx = 0; dx < stride; dx += 1) {
-                        const int xx = bx * stride + dx;
-                        if (xx >= polar.width) break;
-                        out[static_cast<size_t>(yy) * polar.width + xx] = color;
-                    }
-                }
+        auto place = [&](double px, double py) {
+            Spot spot;
+            double lat = 0.0, lon = 0.0;
+            if (polarToLatLon(polar.north != 0, polar.center_lon, polar.edge_lat, (px - cx) / polar.radius, (cy - py) / polar.radius, lat, lon)) {
+                spot.on = true;
+                grid.toGrid(lat, std::fmod(std::fmod(lon + 540.0, 360.0) + 360.0, 360.0) - 180.0, spot.column, spot.row);
             }
-        }
+            return spot;
+        };
+        auto straight = [](double, double, double, double) { return true; };
+        drawProjected(polar.width, polar.height, stride, grid.columns, grid.rows, out, place, straight, [&](double column, double row) {
+            const uint32_t color = shade(values, grid.columns, grid.rows, column, row, true, style);
+            return color == 0 ? static_cast<uint32_t>(polar.domain_argb) : color;
         });
     }
 }
