@@ -73,9 +73,10 @@ object Contours {
 
     /**
      * The contour lines of [values] (a [grid] field, row 0 = south, stored units) inside [view], in picture pixels. [style] converts the
-     * stored values to the shown ones the [spec] is written in. NaN cells break the lines.
+     * stored values to the shown ones the [spec] is written in. NaN cells break the lines. [every]: only every n-th cell is looked at, for a smooth
+     * field on a picture of many cells (heights across the whole country): the lines are where they were, for a fraction of the work.
      */
-    fun lines(values: FloatArray, grid: Grid, view: View, style: Style, spec: ContourSpec, smoothing: Int = spec.smoothing, levelsOverride: List<Double>? = null): List<ContourLine> {
+    fun lines(values: FloatArray, grid: Grid, view: View, style: Style, spec: ContourSpec, smoothing: Int = spec.smoothing, levelsOverride: List<Double>? = null, every: Int = 1): List<ContourLine> {
         val cols = grid.columns
         val rows = grid.rows
         if (values.size < cols * rows) return emptyList()
@@ -96,13 +97,27 @@ object Contours {
         }
         val levels = levelsOverride ?: spec.fixed ?: spec.levels(lo, hi)   // [levelsOverride]: exactly these levels, whatever the range
         // the lines follow a lightly smoothed field, so the cell-to-cell noise of a model does not turn them into scribble
-        val field = smoothed(values, cols, c0, r0, c1, r1, smoothing)
+        // the cells looked at: all of them, or every [every]-th as a small field of their own
+        val n = max(1, every)
+        val wide = if (n == 1) cols else (c1 - c0) / n + 1
+        val high = if (n == 1) rows else (r1 - r0) / n + 1
+        val cells = if (n == 1) values else coarse(values, cols, rows, c0, r0, wide, high, n)
+        val a0 = if (n == 1) c0 else 0
+        val b0 = if (n == 1) r0 else 0
+        val a1 = if (n == 1) c1 else wide - 1
+        val b1 = if (n == 1) r1 else high - 1
+        if (a1 <= a0 || b1 <= b0) return emptyList()
+        val passes = if (n == 1 || smoothing == 0) smoothing else 1
+        val field = smoothed(cells, wide, a0, b0, a1, b1, passes)
         val scale = view.scale.toFloat() / view.step
-        val stats = BlockStats.of(field, cols, c0, r0, c1, r1)       // the range of each block of cells: a level only looks at the blocks it crosses
+        val stats = BlockStats.of(field, wide, a0, b0, a1, b1)       // the range of each block of cells: a level only looks at the blocks it crosses
         val out = ArrayList<ContourLine>()
         for (level in levels) {
             val stored = ((level - style.offset) / f).toFloat()
-            val chains = trace(field, cols, c0, r0, c1, r1, stored, stats)
+            val chains = trace(field, wide, a0, b0, a1, b1, stored, stats).let { traced ->
+                // back into the grid's own cells
+                if (n == 1) traced else traced.map { ch -> FloatArray(ch.size) { k -> (if (k % 2 == 0) c0 else r0) + ch[k] * n } }
+            }
             var best = -1
             var bestLen = -1
             chains.forEachIndexed { i, ch -> if (ch.size > bestLen) { best = i; bestLen = ch.size } }
@@ -122,6 +137,23 @@ object Contours {
             }
         }
         return out
+    }
+
+    /** Every [n]-th cell from (c0, r0), each the mean of the n x n block around it, so a rough field's cell-to-cell noise does not alias into the lines; NaN where the cell itself is. */
+    private fun coarse(values: FloatArray, cols: Int, rows: Int, c0: Int, r0: Int, wide: Int, high: Int, n: Int): FloatArray {
+        val back = (n - 1) / 2
+        return FloatArray(wide * high) { i ->
+            val c = c0 + (i % wide) * n
+            val r = r0 + (i / wide) * n
+            if (values[r * cols + c].isNaN()) return@FloatArray Float.NaN
+            var sum = 0f
+            var count = 0
+            for (y in max(0, r - back)..min(rows - 1, r - back + n - 1)) for (x in max(0, c - back)..min(cols - 1, c - back + n - 1)) {
+                val v = values[y * cols + x]
+                if (!v.isNaN()) { sum += v; count++ }
+            }
+            sum / count
+        }
     }
 
     /** How many times the field is blurred (3 x 3, 1-2-1 weights) before it is traced. */

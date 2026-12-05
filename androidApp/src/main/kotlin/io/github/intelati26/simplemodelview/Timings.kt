@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * not already kept), the native raster, the layer under the data (the MRMS temperature) and the layers over it (overlays), the map lines, the contour lines, the barbs, and the whole picture. Stages that did not run keep their last time.
  */
 object Timings {
-    private val order = listOf("data", "raster", "underlay", "overlay", "lines", "contours", "barbs", "picture")
+    private val order = listOf("data", "raster", "vorticity", "underlay", "overlay", "lines", "contours", "barbs", "picture")
     private val times = HashMap<String, Long>()
     val line = MutableStateFlow("")
 

@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import simplemodelview.GridField
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -1190,15 +1192,38 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return android.graphics.RectF(x(a[0]), y(b[1]), x(b[0]), y(a[1]))
     }
 
+    private val underEarly = java.util.concurrent.ConcurrentHashMap<String, Deferred<GridField?>>()     // surface fields being decoded ahead of their use
+
+    /**
+     * Starts decoding the surface temperature, and the dewpoint when it is shown, beside the picture's own field, so a step does not wait for one after another.
+     * [underField] takes them; null there (it could not be had) means it tries again itself.
+     */
+    private fun startUnder(st: MrmsState, file: MrmsFile) {
+        underEarly.values.forEach { it.cancel() }
+        underEarly.clear()
+        if (!st.underAny) return
+        val dew = st.underDew || st.underRh || (st.underTemp && st.underFill == "td2m_anl")
+        viewModelScope.launch {
+            val pick = underPick(file) ?: return@launch
+            for (isDew in if (dew) listOf(false, true) else listOf(false)) {
+                val have = synchronized(underValues) { underValues.keys.any { it.startsWith("${pick.url}|${if (isDew) "td" else "t"}|") } }
+                if (have) continue
+                underEarly["${pick.url}|$isDew"] = viewModelScope.async(Dispatchers.IO) {
+                    try { if (isDew) surface.dewpoint(pick) else surface.temperature(pick) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                }
+            }
+        }
+    }
+
     /** One surface field of [pick] put on [grid] (C), downloaded and decoded as needed; null when it cannot be had. */
     private suspend fun underField(pick: SurfacePick, dew: Boolean, grid: Grid): FloatArray? {
         val key = "${pick.url}|${if (dew) "td" else "t"}|${grid.id}"
         synchronized(underValues) { underValues[key] }?.let { return it }
         val values = try {
-            val field = withContext(Dispatchers.IO) { if (dew) surface.dewpoint(pick) else surface.temperature(pick) }
+            val field = underEarly.remove("${pick.url}|$dew")?.await() ?: withContext(Dispatchers.IO) { if (dew) surface.dewpoint(pick) else surface.temperature(pick) }
             withContext(Dispatchers.Default) { core.reproject(field.values, field.grid, grid) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
-        synchronized(underValues) { underValues[key] = values; while (underValues.size > 6) underValues.remove(underValues.keys.first()) }
+        synchronized(underValues) { underValues[key] = values; while (underValues.size > 8) underValues.remove(underValues.keys.first()) }
         return values
     }
 
@@ -1228,7 +1253,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val values = cached ?: try {
             val raw = withContext(Dispatchers.IO) { product.needs.map { surface.raw(t.pick, it) } }
             withContext(Dispatchers.Default) { core.reproject(product.make(raw.map { it.values }), raw[0].grid, t.grid) }
-                .also { v -> synchronized(underValues) { underValues[key] = v; while (underValues.size > 6) underValues.remove(underValues.keys.first()) } }
+                .also { v -> synchronized(underValues) { underValues[key] = v; while (underValues.size > 8) underValues.remove(underValues.keys.first()) } }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
         return UnderFill(values, product.style, product.title, false)
     }
@@ -1421,8 +1446,32 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 for (layer in st.overlays) overlayFile(layer, file, st)?.let { f -> try { repo.prefetch(f) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                 if (st.underAny) underPick(file)?.let { pick -> try { surface.prefetch(pick) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                 st.refsGuidance?.let { guidanceDrawer.ready(it, file.validTime) }
+                if (st.alertKinds.isNotEmpty()) alertShapesFor(file, st)      // a past time's warnings are read from the archive: done here, not at the step
+                try { ready(st, file) } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { decoded.clear() }
             }
         }
+    }
+
+    /**
+     * A frame next to the shown one that takes long to put together (an analysis, or radar with analysis layers), made ready as far as it can be without drawing it:
+     * its field and the surface layers over it decoded and kept, their lines traced. Stepping to it then only has the picture to draw. Not with data saver on: it
+     * holds more in memory.
+     */
+    private suspend fun ready(st: MrmsState, file: MrmsFile) {
+        val product = st.product
+        if ((product.analysisId == null && !st.underAny) || st.globe || dataSaver) return
+        startUnder(st, file)
+        val sector = st.sector
+        val grid = decode(product, file, sector.name, sectorBox(sector), stepFor(product, sector), target = FrameTarget.Planned, quiet = true).window.grid
+        if (!st.underAny) return
+        val v = View(sector.name, 0, 0, grid.columns, grid.rows, pixelScale(grid), 1, grid)
+        val t = underTemp(file, underGridFor(grid)) ?: return
+        if (st.underTemp) underFillField(st, t)
+        if (st.underLines) {
+            val lines = underLineSet(st, t, rectOn(t.grid, v)).lines
+            withContext(Dispatchers.Default) { for (f in lines) renderer.prepare(f, v) }
+        }
+        if (st.underBarbs != "off") underWind(st, t)
     }
 
     private fun showFrame() {
@@ -1446,6 +1495,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The decoded window of [file] for a box and step: cached for the shown sector and the globe, decoded on demand otherwise. */
     private suspend fun decode(
         product: MrmsProduct, file: MrmsFile, label: String, box: DoubleArray, step: Int, cache: Boolean = true, target: FrameTarget = FrameTarget.LatLon,
+        quiet: Boolean = false,      // read ahead: the page says nothing about it
     ): MrmsFrame {
         val echo = _state.value.rotationEcho && MrmsCatalog.echoGated(product)
         // the main pictures only: the radar used as an overlay, for a rain total or for the rotation check keeps its plain values
@@ -1454,8 +1504,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (cache) decoded[key]?.let { return it }
         val analysis = product.analysisId != null
         val f = try {
-            withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
-        } finally { if (analysis) update { it.copy(loadStatus = null) } }
+            withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis && !quiet) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
+        } finally { if (analysis && !quiet) update { it.copy(loadStatus = null) } }
         if (echo) dropWithoutEcho(f, product, file, step)
         // without its type file the frame stays plain and is not kept, so that the next look tries again
         val typed = !winter || foldType(f, product, file, step)
@@ -1604,6 +1654,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val sector = st.sector
         val step = stepFor(product, sector)
+        startUnder(st, file)
         val frame = decode(product, file, sector.name, sectorBox(sector), step, target = FrameTarget.Planned)
         update { it.copy(frameSource = frame.source) }
         val window = frame.window

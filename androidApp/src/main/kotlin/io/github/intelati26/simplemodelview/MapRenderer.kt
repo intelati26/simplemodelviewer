@@ -105,7 +105,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             }
         }
         if (overPart) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
-        if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec), spec.color, dark, w) } }
+        if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, w) } }
         if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->
             if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, w, contours, barbDensity, barbZoom)
         }
@@ -127,21 +127,27 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     // the traced lines of the last few fields and views (a loop over an hourly field draws the same lines on every frame of the hour)
     private val fieldLineCache = LinkedHashMap<Pair<String, View>, List<ContourLine>>(8, 0.75f, true)
 
+    /** Traces [f]'s lines for [view] ahead of the picture that will draw them. */
+    fun prepare(f: FieldLines, view: View) { fieldLinesFor(f, view) }
+
     private fun fieldLinesFor(f: FieldLines, view: View): List<ContourLine> = synchronized(fieldLineCache) {
         val key = f.key to view
         fieldLineCache[key] ?: traceField(f, view).also {
             fieldLineCache[key] = it
-            while (fieldLineCache.size > 6) fieldLineCache.remove(fieldLineCache.keys.first())
+            while (fieldLineCache.size > 8) fieldLineCache.remove(fieldLineCache.keys.first())
         }
     }
 
+    /** Across the whole country a field's lines are traced from every third cell: a fraction of the work, much the same lines. */
+    private fun every(cellsAcross: Int) = if (cellsAcross > 1200) 3 else 1
+
     private fun traceField(f: FieldLines, view: View): List<ContourLine> {
-        val dst = f.dst ?: return Contours.lines(f.values, f.grid, view, f.style, f.spec)
+        val dst = f.dst ?: return Contours.lines(f.values, f.grid, view, f.style, f.spec, every = every(view.cols))
         val g = f.grid
         val whole = View("field", 0, 0, g.columns, g.rows, 1, 1, g)
         val sx = dst.width() / g.columns
         val sy = dst.height() / g.rows
-        return Contours.lines(f.values, g, whole, f.style, f.spec).map { line ->
+        return Contours.lines(f.values, g, whole, f.style, f.spec, every = every(whole.cols)).map { line ->
             val p = line.points
             val q = FloatArray(p.size)
             var k = 0
@@ -167,7 +173,8 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
         if (contours) Contours.specFor("z${if (level == WindProducts.STACK) 500 else level}", "m")?.let { spec ->
             Timings.timed("contours") {
-                val lines = Contours.lines(WindProducts.plane(values, cells, WindProducts.HEIGHT), product.grid, view, Style(), spec)
+                // across the whole country the heights are traced from every third cell (9 km): they are far smoother than that
+                val lines = Contours.lines(WindProducts.plane(values, cells, WindProducts.HEIGHT), product.grid, view, Style(), spec, every = if (view.cols > 1200 && product.grid == simplemodelview.Grid.REFS) 3 else 1)
                 drawContourLines(canvas, lines, spec.color, dark, pictureWidth)
             }
         }
