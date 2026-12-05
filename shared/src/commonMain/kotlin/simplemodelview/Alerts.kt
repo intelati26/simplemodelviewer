@@ -307,8 +307,8 @@ object AlertArchive {
         return "${c[0]}-${two(c[1])}-${two(c[2])}T${two(c[3])}:${two(c[4])}:00Z"
     }
 
-    fun warningsUrl(valid: Long) = "$BASE/vtec/sbw_interval.geojson?begints=${iso(valid - LOOKBACK)}&endts=${iso(valid + 60)}&only_new=true" +
-        listOf("TO", "SV", "FF", "EW", "MA", "SQ").joinToString("") { "&ph=$it" }
+    /** Every warning of the hours before [valid]: the service takes at most two types per request, so none is named and [parseWarnings] keeps the ones drawn. */
+    fun warningsUrl(valid: Long) = "$BASE/vtec/sbw_interval.geojson?begints=${iso(valid - LOOKBACK)}&endts=${iso(valid + 60)}&only_new=true"
 
     fun watchesUrl(valid: Long) = "$BASE/spc_watch_outline.geojson?valid=${iso(valid)}"
 

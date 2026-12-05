@@ -113,7 +113,7 @@ class AlertArchiveTest {
 
     @Test fun urlsAskForTheHoursBeforeTheTime() {
         val url = AlertArchive.warningsUrl(valid)
-        assertTrue("begints=2025-05-20T14:00:00Z" in url && "endts=2025-05-20T22:01:00Z" in url && "&ph=TO" in url && "&ph=MA" in url)
+        assertTrue("begints=2025-05-20T14:00:00Z" in url && "endts=2025-05-20T22:01:00Z" in url && "&ph=" !in url)      // the service refuses more than two types
         assertEquals("https://mesonet.agron.iastate.edu/api/1/spc_watch_outline.geojson?valid=2025-05-20T22:00:00Z", AlertArchive.watchesUrl(valid))
     }
 
