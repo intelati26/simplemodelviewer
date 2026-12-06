@@ -1016,10 +1016,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return metars.at(time, box[0], box[1], box[2], box[3])
     }
 
-    private suspend fun plotsFor(file: MrmsFile, v: View, box: DoubleArray, st: MrmsState = _state.value): List<StationPlot> {
+    private suspend fun plotsFor(file: MrmsFile, v: View, box: DoubleArray, st: MrmsState = _state.value, grow: Float = 1f): List<StationPlot> {
         if (!st.stations) return emptyList()
         val reports = stationReports(file.validTime, box)
-        return withContext(Dispatchers.Default) { stationPlots(core, reports, v, st.units.celsius, st.stationDensity) }
+        return withContext(Dispatchers.Default) { stationPlots(core, reports, v, st.units.celsius, st.stationDensity, grow) }
     }
 
     /** Opens a station: its last day of reports (AWC) and its 5-minute wind (IEM, which AWC does not carry), for the chart. */
@@ -2013,12 +2013,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, contours = settings.contours, barbDensity = settings.barbDensity, halo = mrmsHasHalo(product), underlay = early?.fill, fieldLines = emptyList(), part = RenderPart.Field)
         } }
         first(layer(field))
-        val plots = plotsFor(file, box, coords)
+        val plots = plotsFor(file, box, coords, grow = ZOOMED_STATIONS)
         val alertShapes = alertShapesFor(file)
         val background = if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt()
         // the borders, text and marks, and the surface analysis, are layers of their own: each is drawn once and laid over the radar
         val text = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over, stationGrowth = ZOOMED_STATIONS)
         } }
         // lines and text first; the surface analysis, the slowest to place, after them, with the overview's stretched drawing of it showing until then
         if (!_state.value.let { it.underAny || it.refsGuidance != null }) return layer(field, listOf(text), background)

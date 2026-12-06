@@ -67,7 +67,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** The color behind the data (default: the map's own grays); white for a picture that is laid out with others on white. */
                background: Int? = null, part: RenderPart = RenderPart.All, surfaceWind: SurfaceWind? = null,
                /** Off for a layer that only adds to a picture that already has its borders. */
-               borders: Boolean = true): Bitmap {
+               borders: Boolean = true, stationGrowth: Float = 1f): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
@@ -122,7 +122,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, w * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom)
         }
         if (overPart && alerts.isNotEmpty()) drawAlerts(canvas, alerts, w)
-        if (overPart && stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, w) }
+        if (overPart && stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, (w * stationGrowth).toInt()) }
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
         return bitmap
     }

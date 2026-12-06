@@ -22,20 +22,23 @@ class StationPlot(
 /** The size of a plot's text for a picture [pictureWidth] wide: as the contour labels, so a plot reads the same on screen at any picture size. */
 internal fun stationTextSize(pictureWidth: Int) = maxOf(11f, pictureWidth / 95f)
 
+/** How much larger the plots are in the flat map's zoomed-in redraw (as large as the zoomed-in globe's); the usual size there is too small to read on a phone. */
+internal const val ZOOMED_STATIONS = 1.8f
+
 /**
  * The plots of [metars] on the picture of [view] (its grid's cells, [view]'s scale), thinned so no two are nearer than about five text heights. ASOS
  * stations of the US (K...) are kept first, then the rest, each set by its id so the choice does not move between frames.
  */
-internal fun stationPlots(core: Core, metars: List<Metar>, view: View, celsius: Boolean, density: Int = 1): List<StationPlot> {
+internal fun stationPlots(core: Core, metars: List<Metar>, view: View, celsius: Boolean, density: Int = 1, grow: Float = 1f): List<StationPlot> {
     val s = view.scale.toFloat() / view.step
-    return stationPlotsOn(metars, view.pixelWidth, view.pixelHeight, celsius, density) { lat, lon ->
+    return stationPlotsOn(metars, view.pixelWidth, view.pixelHeight, celsius, density, grow = grow, project = { lat, lon ->
         val g = core.latLonToGrid(view.grid, lat, lon)
         doubleArrayOf((g[0] - view.col0 + 0.5) * s, (view.row0 + view.rows - 0.5 - g[1]) * s)
-    }
+    })
 }
 
 /** [stationPlots] on any picture of [w] x [h] pixels: [project] puts a place on it, or gives null where it is out of sight (the far side of a globe). */
-internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolean, density: Int, project: PlaceProjection): List<StationPlot> {
+internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolean, density: Int, project: PlaceProjection, grow: Float = 1f): List<StationPlot> {
     val ordered = metars.sortedWith(compareBy({ !it.id.startsWith("K") }, { it.id }))
     val xy = FloatArray(ordered.size * 2)
     val keepXy = ArrayList<Int>()
@@ -48,7 +51,7 @@ internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolea
     // a plot is wide and not very tall (temperature, dot and weather side by side; dewpoint under): the denser levels let stations sit closer up and down, not across
     val stretch = when (density) { 2 -> 1.6f; 3 -> 2.0f; else -> 1f }
     val packed = FloatArray(keepXy.size * 2) { k -> xy[2 * keepXy[k / 2] + k % 2] * (if (k % 2 == 1) stretch else 1f) }
-    val spacing = stationTextSize(w) * (if (density >= 3) 3.9f else 4.2f)
+    val spacing = stationTextSize(w) * grow * (if (density >= 3) 3.9f else 4.2f)
     return thinStations(packed, spacing).map { k ->
         val i = keepXy[k]
         val m = ordered[i]
