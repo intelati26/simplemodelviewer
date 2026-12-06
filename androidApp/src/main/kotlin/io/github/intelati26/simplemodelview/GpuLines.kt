@@ -8,7 +8,7 @@ import simplemodelview.View
  * compare with the bitmap lines); null when it is off. Every page uses this one, so the pages cannot drift apart.
  */
 internal fun gpuLineLayers(v: View, km: Float, dark: Boolean, roads: Boolean, counties: Int, mode: Int): List<GpuLayer>? {
-    if (mode !in 1..2 && mode != 4) return null
+    if (mode !in 1..4) return null
     val unit = android.content.res.Resources.getSystem().displayMetrics.density * 0.8f
     val shown = km.coerceAtLeast(1f)
     fun layer(name: String, color: Int, weight: Float, maxKm: Float = Float.MAX_VALUE) =

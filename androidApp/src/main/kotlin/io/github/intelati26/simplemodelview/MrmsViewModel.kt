@@ -225,23 +225,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Pair<Product, FloatArray>? = null     // what the picture shows, for the read-out
     private var shownGrid: Grid? = null                      // the grid of what the (flat or globe) picture shows
     private var view: View? = null
-    private var gpuCache: Pair<List<Any?>, List<GpuLayer>>? = null
-    private var gpuOff = false
-    private var tableCache: Pair<Style, FloatArray?>? = null
+    private val gpu = GpuMapEngine(core, renderer)
 
     /** The scan as a GPU field (preference "gpu_lines_test" = 4), for a plain picture the GPU can draw as the core would: banded or blended colors, no halo, no contours or barbs of the field's own. */
     private fun gpuFieldFor(synthetic: Product, values: FloatArray, v: View, product: MrmsProduct): GpuField? {
-        if (gpuOff || AppContainer.prefs.getInt("gpu_lines_test", 0) != 4 || _state.value.globe) return null
-        val style = synthetic.style
-        if (mrmsHasHalo(product) || style.cubic || WindProducts.planeLevel(synthetic.id) != null) return null
-        if (_state.value.settings.contours && Contours.specFor(synthetic.id, style.units) != null) return null      // (the field's own contour lines are drawn with the field)
-        val stops = (tableCache?.takeIf { it.first == style } ?: (style to gpuStops(style)).also { tableCache = it }).second ?: return null
-        if (values.size != v.grid.columns * v.grid.rows) return null
-        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == simplemodelview.Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(), v.scale > 1)
+        if (_state.value.globe) return null
+        if (mrmsHasHalo(product) || WindProducts.planeLevel(synthetic.id) != null) return null
+        if (_state.value.settings.contours && Contours.specFor(synthetic.id, synthetic.style.units) != null) return null      // (the field's own contour lines are drawn with the field)
+        return gpu.field(synthetic.style, values, v)
     }
 
     private var textJob: Job? = null
-    private var cityFractions: Triple<View, List<City>, FloatArray>? = null
 
     /**
      * The place names for the GPU map, chosen as wX does: the list is in population order, names show only when the screen is under about 800 km across (wX: zoom 0.5),
@@ -258,59 +252,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val plots = shownPlots
         textJob = viewModelScope.launch {
             delay(60)
-            val layer = withContext(Dispatchers.Default) { chooseCities(v, vp, dark, plots) }
+            val layer = withContext(Dispatchers.Default) { gpu.cities(v, vp, dark, plots) }
             if (view === v && _state.value.gpuField != null) update { it.copy(gpuText = layer) }
         }
     }
 
-    private fun chooseCities(v: View, vp: FloatArray, dark: Boolean, plots: List<StationPlot>): GpuTextLayer? {
-        val started = System.nanoTime()
-        try { return chooseCitiesNow(v, vp, dark, plots) } finally { Timings.record("gpu cities", (System.nanoTime() - started) / 1_000_000) }
-    }
-
-    private fun chooseCitiesNow(v: View, vp: FloatArray, dark: Boolean, plots: List<StationPlot>): GpuTextLayer? {
-        val across = renderer.kilometersAcross(v) * (vp[2] - vp[0])
-        if (across > 806.0) return GpuTextLayer(emptyList(), 1f, 0, 0)
-        val cities = AppContainer.extras.cityList()
-        val cached = cityFractions?.takeIf { it.first === v && it.second === cities }
-        val fr = cached?.third ?: FloatArray(cities.size * 2).also { out ->
-            val s = v.scale.toFloat() / v.step; val w = v.pixelWidth.toFloat(); val h = v.pixelHeight.toFloat()
-            for ((i, c) in cities.withIndex()) {
-                val g = core.latLonToGrid(v.grid, c.lat, c.lon)
-                out[2 * i] = (((g[0] - v.col0 + 0.5) * s) / w).toFloat(); out[2 * i + 1] = (((v.row0 + v.rows - 0.5 - g[1]) * s) / h).toFloat()
-            }
-            cityFractions = Triple(v, cities, out)
-        }
-        val density = android.content.res.Resources.getSystem().displayMetrics.density
-        val size = 11f * density
-        val paint = android.graphics.Paint().apply { textSize = size }
-        val screenW = android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()
-        val vw = (vp[2] - vp[0]).coerceAtLeast(0.0001f)
-        val pxPer = screenW / vw      // screen pixels to a fraction of the picture
-        val mx = vw * 0.25f; val my = (vp[3] - vp[1]) * 0.25f
-        val taken = ArrayList<FloatArray>()      // left, top, right, bottom in screen pixels
-        val stationBoxes = plots.map { p -> floatArrayOf(p.x / v.pixelWidth * pxPer - size * 1.6f, p.y / v.pixelHeight * pxPer - size * 1.4f, p.x / v.pixelWidth * pxPer + size * 3.6f, p.y / v.pixelHeight * pxPer + size * 1.9f) }
-        val out = ArrayList<GpuLabel>()
-        for ((i, c) in cities.withIndex()) {
-            val x = fr[2 * i]; val y = fr[2 * i + 1]
-            if (x < vp[0] - mx || x > vp[2] + mx || y < vp[1] - my || y > vp[3] + my) continue
-            val sx = x * pxPer; val sy = y * pxPer
-            val half = paint.measureText(c.name) / 2f + size * 0.3f
-            val r = floatArrayOf(sx - half, sy - size * 1.5f, sx + half, sy + size * 0.4f)
-            if (taken.any { r[0] < it[2] && r[2] > it[0] && r[1] < it[3] && r[3] > it[1] }) continue
-            taken += r      // (a place that loses its name to a station plot still holds its ground: a smaller neighbor does not take its place)
-            if (stationBoxes.any { r[0] < it[2] && r[2] > it[0] && r[1] < it[3] && r[3] > it[1] }) continue
-            out += GpuLabel(c.name, x, y)
-            if (out.size >= 40) break
-        }
-        return GpuTextLayer(out, size, if (dark) 0xFFE8E8E8.toInt() else 0xFF202020.toInt(), if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt())
-    }
-
     /** The GPU could not draw (no surface, a driver that fails): the page goes back to the bitmap, field and lines in it, for good. */
     fun gpuFailed() {
-        if (gpuOff) return
-        gpuOff = true
-        gpuCache = null
+        if (gpu.off) return
+        gpu.fail()
         update { it.copy(gpuField = null, gpuText = null) }
         if (shown != null) showFrame()
     }
@@ -321,14 +271,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * Null when off.
      */
     fun gpuLayers(): List<GpuLayer>? {
-        val mode = AppContainer.prefs.getInt("gpu_lines_test", 0)
         val v = view ?: return null
-        if (mode == 0 || _state.value.globe) return null
-        val roads = AppContainer.extras.state.value.roads
-        val key = listOf(v, mode, dark, roads, _state.value.settings.counties)
-        gpuCache?.let { if (it.first == key) return it.second }
-        val out = gpuLineLayers(v, renderer.kilometersAcross(v).toFloat(), dark, roads, _state.value.settings.counties, mode) ?: return null
-        return out.also { gpuCache = key to it }
+        if (_state.value.globe) return null
+        return gpu.layers(v, dark, AppContainer.extras.state.value.roads, _state.value.settings.counties)
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)      // visible part of the flat picture: left, top, right, bottom fractions
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }

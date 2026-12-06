@@ -148,16 +148,12 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private var values: FloatArray? = null
     private var view: View = View.CONUS
     private var dark = false
-    private var gpuCache: Pair<List<Any?>, List<GpuLayer>>? = null
+    private val gpu = GpuMapEngine(core, renderer)
 
-    /** The line layers for the GPU map (test preference "gpu_lines_test" 1 or 2), the same as on the MRMS page; null when off. */
+    /** The line layers for the GPU map (test preference "gpu_lines_test"), from the shared engine; null when off. */
     fun gpuLayers(): List<GpuLayer>? {
-        val mode = AppContainer.prefs.getInt("gpu_lines_test", 0)
-        if (mode !in 1..2) return null
         val v = view
-        val key = listOf(v, mode, dark, _state.value.settings.counties)
-        gpuCache?.let { if (it.first == key) return it.second }
-        return gpuLineLayers(v, renderer.kilometersAcross(v).toFloat(), dark, false, _state.value.settings.counties, mode)?.also { gpuCache = key to it }
+        return gpu.layers(v, dark, false, _state.value.settings.counties)
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)   // visible part of the picture as fractions: left, top, right, bottom
     private var frameJob: Job? = null
