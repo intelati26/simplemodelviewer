@@ -163,7 +163,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     private fun drawLocationMarks(canvas: Canvas, marks: List<LocationMark>, place: PlaceProjection, width: Int) {
-        val r = maxOf(4f, width / 220f)
+        val r = maxOf(6f, width / 150f)
         val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt() }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = r * 0.35f; color = 0xFF1E88E5.toInt() }

@@ -221,7 +221,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val s = v.scale.toFloat() / v.step
         val dot = ArrayList<Float>(); val dotEdge = ArrayList<Float>(); val ring = ArrayList<Float>(); val ringEdge = ArrayList<Float>()
         val gdot = ArrayList<Float>(); val gdotEdge = ArrayList<Float>()
-        val r = 4.5f * dens
+        val r = 6.5f * dens
         fun square(into: ArrayList<Float>, ax: Float, ay: Float, side: Float, turned: Boolean) {
             val h = side / 2f
             // a segment of length [side] and width [side]: a square; turned 45 degrees by the direction of the segment
@@ -237,7 +237,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             square(d, x, y, r * 1.414f, false); square(d, x, y, r * 1.414f, true)
             square(e, x, y, r * 1.414f + 2.2f * dens, false); square(e, x, y, r * 1.414f + 2.2f * dens, true)
             if (m.gps) {
-                val rr = 11f * dens
+                val rr = 15f * dens
                 for (k in 0 until 20) {
                     val a0 = (k * 2 * Math.PI / 20).toFloat(); val a1 = ((k + 1) * 2 * Math.PI / 20).toFloat()
                     val seg = floatArrayOf(x, y, x, y, rr * Math.cos(a0.toDouble()).toFloat(), rr * Math.sin(a0.toDouble()).toFloat(), rr * Math.cos(a1.toDouble()).toFloat(), rr * Math.sin(a1.toDouble()).toFloat())
