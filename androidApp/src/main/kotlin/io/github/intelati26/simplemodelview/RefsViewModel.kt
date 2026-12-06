@@ -162,20 +162,25 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
         val c = contourLayers
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        return (if (c != null && c.view === v) lines + c.layers else lines) + o
+        val b = windBarbLayers?.takeIf { it.first === v }?.second ?: emptyList()
+        return (if (c != null && c.view === v) lines + c.layers else lines) + o + b
     }
 
     private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
     private var contourLayers: GpuContours? = null
     private var outlineLayers: Pair<View, List<GpuLayer>>? = null
+    private var windBarbLayers: Pair<View, List<GpuLayer>>? = null
     private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
         outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
         return if (outlineLayers != null) emptyList() else draws
     }
     private fun traceContourLayers(product: Product, style: Style, values: FloatArray, v: View): GpuContours? {
         if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
-        val spec = Contours.specFor(product.id, style.units) ?: return null
-        val lines = Contours.lines(values, product.grid, v, style, spec, every = if (v.cols > 1200) 3 else 1)
+        val wl = simplemodelview.WindProducts.planeLevel(product.id)
+        if (wl != null && !simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)) return null
+        val spec = (if (wl != null) Contours.specFor("z${if (wl == simplemodelview.WindProducts.STACK) 500 else wl}", "m") else Contours.specFor(product.id, style.units)) ?: return null
+        val lines = if (wl != null) Contours.lines(simplemodelview.WindProducts.plane(values, product.grid.cells, simplemodelview.WindProducts.HEIGHT), product.grid, v, Style(), spec, every = if (v.cols > 1200 && product.grid == Grid.REFS) 3 else 1)
+            else Contours.lines(values, product.grid, v, style, spec, every = if (v.cols > 1200) 3 else 1)
         return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
     }
 
@@ -207,11 +212,18 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         return listOf(base, vort)
     }
 
+    /** True when the wind product is drawn with streamlines (the 500 mb level and the stack), which the bitmap keeps. */
+    private fun windStreamlines(product: Product): Boolean {
+        val l = simplemodelview.WindProducts.planeLevel(product.id) ?: return false
+        return WindDraw.streamlines && (l == 500 || l == simplemodelview.WindProducts.STACK)
+    }
+
     /** The GPU could not draw: back to the bitmap, contours and field included, for the rest of the run. */
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
         contourLayers = null
+        windBarbLayers = null
         update { it.copy(gpuField = null, gpuFields = emptyList()) }
         if (values != null && !_state.value.globe) viewModelScope.launch { rerender() }
     }
@@ -702,8 +714,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val style = withAutoStops(product.style, data)
             contourLayers = traceContourLayers(product, style, data, v)
             windFields = gpuWindFieldsFor(product, style, data, v)
+            windBarbLayers = if (windFields != null && !windStreamlines(product)) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
             val gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
-            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
             Four(picture, style, v, gf)
         }
         view = v
@@ -1049,7 +1062,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 if (!windOver) stages.stage(detailParts(window, 3.0, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
+                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
                 }
                 stages.stage(detailParts(window, 3.0, dark, field, listOf(text)))
                 // the guidance lines last, as they take a fetch of their own

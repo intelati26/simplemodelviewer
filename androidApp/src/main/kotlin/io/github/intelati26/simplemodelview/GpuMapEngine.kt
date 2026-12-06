@@ -130,6 +130,82 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return rims + inks
     }
 
+    /**
+     * Wind barbs for the GPU: anchored line layers (each barb keeps its screen size at every zoom), in tiers. Tier 0 is a lattice laid out as the bitmap does (so many across the
+     * screen); tier k adds the lattice points halfway between, shown from zoom 2^k, so a zoomed-in screen holds as many barbs as the whole-picture one. A color of its own per
+     * level of the stack. Null when the product is no wind product or the GPU is off.
+     */
+    fun windBarbs(product: simplemodelview.Product, values: FloatArray, v: View, dark: Boolean, barbDensity: Int): List<GpuLayer>? {
+        if (off || mode() != 4) return null
+        val level = simplemodelview.WindProducts.planeLevel(product.id) ?: return null
+        val grid = product.grid; val cells = grid.cells
+        if (!simplemodelview.WindProducts.hasPlanes(values, cells)) return null
+        val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)
+        val sets = if (stack) simplemodelview.WindProducts.stackLevels.indices.map { k -> simplemodelview.WindProducts.stackU(k) to simplemodelview.WindProducts.stackV(k) } else listOf(simplemodelview.WindProducts.U to simplemodelview.WindProducts.V)
+        val inks = if (stack) {
+            if (dark) listOf(0xFF5EDC8A.toInt(), 0xFF6CB4FF.toInt(), 0xFFFF7A7A.toInt()) else listOf(0xFF157A3A.toInt(), 0xFF1F5FBF.toInt(), 0xFFC62828.toInt())
+        } else listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt())
+        val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
+        val dens = android.content.res.Resources.getSystem().displayMetrics.density
+        val across = barbsAcross(barbDensity) * if (stack) STACK_DENSITY else 1f
+        val length = android.content.res.Resources.getSystem().displayMetrics.widthPixels / across * 0.7f
+        val pw = v.pixelWidth.toFloat(); val ph = v.pixelHeight.toFloat()
+        val s = v.scale.toFloat() / v.step
+        val proj = FlatProjector(core, v, v.pixelWidth, v.pixelHeight)
+        val step0 = pw / across
+        val out = ArrayList<GpuLayer>()
+        var total = 0
+        for (k in 0 until 3) {
+            val step = step0 / (1 shl k)
+            val segs = sets.map { ArrayList<Float>() }
+            val nx = ((pw - step0 / 2) / step).toInt() + 1; val ny = ((ph - step0 / 2) / step).toInt() + 1
+            for (j in 0 until ny) for (i in 0 until nx) {
+                if (k > 0 && i % 2 == 0 && j % 2 == 0) continue
+                val x = step0 / 2 + i * step; val y = step0 / 2 + j * step
+                if (x >= pw || y >= ph) continue
+                val g0 = x / s + v.col0 - 0.5; val g1 = v.row0 + v.rows - 0.5 - y / s
+                val col = Math.round(g0).toInt(); val row = Math.round(g1).toInt()
+                if (col !in 0 until grid.columns || row !in 0 until grid.rows) continue
+                val ll = core.gridToLatLon(grid, g0, g1)
+                val lat = ll[0]; val lon = ll[1]
+                val flip = lat + 0.7 > 90.0
+                val up = proj.project(if (flip) lat - 0.7 else lat + 0.7, lon) ?: continue
+                var ux = (up[0] - x).toFloat(); var uy = (up[1] - y).toFloat()
+                if (flip) { ux = -ux; uy = -uy }
+                val len = Math.hypot(ux.toDouble(), uy.toDouble()).toFloat()
+                if (len < 1e-6f) continue
+                ux /= len; uy /= len
+                val ex = -uy; val ey = ux
+                for ((n, uv) in sets.withIndex()) {
+                    val gu = values[cells * uv.first + row * grid.columns + col]
+                    val gv = values[cells * uv.second + row * grid.columns + col]
+                    val speed = simplemodelview.WindProducts.speed(gu, gv)
+                    if (speed.isNaN() || speed < 2.5f) continue
+                    val bearing = Math.toRadians(simplemodelview.WindProducts.compassDegrees(simplemodelview.WindProducts.fromDegrees(gu, gv), lon))
+                    val eu = (-speed * Math.sin(bearing)).toFloat(); val nv = (-speed * Math.cos(bearing)).toFloat()
+                    val glyph = simplemodelview.WindBarbs.glyph(0f, 0f, eu * ex + nv * ux, -(eu * ey + nv * uy), speed, length)
+                    val ax = x / pw; val ay = y / ph
+                    val o = segs[n]
+                    var q = 0
+                    while (q + 3 < glyph.lines.size) { o += ax; o += ay; o += ax; o += ay; o += glyph.lines[q]; o += glyph.lines[q + 1]; o += glyph.lines[q + 2]; o += glyph.lines[q + 3]; q += 4 }
+                    q = 0
+                    while (q + 5 < glyph.pennants.size) {
+                        val p = glyph.pennants
+                        for ((a, b) in listOf(0 to 2, 2 to 4, 4 to 0)) { o += ax; o += ay; o += ax; o += ay; o += p[q + a]; o += p[q + a + 1]; o += p[q + b]; o += p[q + b + 1] }
+                        q += 6
+                    }
+                    total += 1
+                }
+            }
+            val from = if (k == 0) 0f else (1 shl k).toFloat()
+            val arrs = segs.map { it.toFloatArray() }
+            for (a in arrs) if (a.isNotEmpty()) out += GpuLayer(a, halo, 0.55f * dens + 1.0f * dens * 0.5f, from, anchored = true)
+            for ((n, a) in arrs.withIndex()) if (a.isNotEmpty()) out += GpuLayer(a, inks[n], 0.55f * dens, from, anchored = true)
+            if (total > 60000) break
+        }
+        return out
+    }
+
     /** [values] of the grid [v] shows, as a GPU field in [style]; null when the GPU field is off or the colors are not ones the shader can walk (the page has already checked its own products). */
     fun field(style: Style, values: FloatArray, v: View): GpuField? {
         if (off || mode() != 4) return null

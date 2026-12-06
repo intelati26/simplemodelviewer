@@ -82,7 +82,9 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** Highways (under the borders and everything after them), city names and storm reports. */
                extras: MapExtras? = null,
                /** A picture drawn over more than what is on screen (a margin for the drag): symbols are sized as if it were this many times narrower. */
-               symbolWiden: Float = 1f): Bitmap {
+               symbolWiden: Float = 1f,
+               /** Off when the GPU draws the wind barbs (the stack's level key is still drawn). */
+               windBarbs: Boolean = true): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
@@ -124,7 +126,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, sw) } }
         if (overPart) WindProducts.planeLevel(product.id)?.let { level ->
-            if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom)
+            if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom, windBarbs)
         }
         if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw) }
         if (overPart && surfaceWind != null) Timings.timed("barbs") {      // laid out for what is on screen, like the wind products' barbs
@@ -205,7 +207,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** A wind product's height contours (from its height plane) and barbs (from its u / v planes), over the speed colors. */
-    private fun drawWind(canvas: Canvas, product: Product, values: FloatArray, level: Int, view: View, dark: Boolean, pictureWidth: Int, contours: Boolean, barbDensity: Int, barbZoom: Float = 1f) {
+    private fun drawWind(canvas: Canvas, product: Product, values: FloatArray, level: Int, view: View, dark: Boolean, pictureWidth: Int, contours: Boolean, barbDensity: Int, barbZoom: Float = 1f, barbs: Boolean = true) {
         val cells = product.grid.cells
         val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
         if (contours) Contours.specFor("z${if (level == WindProducts.STACK) 500 else level}", "m")?.let { spec ->
@@ -227,7 +229,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             Timings.timed("streamlines") { drawStreamlines(canvas, product.grid, values, uv, view, dark, pictureWidth * barbZoom / barbsAcross(barbDensity), (maxOf(1.4f, pictureWidth / 1000f) * barbZoom).coerceAtLeast(0.8f), barbZoom) }
             return
         }
-        Timings.timed("barbs") { drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), product.grid, values, level, dark, spacing, lineWidth, 2f * barbZoom, trueFrame = false, keyScale = barbZoom) }
+        Timings.timed("barbs") { drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), product.grid, values, level, dark, spacing, lineWidth, 2f * barbZoom, trueFrame = false, keyScale = barbZoom, glyphs = barbs) }
     }
 
     /** Diagonal lines inside [path] instead of a solid fill, so what is underneath stays readable. */

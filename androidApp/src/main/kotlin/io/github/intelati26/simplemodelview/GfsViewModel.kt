@@ -119,20 +119,25 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
         val c = contourLayers
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        return (if (c != null && c.view === v) lines + c.layers else lines) + o
+        val b = windBarbLayers?.takeIf { it.first === v }?.second ?: emptyList()
+        return (if (c != null && c.view === v) lines + c.layers else lines) + o + b
     }
 
     private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
     private var contourLayers: GpuContours? = null
     private var outlineLayers: Pair<View, List<GpuLayer>>? = null
+    private var windBarbLayers: Pair<View, List<GpuLayer>>? = null
     private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
         outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
         return if (outlineLayers != null) emptyList() else draws
     }
     private fun traceContourLayers(product: Product, values: FloatArray, v: View): GpuContours? {
         if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
-        val spec = Contours.specFor(product.id, product.style.units) ?: return null
-        val lines = Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
+        val wl = simplemodelview.WindProducts.planeLevel(product.id)
+        if (wl != null && !simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)) return null
+        val spec = (if (wl != null) Contours.specFor("z${if (wl == simplemodelview.WindProducts.STACK) 500 else wl}", "m") else Contours.specFor(product.id, product.style.units)) ?: return null
+        val lines = if (wl != null) Contours.lines(simplemodelview.WindProducts.plane(values, product.grid.cells, simplemodelview.WindProducts.HEIGHT), product.grid, v, Style(), spec, every = if (v.cols > 1200 && product.grid == Grid.REFS) 3 else 1)
+            else Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
         return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
     }
 
@@ -169,6 +174,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         if (gpu.off) return
         gpu.fail()
         contourLayers = null
+        windBarbLayers = null
         update { it.copy(gpuField = null, gpuFields = emptyList()) }
         if (shown != null && !_state.value.globe) showFrame()
     }
@@ -828,9 +834,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f
         contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, values, view) }
         val gf = gpuFieldFor(product, values, view, vort != null) ?: windFields?.firstOrNull()
+        val wl = simplemodelview.WindProducts.planeLevel(product.id)
+        windBarbLayers = if (windFields != null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
         val vortBitmap = if (windFields != null) null else vort
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
         }
         // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
         // whole region) several times too large until the finer redraw arrives.
@@ -888,7 +896,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!windOver) first(detailParts(window, 25.0, dark, field))
         val text = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours, barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
         }
         return detailParts(window, 25.0, dark, field, listOf(text))
     }

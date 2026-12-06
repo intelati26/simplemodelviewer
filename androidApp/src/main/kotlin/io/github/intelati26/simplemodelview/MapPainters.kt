@@ -210,7 +210,7 @@ internal fun drawStreamlines(canvas: Canvas, grid: Grid, values: FloatArray, uv:
 
 internal fun drawWindBarbs(
     canvas: Canvas, core: Core, proj: MapProjector, grid: Grid, values: FloatArray, level: Int, dark: Boolean,
-    spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean, keyScale: Float = 1f,
+    spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean, keyScale: Float = 1f, glyphs: Boolean = true,
 ) {
     val cells = grid.cells
     val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
@@ -227,7 +227,7 @@ internal fun drawWindBarbs(
     val wanted = spacing / proj.pixelsPerDegree
     val delta = stages.firstOrNull { it >= wanted } ?: stages.last()
     var lat = Math.ceil(proj.latRange.start / delta) * delta
-    while (lat <= proj.latRange.endInclusive) {
+    while (glyphs && lat <= proj.latRange.endInclusive) {
         val c = Math.cos(Math.toRadians(lat))
         val lonStep = delta * maxOf(1.0, Math.round(1.0 / maxOf(c, 0.05)).toDouble())
         val range = proj.lonRange(lat)
