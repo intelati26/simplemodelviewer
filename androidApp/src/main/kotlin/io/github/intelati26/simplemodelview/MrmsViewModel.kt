@@ -289,7 +289,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val pxPer = screenW / vw      // screen pixels to a fraction of the picture
         val mx = vw * 0.25f; val my = (vp[3] - vp[1]) * 0.25f
         val taken = ArrayList<FloatArray>()      // left, top, right, bottom in screen pixels
-        val stationBoxes = plots.map { p -> floatArrayOf(p.x / v.pixelWidth * pxPer - size * 1.6f, p.y / v.pixelHeight * pxPer - size * 1.4f, p.x / v.pixelWidth * pxPer + size * 1.6f, p.y / v.pixelHeight * pxPer + size * 1.4f) }
+        val stationBoxes = plots.map { p -> floatArrayOf(p.x / v.pixelWidth * pxPer - size * 1.6f, p.y / v.pixelHeight * pxPer - size * 1.4f, p.x / v.pixelWidth * pxPer + size * 3.6f, p.y / v.pixelHeight * pxPer + size * 1.9f) }
         val out = ArrayList<GpuLabel>()
         for ((i, c) in cities.withIndex()) {
             val x = fr[2 * i]; val y = fr[2 * i + 1]

@@ -93,6 +93,7 @@ internal fun drawStationPlots(canvas: Canvas, plots: List<StationPlot>, dark: Bo
     val ink = if (dark) 0xFFF2F2F2.toInt() else 0xFF111111.toInt()
     val tempInk = if (dark) 0xFFFF7A6E.toInt() else 0xFFC62828.toInt()
     val dewInk = if (dark) 0xFF6EE08A.toInt() else 0xFF1B7A2E.toInt()
+    val idInk = if (dark) 0xFFB8C4D6.toInt() else 0xFF38465A.toInt()
     val barbLength = size * 2.4f
     val lineWidth = maxOf(1.2f, size / 11f)
     val barbs = Path(); val flags = Path()
@@ -118,5 +119,7 @@ internal fun drawStationPlots(canvas: Canvas, plots: List<StationPlot>, dark: Bo
         p.temp?.let { label(it, p.x - r - 2f, p.y - r * 0.4f, tempInk, Paint.Align.RIGHT) }
         p.dew?.let { label(it, p.x - r - 2f, p.y + size * 0.95f, dewInk, Paint.Align.RIGHT) }
         p.weather?.let { label(it, p.x + r + 3f, p.y + size * 0.35f, ink, Paint.Align.LEFT) }
+        // the station's id (KSGF) under the weather: a plotted station is usually a large city, so its id names the place
+        label(p.metar.id, p.x + r + 3f, p.y + size * 1.45f, idInk, Paint.Align.LEFT)
     }
 }
