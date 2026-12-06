@@ -117,7 +117,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
     private fun start(st: SurfaceTexture) {
-        if (AppContainer.prefs.getInt("gpu_lines_test", 0) == 3) return fail("forced by the test preference (3)")   // (to see the fallback)
+        if (AppContainer.prefs.getInt("gpu_lines_test", 4) == 3) return fail("forced by the test preference (3)")   // (to see the fallback)
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val ver = IntArray(2)
         if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, ver, 0, ver, 1)) return fail("no EGL display")

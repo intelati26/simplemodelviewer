@@ -185,7 +185,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on); a failing GPU turns it off for the run. */
-    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", false)
+    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", true)
 
     /** The contours' labels, drawn by the GPU. */
     fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === view }?.labels?.let { listOf(it) } ?: emptyList()
@@ -203,7 +203,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun gpuWindFieldsFor(product: Product, style: Style, values: FloatArray, v: View): List<GpuField>? {
         val st = _state.value
-        if (gpu.off || gpu.mode() != 4 || !AppContainer.prefs.getBoolean("gpu_contours_only", false) || st.compare || st.globe) return null
+        if (gpu.off || gpu.mode() != 4 || !AppContainer.prefs.getBoolean("gpu_contours_only", true) || st.compare || st.globe) return null
         if (simplemodelview.WindProducts.planeLevel(product.id) == null || !simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)) return null
         val base = gpu.field(style, values.copyOfRange(0, product.grid.cells), v) ?: return null
         val zeta = if (WindDraw.vorticity) renderer.vorticityOf(product, values) else null

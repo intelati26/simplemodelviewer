@@ -20,7 +20,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     /** The GPU could not draw: every page that asks gets null from now on (for this run of the app). */
     @Volatile var off = false; private set
 
-    fun mode(): Int = AppContainer.prefs.getInt("gpu_lines_test", 0)
+    fun mode(): Int = AppContainer.prefs.getInt("gpu_lines_test", 4)
 
     private var layerCache: Pair<List<Any?>, List<GpuLayer>>? = null
     private var tableCache: Pair<Style, FloatArray?>? = null

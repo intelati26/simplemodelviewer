@@ -142,7 +142,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
      * True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on): the flag every layer's step 2
      * needs. A failing GPU turns it off for good ([gpuFailed]), and the bitmap brings its contours back.
      */
-    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", false)
+    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", true)
 
     /** The names the GPU draws on the map: the contours' labels. */
     fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === view }?.labels?.let { listOf(it) } ?: emptyList()

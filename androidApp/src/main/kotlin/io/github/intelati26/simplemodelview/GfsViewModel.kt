@@ -142,7 +142,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on); a failing GPU turns it off for the run. */
-    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", false)
+    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", true)
 
     /** The contours' labels, drawn by the GPU. */
     fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === shown?.third }?.labels?.let { listOf(it) } ?: emptyList()
@@ -157,7 +157,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** True when a wind product's color plane and vorticity layer can be drawn by the GPU (heights and barbs stay in the bitmap over them). */
     private fun windOnGpu(product: Product, values: FloatArray): Boolean {
         val st = _state.value
-        return !gpu.off && gpu.mode() == 4 && AppContainer.prefs.getBoolean("gpu_contours_only", false) && !st.compare && !st.globe &&
+        return !gpu.off && gpu.mode() == 4 && AppContainer.prefs.getBoolean("gpu_contours_only", true) && !st.compare && !st.globe &&
             simplemodelview.WindProducts.planeLevel(product.id) != null && simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)
     }
 
