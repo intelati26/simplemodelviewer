@@ -278,6 +278,33 @@ internal fun ComparePanes(
     }
 }
 
+/**
+ * Drag and pinch for the globe, with a small slop and no lost distance: Compose's own detector waits for a finger to move about 8 dp before it reports anything and then
+ * drops those first pixels, so the globe seemed to hesitate and then jump. Here the first movement past about 2.5 dp is reported at once, with everything the finger has
+ * moved since it touched.
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectGlobeGestures(onChange: (centroid: androidx.compose.ui.geometry.Offset, pan: androidx.compose.ui.geometry.Offset, zoom: Float) -> Unit) {
+    val slop = 2.5f * density
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var started = false
+        var panSum = androidx.compose.ui.geometry.Offset.Zero
+        var zoomSum = 1f
+        do {
+            val event = awaitPointerEvent()
+            val taken = event.changes.any { it.isConsumed }
+            if (!taken) {
+                val pan = event.calculatePan(); val zoom = event.calculateZoom(); val centroid = event.calculateCentroid(useCurrent = true)
+                if (!started) {
+                    panSum += pan; zoomSum *= zoom
+                    if (panSum.getDistance() > slop || kotlin.math.abs(zoomSum - 1f) > 0.01f) { started = true; onChange(centroid, panSum, zoomSum) }
+                } else if (pan != androidx.compose.ui.geometry.Offset.Zero || zoom != 1f) onChange(centroid, pan, zoom)
+                if (started) event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
+        } while (!taken && event.changes.any { it.pressed })
+    }
+}
+
 /** The globe: drag to turn it, pinch to zoom, tap for a value. The picture is drawn by the core at the screen's pixel size. */
 @Composable
 internal fun GlobeSurface(
@@ -290,7 +317,7 @@ internal fun GlobeSurface(
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
         Modifier.fillMaxSize().onSizeChanged { size = it; onSize(it.width, it.height) }
-            .pointerInput(Unit) { detectTransformGestures { centroid, pan, zoom, _ -> if (polar != null && onPolarGesture != null) onPolarGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) else onGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) } }
+            .pointerInput(Unit) { detectGlobeGestures { centroid, pan, zoom -> if (polar != null && onPolarGesture != null) onPolarGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) else onGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) } }
             // (after the turning handler, so it sees the events first: what it takes does not turn the globe)
             .pointerInput(Unit) { detectDragGesturesAfterLongPress(onDragStart = { p -> onScrub(p.x, p.y) }, onDrag = { change, _ -> change.consume(); onScrub(change.position.x, change.position.y) }) }
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
