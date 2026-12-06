@@ -37,3 +37,18 @@ internal fun detailWindow(base: View, l: Float, t: Float, r: Float, b: Float, ma
  */
 internal fun detailParts(window: DetailWindow, km: Double, dark: Boolean, field: android.graphics.Bitmap, above: List<android.graphics.Bitmap> = emptyList()) =
     DetailLayer(field, window.left, window.top, window.right, window.bottom, km, above, if (above.isEmpty()) null else if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt())
+
+/**
+ * The half-built stages of one redraw. They are shown only where there is no finer picture to lose: over the overview, or over this redraw's own earlier stage.
+ * Over a finished picture of an earlier redraw they would bring the stretched overview's thick lines back for a moment.
+ */
+internal class DetailStages(private val current: () -> DetailLayer?, private val show: (DetailLayer) -> Unit) {
+    private var mine: DetailLayer? = null
+
+    fun stage(layer: DetailLayer) {
+        val on = current()
+        if (on != null && on !== mine) return
+        mine = layer
+        show(layer)
+    }
+}

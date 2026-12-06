@@ -973,13 +973,14 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val field = withContext(Dispatchers.Default) {
                     renderer.render(product, style, data, st.members, window.view, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
-                show(detailParts(window, 3.0, dark, field))
+                val stages = DetailStages({ _state.value.detail }, ::show)
+                stages.stage(detailParts(window, 3.0, dark, field))
                 val text = withContext(Dispatchers.Default) {
                     renderer.render(product, style, data, st.members, window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid), counties = settings.counties, part = RenderPart.Over)
                 }
-                show(detailParts(window, 3.0, dark, field, listOf(text)))
+                stages.stage(detailParts(window, 3.0, dark, field, listOf(text)))
                 // the guidance lines last, as they take a fetch of their own
-                val guide = overlayLines(valid, product.grid) ?: return@launch
+                val guide = overlayLines(valid, product.grid) ?: return@launch show(detailParts(window, 3.0, dark, field, listOf(text)))
                 val lines = withContext(Dispatchers.Default) {
                     renderer.render(product, style, data, st.members, window.view, dark, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
                 }

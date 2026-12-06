@@ -1986,7 +1986,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (same && now.sector == sector && !now.globe && view === v) update { it.copy(detail = layer) }
             }
             try {
-                show(if (rainSince != null) rainDetailLayer(rainSince, v) else detailLayer(product, file!!, v) { show(it) })
+                show(if (rainSince != null) rainDetailLayer(rainSince, v) else detailLayer(product, file!!, v, DetailStages({ _state.value.detail }, ::show)::stage))
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }

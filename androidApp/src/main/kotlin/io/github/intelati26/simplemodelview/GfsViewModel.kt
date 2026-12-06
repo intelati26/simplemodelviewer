@@ -798,7 +798,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             delay(250)
             try {
                 fun show(layer: DetailLayer) { if (shown?.second === values) update { it.copy(detail = layer) } }
-                show(detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run) { show(it) })
+                show(detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run, DetailStages({ _state.value.detail }, ::show)::stage))
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
