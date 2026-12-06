@@ -13,7 +13,7 @@ import java.nio.ByteOrder
  * State, county, Canada and Mexico lines, bundled as little-endian float32 segments (lat, west-positive lon, lat, west-positive
  * lon). Each vertex is projected to grid coordinates once; drawing a view is then just a scale and offset.
  */
-class MapLines(context: Context, private val core: Core) {
+class MapLines(private val context: Context, private val core: Core) {
     private companion object { const val CHUNK = 64 }
     // raw: lat, west-positive lon, lat, west-positive lon per segment; trig: sin(lat), cos(lat), sin(lon), cos(lon) for both vertices
     // (the globe needs no trig per frame). Grid cells (col, row, col, row) are projected per grid on first use.
@@ -49,7 +49,11 @@ class MapLines(context: Context, private val core: Core) {
         }
     }
 
-    private val layers: Map<String, Layer> = listOf("statev2", "county", "ca", "mx").associateWith { name ->
+    private val layers: Map<String, Layer> = listOf("statev2", "county", "ca", "mx").associateWith { load(it) }
+    private val roads: Layer by lazy { load("roads") }
+    private fun layer(name: String) = if (name == "roads") roads else layers.getValue(name)
+
+    private fun load(name: String): Layer {
         val bytes = context.assets.open("$name.f32").use { it.readBytes() }
         val floats = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         val n = floats.remaining() / 4 * 4
@@ -66,7 +70,7 @@ class MapLines(context: Context, private val core: Core) {
             }
             i += 4
         }
-        Layer(raw, trig)
+        return Layer(raw, trig)
     }
 
     private fun cellsFor(layer: Layer, grid: Grid): FloatArray = synchronized(layer) {
@@ -86,7 +90,7 @@ class MapLines(context: Context, private val core: Core) {
 
     /** Draws the lines of [view] on a canvas whose size is view.pixelWidth x view.pixelHeight. */
     /** [countyMode]: 0 counties when zoomed to a sector, 1 always, 2 never. */
-    fun draw(canvas: Canvas, view: View, dark: Boolean, countyMode: Int = 0) {
+    fun draw(canvas: Canvas, view: View, dark: Boolean, countyMode: Int = 0, roadsOnly: Boolean = false) {
         val s = view.scale.toFloat() / view.step      // (a view that draws every n-th cell, the data saver, is n times smaller)
         val widthUnit = if (view.scale > 1) 1.0f else 0.8f
         val window = view.grid.isWindow   // an MRMS window: 1-3 px per cell
@@ -94,7 +98,7 @@ class MapLines(context: Context, private val core: Core) {
         // counties only when zoomed to a sector: at whole-map scale they are noise
         val auto = if (view.grid == Grid.REFS) view.scale > 1 else if (window) view.cols * view.step <= 2000 else view.scale >= 16
         val counties = when (countyMode) { 1 -> true; 2 -> false; else -> auto }
-        val plan = listOf(
+        val plan = if (roadsOnly) listOf(Triple("roads", if (dark) 0xE0E0C090.toInt() else 0xC85A3A18.toInt(), 0.8f * widthUnit)) else listOf(
             Triple("mx", if (dark) 0xFF8A8A8A.toInt() else 0xFF5A5A5A.toInt(), 1.0f * widthUnit),
             Triple("ca", if (dark) 0xFF8A8A8A.toInt() else 0xFF5A5A5A.toInt(), 1.0f * widthUnit),
         ) + (if (counties) listOf(Triple("county", if (dark) 0x50AAAAAA else 0x50606060, 0.5f * widthUnit)) else emptyList()) +
@@ -103,7 +107,7 @@ class MapLines(context: Context, private val core: Core) {
         val w = view.pixelWidth.toFloat()
         val h = view.pixelHeight.toFloat()
         for ((name, color, width) in plan) {
-            val cells = cellsFor(layers.getValue(name), view.grid)
+            val cells = cellsFor(layer(name), view.grid)
             val pts = FloatArray(cells.size)
             var count = 0
             var i = 0
@@ -126,7 +130,7 @@ class MapLines(context: Context, private val core: Core) {
 
     /** Draws the lines on an orthographic globe (see simplemodelview.GlobeCamera). Only segments with both ends on the near side are drawn. */
     /** [countyMode]: 0 counties when zoomed in, 1 always, 2 never (as on the flat map). */
-    fun drawGlobe(canvas: Canvas, cam: simplemodelview.GlobeCamera, width: Int, height: Int, dark: Boolean, detailed: Boolean, countyMode: Int = 0) {
+    fun drawGlobe(canvas: Canvas, cam: simplemodelview.GlobeCamera, width: Int, height: Int, dark: Boolean, detailed: Boolean, countyMode: Int = 0, roadsOnly: Boolean = false) {
         val phi0 = Math.toRadians(cam.lat)
         val sin0 = Math.sin(phi0).toFloat(); val cos0 = Math.cos(phi0).toFloat()
         val lam0 = Math.toRadians(cam.lon)
@@ -135,7 +139,7 @@ class MapLines(context: Context, private val core: Core) {
         val cx = width / 2f; val cy = height / 2f
         val zoomedIn = r > width * 1.4f
         val gray = if (dark) 0xFF9AA4B0.toInt() else 0xFF4A5560.toInt()
-        val plan = listOf(Triple("mx", gray, 0.8f), Triple("ca", gray, 0.8f)) +
+        val plan = if (roadsOnly) listOf(Triple("roads", if (dark) 0xE0E0C090.toInt() else 0xE05A3A18.toInt(), 1.0f)) else listOf(Triple("mx", gray, 0.8f), Triple("ca", gray, 0.8f)) +
             (if (detailed && when (countyMode) { 1 -> true; 2 -> false; else -> zoomedIn }) listOf(Triple("county", if (dark) 0x50AAAAAA else 0x50606060, 0.45f)) else emptyList()) +
             listOf(Triple("statev2", if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.1f))
         val paint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = detailed }
@@ -143,7 +147,7 @@ class MapLines(context: Context, private val core: Core) {
         val cap = Math.min(Math.PI / 2, Math.asin(Math.min(1.0, Math.hypot(cx.toDouble(), cy.toDouble()) / r))) + 0.03
         val camX = (cos0 * cosL0).toDouble(); val camY = (cos0 * sinL0).toDouble(); val camZ = sin0.toDouble()
         for ((name, color, width1) in plan) {
-            val layer = layers.getValue(name)
+            val layer = layer(name)
             val trig = layer.trig
             val alive = BooleanArray(layer.chunks)
             var segments = 0

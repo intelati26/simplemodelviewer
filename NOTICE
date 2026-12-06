@@ -16,6 +16,10 @@ Map lines (androidApp/src/main/assets/statev2.f32, county.f32, ca.f32, mx.f32)
 - Taken from the wX project (GPLv3, https://gitlab.com/joshua.tee/wx). wX's own source for the underlying boundaries has not been
   traced; if you know it, please record it here.
 
+Highways and cities (androidApp/src/main/assets/roads.f32, cities.txt)
+- The wX project's highway lines (res/raw/hwv4, byte order changed) and city list (res/raw/cityall.txt), GPLv3. Their original
+  sources have not been traced either.
+
 Data (fetched at run time, not redistributed except small test fixtures)
 - NOAA / NWS: SPC REFS and outlooks, MRMS, National Blend of Models (public domain).
 - LightningCast: CIMSS / University of Wisconsin-Madison (https://cimss.ssec.wisc.edu); check their terms before redistributing.

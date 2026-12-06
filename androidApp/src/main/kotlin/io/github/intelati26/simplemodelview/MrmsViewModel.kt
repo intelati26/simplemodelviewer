@@ -1690,6 +1690,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (st.globe) {
             outlook.want(file.validTime)
             if (st.playing) AppContainer.stormMotion.ensure(file.validTime) else AppContainer.stormMotion.want(file.validTime)
+            if (st.playing) AppContainer.extras.ensure(file.validTime) else AppContainer.extras.want(file.validTime)
             val frame = decode(product, file, "globe", globeBox, globeStep(product))
             update { it.copy(frameSource = frame.source) }
             val grid = frame.window.grid
@@ -1751,6 +1752,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val synthetic = synthetic(product, grid)
         outlook.want(file.validTime)
         if (st.playing) AppContainer.stormMotion.ensure(file.validTime) else AppContainer.stormMotion.want(file.validTime)
+        if (st.playing) AppContainer.extras.ensure(file.validTime) else AppContainer.extras.want(file.validTime)
         val alertShapes = alertShapesFor(file)
         view = v
         shownGrid = grid
@@ -1771,7 +1773,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun paint(final: Boolean) {
             if (dirty) {
                 dirty = false
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f) } }
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime)) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
@@ -1820,7 +1822,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         paint(final = true)
         if (cmp != null) {
-            over = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, emptyList(), alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), counties = _state.value.settings.counties, surfaceWind = wind, fieldLines = lines, stations = plots, part = RenderPart.Over) } }
+            over = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, emptyList(), alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), counties = _state.value.settings.counties, surfaceWind = wind, fieldLines = lines, stations = plots, part = RenderPart.Over, extras = AppContainer.extras.of(file.validTime)) } }
             val b = try { paneBFor(cmp, file.validTime, 600, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             update { it.copy(paneB = b?.first, titleB = b?.second, styleB = b?.third, notice = if (b == null) "No ${specTitle(cmp)} near this time to compare." else it.notice) }
         } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
@@ -1873,7 +1875,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (fx !in 0f..1f || fy !in 0f..1f) { clearTap(); return }
         if (openStations && _state.value.stations && shownPlots.isNotEmpty()) {
             val px = fx * v.pixelWidth; val py = fy * v.pixelHeight
-            val reach = stationTextSize(v.pixelWidth) * 1.6f
+            // (a plot covers less of the picture the further it is zoomed into)
+            val reach = stationTextSize(v.pixelWidth) * 1.6f * ((viewport[2] - viewport[0]) * ZOOMED_STATIONS).coerceIn(0.05f, 1f)
             shownPlots.minByOrNull { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) }
                 ?.takeIf { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) <= reach * reach }?.let { openStation(it.metar) }
         }
@@ -1882,10 +1885,19 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
         var text = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon)
         outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "\n$it" }
+        text += reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()
         update { it.copy(crosshair = fx to fy, readout = text, tapLatLon = lat to lon, alertHits = hits) }
         appendOverlayReadouts(text, lat, lon)
+    }
+
+    /** The storm reports within [km] of a tap, newest first, a line or two each. */
+    private fun reportsNear(lat: Double, lon: Double, km: Double): String {
+        val at = _state.value.file?.validTime ?: return ""
+        val across = 111.0 * kotlin.math.cos(Math.toRadians(lat))
+        return AppContainer.extras.reportsAt(at).filter { kotlin.math.hypot((it.lat - lat) * 111.0, (it.lon - lon) * across) <= maxOf(4.0, km) }
+            .sortedByDescending { it.time }.take(3).joinToString("") { "\n" + it.headline + if (it.comment.isEmpty()) "" else "\n  " + it.comment }
     }
 
     /** The overlay layers' values at a tap are fetched (from the cache, or decoded again from the downloaded file): the read-out follows a moment later. */
@@ -1928,6 +1940,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var text = if (column !in 0 until grid.columns || row !in 0 until grid.rows)
             "${placeLabel(ll[0], ll[1])}   outside the MRMS area" else readout(core, product, values, emptyList(), column, row)
         outlook.readoutAt(ll[0], ll[1], _state.value.file?.validTime)?.let { text += "\n$it" }
+        text += reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)
         val hits = _state.value.file?.let { f -> shapesAt(alertShapesNow(f), ll[0], ll[1]) } ?: emptyList()
         update { it.copy(readout = text, tapLatLon = ll[0] to ll[1], alertHits = hits) }
         appendOverlayReadouts(text, ll[0], ll[1])
@@ -2016,16 +2029,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val plots = plotsFor(file, box, coords, grow = ZOOMED_STATIONS)
         val alertShapes = alertShapesFor(file)
         val background = if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt()
+        val extras = withContext(Dispatchers.IO) { AppContainer.extras.of(file.validTime) }
         // the borders, text and marks, and the surface analysis, are layers of their own: each is drawn once and laid over the radar
         val text = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over, stationGrowth = ZOOMED_STATIONS)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over, stationGrowth = ZOOMED_STATIONS, extras = MapExtras(cities = extras.cities, reports = extras.reports))
         } }
         // lines and text first; the surface analysis, the slowest to place, after them, with the overview's stretched drawing of it showing until then
-        if (!_state.value.let { it.underAny || it.refsGuidance != null }) return layer(field, listOf(text), background)
+        if (!extras.roads && !_state.value.let { it.underAny || it.refsGuidance != null }) return layer(field, listOf(text), background)
         first(layer(field, listOf(text)))
         val under = early ?: underParts(file, box)
         val analysis = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads))
         } }
         return layer(field, listOf(analysis, text), background)       // (the stations stay over the analysis' lines)
     }
@@ -2087,7 +2101,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val alerts = if (file == null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
             val amounts = st.rainSince != null || st.product.id.startsWith("MultiSensor_QPE") || st.product.id.startsWith("RadarOnly_QPE")
             val smooth = amounts && stride == 1 && st.cam.radius >= GLOBE_SMOOTH_ZOOM * 0.3 * minOf(width, height)
-            globeRenderer.render(product.grid, values, if (smooth) product.style.copy(cubic = true) else product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots)
+            globeRenderer.render(product.grid, values, if (smooth) product.style.copy(cubic = true) else product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) })
         }
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
         update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers) }

@@ -461,8 +461,8 @@ internal fun lightningDraws(core: Core, state: LightningState, view: View, at: L
  * emitted. [lightning]: LightningCast counts too (the MRMS page only: it is a now-and-next-hour product, so the model pages do not draw it).
  */
 internal fun overlayChanges(lightning: Boolean = true): kotlinx.coroutines.flow.Flow<List<Any?>> =
-    kotlinx.coroutines.flow.combine(AppContainer.outlook.state, AppContainer.lightning.state, AppContainer.probSevere.state, AppContainer.stormMotion.state) { o, l, ps, sm ->
-        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf, sm.enabled, sm.version) else listOf(o.type, o.version)
+    kotlinx.coroutines.flow.combine(AppContainer.outlook.state, AppContainer.lightning.state, AppContainer.probSevere.state, AppContainer.stormMotion.state, AppContainer.extras.state) { o, l, ps, sm, x ->
+        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf, sm.enabled, sm.version, x) else listOf(o.type, o.version)
     }
         .distinctUntilChanged().drop(1)
 

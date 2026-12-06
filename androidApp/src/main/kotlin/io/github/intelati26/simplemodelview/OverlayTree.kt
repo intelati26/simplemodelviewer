@@ -56,7 +56,7 @@ import simplemodelview.overlayThresholdChoices
 /** One line for the strip under the map: what is drawn over it ("Overlays: Rotation, Warnings, Day 2 tornado, LightningCast"), or "Overlays: none". */
 internal fun overlaySummary(
     layers: List<OverlayLayer>, alertKinds: Set<AlertKind>, outlook: OutlookState, valid: Long?, lightning: LightningState, contours: Boolean = false,
-    probSevere: ProbSevereState = ProbSevereState(), stormMotion: Boolean = false, surface: String? = null, refs: String? = null,
+    probSevere: ProbSevereState = ProbSevereState(), stormMotion: Boolean = false, surface: String? = null, refs: String? = null, extras: MapExtrasState = MapExtrasState(),
 ): String {
     val now = System.currentTimeMillis() / 1000
     val parts = buildList {
@@ -66,6 +66,9 @@ internal fun overlaySummary(
         if (lightning.enabled) add("LightningCast")
         if (probSevere.enabled) add("ProbSevere")
         if (stormMotion) add("Storm motion")
+        if (extras.reports) add("Storm reports")
+        if (extras.roads) add("Roads")
+        if (extras.cities) add("Cities")
         if (contours) add("Contours")
         surface?.let { add(it) }
         refs?.let { add(it) }
@@ -96,6 +99,8 @@ internal fun OverlayTreeDialog(
     refs: simplemodelview.RefsGuidance? = null, onRefs: ((simplemodelview.RefsGuidance?) -> Unit)? = null,
     /** METAR station plots (MRMS page only; null: not offered). */
     stations: Boolean? = null, onStations: (Boolean) -> Unit = {}, stationDensity: Int = 2, onStationDensity: (Int) -> Unit = {},
+    /** Storm reports, highways and city names (MRMS page only; null: not offered). */
+    extras: MapExtrasState? = null, onReports: (Boolean) -> Unit = {}, onRoads: (Boolean) -> Unit = {}, onCities: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var open by remember { mutableStateOf(emptySet<String>()) }
@@ -325,6 +330,15 @@ internal fun OverlayTreeDialog(
                             for ((level, name) in listOf(1 to "Normal", 2 to "Dense", 3 to "Densest")) FilterChip(stationDensity == level, { onStationDensity(level) }, label = { Text(name) })
                         }
                         Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). The chart's 5-minute wind is from the Iowa Environmental Mesonet, which has it.")
+                    }
+                    if (extras != null) TreeNode("Reports and places", listOfNotNull("reports".takeIf { extras.reports }, "roads".takeIf { extras.roads }, "cities".takeIf { extras.cities }).joinToString(", ").ifEmpty { "off" }, "extras" in open, { toggle("extras") }) {
+                        for ((title, on, set) in listOf(Triple("SPC storm reports", extras.reports, onReports), Triple("Highways", extras.roads, onRoads), Triple("City names", extras.cities, onCities)))
+                            Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                Switch(checked = on, onCheckedChange = set)
+                            }
+                        Note("Reports: a red triangle is a tornado, a blue square wind, a green circle hail; tap near one to read it. They are those of the frame's day (12Z to 12Z) up to its time, from SPC's unfiltered list, so one storm can be reported more than once. Highways and cities are the wX project's.")
+                        extras.note?.let { Note(it) }
                     }
                     // winter mode
                     if (winter != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

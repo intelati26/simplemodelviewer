@@ -98,3 +98,6 @@ A running list, so an idea survives a crash or a closed session. One or two line
 - wX has them under app/src/main/res/raw: hwv4 (highways, 3.3 MB), hwv4ext (more, 3.0 MB), cityall.txt (1.2 MB), also lakesv3. Same project and license the state and county lines already come from.
 - Wanted in the underlay layer (drawn in the redraw's last step). Not built.
 - Owner (Dec 2026): show storm reports like mPING reports would be, as icons by type. Roads under warnings, text and lines; cities possibly over everything.
+
+## Reports, highways and cities: built Dec 2026, what is left
+- On the radar page (flat map and globe), under "Reports and places" in Overlays. Left: they are not in shared pictures or loops exported, nor on rainfall totals or the forecast pages; city names are drawn over storm arrows and lightning contours; mPING reports could use the same marks.

@@ -106,6 +106,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         counties: Int = 0, overlays: List<GlobeOverlay> = emptyList(), baseHalo: Boolean = false, frameKey: String? = null,
         /** A field under the data (the MRMS temperature) and lines of another field over everything but the alerts (the dewpoint). */
         underlay: GlobeOverlay? = null, fieldLines: List<FieldLines> = emptyList(),
+        extras: MapExtras? = null,
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
@@ -167,8 +168,16 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         if (surfaceWind != null) Timings.timed("barbs") {
             drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), surfaceWind.grid, surfaceWind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, trueFrame = true)
         }
+        if (extras?.roads == true && polar == null) lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, roadsOnly = true)
         if (alerts.isNotEmpty()) Timings.timed("alerts") { alertPainter.drawAlerts(canvas, alerts, width) }       // watches, warnings and outlooks over everything
         if (stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, (width * stationGrowth(width, r)).toInt()) }
+        if (extras != null && polar == null && stride == 1) {
+            val grow = stationGrowth(width, r)
+            val place: PlaceProjection = { lat, lon -> simplemodelview.globeForward(cam, width, height, lat, lon) }
+            // (names only once the map is close enough for them to mean a place)
+            if (grow > 1f) drawCities(canvas, extras.cities, place, width, height, dark, grow, stations.map { it.x to it.y } + extras.reports.mapNotNull { rep -> place(rep.lat, rep.lon)?.let { it[0].toFloat() to it[1].toFloat() } })
+            drawReports(canvas, extras.reports, place, width, height, dark, grow, labels = grow > 1f)
+        }
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
 
         canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {

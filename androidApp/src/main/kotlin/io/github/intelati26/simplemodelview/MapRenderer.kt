@@ -67,7 +67,9 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** The color behind the data (default: the map's own grays); white for a picture that is laid out with others on white. */
                background: Int? = null, part: RenderPart = RenderPart.All, surfaceWind: SurfaceWind? = null,
                /** Off for a layer that only adds to a picture that already has its borders. */
-               borders: Boolean = true, stationGrowth: Float = 1f): Bitmap {
+               borders: Boolean = true, stationGrowth: Float = 1f,
+               /** Highways (under the borders and everything after them), city names and storm reports. */
+               extras: MapExtras? = null): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
@@ -111,6 +113,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), 0f, 0f, null)
             }
         }
+        if (overPart && extras?.roads == true) Timings.timed("lines") { lines.draw(canvas, view, dark, roadsOnly = true) }
         if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, w) } }
         if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->
@@ -122,7 +125,14 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, w * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom)
         }
         if (overPart && alerts.isNotEmpty()) drawAlerts(canvas, alerts, w)
+        val place: PlaceProjection = { lat, lon ->
+            val s = view.scale.toFloat() / view.step
+            val g = core.latLonToGrid(view.grid, lat, lon)
+            doubleArrayOf((g[0] - view.col0 + 0.5) * s, (view.row0 + view.rows - 0.5 - g[1]) * s)
+        }
+        if (overPart && extras != null) drawCities(canvas, extras.cities, place, w, h, dark, stationGrowth, stations.map { it.x to it.y } + extras.reports.map { r -> place(r.lat, r.lon)!!.let { it[0].toFloat() to it[1].toFloat() } })
         if (overPart && stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, (w * stationGrowth).toInt()) }
+        if (overPart && extras != null) drawReports(canvas, extras.reports, place, w, h, dark, stationGrowth, labels = stationGrowth > 1f)
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
         return bitmap
     }
