@@ -83,3 +83,6 @@ Done this way so far: lines (all pages), field and city names (MRMS only), conto
 
 ### Status: every alert kind on the GPU (MRMS, alpha switch)
 `alertLayers` now takes all of them, nothing is left to the bitmap: shaded fills and hatching through the stencil (the rings' triangle fans mark it even-odd, with primitive restart; a quad over the picture is colored where marked; hatch lines are clipped to the same mark), dashes cut on the CPU in picture pixels as the bitmap's dash pattern, a watch's outline from the union of its counties. EGL now asks for an 8-bit stencil. Seen on the emulator on MRMS with warning/watch outlines only; the fills, hatching and dashes were not on screen then, so those paths are written but unseen.
+
+### Status: storm reports on the GPU (MRMS, alpha switch)
+`GpuMapEngine.reports` draws the SPC reports as the bitmap does (red inverted triangle on top, blue square, green circle, white edges; magnitudes when zoomed in), in screen pixels: squares as a zero-length thick line, circles as the text layer's dot, triangles as stacked rows. The bitmap leaves them out while the GPU owns the field. Seen on the emulator on MRMS (all three kinds on screen); magnitude labels and a Pixel run not seen yet. Cities still do not step aside for report marks on the GPU path.

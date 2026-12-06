@@ -84,7 +84,7 @@ class MapExtrasModel(private val context: Context, private val repo: simplemodel
     }
 }
 
-private fun reportColor(kind: ReportKind) = when (kind) { ReportKind.Tornado -> 0xFFE02020.toInt(); ReportKind.Wind -> 0xFF1E5FE0.toInt(); ReportKind.Hail -> 0xFF14A03C.toInt() }
+internal fun reportColor(kind: ReportKind) = when (kind) { ReportKind.Tornado -> 0xFFE02020.toInt(); ReportKind.Wind -> 0xFF1E5FE0.toInt(); ReportKind.Hail -> 0xFF14A03C.toInt() }
 
 /**
  * City dots and names, thinned so that they stand apart, the largest first, and kept off the station plots and reports (observations are what the map is for).

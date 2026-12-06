@@ -6,6 +6,8 @@ import simplemodelview.Core
 import simplemodelview.Kind
 import simplemodelview.Style
 import simplemodelview.Metar
+import simplemodelview.ReportKind
+import simplemodelview.StormReport
 import simplemodelview.View
 import simplemodelview.WindBarbs
 
@@ -301,5 +303,62 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
         }
         return fills + casings + inks
+    }
+
+    /**
+     * The SPC storm reports on screen as marks, as [drawReports] draws them: a red inverted triangle (tornado, on top), a blue square (wind), a green circle (hail), each with a
+     * white edge; the magnitude beside each when zoomed in. Sizes in screen pixels. Squares are a zero-length thick line, circles the text layer's dot, triangles stacked rows.
+     */
+    fun reports(reports: List<StormReport>, v: View, vp: FloatArray, dark: Boolean): Pair<List<GpuLayer>, List<GpuTextLayer>> {
+        if (reports.isEmpty()) return emptyList<GpuLayer>() to emptyList()
+        val dens = android.content.res.Resources.getSystem().displayMetrics.density
+        val size = 7.5f * dens; val r = size * 0.55f
+        val sc = v.scale.toFloat() / v.step
+        val mx = (vp[2] - vp[0]) * 0.1f; val my = (vp[3] - vp[1]) * 0.1f
+        class At(val rep: StormReport, val x: Float, val y: Float)
+        val on = reports.mapNotNull { rep ->
+            val g = core.latLonToGrid(v.grid, rep.lat, rep.lon)
+            val x = ((g[0] - v.col0 + 0.5) * sc / v.pixelWidth).toFloat(); val y = ((v.row0 + v.rows - 0.5 - g[1]) * sc / v.pixelHeight).toFloat()
+            if (x in (vp[0] - mx)..(vp[2] + mx) && y in (vp[1] - my)..(vp[3] + my)) At(rep, x, y) else null
+        }.take(1500)
+        val layers = ArrayList<GpuLayer>(); val texts = ArrayList<GpuTextLayer>()
+        val white = 0xFFFFFFFF.toInt(); val edge = maxOf(1.5f, size / 8f)
+        val halo = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
+        val ink = if (dark) 0xFFF2F2F2.toInt() else 0xFF111111.toInt()
+        val hail = on.filter { it.rep.kind == ReportKind.Hail }
+        if (hail.isNotEmpty()) {
+            texts += GpuTextLayer(hail.map { GpuLabel("", it.x, it.y) }, size, reportColor(ReportKind.Hail), white, dots = true, dotScale = 1.8f)
+        }
+        val wind = on.filter { it.rep.kind == ReportKind.Wind }
+        if (wind.isNotEmpty()) {
+            val a = FloatArray(wind.size * 8) { k -> val m = wind[k / 8]; when (k % 8) { 0, 2 -> m.x; 1, 3 -> m.y; else -> 0f } }
+            layers += GpuLayer(a, white, r * 1.6f + edge * 2f, anchored = true)
+            layers += GpuLayer(a, reportColor(ReportKind.Wind), r * 1.6f, anchored = true)
+        }
+        val tor = on.filter { it.rep.kind == ReportKind.Tornado }
+        if (tor.isNotEmpty()) {
+            fun rows(grow: Float, out: ArrayList<Float>, m: At) {
+                val top = -r * 0.8f - grow; val bottom = r * 1.2f + grow * 1.5f
+                var y = top
+                while (y <= bottom) {
+                    val half = (r * 1.2f + grow) * (1f - (y - top) / (bottom - top))
+                    out += m.x; out += m.y; out += m.x; out += m.y; out += -half; out += y; out += half; out += y
+                    y += 1f
+                }
+            }
+            for ((grow, color) in listOf(edge to white, 0f to reportColor(ReportKind.Tornado))) {
+                val out = ArrayList<Float>()
+                for (m in tor) rows(grow, out, m)
+                layers += GpuLayer(out.toFloatArray(), color, 1.4f, anchored = true)
+            }
+        }
+        if (vp[2] - vp[0] < 0.5f) {
+            val labelled = on.filter { it.rep.magnitude.isNotEmpty() }
+            if (labelled.isNotEmpty()) texts += GpuTextLayer(labelled.map { m ->
+                val t = m.rep.magnitude.removeSuffix(" mph").removeSuffix(" in").let { if (m.rep.kind == ReportKind.Hail) "$it\u2033" else it }
+                GpuLabel(t, m.x, m.y, r * 1.3f, 0f, -1)
+            }, size, ink, halo, dots = false)
+        }
+        return layers to texts
     }
 }
