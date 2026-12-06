@@ -50,6 +50,7 @@ import kotlin.math.floor
 
 /** The National Blend of Models page: a field, a run, a sector, the run's forecast frames and the one being shown. */
 data class NbmState(
+    val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
     val detail: DetailLayer? = null,           // a finer picture of the zoomed-in part, drawn after the zoom settles
     val busy: Boolean = true,
     val loadStatus: String? = null,                   // what a slow load (a GRIB frame) is doing: reading the index, downloading, decoding
@@ -140,11 +141,21 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     /** The names the GPU draws on the map: the contours' labels. */
     fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === view }?.labels?.let { listOf(it) } ?: emptyList()
 
+    /**
+     * The field as a GPU field, when the GPU draws this picture whole: the GPU contours and lines are on (so the bitmap's Over part loses nothing), no comparison, no globe,
+     * no wind planes (their barbs are drawn with the field), and a style the shader can walk.
+     */
+    private fun gpuFieldFor(product: Product, values: FloatArray, v: View, st: NbmState): GpuField? {
+        if (!gpuContoursOn() || st.compare || st.globe || simplemodelview.WindProducts.planeLevel(product.id) != null) return null
+        return gpu.field(product.style, values, v)
+    }
+
     /** The GPU could not draw: back to the bitmap, contours included, for the rest of the run. */
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
         contourLayers = null
+        update { it.copy(gpuField = null) }
         if (shown != null && !_state.value.globe) showFrame()
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
@@ -489,13 +500,14 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val v = viewFor(st.sector, grid)
         val product = synthetic(st.product, grid)
         contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, field.values, v) }
+        val gf = gpuFieldFor(product, field.values, v, st)
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity)
+            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null)
         }
         view = v
         shown = product to field.values
         mapRegion = st.sector.name
-        update { it.copy(map = bitmap, style = product.style, busy = false, detail = null, focus = handoff.takeFocus(v)) }
+        update { it.copy(map = bitmap, gpuField = gf, style = product.style, busy = false, detail = null, focus = handoff.takeFocus(v)) }
         computePaneB(product, field, v, file)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
@@ -578,6 +590,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val (product, values) = shown ?: return
         val base = view
         val (l, t, r, b) = viewport.toList()
+        if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         val window = if (base == null || st.globe || st.playing) null else detailWindow(base, l, t, r, b)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailScheduler.schedule(250) {
