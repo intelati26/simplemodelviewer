@@ -1,5 +1,9 @@
 package simplemodelview
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.exp
@@ -166,6 +170,8 @@ class AnalysisRepository(private val http: Http, private val core: Core, private
     private val lock = Mutex()
     private val layouts = HashMap<String, List<AnalysisMessage>>()       // per kind of file ("RU", "RTMA_wexp", ...): its messages
     private val missing = HashMap<String, Long>()                         // url -> when it was not there
+    private val downloads = CoroutineScope(SupervisorJob())                // downloads run here, not in whoever asked: a pan or a redraw that cancels its request must not throw the bytes away
+    private val inflight = HashMap<String, Deferred<ByteArray?>>()        // "url#message" -> the download under way, which later askers join
 
     private fun kind(url: String) = when {
         "rtma2p5_ru." in url -> "RU"
@@ -225,6 +231,19 @@ class AnalysisRepository(private val http: Http, private val core: Core, private
 
     /** The bytes of message [name] of [url] (kept, or downloaded); null when the file has no such message; [Missing] when the file is not there. */
     private suspend fun message(url: String, name: String, status: (String) -> Unit): ByteArray? {
+        store.get(url, name)?.let { return it }
+        val key = "$url#$name"
+        val job = lock.withLock {
+            inflight.getOrPut(key) {
+                downloads.async {
+                    try { fetchMessage(url, name, status) } finally { lock.withLock { inflight.remove(key) } }
+                }
+            }
+        }
+        return job.await()       // (a cancelled asker leaves the download running; the next one joins it or finds it kept)
+    }
+
+    private suspend fun fetchMessage(url: String, name: String, status: (String) -> Unit): ByteArray? {
         store.get(url, name)?.let { return it }
         val kind = kind(url)
         val known = lock.withLock { layouts[kind] }
