@@ -898,7 +898,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val text = withContext(Dispatchers.Default) {
             renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
         }
-        return detailParts(window, 25.0, dark, field, listOf(text))
+        return detailParts(window, 25.0, dark, field, listOf(text), !windOver)
     }
 
     fun onTap(fx: Float, fy: Float) {

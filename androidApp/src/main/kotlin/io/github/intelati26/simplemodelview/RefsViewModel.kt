@@ -1064,13 +1064,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val text = withContext(Dispatchers.Default) {
                     renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
                 }
-                stages.stage(detailParts(window, 3.0, dark, field, listOf(text)))
+                stages.stage(detailParts(window, 3.0, dark, field, listOf(text), !windOver))
                 // the guidance lines last, as they take a fetch of their own
-                val guide = overlayLines(valid, product.grid) ?: return@run show(detailParts(window, 3.0, dark, field, listOf(text)))
+                val guide = overlayLines(valid, product.grid) ?: return@run show(detailParts(window, 3.0, dark, field, listOf(text), !windOver))
                 val lines = withContext(Dispatchers.Default) {
                     renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
                 }
-                show(detailParts(window, 3.0, dark, field, listOf(lines, text)))
+                show(detailParts(window, 3.0, dark, field, listOf(lines, text), !windOver))
             }
         }
     }

@@ -49,8 +49,8 @@ internal fun detailWindow(base: View, vl: Float, vt: Float, vr: Float, vb: Float
  * A zoomed-in redraw as it grows: the product first (see-through where it has no data, so the stretched overview's lines stay to read by), then the borders, text
  * and marks over it, then any further layer under those. Each is drawn once; the map's color goes behind them with the first set of lines.
  */
-internal fun detailParts(window: DetailWindow, km: Double, dark: Boolean, field: android.graphics.Bitmap, above: List<android.graphics.Bitmap> = emptyList()) =
-    DetailLayer(field, window.left, window.top, window.right, window.bottom, km, above, if (above.isEmpty()) null else if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt())
+internal fun detailParts(window: DetailWindow, km: Double, dark: Boolean, field: android.graphics.Bitmap, above: List<android.graphics.Bitmap> = emptyList(), backed: Boolean = true) =
+    DetailLayer(field, window.left, window.top, window.right, window.bottom, km, above, if (above.isEmpty() || !backed) null else if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt())
 
 /**
  * The half-built stages of one redraw. They are shown only where there is no finer picture to lose: over the overview, or over this redraw's own earlier stage.
