@@ -215,13 +215,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            for (shape in s.alertHits.take(3)) AlertCard(shape, onRead = { vm.showAlertText(shape) })
+            for (shape in s.alertHits.take(3)) AlertCard(shape, seenBefore = remember(shape) { vm.alertSeenBefore(shape) }, onShown = { vm.markAlertSeen(shape) }, onRead = { vm.showAlertText(shape) })
             s.readout?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     if (s.tapLatLon != null) TextButton(onClick = { savingPlace = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
                     TextButton(onClick = vm::clearTap, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
                 }
+                NearReports(s.nearReports)
             }
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
@@ -473,7 +474,18 @@ internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () 
 
 /** The outlines under the tapped point: a color key, the title and times, and a button for the full text. */
 @Composable
-private fun AlertCard(shape: AlertShape, onRead: () -> Unit) {
+private fun AlertCard(shape: AlertShape, seenBefore: Boolean, onShown: () -> Unit, onRead: () -> Unit) {
+    // one the read-out has shown before is a single line (its title) that opens on a tap; the first time it is whole
+    var open by remember(shape) { mutableStateOf(!seenBefore) }
+    LaunchedEffect(shape) { onShown() }
+    if (!open) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).clickable { open = true }.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
+            Text(listOfNotNull(shape.tag, shape.title).joinToString(" · "), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("\u25B8")
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
@@ -481,6 +493,25 @@ private fun AlertCard(shape: AlertShape, onRead: () -> Unit) {
             if (shape.summary.isNotEmpty()) Text(shape.summary, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = onRead, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Read") }
+    }
+}
+
+/** "Reports (3): W(0) H(3) T(0) ▸": the SPC storm reports near the point, counted by kind; a tap lists them. */
+@Composable
+private fun NearReports(reports: List<simplemodelview.StormReport>) {
+    if (reports.isEmpty()) return
+    var open by remember(reports) { mutableStateOf(false) }
+    fun count(kind: simplemodelview.ReportKind) = reports.count { it.kind == kind }
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Reports (${reports.size}): W(${count(simplemodelview.ReportKind.Wind)}) H(${count(simplemodelview.ReportKind.Hail)}) T(${count(simplemodelview.ReportKind.Tornado)})", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(if (open) "\u25B4" else "\u25B8")
+    }
+    if (open) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
+        for (r in reports.take(12)) {
+            Text(r.headline, style = MaterialTheme.typography.labelMedium)
+            if (r.comment.isNotEmpty()) Text(r.comment, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall)
+        }
+        if (reports.size > 12) Text("+ ${reports.size - 12} more", style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -120,6 +120,8 @@ data class MrmsState(
     val crosshair: Pair<Float, Float>? = null,   // fractions (0..1) of the picture
     val tapLatLon: Pair<Double, Double>? = null,
     val readout: String? = null,
+    /** The SPC storm reports near the tapped point, newest first (shown as one line that opens). */
+    val nearReports: List<simplemodelview.StormReport> = emptyList(),
     val playing: Boolean = false,
     val prefetch: Float? = null,                 // 0..1 while a loop is being downloaded
     val cellKilometers: Double? = null,          // resolution of the shown picture (after any decimation)
@@ -1887,19 +1889,28 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
         var text = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon)
         outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "\n$it" }
-        text += reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
+        val near = reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()
-        update { it.copy(crosshair = fx to fy, readout = text, tapLatLon = lat to lon, alertHits = hits) }
+        update { it.copy(crosshair = fx to fy, readout = text, nearReports = near, tapLatLon = lat to lon, alertHits = hits) }
         appendOverlayReadouts(text, lat, lon)
     }
 
     /** The storm reports within [km] of a tap, newest first, a line or two each. */
-    private fun reportsNear(lat: Double, lon: Double, km: Double): String {
-        val at = _state.value.file?.validTime ?: return ""
+    private fun reportsNear(lat: Double, lon: Double, km: Double): List<simplemodelview.StormReport> {
+        val at = _state.value.file?.validTime ?: return emptyList()
         val across = 111.0 * kotlin.math.cos(Math.toRadians(lat))
         return AppContainer.extras.reportsAt(at).filter { kotlin.math.hypot((it.lat - lat) * 111.0, (it.lon - lon) * across) <= maxOf(4.0, km) }
-            .sortedByDescending { it.time }.take(3).joinToString("") { "\n" + it.headline + if (it.comment.isEmpty()) "" else "\n  " + it.comment }
+            .sortedByDescending { it.time }.take(40)
+    }
+
+    /** Alerts the read-out has shown before ("key|seconds", kept two days): their cards open collapsed to one line. */
+    private fun alertKey(shape: AlertShape) = "${shape.kind}/${shape.tag}/${shape.title}/${shape.issued}".replace('|', '/')
+    fun alertSeenBefore(shape: AlertShape): Boolean = prefs.getStringSet("seen_alerts", emptySet()).orEmpty().any { it.substringBeforeLast('|') == alertKey(shape) }
+    fun markAlertSeen(shape: AlertShape) {
+        val now = System.currentTimeMillis() / 1000
+        val kept = prefs.getStringSet("seen_alerts", emptySet()).orEmpty().filter { (it.substringAfterLast('|').toLongOrNull() ?: 0L) > now - 2 * 86400 && it.substringBeforeLast('|') != alertKey(shape) }
+        prefs.edit().putStringSet("seen_alerts", (kept + "${alertKey(shape)}|$now").toSet()).apply()
     }
 
     /** The overlay layers' values at a tap are fetched (from the cache, or decoded again from the downloaded file): the read-out follows a moment later. */
@@ -1942,13 +1953,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var text = if (column !in 0 until grid.columns || row !in 0 until grid.rows)
             "${placeLabel(ll[0], ll[1])}   outside the MRMS area" else readout(core, product, values, emptyList(), column, row)
         outlook.readoutAt(ll[0], ll[1], _state.value.file?.validTime)?.let { text += "\n$it" }
-        text += reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)
+        val near = reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)
         val hits = _state.value.file?.let { f -> shapesAt(alertShapesNow(f), ll[0], ll[1]) } ?: emptyList()
-        update { it.copy(readout = text, tapLatLon = ll[0] to ll[1], alertHits = hits) }
+        update { it.copy(readout = text, nearReports = near, tapLatLon = ll[0] to ll[1], alertHits = hits) }
         appendOverlayReadouts(text, ll[0], ll[1])
     }
 
-    fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null, alertHits = emptyList()) }
+    fun clearTap() = update { it.copy(crosshair = null, readout = null, nearReports = emptyList(), tapLatLon = null, alertHits = emptyList()) }
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         viewport = clampedViewport(left, top, right, bottom)
