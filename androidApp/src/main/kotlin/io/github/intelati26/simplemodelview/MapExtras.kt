@@ -38,6 +38,7 @@ class MapExtrasModel(private val context: Context, private val repo: simplemodel
     private class Day(val reports: List<StormReport>, val readAt: Long)
     private val days = java.util.concurrent.ConcurrentHashMap<Long, Day>()
     private var job: Job? = null
+    fun cityList(): List<City> = cityList
     private val cityList: List<City> by lazy { context.assets.open("cities.txt").use { simplemodelview.parseCities(it.readBytes().decodeToString()) } }
 
     private fun now() = System.currentTimeMillis() / 1000
@@ -102,8 +103,8 @@ internal fun drawCities(canvas: Canvas, cities: List<City>, project: PlaceProjec
         val x = p[0].toFloat(); val y = p[1].toFloat()
         if (x < size || y < size || x > width - size || y > height - size) continue
         if (taken.any { kotlin.math.abs(it.first - x) < size * 9f && kotlin.math.abs(it.second - y) < size * 4f }) continue
+        taken += x to y      // (a place that loses its name to a plot still holds its ground: a smaller neighbor does not take its place)
         if (avoid.any { kotlin.math.abs(it.first - x) < size * 4f && kotlin.math.abs(it.second - (y - size * 0.7f)) < size * 2f }) continue
-        taken += x to y
         dot.color = halo; canvas.drawCircle(x, y, size * 0.28f, dot)
         dot.color = ink; canvas.drawCircle(x, y, size * 0.18f, dot)
         text.style = Paint.Style.STROKE; text.strokeWidth = size / 5f; text.color = halo; canvas.drawText(city.name, x, y - size * 0.45f, text)

@@ -75,6 +75,7 @@ import simplemodelview.globeForward
 import simplemodelview.globeInverse
 import simplemodelview.isValidEmail
 import simplemodelview.mrmsHasHalo
+import simplemodelview.City
 import simplemodelview.WindProducts
 import simplemodelview.mrmsStep
 import simplemodelview.placeLabel
@@ -116,6 +117,7 @@ data class MrmsState(
     val files: List<MrmsFile> = emptyList(),
     val index: Int = 0,
     val map: Bitmap? = null,
+    val gpuText: GpuTextLayer? = null,    // the place names drawn by the GPU (chosen for what is on screen)
     val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
     val detail: DetailLayer? = null,
     val style: Style? = null,
@@ -225,17 +227,83 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var view: View? = null
     private var gpuCache: Pair<List<Any?>, List<GpuLayer>>? = null
     private var gpuOff = false
-    private var tableCache: Pair<Style, Triple<IntArray, Float, Float>?>? = null
+    private var tableCache: Pair<Style, FloatArray?>? = null
 
     /** The scan as a GPU field (preference "gpu_lines_test" = 4), for a plain picture the GPU can draw as the core would: banded or blended colors, no halo, no contours or barbs of the field's own. */
     private fun gpuFieldFor(synthetic: Product, values: FloatArray, v: View, product: MrmsProduct): GpuField? {
         if (gpuOff || AppContainer.prefs.getInt("gpu_lines_test", 0) != 4 || _state.value.globe) return null
         val style = synthetic.style
         if (mrmsHasHalo(product) || style.cubic || WindProducts.planeLevel(synthetic.id) != null) return null
-        val table = tableCache?.takeIf { it.first == style }?.second ?: gpuColorTable(style).also { tableCache = style to it }
-        val (lut, lo, hi) = table ?: return null
+        if (_state.value.settings.contours && Contours.specFor(synthetic.id, style.units) != null) return null      // (the field's own contour lines are drawn with the field)
+        val stops = (tableCache?.takeIf { it.first == style } ?: (style to gpuStops(style)).also { tableCache = it }).second ?: return null
         if (values.size != v.grid.columns * v.grid.rows) return null
-        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, lut, lo, hi, style.factor.toFloat(), style.offset.toFloat(), v.scale > 1)
+        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == simplemodelview.Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(), v.scale > 1)
+    }
+
+    private var textJob: Job? = null
+    private var cityFractions: Triple<View, List<City>, FloatArray>? = null
+
+    /**
+     * The place names for the GPU map, chosen as wX does: the list is in population order, names show only when the screen is under about 800 km across (wX: zoom 0.5),
+     * and the first places of the list that are on screen (a little more than on screen, so a drag has them ready) get a name unless it would land on a name already
+     * chosen or on a station plot. A bigger place always wins; zooming in lets smaller ones in as the bigger ones leave the screen.
+     */
+    private fun scheduleText() {
+        textJob?.cancel()
+        val st = _state.value
+        val v = view
+        if (st.gpuField == null || v == null || !AppContainer.extras.state.value.cities) { if (st.gpuText != null) update { it.copy(gpuText = null) }; return }
+        val vp = viewport.copyOf()
+        val dark = dark
+        val plots = shownPlots
+        textJob = viewModelScope.launch {
+            delay(60)
+            val layer = withContext(Dispatchers.Default) { chooseCities(v, vp, dark, plots) }
+            if (view === v && _state.value.gpuField != null) update { it.copy(gpuText = layer) }
+        }
+    }
+
+    private fun chooseCities(v: View, vp: FloatArray, dark: Boolean, plots: List<StationPlot>): GpuTextLayer? {
+        val started = System.nanoTime()
+        try { return chooseCitiesNow(v, vp, dark, plots) } finally { Timings.record("gpu cities", (System.nanoTime() - started) / 1_000_000) }
+    }
+
+    private fun chooseCitiesNow(v: View, vp: FloatArray, dark: Boolean, plots: List<StationPlot>): GpuTextLayer? {
+        val across = renderer.kilometersAcross(v) * (vp[2] - vp[0])
+        if (across > 806.0) return GpuTextLayer(emptyList(), 1f, 0, 0)
+        val cities = AppContainer.extras.cityList()
+        val cached = cityFractions?.takeIf { it.first === v && it.second === cities }
+        val fr = cached?.third ?: FloatArray(cities.size * 2).also { out ->
+            val s = v.scale.toFloat() / v.step; val w = v.pixelWidth.toFloat(); val h = v.pixelHeight.toFloat()
+            for ((i, c) in cities.withIndex()) {
+                val g = core.latLonToGrid(v.grid, c.lat, c.lon)
+                out[2 * i] = (((g[0] - v.col0 + 0.5) * s) / w).toFloat(); out[2 * i + 1] = (((v.row0 + v.rows - 0.5 - g[1]) * s) / h).toFloat()
+            }
+            cityFractions = Triple(v, cities, out)
+        }
+        val density = android.content.res.Resources.getSystem().displayMetrics.density
+        val size = 11f * density
+        val paint = android.graphics.Paint().apply { textSize = size }
+        val screenW = android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()
+        val vw = (vp[2] - vp[0]).coerceAtLeast(0.0001f)
+        val pxPer = screenW / vw      // screen pixels to a fraction of the picture
+        val mx = vw * 0.25f; val my = (vp[3] - vp[1]) * 0.25f
+        val taken = ArrayList<FloatArray>()      // left, top, right, bottom in screen pixels
+        val stationBoxes = plots.map { p -> floatArrayOf(p.x / v.pixelWidth * pxPer - size * 1.6f, p.y / v.pixelHeight * pxPer - size * 1.4f, p.x / v.pixelWidth * pxPer + size * 1.6f, p.y / v.pixelHeight * pxPer + size * 1.4f) }
+        val out = ArrayList<GpuLabel>()
+        for ((i, c) in cities.withIndex()) {
+            val x = fr[2 * i]; val y = fr[2 * i + 1]
+            if (x < vp[0] - mx || x > vp[2] + mx || y < vp[1] - my || y > vp[3] + my) continue
+            val sx = x * pxPer; val sy = y * pxPer
+            val half = paint.measureText(c.name) / 2f + size * 0.3f
+            val r = floatArrayOf(sx - half, sy - size * 1.5f, sx + half, sy + size * 0.4f)
+            if (taken.any { r[0] < it[2] && r[2] > it[0] && r[1] < it[3] && r[3] > it[1] }) continue
+            taken += r      // (a place that loses its name to a station plot still holds its ground: a smaller neighbor does not take its place)
+            if (stationBoxes.any { r[0] < it[2] && r[2] > it[0] && r[1] < it[3] && r[3] > it[1] }) continue
+            out += GpuLabel(c.name, x, y)
+            if (out.size >= 40) break
+        }
+        return GpuTextLayer(out, size, if (dark) 0xFFE8E8E8.toInt() else 0xFF202020.toInt(), if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt())
     }
 
     /** The GPU could not draw (no surface, a driver that fails): the page goes back to the bitmap, field and lines in it, for good. */
@@ -243,7 +311,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (gpuOff) return
         gpuOff = true
         gpuCache = null
-        update { it.copy(gpuField = null) }
+        update { it.copy(gpuField = null, gpuText = null) }
         if (shown != null) showFrame()
     }
 
@@ -1826,8 +1894,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun paint(final: Boolean) {
             if (dirty) {
                 dirty = false
-                val gf = if (cmp == null && ov.isEmpty() && fill == null && wind == null && lines.isEmpty() && !_state.value.settings.contours) gpuFieldFor(synthetic, window.values, v, product) else null
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null) } }
+                val gf = if (cmp == null && ov.isEmpty() && fill == null) gpuFieldFor(synthetic, window.values, v, product) else null
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
@@ -1882,6 +1950,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         scheduleDetail()
+        scheduleText()
     }
 
     /** Runs [load]; when it is not done within a moment (a download, a decode), [showSoFar] first shows what is ready. Not progressive: just [load]. */
@@ -2015,6 +2084,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         viewport = clampedViewport(left, top, right, bottom)
         if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
+        scheduleText()
     }
 
     /**

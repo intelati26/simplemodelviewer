@@ -1,0 +1,85 @@
+package io.github.intelati26.simplemodelview
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** One name for the GPU map: [x] and [y] are where the place is, as fractions of the picture (y down). */
+class GpuLabel(val text: String, val x: Float, val y: Float)
+
+/** The names drawn by the GPU: each is a dot and the text centered above it, [sizePx] high on the screen at any zoom, in [ink] with a [halo] around it. */
+class GpuTextLayer(val labels: List<GpuLabel>, val sizePx: Float, val ink: Int, val halo: Int)
+
+/**
+ * Glyphs drawn once with Android's own text drawing into one texture: the red channel is the glyph, the green channel the glyph with an outline around it (the halo
+ * the bitmap path draws behind its text). The map draws a name as one small quad a glyph, so a name keeps its size and sharpness at every zoom.
+ */
+internal class GlyphAtlas(val sizePx: Float) {
+    class Glyph(val u0: Float, val v0: Float, val u1: Float, val v1: Float, val advance: Float)
+
+    val pad = Math.ceil(sizePx * 0.25).toInt()
+    val cell = Math.ceil(sizePx * 1.35).toInt() + 2 * pad
+    val ascent: Float
+    val glyphs = HashMap<Char, Glyph>()
+    val width: Int
+    val height: Int
+    val rgba: ByteBuffer
+
+    companion object {
+        const val DOT = '\u0001'
+        val chars: List<Char> = (32..126).map { it.toChar() } + (160..255).map { it.toChar() } + DOT
+    }
+
+    init {
+        val columns = 16
+        val rows = (chars.size + columns - 1) / columns
+        width = columns * cell; height = rows * cell
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sizePx; typeface = Typeface.DEFAULT; color = 0xFFFFFFFF.toInt() }
+        ascent = -text.ascent()
+        val fill = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val outline = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val fc = Canvas(fill); val oc = Canvas(outline)
+        val stroke = Paint(text).apply { style = Paint.Style.STROKE; strokeWidth = sizePx / 5f; strokeJoin = Paint.Join.ROUND }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+        for ((i, ch) in chars.withIndex()) {
+            val x0 = (i % columns) * cell; val y0 = (i / columns) * cell
+            val baseX = x0 + pad.toFloat(); val baseY = y0 + pad + ascent
+            if (ch == DOT) {
+                val cx = x0 + cell / 2f; val cy = y0 + cell / 2f
+                oc.drawCircle(cx, cy, sizePx * 0.28f, dot); fc.drawCircle(cx, cy, sizePx * 0.18f, dot)
+            } else {
+                val s = ch.toString()
+                oc.drawText(s, baseX, baseY, stroke); oc.drawText(s, baseX, baseY, text); fc.drawText(s, baseX, baseY, text)
+            }
+            glyphs[ch] = Glyph(x0.toFloat() / width, y0.toFloat() / height, (x0 + cell).toFloat() / width, (y0 + cell).toFloat() / height, if (ch == DOT) 0f else text.measureText(ch.toString()))
+        }
+        val a = IntArray(width * height); val b = IntArray(width * height)
+        fill.getPixels(a, 0, width, 0, 0, width, height); outline.getPixels(b, 0, width, 0, 0, width, height)
+        rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+        for (k in a.indices) { rgba.put((a[k] ushr 24).toByte()); rgba.put((b[k] ushr 24).toByte()); rgba.put(0); rgba.put(0) }
+        rgba.rewind()
+        fill.recycle(); outline.recycle()
+    }
+
+    fun widthOf(s: String): Float = s.sumOf { (glyphs[it]?.advance ?: glyphs['?']!!.advance).toDouble() }.toFloat()
+
+    /** The instances of a layer: per glyph 10 floats (anchor x, y; offset x, y of the quad's corner in pixels; quad width, height; u0, v0, u1, v1). */
+    fun instances(layer: GpuTextLayer): FloatArray {
+        val out = ArrayList<Float>(layer.labels.size * 12 * 10)
+        fun put(l: GpuLabel, g: Glyph, ox: Float, oy: Float) { out += listOf(l.x, l.y, ox, oy, cell.toFloat(), cell.toFloat(), g.u0, g.v0, g.u1, g.v1) }
+        for (l in layer.labels) {
+            glyphs[DOT]?.let { put(l, it, -cell / 2f, -cell / 2f) }
+            var pen = -widthOf(l.text) / 2f
+            val baseline = -sizePx * 0.45f
+            for (ch in l.text) {
+                val g = glyphs[ch] ?: glyphs['?']!!
+                put(l, g, pen - pad, baseline - ascent - pad)
+                pen += g.advance
+            }
+        }
+        return out.toFloatArray()
+    }
+}

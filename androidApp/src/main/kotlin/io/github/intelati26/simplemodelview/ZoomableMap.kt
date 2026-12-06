@@ -78,7 +78,7 @@ internal fun ZoomableMap(
     /** Lines drawn on the GPU over the picture (first slice): they follow the zoom and pan by a transform alone. Null: none. */
     gpuLayers: List<GpuLayer>? = null,
     /** With [gpuLayers]: the field drawn by the GPU too, under the picture (which then holds only what goes over the field and the lines). */
-    gpuField: GpuField? = null, onGpuFailed: () -> Unit = {},
+    gpuField: GpuField? = null, gpuText: GpuTextLayer? = null, onGpuFailed: () -> Unit = {},
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -165,7 +165,7 @@ internal fun ZoomableMap(
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { GpuMapView(it) { gpuFailed = true; onGpuFailed() } },
                     modifier = Modifier.fillMaxSize(),
-                    update = { it.set(gpuLayers, gpuField, GpuTransform(size.width.toFloat(), size.height.toFloat(), fitW, fitW / aspect, scale, offset.x, offset.y)) },
+                    update = { it.set(gpuLayers, gpuField, gpuText, GpuTransform(size.width.toFloat(), size.height.toFloat(), fitW, fitW / aspect, scale, offset.x, offset.y)) },
                     onRelease = { it.release() },
                 )
             }
