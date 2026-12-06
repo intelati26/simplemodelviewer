@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import simplemodelview.City
+import simplemodelview.ContourLine
 import simplemodelview.Core
 import simplemodelview.Kind
 import simplemodelview.Style
@@ -32,6 +33,38 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val key = listOf(v, mode, dark, roads, counties)
         layerCache?.let { if (it.first == key) return it.second }
         return gpuLineLayers(v, renderer.kilometersAcross(v).toFloat(), dark, roads, counties, mode)?.also { layerCache = key to it }
+    }
+
+    /**
+     * Contour lines (traced in the picture's pixels by the core, as the bitmap draws them) as GPU layers: the ordinary levels and the bold ones, each a halo under its ink
+     * (the same colors and relative weights as [drawContourLines]), so they stay sharp however far the map is zoomed. The labels are not drawn yet.
+     */
+    fun contourLayers(lines: List<ContourLine>, v: View, color: Int, dark: Boolean): List<GpuLayer> {
+        if (lines.isEmpty()) return emptyList()
+        val unit = android.content.res.Resources.getSystem().displayMetrics.density
+        fun segments(bold: Boolean): FloatArray {
+            val out = ArrayList<Float>()
+            for (c in lines) if (c.bold == bold && c.points.size >= 4) {
+                val p = c.points
+                var i = 0
+                while (i + 3 < p.size) { out += p[i] / v.pixelWidth; out += p[i + 1] / v.pixelHeight; out += p[i + 2] / v.pixelWidth; out += p[i + 3] / v.pixelHeight; i += 2 }
+                if (c.closed && (p[0] != p[p.size - 2] || p[1] != p[p.size - 1])) { out += p[p.size - 2] / v.pixelWidth; out += p[p.size - 1] / v.pixelHeight; out += p[0] / v.pixelWidth; out += p[1] / v.pixelHeight }
+            }
+            return out.toFloatArray()
+        }
+        val ink = contourInk(color, dark)
+        val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
+        val out = ArrayList<GpuLayer>()
+        val normal = segments(false); val bold = segments(true)
+        if (normal.isNotEmpty()) {
+            out += GpuLayer(normal, (halo and 0x00FFFFFF) or 0x90000000.toInt(), 1.5f * unit)
+            out += GpuLayer(normal, (ink and 0x00FFFFFF) or 0xE0000000.toInt(), 0.8f * unit)
+        }
+        if (bold.isNotEmpty()) {
+            out += GpuLayer(bold, halo, 2.0f * unit)
+            out += GpuLayer(bold, ink, 1.3f * unit)
+        }
+        return out
     }
 
     /** [values] of the grid [v] shows, as a GPU field in [style]; null when the GPU field is off or the colors are not ones the shader can walk (the page has already checked its own products). */

@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import simplemodelview.BackupPlace
+import simplemodelview.Contours
 import simplemodelview.GlobeCamera
 import simplemodelview.Grid
 import simplemodelview.GridField
@@ -115,7 +116,18 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     /** The line layers for the GPU map (test preference "gpu_lines_test"), from the shared engine; null when off. */
     fun gpuLayers(): List<GpuLayer>? {
         val v = view ?: return null
-        return gpu.layers(v, dark, false, _state.value.settings.counties)
+        val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
+        val c = contourLayers
+        return if (c != null && c.first === v) lines + c.second else lines
+    }
+
+    /** The product's contour lines as GPU layers for the view they were traced on (test preference 1 or 2); made off the main thread when the picture is. */
+    private var contourLayers: Pair<View, List<GpuLayer>>? = null
+    private fun traceContourLayers(product: Product, values: FloatArray, v: View): Pair<View, List<GpuLayer>>? {
+        if (gpu.mode() !in 1..2 || gpu.off || !_state.value.settings.contours) return null
+        val spec = Contours.specFor(product.id, product.style.units) ?: return null
+        val lines = Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
+        return v to gpu.contourLayers(lines, v, spec.color, dark)
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
     private var lastLoad = 0L
@@ -461,6 +473,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val bitmap = withContext(Dispatchers.Default) {
             renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity)
         }
+        contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, field.values, v) }
         view = v
         shown = product to field.values
         mapRegion = st.sector.name

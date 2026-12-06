@@ -61,3 +61,4 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - So a layer carries a projection mode and the shaders have a flat and a globe variant. The globe then gets sharp zoom, the 400x depth and fast drags without the coarse-then-full redraw.
 - Risks, so it goes last: the far side and the horizon edge, GFS's polar view, the radar globe's detail zoom.
 - Order: fields, contours and barbs on the flat pages; station plots and polygons; then the globe.
+- Contours on the GPU, first slice: the core's traced lines become halo + ink layers (ordinary and bold) in GpuMapEngine.contourLayers; NBM draws them over its bitmap (test preference 1 or 2), seen sharp at zoom and on the band edges. Labels, REFS and GFS, and taking them out of the bitmap (needed before the field itself can move on these pages: the bitmap's Over part holds no contours) are next.
