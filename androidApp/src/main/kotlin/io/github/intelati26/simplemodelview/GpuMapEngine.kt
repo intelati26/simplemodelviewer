@@ -97,7 +97,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val own = dst == null || grid.id == v.grid.id
         val pw = v.pixelWidth.toFloat(); val ph = v.pixelHeight.toFloat()
         return GpuField(values, grid.columns, grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(),
-            effect == 0 && (smooth || (own && v.scale > 1)), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect)
+            smooth || (own && v.scale > 1), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect)
     }
 
     /**
