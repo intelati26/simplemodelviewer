@@ -81,6 +81,7 @@ data class GfsState(
     val contactPrompt: Boolean = false,
     val loopSpanHours: Int = 0,
     val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the length / span below)
+    val gpuFields: List<GpuField> = emptyList(),   // wind products: the color plane, then the vorticity layer, drawn by the GPU
     val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
@@ -148,12 +149,27 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         return gpu.field(product.style, values, v)
     }
 
+    /** True when a wind product's color plane and vorticity layer can be drawn by the GPU (heights and barbs stay in the bitmap over them). */
+    private fun windOnGpu(product: Product, values: FloatArray): Boolean {
+        val st = _state.value
+        return !gpu.off && gpu.mode() == 4 && AppContainer.prefs.getBoolean("gpu_contours_only", false) && !st.compare && !st.globe &&
+            simplemodelview.WindProducts.planeLevel(product.id) != null && simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)
+    }
+
+    private fun gpuWindFieldsFor(product: Product, values: FloatArray, v: View, vort: Pair<FloatArray, GfsStyleHolder>?, vorticityOn: Boolean): List<GpuField>? {
+        if (!windOnGpu(product, values)) return null
+        val base = gpu.field(product.style, values.copyOfRange(0, product.grid.cells), v) ?: return null
+        if (!vorticityOn || vort == null) return if (vorticityOn) null else listOf(base)
+        val layer = gpu.field(vort.second.style, vort.first, v) ?: return null
+        return listOf(base, layer)
+    }
+
     /** The GPU could not draw: back to the bitmap, contours and field included, for the rest of the run. */
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
         contourLayers = null
-        update { it.copy(gpuField = null) }
+        update { it.copy(gpuField = null, gpuFields = emptyList()) }
         if (shown != null && !_state.value.globe) showFrame()
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
@@ -460,10 +476,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         return Overlay(android.graphics.Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, android.graphics.Bitmap.Config.ARGB_8888), android.graphics.RectF(0f, 0f, view.pixelWidth.toFloat(), view.pixelHeight.toFloat()), bold = false)
     }
 
-    private suspend fun vorticityLayer(st: GfsState, file: NbmFile, target: Grid, view: View): Overlay? {
+    private suspend fun vorticityLayer(st: GfsState, file: NbmFile, target: Grid, view: View, build: Boolean = true): Overlay? {
         shownVort = null
         val (values, style) = vorticityField(st, file, target) ?: return null
         shownVort = values to GfsStyleHolder(style)
+        if (!build) return null
         return withContext(Dispatchers.Default) { vorticityOverlay(values, style, view) }
     }
 
@@ -804,24 +821,27 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val scale = (1400 / target.columns).coerceIn(2, 8)
         val view = View(st.sector.name, 0, 0, target.columns, target.rows, scale, 1, target)
         outlook.want(file.valid, file.run)
-        val vort = vorticityLayer(st, file, target, view)
+        val gpuWind = windOnGpu(product, values)
+        val vort = vorticityLayer(st, file, target, view, build = !gpuWind)
+        val windFields = if (gpuWind) gpuWindFieldsFor(product, values, view, shownVort, shownVort != null) else null
         // a loop played zoomed in has no finer redraw: its barbs are laid out (and sized) for the part on screen
         val barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f
         contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, values, view) }
-        val gf = gpuFieldFor(product, values, view, vort != null)
+        val gf = gpuFieldFor(product, values, view, vort != null) ?: windFields?.firstOrNull()
+        val vortBitmap = if (windFields != null) null else vort
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vort), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
         // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
         // whole region) several times too large until the finer redraw arrives.
         val sameArea = shown?.third == view
         val (l, t, r, b) = viewport.toList()
-        val window = if (st.playing || !sameArea || gf != null) null else zoomWindow(view, l, t, r, b)
+        val window = if (st.playing || !sameArea || (gf != null && windFields == null)) null else zoomWindow(view, l, t, r, b)
         val detail = window?.let { w -> try { detailLayer(product, values, w, file.valid, file.run) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
         detailScheduler.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
         mapRegion = st.sector.name
-        update { it.copy(map = bitmap, gpuField = gf, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
+        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
         computePaneB(product, values, view, file, target)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         preload()
@@ -844,7 +864,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             try { paneSource?.invoke() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         val window = if (st.globe || st.playing) null else zoomWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
-        if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
+        if (st.gpuField != null && st.gpuFields.isEmpty()) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailScheduler.schedule(250) {
             fun show(layer: DetailLayer) { if (shown?.second === values) update { it.copy(detail = layer) } }
@@ -862,12 +882,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun detailLayer(product: Product, values: FloatArray, window: DetailWindow, valid: Long?, run: Long?, first: (DetailLayer) -> Unit = {}): DetailLayer {
         val settings = _state.value.settings
         val vort = shownVort
-        val field = withContext(Dispatchers.Default) {
+        val windOver = _state.value.gpuFields.isNotEmpty()        // (the GPU draws the color and vorticity; the heights and barbs are laid out again for the zoom)
+        val field = if (windOver) android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888) else withContext(Dispatchers.Default) {
             renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, part = RenderPart.Field)
         }
-        first(detailParts(window, 25.0, dark, field))
+        if (!windOver) first(detailParts(window, 25.0, dark, field))
         val text = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours, barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
         }
         return detailParts(window, 25.0, dark, field, listOf(text))
     }
