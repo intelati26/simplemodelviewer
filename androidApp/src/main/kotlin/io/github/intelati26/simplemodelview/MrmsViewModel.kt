@@ -1971,7 +1971,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         // the cells are coarser than the files' (CONUS), or the picture is zoomed in so far (a fifth of it or less) that a finer drawing of the part on screen, twice the pixels
         // to a cell and smoothed between them, shows better than the overview stretched: a rainfall total and a scan alike
         val step = if (rainSince != null) MrmsCatalog.byId("MultiSensor_QPE_72H_Pass2_00.00")?.let { stepFor(it, st.sector) } ?: 1 else stepFor(st.product, st.sector)
-        if (!zoomedIn || v == null || (file == null && rainSince == null) || st.globe || st.playing || st.map == null || (step <= 1 && area >= 0.2f)) {
+        if (!zoomedIn || v == null || (file == null && rainSince == null) || st.globe || st.playing || st.map == null || (step <= 1 && area >= 0.2f && !roadsDue(v, r - l))) {
             if (st.detail != null) update { it.copy(detail = null) }
             return
         }
@@ -1989,6 +1989,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 show(if (rainSince != null) rainDetailLayer(rainSince, v) else detailLayer(product, file!!, v) { show(it) })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
+    }
+
+    /** Highways are on and what is on screen ([across]: its share of [v]'s width) is narrow enough for them, though the whole of [v] is too wide: only a redraw can show them. */
+    private fun roadsDue(v: View, across: Float): Boolean {
+        if (!AppContainer.extras.state.value.roads) return false
+        val whole = renderer.kilometersAcross(v)
+        return whole > ROADS_MAX_KM && whole * across <= ROADS_MAX_KM
     }
 
     /** The finer drawing of a rainfall total for the part of the map that is zoomed into: the same pieces added up again on the cells of that window, 8 pixels to a cell. */

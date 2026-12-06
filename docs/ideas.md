@@ -101,3 +101,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 ## Reports, highways and cities: built Dec 2026, what is left
 - On the radar page (flat map and globe), under "Reports and places" in Overlays. Left: they are not in shared pictures or loops exported, nor on rainfall totals or the forecast pages; city names are drawn over storm arrows and lightning contours; mPING reports could use the same marks.
+
+## Highways follow wX (Dec 2026)
+- Plain gray (135,135,135), same weight as the other lines, only when the picture is about 900 km across or less (wX: zoom over 0.45).
+- Not brought over: wX's extended highways (hwv4ext, off by default there, only under about 135 km across), and its gate for city names (about 800 km).

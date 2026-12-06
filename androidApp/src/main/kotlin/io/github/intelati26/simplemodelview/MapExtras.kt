@@ -21,6 +21,10 @@ import simplemodelview.StormReport
 import simplemodelview.reportDayStart
 
 /** What else a map can carry: highways, city names and SPC's storm reports. [version] changes when there is something new to draw. */
+/** As wX has it: highways only once the picture is this narrow (its zoom 0.45), in a plain gray under the other lines. */
+internal const val ROADS_MAX_KM = 900.0
+internal const val ROADS_COLOR = 0xFF878787.toInt()
+
 data class MapExtrasState(val reports: Boolean = false, val roads: Boolean = false, val cities: Boolean = false, val version: Int = 0, val asOf: Long? = null, val note: String? = null)
 
 /** What of it goes on one picture. */

@@ -61,6 +61,15 @@ enum class RenderPart { All, Field, Over }
 class SurfaceWind(val grid: simplemodelview.Grid, val planes: FloatArray)
 
 class MapRenderer(private val core: Core, private val lines: MapLines) {
+    /** The distance from the left to the right edge of [view], along its middle row. */
+    fun kilometersAcross(view: View): Double {
+        val row = view.row0 + view.rows / 2.0
+        val a = core.gridToLatLon(view.grid, view.col0.toDouble(), row)
+        val b = core.gridToLatLon(view.grid, (view.col0 + view.cols).toDouble(), row)
+        val east = ((b[1] - a[1] + 540.0) % 360.0 - 180.0) * Math.cos(Math.toRadians((a[0] + b[0]) / 2))
+        return Math.hypot(east, b[0] - a[0]) * 111.2
+    }
+
     fun render(product: Product, style: Style, values: FloatArray, memberNames: List<String>, view: View, dark: Boolean, overlays: List<Overlay> = emptyList(), alerts: List<AlertDraw> = emptyList(), contours: Boolean = false, halo: Boolean = false, barbDensity: Int = DEFAULT_BARB_DENSITY, counties: Int = 0, barbZoom: Float = 1f,
                /** A field under the data (the MRMS temperature): stretched over the whole picture, smoothly, before the data is drawn. */
                underlay: Overlay? = null, fieldLines: List<FieldLines> = emptyList(), stations: List<StationPlot> = emptyList(),
@@ -113,7 +122,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), 0f, 0f, null)
             }
         }
-        if (overPart && extras?.roads == true) Timings.timed("lines") { lines.draw(canvas, view, dark, roadsOnly = true) }
+        if (overPart && extras?.roads == true && kilometersAcross(view) <= ROADS_MAX_KM) Timings.timed("lines") { lines.draw(canvas, view, dark, roadsOnly = true) }
         if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, w) } }
         if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->
