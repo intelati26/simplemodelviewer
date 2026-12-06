@@ -125,7 +125,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
     private var contourLayers: GpuContours? = null
     private fun traceContourLayers(product: Product, values: FloatArray, v: View): GpuContours? {
-        if (gpu.mode() !in 1..2 || gpu.off || !_state.value.settings.contours) return null
+        if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
         val spec = Contours.specFor(product.id, product.style.units) ?: return null
         val lines = Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
         return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))

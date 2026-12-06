@@ -989,6 +989,14 @@ internal fun SettingsDialog(
                 SwitchRow("Crop regions with NOMADS", "Ask NOAA's NOMADS for just the sector's box of each GFS field (tens of kilobytes instead of about 0.8 MB). If NOMADS is off or does not answer, AWS gives the field down to the sector's south edge (about half), and only then the whole field.", settings.gfsCrop) {
                     onChange(settings.copy(gfsCrop = it))
                 }
+                // the alpha app only: the GPU map (still being built), for quicker redraws; a failing GPU puts the bitmap back and says so on the map
+                if (LocalContext.current.packageName.endsWith(".alpha")) {
+                    var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 0) == 4) }
+                    SwitchRow("Faster map redraws (GPU, alpha test)", "Draws the map lines, the MRMS radar and its place names, and NBM contours on the GPU, so panning and zooming stay sharp without redrawing the picture. Still being built: some layers stay as they were, and if the GPU cannot draw the map goes back to the old way and says so at the top. Reopen the page after changing it.", gpuMap) {
+                        gpuMap = it
+                        AppContainer.prefs.edit().putInt("gpu_lines_test", if (it) 4 else 0).putBoolean("gpu_contours_only", it).apply()
+                    }
+                }
                 var logTimings by remember { mutableStateOf(AppContainer.prefs.getBoolean("log_timings", false)) }
                 Column {
                     Text("Timings")
