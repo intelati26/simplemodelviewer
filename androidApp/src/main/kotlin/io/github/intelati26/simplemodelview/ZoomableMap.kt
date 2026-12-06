@@ -171,6 +171,13 @@ internal fun ZoomableMap(
             }
         }
         if (gpuBelow) gpuView()
+        // the GPU could not start: say so, so a slower map is never a mystery
+        if (gpuFailed) androidx.compose.material3.Text(
+            "Drawing on the CPU (the GPU could not start)",
+            Modifier.align(Alignment.TopCenter).padding(top = 4.dp)
+                .background(Color(0xCC000000), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+            color = Color(0xFFFFD54F), style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+        )
         Box(
             Modifier.aspectRatio(aspect)
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }

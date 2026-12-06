@@ -38,7 +38,7 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - The tap and pan gestures still reach the map under the surface.
 - All line layers now (Mexico, Canada, counties under about 1500 km across, highways under 900 km when on, states), with the bitmap lines' colors and weights, shown or hidden by the zoom alone; clipped to the picture. Preference 3 forces a start failure to see the fallback: the page keeps the bitmap lines, no crash (checked).
 - Still drawn twice while the bitmap path keeps its lines (step 3 removes them, with a flag so a fallback brings them back).
-- Next: the field as a texture.
+- CPU warning, built for MRMS: when the GPU path fails (or the test preference forces it) a small badge, "Drawing on the CPU (the GPU could not start)", shows at the top of the map; the line in Settings > About is not built.
 
 ## Text on the GPU: wX's gates, population first (owner, Dec 2026)
 - How wX does it (NexradRenderTextObject.kt): the city list is sorted by population (ours already is: parseCities sorts it, 29,515 lines in assets/cities.txt); labels appear only above a zoom gate (cities: zoom 0.50, about 800 km across; county names: zoom 1.5), and the first N cities of the list that fall on screen get labels (16 a view, fewer with several panes). Because the list is in population order, a bigger place always wins, and zooming in lets smaller ones in as the larger ones leave the screen.
