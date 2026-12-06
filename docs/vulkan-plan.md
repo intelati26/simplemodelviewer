@@ -24,3 +24,10 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - Compose layering: a SurfaceView under a transformed Compose layer (graphicsLayer scale/translate) does not follow it; the view matrix must be driven from the same gesture state, or the map gesture moves to a native surface.
 - Two code paths for lines remain (GPU on screen, CPU for exports, widgets, Android Auto) unless the CPU one is dropped later.
 - Devices without Vulkan: the bitmap lines stay as the fallback, so the old path cannot be deleted until the floor is raised.
+
+## Revised scope (owner, Dec 2026): everything possible on the GPU, with a CPU warning
+- Not just lines: the field too (the grid values as a texture, the color table as a 1-D lookup in the shader, so zoom, smoothing between cells and color changes cost no redraw), then contours/barbs/arrows as instanced geometry, station plots and alert polygons as buffers, text as a glyph atlas. Only what cannot sensibly go there (decoding, projection planning, readouts) stays on the CPU.
+- Zooming and panning become a view matrix everywhere: the stretched overview and the "detail layer" redraw go away, and with them DetailRender.kt's stages and margin.
+- A **CPU warning**: when the GPU path cannot start (no Vulkan/GL, a driver on a blocklist, a lost device) the app falls back to the bitmap engine and says so on screen (a small badge and a line in Settings > About), so slowness is never a mystery; the fallback is also what exports, widgets and Android Auto use.
+- Consequence for the Compose question: with this scope the Compose-only `drawRawPoints` spike no longer answers anything; the map must become one native surface that owns its gestures (or is driven by them), with Compose drawing the controls around it.
+- API: Vulkan or OpenGL ES stays open (owner may go back to GL); the engine's interface hides it. GL ES is the lower-risk first backend; the shaders (field lookup, line, instanced symbol) are the same ideas either way.
