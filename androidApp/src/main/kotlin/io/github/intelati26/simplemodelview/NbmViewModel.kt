@@ -502,7 +502,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, field.values, v) }
         val gf = gpuFieldFor(product, field.values, v, st)
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null)
+            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
         view = v
         shown = product to field.values
@@ -605,7 +605,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 2.5, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
                 }
                 show(detailParts(window, 2.5, dark, field, listOf(text)))
             }

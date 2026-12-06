@@ -679,7 +679,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val style = withAutoStops(product.style, data)
             contourLayers = traceContourLayers(product, style, data, v)
             val gf = gpuFieldFor(product, style, data, v)
-            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null)
+            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
             Four(picture, style, v, gf)
         }
         view = v
@@ -1024,7 +1024,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 3.0, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid), counties = settings.counties, part = RenderPart.Over)
+                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid), counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
                 }
                 stages.stage(detailParts(window, 3.0, dark, field, listOf(text)))
                 // the guidance lines last, as they take a fetch of their own

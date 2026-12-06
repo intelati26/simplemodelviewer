@@ -22,6 +22,9 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     private var tableCache: Pair<Style, FloatArray?>? = null
     private var cityFractions: Triple<View, List<City>, FloatArray>? = null
 
+    /** True when the GPU draws this page's map lines (the alpha switch, mode 4, and no failure): the bitmap leaves them out, wherever the field is drawn. */
+    fun linesOwned(): Boolean = !off && mode() == 4
+
     /** Goes to the bitmap path: the page calls this from the surface's failure and then redraws. */
     fun fail() { off = true; layerCache = null }
 
