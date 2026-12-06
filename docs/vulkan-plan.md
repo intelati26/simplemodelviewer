@@ -31,3 +31,9 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - A **CPU warning**: when the GPU path cannot start (no Vulkan/GL, a driver on a blocklist, a lost device) the app falls back to the bitmap engine and says so on screen (a small badge and a line in Settings > About), so slowness is never a mystery; the fallback is also what exports, widgets and Android Auto use.
 - Consequence for the Compose question: with this scope the Compose-only `drawRawPoints` spike no longer answers anything; the map must become one native surface that owns its gestures (or is driven by them), with Compose drawing the controls around it.
 - API: Vulkan or OpenGL ES stays open (owner may go back to GL); the engine's interface hides it. GL ES is the lower-risk first backend; the shaders (field lookup, line, instanced symbol) are the same ideas either way.
+
+## First slice: built (Dec 2026)
+- OpenGL ES 3.0, from Kotlin (EGL on a TextureView, GpuMapView.kt), no native code yet: line segments in picture fractions uploaded once (MapLines.fractions), drawn as instanced quads, the zoom and pan reaching the shader as numbers. Behind the preference `gpu_lines_test` (1 true colors, 2 magenta to compare), MRMS flat map, state borders only; off by default.
+- Checked on the emulator (ES 3.0 translator, Vulkan present): lines line up with the picture at every zoom tried, stay 1.5 dp thin, and no redraw happens on a zoom. Not yet checked: during a live pinch and on the Pixel, other layers, the dark theme, the globe, and a lost surface (rotation, app switch).
+- The tap and pan gestures still reach the map under the surface.
+- Next: all line layers with the app's colors and widths, then the field as a texture.

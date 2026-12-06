@@ -114,6 +114,28 @@ class MapLines(private val context: Context, private val core: Core) {
         }
     }
 
+    /**
+     * The segments of layer [name] on [view]'s picture as fractions of its width and height (x right, y down; x1, y1, x2, y2 each), for the GPU: projected once per grid
+     * like the bitmap lines, then only a transform is needed to show any zoom of them. Segments wholly outside the picture are left out.
+     */
+    fun fractions(name: String, view: View): FloatArray {
+        val cells = cellsFor(layer(name), view.grid)
+        val s = view.scale.toFloat() / view.step
+        val w = view.pixelWidth.toFloat(); val h = view.pixelHeight.toFloat()
+        val out = FloatArray(cells.size)
+        var n = 0
+        var i = 0
+        while (i < cells.size) {
+            val x1 = ((cells[i] - view.col0 + 0.5f) * s - 0.5f) / w
+            val y1 = ((view.row0 + view.rows - cells[i + 1] - 0.5f) * s - 0.5f) / h
+            val x2 = ((cells[i + 2] - view.col0 + 0.5f) * s - 0.5f) / w
+            val y2 = ((view.row0 + view.rows - cells[i + 3] - 0.5f) * s - 0.5f) / h
+            if (!((x1 < 0 && x2 < 0) || (x1 > 1 && x2 > 1) || (y1 < 0 && y2 < 0) || (y1 > 1 && y2 > 1))) { out[n] = x1; out[n + 1] = y1; out[n + 2] = x2; out[n + 3] = y2; n += 4 }
+            i += 4
+        }
+        return out.copyOf(n)
+    }
+
     /** Draws the lines of [view] on a canvas whose size is view.pixelWidth x view.pixelHeight. */
     /** [countyMode]: 0 counties when zoomed to a sector, 1 always, 2 never. */
     fun draw(canvas: Canvas, view: View, dark: Boolean, countyMode: Int = 0, roadsOnly: Boolean = false) {

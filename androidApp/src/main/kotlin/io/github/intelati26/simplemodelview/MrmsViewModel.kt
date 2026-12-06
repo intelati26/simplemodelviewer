@@ -221,6 +221,18 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Pair<Product, FloatArray>? = null     // what the picture shows, for the read-out
     private var shownGrid: Grid? = null                      // the grid of what the (flat or globe) picture shows
     private var view: View? = null
+    private var gpuCache: Pair<View, List<GpuLayer>>? = null
+
+    /** The line layers for the GPU map (first slice, behind the "gpu_lines_test" preference: 1 as the lines look, 2 in magenta to compare with the bitmap lines). Null when off. */
+    fun gpuLayers(): List<GpuLayer>? {
+        val mode = AppContainer.prefs.getInt("gpu_lines_test", 0)
+        val v = view ?: return null
+        if (mode == 0 || _state.value.globe) return null
+        gpuCache?.let { if (it.first === v) return it.second }
+        val px = android.content.res.Resources.getSystem().displayMetrics.density
+        val color = if (mode == 2) 0xFFFF00FF.toInt() else if (dark) 0xFFD0D0D0.toInt() else 0xFF323232.toInt()
+        return listOf(GpuLayer(AppContainer.lines.fractions("statev2", v), color, 1.5f * px)).also { gpuCache = v to it }
+    }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)      // visible part of the flat picture: left, top, right, bottom fractions
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
     private val globeW get() = globe.w

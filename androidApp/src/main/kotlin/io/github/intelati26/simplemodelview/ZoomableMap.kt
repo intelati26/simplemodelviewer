@@ -75,6 +75,8 @@ internal fun ZoomableMap(
     maxZoom: Float = 12f,
     /** The pan lock's behavior (a page whose map has no crosshair to move leaves it off); its button is [PanLockButton]. */
     panLock: Boolean = true,      // (the button is in each page's header, or in the minimal layout's top row: PanLockButton)
+    /** Lines drawn on the GPU over the picture (first slice): they follow the zoom and pan by a transform alone. Null: none. */
+    gpuLayers: List<GpuLayer>? = null,
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -206,6 +208,17 @@ internal fun ZoomableMap(
                     drawLine(Color.White, Offset(x, y - r), Offset(x, y + r), stroke)
                 }
             }
+        }
+        // the GPU lines: a surface of the screen's size over the picture, not inside its zoom layer (the zoom reaches it as numbers)
+        var gpuFailed by remember { mutableStateOf(false) }
+        if (gpuLayers != null && !gpuFailed && size.width > 0) {
+            val fitW = if (size.width.toFloat() / size.height > aspect) size.height * aspect else size.width.toFloat()
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { GpuMapView(it) { gpuFailed = true } },
+                modifier = Modifier.fillMaxSize(),
+                update = { it.set(gpuLayers, GpuTransform(size.width.toFloat(), size.height.toFloat(), fitW, fitW / aspect, scale, offset.x, offset.y)) },
+                onRelease = { it.release() },
+            )
         }
     }
 }
