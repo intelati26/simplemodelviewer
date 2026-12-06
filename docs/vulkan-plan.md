@@ -77,3 +77,6 @@ Done this way so far: lines (all pages), field and city names (MRMS only), conto
 
 ### Status: station plots on the GPU (MRMS, alpha switch)
 `GpuMapEngine.plots` lays the station plots out for what is on screen (same thinning as the bitmap, sized in screen pixels so they do not blur or stretch when zoomed): flight-category dots, temperature, dew point, weather and station id as text layers, wind barbs as anchored line layers (pixel offsets from the dot). While the GPU owns the field the bitmap leaves its plots out and taps open stations from the GPU's own plot positions; cities avoid them as before. Seen on the emulator on MRMS (plots chosen in ~12 ms); not yet seen on a Pixel, and no pixel comparison with the bitmap plots. The other pages still draw plots in the bitmap.
+
+### Status: alert, ProbSevere, lightning and storm-track outlines on the GPU (MRMS, alpha switch)
+`GpuMapEngine.alertLayers` takes the plain solid outlines (no fill, hatch, dash or watch patchwork) as line layers, a dark casing under the colored line, widths in screen pixels; the bitmap drops exactly those and keeps the rest (filled outlooks, dashed and shaded areas). Seen on the emulator on MRMS (the storm tracks first came out far too thick and were thinned); not seen on a Pixel, no pixel comparison. Other pages still draw their alerts in the bitmap.

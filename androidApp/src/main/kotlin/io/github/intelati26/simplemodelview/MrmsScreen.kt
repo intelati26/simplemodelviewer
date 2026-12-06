@@ -136,7 +136,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub)
                 bitmap != null && s.compare && s.paneB != null && s.other != null && !s.playing ->
                     ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB!!, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane)
-                bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuMarks }, gpuField = s.gpuField, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
+                bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuAlerts + s.gpuMarks }, gpuField = s.gpuField, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
                 else -> BusySpinner(big = true)
             }
         }

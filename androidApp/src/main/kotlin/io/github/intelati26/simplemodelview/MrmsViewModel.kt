@@ -118,6 +118,7 @@ data class MrmsState(
     val index: Int = 0,
     val map: Bitmap? = null,
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
+    val gpuAlerts: List<GpuLayer> = emptyList(),      // the alert, outlook and storm-track outlines drawn by the GPU
     val gpuMarks: List<GpuLayer> = emptyList(),       // the station wind barbs drawn by the GPU
     val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
     val detail: DetailLayer? = null,
@@ -274,7 +275,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
-        update { it.copy(gpuField = null, gpuText = emptyList(), gpuMarks = emptyList()) }
+        update { it.copy(gpuField = null, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
         if (shown != null) showFrame()
     }
 
@@ -1844,11 +1845,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (dirty) {
                 dirty = false
                 val gf = if (cmp == null && ov.isEmpty() && fill == null) gpuFieldFor(synthetic, window.values, v, product) else null
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (gf != null) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), it.reports) else if (cmp == null && gpu.linesOwned()) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !(gf != null || (cmp == null && gpu.linesOwned()))) } }
+                val allAlerts = alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime)
+                val (alertGpu, alertsRest) = if (gf != null) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>() to allAlerts
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (gf != null) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), it.reports) else if (cmp == null && gpu.linesOwned()) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !(gf != null || (cmp == null && gpu.linesOwned()))) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
-                update { it.copy(map = bitmap, gpuField = gf, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, gpuField = gf, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)

@@ -220,4 +220,37 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val tap = plots.map { p -> StationPlot(p.metar, p.x / sc, p.y / sc, p.temp, p.dew, p.weather, p.u, p.v, p.speed, p.category) }
         return Plots(texts, marks, tap)
     }
+
+    /** True for an alert the GPU can draw: a plain solid outline (warnings, ProbSevere, storm tracks, lightning), not a fill, hatch, dash or watch patchwork. */
+    private fun outlineOnly(a: AlertDraw) = !a.fill && !a.dashed && !a.shade && !a.strong && !a.combined
+
+    /**
+     * Splits [draws] into the outlines the GPU draws (as line layers: a dark casing under the colored line, as [MapRenderer.drawAlerts] does, in screen pixels so they stay
+     * fine when zoomed) and the rest, which the bitmap keeps.
+     */
+    fun alertLayers(draws: List<AlertDraw>, v: View): Pair<List<GpuLayer>, List<AlertDraw>> {
+        val mine = draws.filter { outlineOnly(it) }
+        if (mine.isEmpty()) return emptyList<GpuLayer>() to draws
+        val w = v.pixelWidth.toFloat(); val h = v.pixelHeight.toFloat()
+        val density = android.content.res.Resources.getSystem().displayMetrics.density
+        val unit = density * 0.7f
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float)
+        val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
+        for ((k, group) in mine.groupBy { Key(it.color, it.open, it.heavy, it.weight) }) {
+            val segs = ArrayList<Float>()
+            for (a in group) for (ring in a.rings) {
+                if (ring.size < 4) continue
+                var i = 0
+                while (i + 3 < ring.size) { segs += ring[i] / w; segs += ring[i + 1] / h; segs += ring[i + 2] / w; segs += ring[i + 3] / h; i += 2 }
+                if (!k.open && ring.size >= 6) { segs += ring[ring.size - 2] / w; segs += ring[ring.size - 1] / h; segs += ring[0] / w; segs += ring[1] / h }
+            }
+            if (segs.isEmpty()) continue
+            val arr = segs.toFloatArray()
+            val width = unit * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
+            val strong = k.weight > 1f
+            casings += GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
+            inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
+        }
+        return (casings + inks) to draws.filter { !outlineOnly(it) }
+    }
 }
