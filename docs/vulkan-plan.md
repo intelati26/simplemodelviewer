@@ -37,7 +37,7 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - Checked on the emulator (ES 3.0 translator, Vulkan present): lines line up with the picture at every zoom tried, stay 1.5 dp thin, and no redraw happens on a zoom. Not yet checked: during a live pinch and on the Pixel, other layers, the dark theme, the globe, and a lost surface (rotation, app switch).
 - The tap and pan gestures still reach the map under the surface.
 - All line layers now (Mexico, Canada, counties under about 1500 km across, highways under 900 km when on, states), with the bitmap lines' colors and weights, shown or hidden by the zoom alone; clipped to the picture. Preference 3 forces a start failure to see the fallback: the page keeps the bitmap lines, no crash (checked).
-- Still drawn twice while the bitmap path keeps its lines (step 3 removes them, with a flag so a fallback brings them back).
+- Step 3 is done for the GPU field mode (4): the bitmap there holds no lines, roads or city names, and a fallback restores them. Modes 1 and 2 still draw the lines twice on purpose, to compare.
 - CPU warning, built for MRMS: when the GPU path fails (or the test preference forces it) a small badge, "Drawing on the CPU (the GPU could not start)", shows at the top of the map; the line in Settings > About is not built.
 
 ## Text on the GPU: wX's gates, population first (owner, Dec 2026)
