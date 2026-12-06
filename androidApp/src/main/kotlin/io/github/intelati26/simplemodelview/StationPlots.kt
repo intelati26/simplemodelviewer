@@ -75,7 +75,7 @@ internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolea
     }
 }
 
-private fun categoryColor(category: String?): Int = when (category) {
+internal fun categoryColor(category: String?): Int = when (category) {
     "VFR" -> 0xFF2E9E3E.toInt()
     "MVFR" -> 0xFF2F6FD6.toInt()
     "IFR" -> 0xFFD63131.toInt()

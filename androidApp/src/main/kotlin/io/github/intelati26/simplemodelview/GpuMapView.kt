@@ -14,8 +14,12 @@ import android.view.TextureView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** One layer of line segments for the GPU, as (x1, y1, x2, y2) in fractions of the picture (x right, y down), drawn [widthPx] pixels wide in [argb], once the zoom reaches [showFromScale]. */
-class GpuLayer(val segments: FloatArray, val argb: Int, val widthPx: Float, val showFromScale: Float = 0f)
+/**
+ * One layer of line segments for the GPU, as (x1, y1, x2, y2) in fractions of the picture (x right, y down), drawn [widthPx] pixels wide in [argb], once the zoom reaches
+ * [showFromScale]. [anchored] segments are eight numbers each: the anchor twice (x, y, x, y, fractions) and the two ends as screen-pixel offsets from it (dx1, dy1, dx2, dy2),
+ * so a wind barb keeps its size at every zoom.
+ */
+class GpuLayer(val segments: FloatArray, val argb: Int, val widthPx: Float, val showFromScale: Float = 0f, val anchored: Boolean = false)
 
 /**
  * A field for the GPU: the grid's values as they are (32-bit floats, nothing rounded), the part of the grid the picture shows ([col0], [row0], [cols] x [rows] cells),
@@ -144,8 +148,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val buf = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
             GLES30.glBindVertexArray(vao[i]); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i])
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, buf, GLES30.GL_STATIC_DRAW)
-            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, 16, 0); GLES30.glVertexAttribDivisor(0, 1)
-            counts[i] = l.segments.size / 4
+            val stride = if (l.anchored) 32 else 16
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, stride, 0); GLES30.glVertexAttribDivisor(0, 1)
+            if (l.anchored) { GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, stride, 16); GLES30.glVertexAttribDivisor(1, 1) }
+            counts[i] = l.segments.size / (stride / 4)
         }
         GLES30.glBindVertexArray(0)
         uploaded = now
@@ -181,12 +187,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val a = (l.argb ushr 24) / 255f
             GLES30.glUniform4f(colorAt, ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)   // (premultiplied)
             GLES30.glUniform1f(widthAt, l.widthPx / 2f)
+            GLES30.glVertexAttrib4f(1, 0f, 0f, 0f, 0f)       // (a plain layer has no pixel offsets)
             GLES30.glBindVertexArray(vao[i])
             GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
         GLES30.glBindVertexArray(0)
         val names = text
-        for ((i, l) in names.withIndex()) drawText(i, l, names[0].sizePx, t)
+        val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
+        for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
         EGL14.eglSwapBuffers(display, eglSurface)
         Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
     }
@@ -283,14 +291,15 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         // one segment per instance; the four corners of its quad come from the vertex number; the transform is applied here, per frame
         const val VERTEX = """#version 300 es
 layout(location = 0) in vec4 seg;
+layout(location = 1) in vec4 off;
 uniform vec2 viewSize;
 uniform vec2 pictSize;
 uniform vec2 center;
 uniform float halfWidth;
 vec2 toPx(vec2 f) { return center + (f - 0.5) * pictSize; }
 void main() {
-    vec2 a = toPx(seg.xy);
-    vec2 b = toPx(seg.zw);
+    vec2 a = toPx(seg.xy) + off.xy;
+    vec2 b = toPx(seg.zw) + off.zw;
     vec2 d = b - a;
     float len = length(d);
     vec2 dir = len > 0.0001 ? d / len : vec2(1.0, 0.0);

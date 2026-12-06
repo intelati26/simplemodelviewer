@@ -117,7 +117,8 @@ data class MrmsState(
     val files: List<MrmsFile> = emptyList(),
     val index: Int = 0,
     val map: Bitmap? = null,
-    val gpuText: GpuTextLayer? = null,    // the place names drawn by the GPU (chosen for what is on screen)
+    val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
+    val gpuMarks: List<GpuLayer> = emptyList(),       // the station wind barbs drawn by the GPU
     val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
     val detail: DetailLayer? = null,
     val style: Style? = null,
@@ -246,22 +247,34 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         textJob?.cancel()
         val st = _state.value
         val v = view
-        if (st.gpuField == null || v == null || !AppContainer.extras.state.value.cities) { if (st.gpuText != null) update { it.copy(gpuText = null) }; return }
+        if (st.gpuField == null || v == null) { if (st.gpuText.isNotEmpty() || st.gpuMarks.isNotEmpty()) update { it.copy(gpuText = emptyList(), gpuMarks = emptyList()) }; return }
         val vp = viewport.copyOf()
         val dark = dark
-        val plots = shownPlots
+        val reports = if (st.stations) lastReports else emptyList()
+        val wantCities = AppContainer.extras.state.value.cities
         textJob = viewModelScope.launch {
             delay(60)
-            val layer = withContext(Dispatchers.Default) { gpu.cities(v, vp, dark, plots) }
-            if (view === v && _state.value.gpuField != null) update { it.copy(gpuText = layer) }
+            val (texts, marks, tap, cityLayer) = withContext(Dispatchers.Default) {
+                val pl = if (reports.isNotEmpty()) gpu.plots(reports, v, vp, st.units.celsius, st.stationDensity, dark) else null
+                val c = if (wantCities) gpu.cities(v, vp, dark, pl?.tapPlots ?: emptyList()) else null
+                Quad(pl?.texts ?: emptyList(), pl?.marks ?: emptyList(), pl?.tapPlots ?: emptyList(), c)
+            }
+            if (view === v && _state.value.gpuField != null) {
+                shownPlots = tap
+                update { it.copy(gpuText = texts + listOfNotNull(cityLayer), gpuMarks = marks) }
+            }
         }
     }
+
+    private data class Quad(val a: List<GpuTextLayer>, val b: List<GpuLayer>, val c: List<StationPlot>, val d: GpuTextLayer?)
+
+    private var lastReports: List<simplemodelview.Metar> = emptyList()
 
     /** The GPU could not draw (no surface, a driver that fails): the page goes back to the bitmap, field and lines in it, for good. */
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
-        update { it.copy(gpuField = null, gpuText = null) }
+        update { it.copy(gpuField = null, gpuText = emptyList(), gpuMarks = emptyList()) }
         if (shown != null) showFrame()
     }
 
@@ -1075,6 +1088,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun plotsFor(file: MrmsFile, v: View, box: DoubleArray, st: MrmsState = _state.value, grow: Float = 1f): List<StationPlot> {
         if (!st.stations) return emptyList()
         val reports = stationReports(file.validTime, box)
+        if (grow == 1f) lastReports = reports
         return withContext(Dispatchers.Default) { stationPlots(core, reports, v, st.units.celsius, st.stationDensity, grow) }
     }
 
@@ -1830,7 +1844,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (dirty) {
                 dirty = false
                 val gf = if (cmp == null && ov.isEmpty() && fill == null) gpuFieldFor(synthetic, window.values, v, product) else null
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), it.reports) else if (cmp == null && gpu.linesOwned()) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !(gf != null || (cmp == null && gpu.linesOwned()))) } }
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (gf != null) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), it.reports) else if (cmp == null && gpu.linesOwned()) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !(gf != null || (cmp == null && gpu.linesOwned()))) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })

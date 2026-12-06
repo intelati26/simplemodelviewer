@@ -5,7 +5,9 @@ import simplemodelview.ContourLine
 import simplemodelview.Core
 import simplemodelview.Kind
 import simplemodelview.Style
+import simplemodelview.Metar
 import simplemodelview.View
+import simplemodelview.WindBarbs
 
 /**
  * What every page that draws its map on the GPU shares: the test preference ("gpu_lines_test": 1 lines, 2 magenta lines, 3 forced failure, 4 field + lines + names),
@@ -137,5 +139,85 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             if (out.size >= 40) break
         }
         return GpuTextLayer(out, size, if (dark) 0xFFE8E8E8.toInt() else 0xFF202020.toInt(), if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt())
+    }
+
+    /** What the GPU draws of the station plots: texts (dots, temperatures, dew points, weather, ids), the wind barbs, and the plots as picture-pixel positions for taps. */
+    class Plots(val texts: List<GpuTextLayer>, val marks: List<GpuLayer>, val tapPlots: List<StationPlot>)
+
+    /**
+     * The station plots for the part of [v] on screen, thinned for the screen (about four text heights apart whatever the zoom, the ASOS stations first, as the bitmap does), in
+     * the bitmap's layout: a dot in its flight category's color, the temperature (red) upper left, the dew point (green) lower left, the weather and the id to the right, a
+     * wind barb from the dot. Sizes are screen pixels, so a plot reads the same at every zoom.
+     */
+    fun plots(metars: List<Metar>, v: View, vp: FloatArray, celsius: Boolean, density: Int, dark: Boolean): Plots {
+        val started = System.nanoTime()
+        try { return buildPlots(metars, v, vp, celsius, density, dark) } finally { Timings.record("gpu plots", (System.nanoTime() - started) / 1_000_000) }
+    }
+
+    private fun buildPlots(metars: List<Metar>, v: View, vp: FloatArray, celsius: Boolean, density: Int, dark: Boolean): Plots {
+        val dens = android.content.res.Resources.getSystem().displayMetrics.density
+        val textPx = 7.5f * dens
+        val vw = (vp[2] - vp[0]).coerceAtLeast(0.0001f)
+        val screenW = android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()
+        val virtW = screenW / vw
+        val virtH = virtW * v.pixelHeight / v.pixelWidth
+        val sc = virtW / v.pixelWidth
+        val s = v.scale.toFloat() / v.step
+        val mx = vw * 0.15f; val my = (vp[3] - vp[1]) * 0.15f
+        val near = metars.filter { m ->
+            val g = core.latLonToGrid(v.grid, m.lat, m.lon)
+            val fx = ((g[0] - v.col0 + 0.5) * s / v.pixelWidth).toFloat(); val fy = ((v.row0 + v.rows - 0.5 - g[1]) * s / v.pixelHeight).toFloat()
+            fx in (vp[0] - mx)..(vp[2] + mx) && fy in (vp[1] - my)..(vp[3] + my)
+        }
+        val project: PlaceProjection = { lat, lon ->
+            val g = core.latLonToGrid(v.grid, lat, lon)
+            doubleArrayOf((g[0] - v.col0 + 0.5) * s * sc, (v.row0 + v.rows - 0.5 - g[1]) * s * sc)
+        }
+        val grow = textPx / stationTextSize(virtW.toInt())
+        val plots = stationPlotsOn(near, virtW.toInt(), virtH.toInt(), celsius, density, project, grow).take(500)
+        val halo = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
+        val ink = if (dark) 0xFFF2F2F2.toInt() else 0xFF111111.toInt()
+        val tempInk = if (dark) 0xFFFF7A6E.toInt() else 0xFFC62828.toInt()
+        val dewInk = if (dark) 0xFF6EE08A.toInt() else 0xFF1B7A2E.toInt()
+        val idInk = if (dark) 0xFFB8C4D6.toInt() else 0xFF38465A.toInt()
+        val r = textPx * 0.32f
+        fun fx(p: StationPlot) = p.x / virtW
+        fun fy(p: StationPlot) = p.y / virtH
+        val texts = ArrayList<GpuTextLayer>()
+        for (cat in listOf("VFR", "MVFR", "IFR", "LIFR", null)) {
+            val of = plots.filter { it.category == cat || (cat == null && it.category !in listOf("VFR", "MVFR", "IFR", "LIFR")) }
+            if (of.isNotEmpty()) texts += GpuTextLayer(of.map { GpuLabel("", fx(it), fy(it)) }, textPx, categoryColor(cat), halo, dots = true, dotScale = 1.8f)
+        }
+        fun layer(color: Int, label: (StationPlot) -> GpuLabel?) {
+            val ls = plots.mapNotNull(label)
+            if (ls.isNotEmpty()) texts += GpuTextLayer(ls, textPx, color, halo, dots = false)
+        }
+        layer(tempInk) { p -> p.temp?.let { GpuLabel(it, fx(p), fy(p), -(r + 2f), -0.46f * textPx, 1) } }
+        layer(dewInk) { p -> p.dew?.let { GpuLabel(it, fx(p), fy(p), -(r + 2f), 0.62f * textPx, 1) } }
+        layer(ink) { p -> p.weather?.let { GpuLabel(it, fx(p), fy(p), r + 3f, 0.02f * textPx, -1) } }
+        layer(idInk) { p -> GpuLabel(p.metar.id, fx(p), fy(p), r + 3f, 1.12f * textPx, -1) }
+        // the wind barbs: anchored at the dot, offsets in pixels
+        val staff = ArrayList<Float>()
+        for (p in plots) if (p.speed >= 2.5f) {
+            val g = WindBarbs.glyph(0f, 0f, p.u, p.v, p.speed, textPx * 2.4f)
+            val ax = fx(p); val ay = fy(p)
+            var i = 0
+            while (i + 3 < g.lines.size) { staff += listOf(ax, ay, ax, ay, g.lines[i], g.lines[i + 1], g.lines[i + 2], g.lines[i + 3]); i += 4 }
+            i = 0
+            while (i + 5 < g.pennants.size) {
+                val q = g.pennants
+                for ((a, b) in listOf(0 to 2, 2 to 4, 4 to 0)) staff += listOf(ax, ay, ax, ay, q[i + a], q[i + a + 1], q[i + b], q[i + b + 1])
+                i += 6
+            }
+        }
+        val marks = ArrayList<GpuLayer>()
+        if (staff.isNotEmpty()) {
+            val arr = staff.toFloatArray()
+            val w = maxOf(1.2f, 0.09f * textPx)
+            marks += GpuLayer(arr, halo, w + 1.6f * dens, anchored = true)
+            marks += GpuLayer(arr, ink, w, anchored = true)
+        }
+        val tap = plots.map { p -> StationPlot(p.metar, p.x / sc, p.y / sc, p.temp, p.dew, p.weather, p.u, p.v, p.speed, p.category) }
+        return Plots(texts, marks, tap)
     }
 }
