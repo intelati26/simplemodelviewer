@@ -53,14 +53,12 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var fieldProgram = 0
     private val tex = IntArray(2)
     private var quadVao = 0
-    @Volatile private var text: GpuTextLayer? = null
-    private var textUploaded: GpuTextLayer? = null
+    @Volatile private var text: List<GpuTextLayer> = emptyList()
+    private class TextSlot(val vao: Int, val vbo: Int) { var layer: GpuTextLayer? = null; var count = 0 }
+    private val textSlots = ArrayList<TextSlot>()
     private var atlas: GlyphAtlas? = null
     private var atlasTex = 0
     private var textProgram = 0
-    private var textVao = 0
-    private var textVbo = 0
-    private var textCount = 0
     private var queued = false
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -75,7 +73,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     init { surfaceTextureListener = this; isOpaque = false }
 
-    fun set(newLayers: List<GpuLayer>, newField: GpuField?, newText: GpuTextLayer?, t: GpuTransform) {
+    fun set(newLayers: List<GpuLayer>, newField: GpuField?, newText: List<GpuTextLayer>, t: GpuTransform) {
         layers = newLayers
         text = newText
         field = newField
@@ -120,7 +118,6 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glGenTextures(2, tex, 0)
         textProgram = link(TEXT_VERTEX, TEXT_FRAGMENT)
         if (textProgram == 0) return fail("text shader did not build")
-        val tv = IntArray(1); val tb = IntArray(1); GLES30.glGenVertexArrays(1, tv, 0); GLES30.glGenBuffers(1, tb, 0); textVao = tv[0]; textVbo = tb[0]
         val at = IntArray(1); GLES30.glGenTextures(1, at, 0); atlasTex = at[0]
         ready = true
     }
@@ -133,7 +130,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             EGL14.eglTerminate(display)
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
-        ready = false; uploaded = null; fieldUploaded = null; textUploaded = null; atlas = null
+        ready = false; uploaded = null; fieldUploaded = null; textSlots.clear(); atlas = null
     }
 
     /** New segment arrays go into GPU buffers (once); the same arrays again are not uploaded. */
@@ -188,32 +185,35 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
         GLES30.glBindVertexArray(0)
-        text?.let { drawText(it, t) }
+        val names = text
+        for ((i, l) in names.withIndex()) drawText(i, l, names[0].sizePx, t)
         EGL14.eglSwapBuffers(display, eglSurface)
         Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
     }
 
     /** The names: one quad a glyph from the atlas, anchored at the place by the transform, sized in screen pixels. */
-    private fun drawText(l: GpuTextLayer, t: GpuTransform) {
+    private fun drawText(slot: Int, l: GpuTextLayer, atlasSize: Float, t: GpuTransform) {
         if (l.labels.isEmpty()) return
         var a = atlas
-        if (a == null || a.sizePx != l.sizePx) {
-            a = GlyphAtlas(l.sizePx); atlas = a; textUploaded = null
+        if (a == null || a.sizePx != atlasSize) {
+            a = GlyphAtlas(atlasSize); atlas = a; for (sl in textSlots) sl.layer = null
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, atlasTex)
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, a.width, a.height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, a.rgba)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         }
-        if (textUploaded !== l) {
+        while (textSlots.size <= slot) { val v = IntArray(1); val b = IntArray(1); GLES30.glGenVertexArrays(1, v, 0); GLES30.glGenBuffers(1, b, 0); textSlots += TextSlot(v[0], b[0]) }
+        val sl = textSlots[slot]
+        if (sl.layer !== l) {
             val data = a.instances(l)
             val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(data) }
-            GLES30.glBindVertexArray(textVao); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, textVbo)
+            GLES30.glBindVertexArray(sl.vao); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, sl.vbo)
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_STATIC_DRAW)
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, 40, 0); GLES30.glVertexAttribDivisor(0, 1)
             GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 40, 16); GLES30.glVertexAttribDivisor(1, 1)
             GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 40, 24); GLES30.glVertexAttribDivisor(2, 1)
-            textCount = data.size / 10
-            textUploaded = l
+            sl.count = data.size / 10
+            sl.layer = l
         }
         val p = textProgram
         GLES30.glUseProgram(p)
@@ -224,8 +224,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         premult(l.ink, "ink"); premult(l.halo, "halo")
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "atlas"), 2)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, atlasTex)
-        GLES30.glBindVertexArray(textVao)
-        GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, textCount)
+        GLES30.glBindVertexArray(sl.vao)
+        GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, sl.count)
         GLES30.glBindVertexArray(0)
     }
 

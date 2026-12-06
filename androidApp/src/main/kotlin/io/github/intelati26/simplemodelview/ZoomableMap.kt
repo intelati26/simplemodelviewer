@@ -78,7 +78,7 @@ internal fun ZoomableMap(
     /** Lines drawn on the GPU over the picture (first slice): they follow the zoom and pan by a transform alone. Null: none. */
     gpuLayers: List<GpuLayer>? = null,
     /** With [gpuLayers]: the field drawn by the GPU too, under the picture (which then holds only what goes over the field and the lines). */
-    gpuField: GpuField? = null, gpuText: GpuTextLayer? = null, onGpuFailed: () -> Unit = {},
+    gpuField: GpuField? = null, gpuText: List<GpuTextLayer> = emptyList(), onGpuFailed: () -> Unit = {},
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()

@@ -118,16 +118,34 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val v = view ?: return null
         val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
         val c = contourLayers
-        return if (c != null && c.first === v) lines + c.second else lines
+        return if (c != null && c.view === v) lines + c.layers else lines
     }
 
     /** The product's contour lines as GPU layers for the view they were traced on (test preference 1 or 2); made off the main thread when the picture is. */
-    private var contourLayers: Pair<View, List<GpuLayer>>? = null
-    private fun traceContourLayers(product: Product, values: FloatArray, v: View): Pair<View, List<GpuLayer>>? {
+    private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
+    private var contourLayers: GpuContours? = null
+    private fun traceContourLayers(product: Product, values: FloatArray, v: View): GpuContours? {
         if (gpu.mode() !in 1..2 || gpu.off || !_state.value.settings.contours) return null
         val spec = Contours.specFor(product.id, product.style.units) ?: return null
         val lines = Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
-        return v to gpu.contourLayers(lines, v, spec.color, dark)
+        return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
+    }
+
+    /**
+     * True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on): the flag every layer's step 2
+     * needs. A failing GPU turns it off for good ([gpuFailed]), and the bitmap brings its contours back.
+     */
+    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", false)
+
+    /** The names the GPU draws on the map: the contours' labels. */
+    fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === view }?.labels?.let { listOf(it) } ?: emptyList()
+
+    /** The GPU could not draw: back to the bitmap, contours included, for the rest of the run. */
+    fun gpuFailed() {
+        if (gpu.off) return
+        gpu.fail()
+        contourLayers = null
+        if (shown != null && !_state.value.globe) showFrame()
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
     private var lastLoad = 0L
@@ -470,10 +488,10 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         outlook.want(file.valid, file.run)
         val v = viewFor(st.sector, grid)
         val product = synthetic(st.product, grid)
-        val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity)
-        }
         contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, field.values, v) }
+        val bitmap = withContext(Dispatchers.Default) {
+            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity)
+        }
         view = v
         shown = product to field.values
         mapRegion = st.sector.name
@@ -569,7 +587,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                 val settings = _state.value.settings
                 fun show(layer: DetailLayer) { if (view === base && shown?.second === values) update { it.copy(detail = layer) } }
                 val field = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 2.5, dark, field))

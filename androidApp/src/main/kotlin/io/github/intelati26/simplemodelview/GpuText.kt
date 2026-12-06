@@ -10,8 +10,8 @@ import java.nio.ByteOrder
 /** One name for the GPU map: [x] and [y] are where the place is, as fractions of the picture (y down). */
 class GpuLabel(val text: String, val x: Float, val y: Float)
 
-/** The names drawn by the GPU: each is a dot and the text centered above it, [sizePx] high on the screen at any zoom, in [ink] with a [halo] around it. */
-class GpuTextLayer(val labels: List<GpuLabel>, val sizePx: Float, val ink: Int, val halo: Int)
+/** The names drawn by the GPU: each is a dot and the text centered above it (with [dots] off, only the text, centered on the point: a contour's label), [sizePx] high on the screen at any zoom, in [ink] with a [halo] around it. */
+class GpuTextLayer(val labels: List<GpuLabel>, val sizePx: Float, val ink: Int, val halo: Int, val dots: Boolean = true)
 
 /**
  * Glyphs drawn once with Android's own text drawing into one texture: the red channel is the glyph, the green channel the glyph with an outline around it (the halo
@@ -71,9 +71,9 @@ internal class GlyphAtlas(val sizePx: Float) {
         val out = ArrayList<Float>(layer.labels.size * 12 * 10)
         fun put(l: GpuLabel, g: Glyph, ox: Float, oy: Float) { out += listOf(l.x, l.y, ox, oy, cell.toFloat(), cell.toFloat(), g.u0, g.v0, g.u1, g.v1) }
         for (l in layer.labels) {
-            glyphs[DOT]?.let { put(l, it, -cell / 2f, -cell / 2f) }
+            if (layer.dots) glyphs[DOT]?.let { put(l, it, -cell / 2f, -cell / 2f) }
             var pen = -widthOf(l.text) / 2f
-            val baseline = -sizePx * 0.45f
+            val baseline = if (layer.dots) -sizePx * 0.45f else sizePx * 0.33f
             for (ch in l.text) {
                 val g = glyphs[ch] ?: glyphs['?']!!
                 put(l, g, pen - pad, baseline - ascent - pad)

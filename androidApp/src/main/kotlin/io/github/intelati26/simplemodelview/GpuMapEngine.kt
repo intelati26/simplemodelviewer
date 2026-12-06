@@ -67,6 +67,18 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return out
     }
 
+    /** The contours' labels (the level's number, centered on its line), the same size as the place names so the two share one glyph atlas. */
+    fun contourLabels(lines: List<ContourLine>, v: View, color: Int, dark: Boolean): GpuTextLayer? {
+        val out = ArrayList<GpuLabel>()
+        for (c in lines) if (c.labelAt >= 0 && c.labelAt + 1 < c.points.size) {
+            val x = c.points[c.labelAt] / v.pixelWidth; val y = c.points[c.labelAt + 1] / v.pixelHeight
+            if (x in 0f..1f && y in 0f..1f) out += GpuLabel(c.label, x, y)
+        }
+        if (out.isEmpty()) return null
+        val size = 11f * android.content.res.Resources.getSystem().displayMetrics.density
+        return GpuTextLayer(out, size, contourInk(color, dark), if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt(), dots = false)
+    }
+
     /** [values] of the grid [v] shows, as a GPU field in [style]; null when the GPU field is off or the colors are not ones the shader can walk (the page has already checked its own products). */
     fun field(style: Style, values: FloatArray, v: View): GpuField? {
         if (off || mode() != 4) return null
