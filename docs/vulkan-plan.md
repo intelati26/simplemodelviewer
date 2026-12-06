@@ -55,3 +55,9 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - Left: text and symbols still stretch with the zoom (they are in the bitmap): the next step; contours/barbs on the GPU; the other pages.
 - Lines on the REFS and NBM pages (test preference 1 or 2, drawn over their bitmap as on MRMS, built by the shared gpuLineLayers in GpuLines.kt): seen on the emulator in magenta over both pages. GFS (flat and globe) and the field texture on these pages are not done.
 - One shared GpuMapEngine (GpuMapEngine.kt): the test preference, cached line layers, the field's colors, the choice of place names and the fall-back switch live there; MRMS, REFS and NBM each only decide what is eligible and keep their own state. GFS (the flat map; the globe stays a bitmap) has joined for the lines.
+
+## The globe: one engine, a projection setting (Dec 2026)
+- Not a separate renderer. Shared: state and fallback switch, badge, eligibility, color stops texture, glyph atlas, instanced line quads, gesture and settle logic. Different: only the projection stage. Flat: lines projected once on the CPU into picture fractions, the view matrix pans and zooms. Globe: latitude/longitude on a sphere, the camera as a rotation uniform, orthographic projection in the vertex shader; the field's fragment shader goes the other way (pixel to lat/lon to grid cell).
+- So a layer carries a projection mode and the shaders have a flat and a globe variant. The globe then gets sharp zoom, the 400x depth and fast drags without the coarse-then-full redraw.
+- Risks, so it goes last: the far side and the horizon edge, GFS's polar view, the radar globe's detail zoom.
+- Order: fields, contours and barbs on the flat pages; station plots and polygons; then the globe.
