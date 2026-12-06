@@ -19,7 +19,13 @@ import java.nio.ByteOrder
  * [showFromScale]. [anchored] segments are eight numbers each: the anchor twice (x, y, x, y, fractions) and the two ends as screen-pixel offsets from it (dx1, dy1, dx2, dy2),
  * so a wind barb keeps its size at every zoom.
  */
-class GpuLayer(val segments: FloatArray, val argb: Int, val widthPx: Float, val showFromScale: Float = 0f, val anchored: Boolean = false)
+class GpuLayer(
+    val segments: FloatArray, val argb: Int, val widthPx: Float, val showFromScale: Float = 0f, val anchored: Boolean = false,
+    /** A filled area instead of lines: its rings (picture fractions, x y pairs) filled together by the even-odd rule, in [argb] (alpha 0: no color, only the stencil for what follows). */
+    val fillRings: List<FloatArray>? = null,
+    /** Fill: 1 keeps the filled area as a clip for the next layers; line layer: 2 is clipped to that area, 3 is clipped and ends it. 0: none. */
+    val clip: Int = 0,
+)
 
 /**
  * A field for the GPU: the grid's values as they are (32-bit floats, nothing rounded), the part of the grid the picture shows ([col0], [row0], [cols] x [rows] cells),
@@ -57,6 +63,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var fieldProgram = 0
     private val tex = IntArray(2)
     private var quadVao = 0
+    private var fillProgram = 0
+    private var fillQuadVao = 0
+    private var ebo = IntArray(0)
     @Volatile private var text: List<GpuTextLayer> = emptyList()
     private class TextSlot(val vao: Int, val vbo: Int) { var layer: GpuTextLayer? = null; var count = 0 }
     private val textSlots = ArrayList<TextSlot>()
@@ -107,7 +116,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val ver = IntArray(2)
         if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, ver, 0, ver, 1)) return fail("no EGL display")
-        val attrs = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, 0x40 /* ES3 */, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_SAMPLES, 0, EGL14.EGL_NONE)
+        val attrs = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, 0x40 /* ES3 */, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_STENCIL_SIZE, 8, EGL14.EGL_SAMPLES, 0, EGL14.EGL_NONE)
         val configs = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
         if (!EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, n, 0) || n[0] == 0) return fail("no ES3 config")
         eglContext = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
@@ -119,6 +128,16 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         fieldProgram = link(FIELD_VERTEX, FIELD_FRAGMENT)
         if (fieldProgram == 0) return fail("field shader did not build")
         val v = IntArray(1); GLES30.glGenVertexArrays(1, v, 0); quadVao = v[0]
+        fillProgram = link(FILL_VERTEX, FRAGMENT)
+        if (fillProgram == 0) return fail("fill shader did not build")
+        run {
+            val b = IntArray(1); GLES30.glGenBuffers(1, b, 0); GLES30.glGenVertexArrays(1, v, 0); fillQuadVao = v[0]
+            val q = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+            val buf = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(q) }
+            GLES30.glBindVertexArray(fillQuadVao); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, b[0]); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 32, buf, GLES30.GL_STATIC_DRAW)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0); GLES30.glVertexAttribDivisor(0, 0)
+            GLES30.glBindVertexArray(0)
+        }
         GLES30.glGenTextures(2, tex, 0)
         textProgram = link(TEXT_VERTEX, TEXT_FRAGMENT)
         if (textProgram == 0) return fail("text shader did not build")
@@ -141,10 +160,25 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private fun upload(now: List<GpuLayer>) {
         val old = uploaded
         if (old != null && old.size == now.size && old.indices.all { old[it].segments === now[it].segments }) { uploaded = now; return }
-        if (vbo.isNotEmpty()) { GLES30.glDeleteBuffers(vbo.size, vbo, 0); GLES30.glDeleteVertexArrays(vao.size, vao, 0) }
-        vbo = IntArray(now.size); vao = IntArray(now.size); counts = IntArray(now.size)
-        GLES30.glGenBuffers(now.size, vbo, 0); GLES30.glGenVertexArrays(now.size, vao, 0)
+        if (vbo.isNotEmpty()) { GLES30.glDeleteBuffers(vbo.size, vbo, 0); GLES30.glDeleteBuffers(ebo.size, ebo, 0); GLES30.glDeleteVertexArrays(vao.size, vao, 0) }
+        vbo = IntArray(now.size); vao = IntArray(now.size); counts = IntArray(now.size); ebo = IntArray(now.size)
+        GLES30.glGenBuffers(now.size, vbo, 0); GLES30.glGenBuffers(now.size, ebo, 0); GLES30.glGenVertexArrays(now.size, vao, 0)
         for ((i, l) in now.withIndex()) {
+            val rings = l.fillRings
+            if (rings != null) {
+                var n = 0; for (r in rings) n += r.size / 2
+                val verts = FloatArray(n * 2); val idx = IntArray(n + rings.size)
+                var vi = 0; var ii = 0
+                for (r in rings) { val first = vi / 2; for (k in 0 until r.size / 2) { verts[vi++] = r[2 * k]; verts[vi++] = r[2 * k + 1]; idx[ii++] = first + k }; idx[ii++] = -1 }   // (-1: restart the fan)
+                val vb = ByteBuffer.allocateDirect(verts.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(verts) }
+                val ib = ByteBuffer.allocateDirect(idx.size * 4).order(ByteOrder.nativeOrder()).also { it.asIntBuffer().put(idx) }
+                GLES30.glBindVertexArray(vao[i])
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i]); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, verts.size * 4, vb, GLES30.GL_STATIC_DRAW)
+                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo[i]); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
+                GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0); GLES30.glVertexAttribDivisor(0, 0)
+                counts[i] = idx.size
+                continue
+            }
             val buf = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
             GLES30.glBindVertexArray(vao[i]); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i])
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, buf, GLES30.GL_STATIC_DRAW)
@@ -169,7 +203,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
         upload(now)
         GLES30.glViewport(0, 0, width, height)
-        GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glStencilMask(0xFF); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_STENCIL_BUFFER_BIT)
         // lines stay inside the picture (a segment that crosses its edge would otherwise be drawn out over the margin)
         val left = (t.viewW / 2f + t.offX - t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat()); val right = (t.viewW / 2f + t.offX + t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat())
         val top = (t.viewH / 2f + t.offY - t.fitH * t.scale / 2f).coerceIn(0f, height.toFloat()); val bottom = (t.viewH / 2f + t.offY + t.fitH * t.scale / 2f).coerceIn(0f, height.toFloat())
@@ -184,12 +218,15 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val colorAt = GLES30.glGetUniformLocation(program, "color"); val widthAt = GLES30.glGetUniformLocation(program, "halfWidth")
         for ((i, l) in now.withIndex()) {
             if (t.scale < l.showFromScale) continue   // (a layer that belongs to a closer view only: counties, highways)
+            if (l.fillRings != null) { drawFill(i, l, t); GLES30.glUseProgram(program); continue }
+            if (l.clip >= 2) { GLES30.glEnable(GLES30.GL_STENCIL_TEST); GLES30.glStencilFunc(GLES30.GL_NOTEQUAL, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_KEEP) }
             val a = (l.argb ushr 24) / 255f
             GLES30.glUniform4f(colorAt, ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)   // (premultiplied)
             GLES30.glUniform1f(widthAt, l.widthPx / 2f)
             GLES30.glVertexAttrib4f(1, 0f, 0f, 0f, 0f)       // (a plain layer has no pixel offsets)
             GLES30.glBindVertexArray(vao[i])
             GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
+            if (l.clip == 3) endClip()
         }
         GLES30.glBindVertexArray(0)
         val names = text
@@ -197,6 +234,33 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
         EGL14.eglSwapBuffers(display, eglSurface)
         Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
+    }
+
+    private fun endClip() { GLES30.glStencilMask(0xFF); GLES30.glClear(GLES30.GL_STENCIL_BUFFER_BIT); GLES30.glDisable(GLES30.GL_STENCIL_TEST) }
+
+    /** A filled area (even-odd): its triangle fans mark the stencil, then a quad over the picture is colored where the mark is set; a hatch may follow, clipped to the same mark. */
+    private fun drawFill(i: Int, l: GpuLayer, t: GpuTransform) {
+        GLES30.glUseProgram(fillProgram)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
+        GLES30.glEnable(GLES30.GL_STENCIL_TEST); GLES30.glStencilMask(0xFF)
+        GLES30.glColorMask(false, false, false, false)
+        GLES30.glStencilFunc(GLES30.GL_ALWAYS, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_INVERT)
+        GLES30.glEnable(0x8D69)    // (GL_PRIMITIVE_RESTART_FIXED_INDEX: the rings are one fan each)
+        GLES30.glBindVertexArray(vao[i])
+        GLES30.glDrawElements(GLES30.GL_TRIANGLE_FAN, counts[i], GLES30.GL_UNSIGNED_INT, 0)
+        GLES30.glDisable(0x8D69)
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glStencilFunc(GLES30.GL_NOTEQUAL, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_KEEP)
+        val a = (l.argb ushr 24) / 255f
+        if (a > 0f) {
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(fillProgram, "color"), ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
+            GLES30.glBindVertexArray(fillQuadVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        }
+        GLES30.glBindVertexArray(0)
+        if (l.clip != 1) endClip()
     }
 
     /** The names: one quad a glyph from the atlas, anchored at the place by the transform, sized in screen pixels. */
@@ -405,6 +469,16 @@ out vec4 outColor;
 void main() {
     vec2 t = texture(atlas, uv).rg;      // r: the glyph, g: the glyph and its outline
     outColor = ink * t.r + halo * t.g * (1.0 - t.r);
+}"""
+        // a filled area: points in picture fractions (the covering quad is 0..1)
+        const val FILL_VERTEX = """#version 300 es
+layout(location = 0) in vec2 pos;
+uniform vec2 viewSize;
+uniform vec2 pictSize;
+uniform vec2 center;
+void main() {
+    vec2 p = center + (pos - 0.5) * pictSize;
+    gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
 }"""
         const val FRAGMENT = """#version 300 es
 precision highp float;

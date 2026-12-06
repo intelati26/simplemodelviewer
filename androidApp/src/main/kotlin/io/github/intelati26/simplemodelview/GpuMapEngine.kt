@@ -221,29 +221,78 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return Plots(texts, marks, tap)
     }
 
-    /** True for an alert the GPU can draw: a plain solid outline (warnings, ProbSevere, storm tracks, lightning), not a fill, hatch, dash or watch patchwork. */
-    private fun outlineOnly(a: AlertDraw) = !a.fill && !a.dashed && !a.shade && !a.strong && !a.combined
-
     /**
-     * Splits [draws] into the outlines the GPU draws (as line layers: a dark casing under the colored line, as [MapRenderer.drawAlerts] does, in screen pixels so they stay
-     * fine when zoomed) and the rest, which the bitmap keeps.
+     * Every alert, outlook and track as GPU layers, in the bitmap's look ([MapRenderer.drawAlerts]): shaded fills (the stencil, even-odd), hatching clipped to the area, solid or
+     * dashed outlines with a dark casing, a watch's outline being the edge of the union of its counties. Fills and hatching first, outlines over them. Widths are screen pixels
+     * (so they stay fine when zoomed); dashes and hatch spacing are in picture pixels as in the bitmap. Nothing is left for the bitmap.
      */
-    fun alertLayers(draws: List<AlertDraw>, v: View): Pair<List<GpuLayer>, List<AlertDraw>> {
-        val mine = draws.filter { outlineOnly(it) }
-        if (mine.isEmpty()) return emptyList<GpuLayer>() to draws
+    fun alertLayers(draws: List<AlertDraw>, v: View): List<GpuLayer> {
+        if (draws.isEmpty()) return emptyList()
         val w = v.pixelWidth.toFloat(); val h = v.pixelHeight.toFloat()
         val density = android.content.res.Resources.getSystem().displayMetrics.density
         val unit = density * 0.7f
-        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float)
-        val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
-        for ((k, group) in mine.groupBy { Key(it.color, it.open, it.heavy, it.weight) }) {
-            val segs = ArrayList<Float>()
-            for (a in group) for (ring in a.rings) {
-                if (ring.size < 4) continue
-                var i = 0
-                while (i + 3 < ring.size) { segs += ring[i] / w; segs += ring[i + 1] / h; segs += ring[i + 2] / w; segs += ring[i + 3] / h; i += 2 }
-                if (!k.open && ring.size >= 6) { segs += ring[ring.size - 2] / w; segs += ring[ring.size - 1] / h; segs += ring[0] / w; segs += ring[1] / h }
+        val dashOn = maxOf(2f, w / 600f) * 4f; val dashOff = maxOf(2f, w / 600f) * 3f
+        val gap = maxOf(12f, w / 80f)
+        val fills = ArrayList<GpuLayer>()
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean)
+        val groups = LinkedHashMap<Key, ArrayList<Float>>()
+        fun frac(r: FloatArray) = FloatArray(r.size) { if (it % 2 == 0) r[it] / w else r[it] / h }
+        fun seg(out: ArrayList<Float>, x1: Float, y1: Float, x2: Float, y2: Float) { out += x1 / w; out += y1 / h; out += x2 / w; out += y2 / h }
+        fun walk(out: ArrayList<Float>, pts: FloatArray, closed: Boolean, dashed: Boolean) {
+            val n = pts.size / 2
+            if (n < 2) return
+            val last = if (closed) n else n - 1
+            var onNow = true; var left = dashOn
+            for (k in 0 until last) {
+                val x1 = pts[2 * k]; val y1 = pts[2 * k + 1]; val x2 = pts[2 * ((k + 1) % n)]; val y2 = pts[2 * ((k + 1) % n) + 1]
+                if (!dashed) { seg(out, x1, y1, x2, y2); continue }
+                val len = Math.hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()).toFloat()
+                if (len <= 0f) continue
+                var at = 0f
+                while (at < len) {
+                    val take = minOf(left, len - at)
+                    if (onNow) seg(out, x1 + (x2 - x1) * at / len, y1 + (y2 - y1) * at / len, x1 + (x2 - x1) * (at + take) / len, y1 + (y2 - y1) * (at + take) / len)
+                    at += take; left -= take
+                    if (left <= 0.0001f) { onNow = !onNow; left = if (onNow) dashOn else dashOff }
+                }
             }
+        }
+        for (a in draws) {
+            val rings = a.rings.filter { it.size >= 6 }
+            // shade and hatch
+            if (a.fill && rings.isNotEmpty() && (a.shade && !a.combined || a.strong)) {
+                val shade = if (a.shade && !a.combined) 0x30000000 or a.color else 0
+                val hatchHere = a.strong
+                fills += GpuLayer(FloatArray(0), shade, 0f, fillRings = rings.map { frac(it) }, clip = if (hatchHere) 1 else 0)
+                if (hatchHere) {
+                    var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+                    for (r in rings) { var i = 0; while (i + 1 < r.size) { minX = minOf(minX, r[i]); maxX = maxOf(maxX, r[i]); minY = minOf(minY, r[i + 1]); maxY = maxOf(maxY, r[i + 1]); i += 2 } }
+                    val bh = maxY - minY
+                    val hs = ArrayList<Float>()
+                    var x = minX - bh
+                    if (a.hatch and 1 != 0) while (x < maxX) { seg(hs, x, maxY, x + bh, minY); x += gap }
+                    if (a.hatch and 2 != 0) { x = minX; while (x < maxX + bh) { seg(hs, x, maxY, x - bh, minY); x += gap } }
+                    if (hs.isNotEmpty()) fills += GpuLayer(hs.toFloatArray(), 0x99000000.toInt() or a.color, 1.6f * density * 0.7f, clip = 3)
+                    else fills += GpuLayer(FloatArray(4), 0, 1f, clip = 3)
+                }
+            }
+            // outline
+            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed)
+            val out = groups.getOrPut(key) { ArrayList() }
+            val outer = if (a.shade && rings.size > 1) renderer.unionOf(rings) else null
+            if (outer != null) {
+                val pm = android.graphics.PathMeasure(outer, false)
+                do {
+                    val len = pm.length
+                    if (len <= 0f) continue
+                    val n = maxOf(3, (len / 2f).toInt()); val pts = FloatArray(n * 2); val pos = FloatArray(2)
+                    for (k in 0 until n) { pm.getPosTan(len * k / n, pos, null); pts[2 * k] = pos[0]; pts[2 * k + 1] = pos[1] }
+                    walk(out, pts, true, a.dashed)
+                } while (pm.nextContour())
+            } else for (r in rings) walk(out, r, !a.open, a.dashed)
+        }
+        val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
+        for ((k, segs) in groups) {
             if (segs.isEmpty()) continue
             val arr = segs.toFloatArray()
             val width = unit * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
@@ -251,6 +300,6 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             casings += GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
             inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
         }
-        return (casings + inks) to draws.filter { !outlineOnly(it) }
+        return fills + casings + inks
     }
 }

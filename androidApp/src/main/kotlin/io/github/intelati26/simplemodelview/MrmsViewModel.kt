@@ -1846,7 +1846,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 dirty = false
                 val gf = if (cmp == null && ov.isEmpty() && fill == null) gpuFieldFor(synthetic, window.values, v, product) else null
                 val allAlerts = alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime)
-                val (alertGpu, alertsRest) = if (gf != null) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>() to allAlerts
+                val alertGpu = if (gf != null) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>()
+                val alertsRest = if (gf != null) emptyList() else allAlerts
                 val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (gf != null) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), it.reports) else if (cmp == null && gpu.linesOwned()) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !(gf != null || (cmp == null && gpu.linesOwned()))) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots

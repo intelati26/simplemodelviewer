@@ -290,7 +290,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
      * are put on whole pixels (what falls on the same pixel is dropped; a shared border stays shared) and the outlines are merged in pairs, then the pairs, and so on:
      * adding them one at a time to one growing shape takes minutes.
      */
-    private fun unionOf(rings: List<FloatArray>): android.graphics.Path? {
+    internal fun unionOf(rings: List<FloatArray>): android.graphics.Path? {
         var parts = rings.mapNotNull { ring ->
             if (ring.size < 6) return@mapNotNull null
             val p = android.graphics.Path()

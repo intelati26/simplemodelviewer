@@ -80,3 +80,6 @@ Done this way so far: lines (all pages), field and city names (MRMS only), conto
 
 ### Status: alert, ProbSevere, lightning and storm-track outlines on the GPU (MRMS, alpha switch)
 `GpuMapEngine.alertLayers` takes the plain solid outlines (no fill, hatch, dash or watch patchwork) as line layers, a dark casing under the colored line, widths in screen pixels; the bitmap drops exactly those and keeps the rest (filled outlooks, dashed and shaded areas). Seen on the emulator on MRMS (the storm tracks first came out far too thick and were thinned); not seen on a Pixel, no pixel comparison. Other pages still draw their alerts in the bitmap.
+
+### Status: every alert kind on the GPU (MRMS, alpha switch)
+`alertLayers` now takes all of them, nothing is left to the bitmap: shaded fills and hatching through the stencil (the rings' triangle fans mark it even-odd, with primitive restart; a quad over the picture is colored where marked; hatch lines are clipped to the same mark), dashes cut on the CPU in picture pixels as the bitmap's dash pattern, a watch's outline from the union of its counties. EGL now asks for an 8-bit stencil. Seen on the emulator on MRMS with warning/watch outlines only; the fills, hatching and dashes were not on screen then, so those paths are written but unseen.
