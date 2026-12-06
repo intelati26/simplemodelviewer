@@ -951,11 +951,11 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         scheduleDetail()
     }
 
-    private var detailJob: Job? = null
+    private val detailScheduler = DetailScheduler(viewModelScope)
 
     /** After the zoom has rested a moment, only the cells on screen are drawn again, finer (contours, barbs and lines at the finer scale too), over the overview. */
     private fun scheduleDetail() {
-        detailJob?.cancel()
+        detailScheduler.cancel()
         val st = _state.value
         val product = st.product
         val data = values
@@ -963,29 +963,28 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val (l, t, r, b) = viewport.toList()
         val window = if (product == null || data == null || st.globe || st.playing || data.size < product.grid.cells) null else detailWindow(v, l, t, r, b)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
-        detailJob = viewModelScope.launch {
-            delay(250)
-            try {
+        detailScheduler.schedule(250) {
+            run {
                 val valid = st.times.getOrNull(st.timeIndex)
                 val settings = _state.value.settings
                 val style = withAutoStops(product!!.style, data!!)
                 fun show(layer: DetailLayer) { if (view === v && values === data && _state.value.product == product) update { it.copy(detail = layer) } }
                 val field = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
+                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 3.0, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid), counties = settings.counties, part = RenderPart.Over)
+                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid), counties = settings.counties, part = RenderPart.Over)
                 }
                 stages.stage(detailParts(window, 3.0, dark, field, listOf(text)))
                 // the guidance lines last, as they take a fetch of their own
-                val guide = overlayLines(valid, product.grid) ?: return@launch show(detailParts(window, 3.0, dark, field, listOf(text)))
+                val guide = overlayLines(valid, product.grid) ?: return@run show(detailParts(window, 3.0, dark, field, listOf(text)))
                 val lines = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
+                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
                 }
                 show(detailParts(window, 3.0, dark, field, listOf(lines, text)))
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
         }
     }
 

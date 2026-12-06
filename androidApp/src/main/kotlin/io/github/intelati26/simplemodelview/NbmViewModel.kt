@@ -531,34 +531,33 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         scheduleDetail()
     }
 
-    private var detailJob: Job? = null
+    private val detailScheduler = DetailScheduler(viewModelScope)
 
     /** After the zoom has rested a moment, only the cells on screen are drawn again, finer, over the overview. */
     private fun scheduleDetail() {
-        detailJob?.cancel()
+        detailScheduler.cancel()
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
         val (l, t, r, b) = viewport.toList()
         val window = if (base == null || st.globe || st.playing) null else detailWindow(base, l, t, r, b)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
-        detailJob = viewModelScope.launch {
-            delay(250)
-            try {
+        detailScheduler.schedule(250) {
+            run {
                 val valid = st.file?.valid
                 val run = st.file?.run
                 val settings = _state.value.settings
                 fun show(layer: DetailLayer) { if (view === base && shown?.second === values) update { it.copy(detail = layer) } }
                 val field = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 2.5, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
                 }
                 show(detailParts(window, 2.5, dark, field, listOf(text)))
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
         }
     }
 

@@ -197,8 +197,6 @@ data class StationDetail(val metar: simplemodelview.Metar, val history: List<sim
 private const val AROUND_CELLS = 2_500_000
 
 /** How long the map must rest before the zoomed-in redraw begins. */
-/** How much more than the screen the zoomed redraw covers, on each side, as a share of the screen: a drag stays on it a good way before it is drawn again. */
-private const val DETAIL_MARGIN = 0.25f
 private const val DETAIL_WAIT_MS = 80L
 
 class MrmsViewModel(app: Application) : AndroidViewModel(app) {
@@ -2028,10 +2026,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** In steps: [first] gets the radar over the overview as soon as it is drawn, then (when there is a surface analysis) the same with lines, text and marks; the result adds the analysis. */
     private suspend fun detailLayer(product: MrmsProduct, file: MrmsFile, v: View, first: (DetailLayer) -> Unit): DetailLayer? {
         // drawn over more than the screen shows (a quarter of its size more on each side), so a drag stays on the sharp picture a good way before it must be made again
-        val (vl, vt, vr, vb) = viewport.toList()
-        val mx = (vr - vl) * DETAIL_MARGIN; val my = (vb - vt) * DETAIL_MARGIN
-        val wide = floatArrayOf((vl - mx).coerceAtLeast(0f), (vt - my).coerceAtLeast(0f), (vr + mx).coerceAtMost(1f), (vb + my).coerceAtMost(1f))
-        val widen = ((wide[2] - wide[0]) / (vr - vl).coerceAtLeast(0.0001f)).coerceIn(1f, 1f + 2 * DETAIL_MARGIN)
+        val (wide, widen) = widenedViewport(viewport)
         val w = visibleWindow(v, wide)
         val step = mrmsStep(product.cellDegrees, w.west, w.east, 3500, false)
         val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(product.cellDegrees * step, w.south, w.north)) ?: return null

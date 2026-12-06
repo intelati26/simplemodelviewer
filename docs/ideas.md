@@ -109,3 +109,9 @@ A running list, so an idea survives a crash or a closed session. One or two line
 ## Map lines: where the time went (Dec 2026)
 - Measured on the emulator: drawing a layer's lines 5 ms, culling to the screen 2 ms; projecting onto a new MRMS window grid about 300 ms (roads 130-200 ms), now 0-1 ms (scaled and shifted from a kept full projection, see MapLines.shifted).
 - The bitmap path still draws lines as pixels, so they stretch thick when pinched. wX draws them on the GPU (one buffer per layer, the view matrix does the zoom). A GL layer under the map, with radar, text and stations staying bitmaps, is the real fix: not built.
+
+## One engine, then GL (Dec 2026)
+- Owner: no more work on the "bulging" while panning (the stretched overview under a drag) before the OpenGL layer and one render engine; the beta's ballooning stays until then.
+- Step 1, in progress: the zoomed redraw of MRMS, REFS, NBM and GFS goes through shared pieces in DetailRender.kt (DetailScheduler, widenedViewport, DETAIL_MARGIN, DetailStages). Still separate: each family's drawing of a window, MapRenderer (flat) and GlobeRenderer (globe) as two bitmap paths.
+- Step 2: a GL layer (wX style: line buffers projected once, view matrix does zoom and pan) under the bitmap field, plugged in at that one place; then globe and flat share it.
+- Owner decision: the GPU layer is Vulkan (wX's principles: buffers once, view matrix for zoom and pan). Needs checking: emulator Vulkan support (verification), devices at minSdk 26 with only Vulkan 1.0, the NDK's Vulkan headers and shaderc (both in the installed NDKs), and a small interface (upload buffers, draw with a matrix) kept apart from the app's pages.

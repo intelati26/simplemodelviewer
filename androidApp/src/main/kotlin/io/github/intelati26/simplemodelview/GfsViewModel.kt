@@ -767,7 +767,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val (l, t, r, b) = viewport.toList()
         val window = if (st.playing || !sameArea) null else zoomWindow(view, l, t, r, b)
         val detail = window?.let { w -> try { detailLayer(product, values, w, file.valid, file.run) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
-        detailJob?.cancel()                // (a redraw of the frame before is of no use now)
+        detailScheduler.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
         mapRegion = st.sector.name
         update { it.copy(map = bitmap, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
@@ -777,13 +777,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- taps ----
-    private var detailJob: Job? = null
+    private val detailScheduler = DetailScheduler(viewModelScope)
 
     /** The UI reports which part of the picture is on screen: once the zoom has settled, only the cells on screen are drawn again, finer, over the overview. */
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         viewport = clampedViewport(left, top, right, bottom)
         if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
-        detailJob?.cancel()
+        detailScheduler.cancel()
         val st = _state.value
         val (product, values, base) = shown ?: return
         // the compare's lower picture has no finer redraw: drawn again when the zoom has changed, so its barbs stay the size of the upper one's
@@ -794,12 +794,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val window = if (st.globe || st.playing) null else zoomWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
-        detailJob = viewModelScope.launch {
-            delay(250)
-            try {
-                fun show(layer: DetailLayer) { if (shown?.second === values) update { it.copy(detail = layer) } }
-                show(detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run, DetailStages({ _state.value.detail }, ::show)::stage))
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        detailScheduler.schedule(250) {
+            fun show(layer: DetailLayer) { if (shown?.second === values) update { it.copy(detail = layer) } }
+            show(detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run, DetailStages({ _state.value.detail }, ::show)::stage))
         }
     }
 
@@ -814,11 +811,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val settings = _state.value.settings
         val vort = shownVort
         val field = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
         }
         first(detailParts(window, 25.0, dark, field))
         val text = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
         }
         return detailParts(window, 25.0, dark, field, listOf(text))
     }
