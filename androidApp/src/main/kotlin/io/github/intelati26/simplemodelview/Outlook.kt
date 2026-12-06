@@ -123,6 +123,12 @@ class OutlookModel(private val repo: OutlookRepository, private val prefs: Share
         fetch(choice)
     }
 
+    /** Read again everything loaded, whatever its age (a hard refresh from a page's Now). */
+    fun refreshAll() {
+        if (_state.value.type == null) return
+        for (id in _state.value.loaded.keys) OutlookChoice.byId(id)?.let { load(it, force = true) }
+    }
+
     /** A page came back to the screen: read again the files that are older than 15 minutes. */
     fun refreshIfStale() {
         val st = _state.value

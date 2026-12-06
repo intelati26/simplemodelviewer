@@ -943,7 +943,23 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * scans at the product's own cadence around [t] is read from the archive (about a page of frames, half before and half after). A time that is now or later
      * goes back to the newest scans.
      */
-    fun goToNow() { val st = _state.value; if (st.history != null || st.rainSince != null) setHistory(null) else pickIndex(st.files.lastIndex) }
+    fun goToNow() {
+        val st = _state.value
+        if (st.history != null || st.rainSince != null) setHistory(null) else hardRefresh()
+        // everything the page draws is looked at again, not only the scan list: the feeds, the alerts, the outlook
+        AppContainer.lightning.refresh(); AppContainer.probSevere.refresh(); AppContainer.outlook.refreshAll()
+        viewModelScope.launch { try { refreshAlerts(force = true) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+    }
+
+    /**
+     * Now is a hard refresh: whatever the page was doing (a stuck load, a stale list) is dropped, the scan list is read from the server again, the newest scan is shown
+     * and the page's busy state is cleared by that load; the retries of [load] cover a network that is not ready.
+     */
+    private fun hardRefresh() {
+        detailJob?.cancel()
+        keepTime = null; pickTime = null
+        load()
+    }
 
     fun goToTime(t: Long) {
         val st = _state.value
