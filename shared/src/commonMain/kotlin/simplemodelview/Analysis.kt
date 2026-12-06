@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.exp
@@ -160,6 +161,8 @@ object AnalysisCatalog {
     fun byId(id: String?) = all.firstOrNull { it.id == id }
 }
 
+private const val DOWNLOAD_LIMIT_MS = 120_000L
+
 /**
  * Finds and downloads the messages of the analysis files. Each file's messages are found once per kind of file (the hourly RTMA files of a year are laid
  * out alike: the packing gives every message a fixed length), by reading the head of each message in turn (a few hundred bytes each, about fourteen
@@ -236,7 +239,10 @@ class AnalysisRepository(private val http: Http, private val core: Core, private
         val job = lock.withLock {
             inflight.getOrPut(key) {
                 downloads.async {
-                    try { fetchMessage(url, name, status) } finally { lock.withLock { inflight.remove(key) } }
+                    try {
+                        // a download that stalls must not be joined by every later asker for ever: it ends with an error after two minutes, and the next ask starts afresh
+                        withTimeoutOrNull(DOWNLOAD_LIMIT_MS) { fetchMessage(url, name, status) } ?: throw RefsException("the $name message of the analysis took too long to download")
+                    } finally { lock.withLock { inflight.remove(key) } }
                 }
             }
         }
