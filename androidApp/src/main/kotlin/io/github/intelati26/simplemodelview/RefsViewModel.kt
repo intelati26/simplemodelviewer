@@ -17,7 +17,9 @@ import kotlinx.coroutines.withContext
 import simplemodelview.Cycle
 import simplemodelview.CycleStore
 import simplemodelview.GlobeCamera
+import simplemodelview.Contours
 import simplemodelview.Grid
+import simplemodelview.PaintballLines
 import simplemodelview.globeForward
 import simplemodelview.globeInverse
 import simplemodelview.BackupPlace
@@ -70,6 +72,7 @@ fun android.content.SharedPreferences.Editor.putDisplay(s: Settings): android.co
     putInt("barb_density", s.barbDensity).putInt("counties", s.counties).putBoolean("options_in_export", s.optionsInExport).putBoolean("gfs_crop", s.gfsCrop).putBoolean("show_timings", s.showTimings).putBoolean("wind_streamlines", s.streamlines).putBoolean("refs_vorticity", s.refsVorticity).also { WindDraw.streamlines = s.streamlines; WindDraw.vorticity = s.refsVorticity }
 
 data class UiState(
+    val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
     val detail: DetailLayer? = null,           // a finer picture of the zoomed-in part, drawn after the zoom settles
     val busy: Boolean = true,
     val error: String? = null,
@@ -132,6 +135,8 @@ private const val WIND_LEVEL_FOR_SETUP = 500
 /** The member the member viewer opens on: the RRFS control member (shown as "RRFS Ctl"). */
 private const val DEFAULT_MEMBER = "RRFS"
 
+private data class Four<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
 class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
     private val handoff = GlobeHandoff(core)
@@ -153,7 +158,40 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The line layers for the GPU map (test preference "gpu_lines_test"), from the shared engine; null when off. */
     fun gpuLayers(): List<GpuLayer>? {
         val v = view
-        return gpu.layers(v, dark, false, _state.value.settings.counties)
+        val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
+        val c = contourLayers
+        return if (c != null && c.view === v) lines + c.layers else lines
+    }
+
+    private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
+    private var contourLayers: GpuContours? = null
+    private fun traceContourLayers(product: Product, style: Style, values: FloatArray, v: View): GpuContours? {
+        if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
+        val spec = Contours.specFor(product.id, style.units) ?: return null
+        val lines = Contours.lines(values, product.grid, v, style, spec, every = if (v.cols > 1200) 3 else 1)
+        return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
+    }
+
+    /** True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on); a failing GPU turns it off for the run. */
+    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", false)
+
+    /** The contours' labels, drawn by the GPU. */
+    fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === view }?.labels?.let { listOf(it) } ?: emptyList()
+
+    /** The field as a GPU field when the GPU draws this picture whole: its contours and lines are on the GPU, no comparison, no globe, no member paintball, no wind planes. */
+    private fun gpuFieldFor(product: Product, style: Style, values: FloatArray, v: View): GpuField? {
+        val st = _state.value
+        if (!gpuContoursOn() || st.compare || st.globe || PaintballLines.isPaintballLines(product.id) || simplemodelview.WindProducts.planeLevel(product.id) != null) return null
+        return gpu.field(style, values, v)
+    }
+
+    /** The GPU could not draw: back to the bitmap, contours and field included, for the rest of the run. */
+    fun gpuFailed() {
+        if (gpu.off) return
+        gpu.fail()
+        contourLayers = null
+        update { it.copy(gpuField = null) }
+        if (values != null && !_state.value.globe) viewModelScope.launch { rerender() }
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)   // visible part of the picture as fractions: left, top, right, bottom
     private var frameJob: Job? = null
@@ -635,15 +673,18 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         outlook.want(valid)
         val overlay = _state.value.overlay
         val guide = overlayLines(valid, product.grid)
-        val (bitmap, style, v) = withContext(Dispatchers.Default) {
+        val (bitmap, style, v, gf) = withContext(Dispatchers.Default) {
             val g = product.grid
             val v = if (sector.name == "CONUS") View.whole(g).decimated(if (_state.value.settings.dataSaver && g == Grid.REFS) 2 else 1) else sector.view(core, g)
             val style = withAutoStops(product.style, data)
-            Triple(renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines)), style, v)
+            contourLayers = traceContourLayers(product, style, data, v)
+            val gf = gpuFieldFor(product, style, data, v)
+            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null)
+            Four(picture, style, v, gf)
         }
         view = v
         mapRegion = sector.name
-        update { it.copy(map = bitmap, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
+        update { it.copy(map = bitmap, gpuField = gf, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
         computePaneB(product, data, v, valid)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
@@ -969,6 +1010,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val v = view
         val (l, t, r, b) = viewport.toList()
         val window = if (product == null || data == null || st.globe || st.playing || data.size < product.grid.cells) null else detailWindow(v, l, t, r, b)
+        if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailScheduler.schedule(250) {
             run {
@@ -977,7 +1019,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val style = withAutoStops(product!!.style, data!!)
                 fun show(layer: DetailLayer) { if (view === v && values === data && _state.value.product == product) update { it.copy(detail = layer) } }
                 val field = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
+                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 3.0, dark, field))
