@@ -105,3 +105,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 ## Highways follow wX (Dec 2026)
 - Plain gray (135,135,135), same weight as the other lines, only when the picture is about 900 km across or less (wX: zoom over 0.45).
 - Not brought over: wX's extended highways (hwv4ext, off by default there, only under about 135 km across), and its gate for city names (about 800 km).
+
+## Map lines: where the time went (Dec 2026)
+- Measured on the emulator: drawing a layer's lines 5 ms, culling to the screen 2 ms; projecting onto a new MRMS window grid about 300 ms (roads 130-200 ms), now 0-1 ms (scaled and shifted from a kept full projection, see MapLines.shifted).
+- The bitmap path still draws lines as pixels, so they stretch thick when pinched. wX draws them on the GPU (one buffer per layer, the view matrix does the zoom). A GL layer under the map, with radar, text and stations staying bitmaps, is the real fix: not built.
