@@ -445,7 +445,7 @@ private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBot
             loadingA = s.product?.title.orEmpty().takeIf { s.busy }, loadingB = s.other.title.takeIf { s.busy || (s.paneBLoading && s.error == null) })
         return
     }
-    ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied)
+    ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers())
     LoadingCover(s.product?.title.orEmpty().takeIf { s.busy && !s.playing })
 }
 
