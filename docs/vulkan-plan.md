@@ -62,3 +62,9 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - Risks, so it goes last: the far side and the horizon edge, GFS's polar view, the radar globe's detail zoom.
 - Order: fields, contours and barbs on the flat pages; station plots and polygons; then the globe.
 - Contours on the GPU, first slice: the core's traced lines become halo + ink layers (ordinary and bold) in GpuMapEngine.contourLayers; NBM draws them over its bitmap (test preference 1 or 2), seen sharp at zoom and on the band edges. Labels, REFS and GFS, and taking them out of the bitmap (needed before the field itself can move on these pages: the bitmap's Over part holds no contours) are next.
+
+## The recipe for each layer (Dec 2026)
+1. Add it on the GPU first, drawn over the bitmap's own copy (test preference), and compare.
+2. Take it out of the bitmap, behind a flag that the fallback flips back.
+3. Make the GPU path the default, once it has been seen on the Pixel.
+Done this way so far: lines (all pages), field and city names (MRMS only), contours (step 1, NBM only). Each layer repeats it per page, which is why the shared engine matters.
