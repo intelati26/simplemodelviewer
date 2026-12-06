@@ -60,6 +60,8 @@ enum class RenderPart { All, Field, Over }
 /** The surface analysis' wind (or gust) for barbs over a picture: planes in the wind products' layout (true east and north, knots) on the analysis' own grid. */
 class SurfaceWind(val grid: simplemodelview.Grid, val planes: FloatArray)
 
+val VORTICITY_STYLE = Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0, opacity = 0.75)
+
 class MapRenderer(private val core: Core, private val lines: MapLines) {
     /** The distance from the left to the right edge of [view], along its middle row. */
     fun kilometersAcross(view: View): Double {
@@ -111,24 +113,17 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             }
         }
         // REFS: the absolute vorticity of the wind at the level, worked out from its u and v (a translucent layer under the lines and barbs); the GFS page has its own, from the model's field
-        if (fieldPart && WindDraw.vorticity && product.grid == simplemodelview.Grid.REFS) WindProducts.planeLevel(product.id)?.let { level ->
-            if (WindProducts.hasPlanes(values, product.grid.cells)) Timings.timed("vorticity") {
-                val cells = product.grid.cells
-                val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
-                val uv = if (stack) WindProducts.stackU(WindProducts.stackLevels.lastIndex) to WindProducts.stackV(WindProducts.stackLevels.lastIndex) else WindProducts.U to WindProducts.V
-                val u = values.copyOfRange(cells * uv.first, cells * (uv.first + 1)); val v = values.copyOfRange(cells * uv.second, cells * (uv.second + 1))
-                val grid = product.grid
-                val zeta = simplemodelview.Vorticity.absolute(u, v, grid.columns, grid.rows, 3000.0) { c, r -> core.gridToLatLon(grid, c, r)[0] }
-                val vstyle = Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0, opacity = 0.75)
+        if (fieldPart && WindDraw.vorticity && product.grid == simplemodelview.Grid.REFS) Timings.timed("vorticity") {
+            vorticityOf(product, values)?.let { zeta ->
                 val argb = IntArray(view.pixelWidth * view.pixelHeight)
-                core.render(zeta, view, vstyle, IntArray(10), argb)
+                core.render(zeta, view, VORTICITY_STYLE, IntArray(10), argb)
                 canvas.drawBitmap(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), 0f, 0f, null)
             }
         }
         if (overPart && extras?.roads == true && kilometersAcross(view) <= ROADS_MAX_KM) Timings.timed("lines") { lines.draw(canvas, view, dark, roadsOnly = true) }
         if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, sw) } }
-        if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->
+        if (overPart) WindProducts.planeLevel(product.id)?.let { level ->
             if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom)
         }
         if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw) }
@@ -147,6 +142,19 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (overPart && extras != null) drawReports(canvas, extras.reports, place, w, h, dark, stationGrowth, labels = stationGrowth > 1f)
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
         return bitmap
+    }
+
+    /** The absolute vorticity (10^-5 per second) of the wind at the level of a REFS wind product, from its u and v planes; null for anything else. */
+    fun vorticityOf(product: Product, values: FloatArray): FloatArray? {
+        if (product.grid != simplemodelview.Grid.REFS) return null
+        val level = WindProducts.planeLevel(product.id) ?: return null
+        val cells = product.grid.cells
+        if (!WindProducts.hasPlanes(values, cells)) return null
+        val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
+        val uv = if (stack) WindProducts.stackU(WindProducts.stackLevels.lastIndex) to WindProducts.stackV(WindProducts.stackLevels.lastIndex) else WindProducts.U to WindProducts.V
+        val u = values.copyOfRange(cells * uv.first, cells * (uv.first + 1)); val v = values.copyOfRange(cells * uv.second, cells * (uv.second + 1))
+        val grid = product.grid
+        return simplemodelview.Vorticity.absolute(u, v, grid.columns, grid.rows, 3000.0) { c, r -> core.gridToLatLon(grid, c, r)[0] }
     }
 
     /** The borders (and counties) of [view] alone, on nothing: what stands in a picture's place while it is made. */
