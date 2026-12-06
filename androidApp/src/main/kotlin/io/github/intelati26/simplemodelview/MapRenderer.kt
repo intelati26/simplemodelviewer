@@ -65,7 +65,9 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** A field under the data (the MRMS temperature): stretched over the whole picture, smoothly, before the data is drawn. */
                underlay: Overlay? = null, fieldLines: List<FieldLines> = emptyList(), stations: List<StationPlot> = emptyList(),
                /** The color behind the data (default: the map's own grays); white for a picture that is laid out with others on white. */
-               background: Int? = null, part: RenderPart = RenderPart.All, surfaceWind: SurfaceWind? = null): Bitmap {
+               background: Int? = null, part: RenderPart = RenderPart.All, surfaceWind: SurfaceWind? = null,
+               /** Off for a layer that only adds to a picture that already has its borders. */
+               borders: Boolean = true): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
@@ -109,7 +111,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), 0f, 0f, null)
             }
         }
-        if (overPart) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
+        if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, w) } }
         if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->
             if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, w, contours, barbDensity, barbZoom)

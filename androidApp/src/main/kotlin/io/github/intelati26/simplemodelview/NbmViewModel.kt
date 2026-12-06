@@ -527,6 +527,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         viewport = clampedViewport(left, top, right, bottom)
+        if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
     }
 
@@ -542,15 +543,20 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val window = if (base == null || st.globe || st.playing) null else detailWindow(base, l, t, r, b)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailJob = viewModelScope.launch {
-            delay(400)
+            delay(250)
             try {
                 val valid = st.file?.valid
                 val run = st.file?.run
                 val settings = _state.value.settings
-                val bitmap = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
+                fun show(layer: DetailLayer) { if (view === base && shown?.second === values) update { it.copy(detail = layer) } }
+                val field = withContext(Dispatchers.Default) {
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
-                if (view === base && shown?.second === values) update { it.copy(detail = DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 2.5)) }
+                show(detailParts(window, 2.5, dark, field))
+                val text = withContext(Dispatchers.Default) {
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
+                }
+                show(detailParts(window, 2.5, dark, field, listOf(text)))
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }

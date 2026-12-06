@@ -36,6 +36,7 @@ import simplemodelview.MrmsCatalog
 import simplemodelview.MrmsFile
 import simplemodelview.MrmsFrame
 import simplemodelview.MrmsProduct
+import simplemodelview.MrmsWindow
 import simplemodelview.Place
 import simplemodelview.Product
 import simplemodelview.Sector
@@ -80,9 +81,20 @@ import simplemodelview.readout
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.sqrt
 
 /** A finer picture of the part of the map that is zoomed into, drawn over the whole-sector picture; the edges are fractions of that picture (top-down). */
-class DetailLayer(val bitmap: Bitmap, val left: Float, val top: Float, val right: Float, val bottom: Float, val cellKilometers: Double)
+class DetailLayer(val bitmap: Bitmap, val left: Float, val top: Float, val right: Float, val bottom: Float, val cellKilometers: Double,
+    /** Further see-through parts of the same area, drawn over [bitmap] in this order, each made once. */
+    val above: List<Bitmap> = emptyList(),
+    /** A color under them all, which takes the overview away; null leaves it showing where they are empty. */
+    val backing: Int? = null)
+
+/**
+ * Whether the finer drawing still covers all of the visible part [vp] (left, top, right, bottom). One that no longer does is dropped at once: left up, it shows as a
+ * patch with its own symbol sizes beside the magnified overview, until the new one is ready.
+ */
+internal fun DetailLayer.covers(vp: FloatArray): Boolean = left <= vp[0] + 0.002f && top <= vp[1] + 0.002f && right >= vp[2] - 0.002f && bottom >= vp[3] - 0.002f
 
 /**
  * What one pane of the compare shows: a scan product, or a rainfall total (a long-total product, or [since] for one from a chosen time). Panes are alike for the
@@ -179,6 +191,12 @@ private const val STAGE_WAIT_MS = 120L
 /** A tapped station: its report, then its last day of reports and its 5-minute wind as they arrive. */
 data class StationDetail(val metar: simplemodelview.Metar, val history: List<simplemodelview.Metar>?, val fiveMinute: List<simplemodelview.FiveMinute>?, val error: String?)
 
+/** The most cells of one field kept around the zoomed-in redraw: 4 bytes each, 10 MB. Twice this is kept over all fields. */
+private const val AROUND_CELLS = 2_500_000
+
+/** How long the map must rest before the zoomed-in redraw begins. */
+private const val DETAIL_WAIT_MS = 80L
+
 class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
     private val handoff = GlobeHandoff(core)
@@ -211,6 +229,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val decoded = LinkedHashMap<String, MrmsFrame>(16, 0.75f, true)
     // at most a quarter of the heap the app is allowed (4 bytes a cell), and never more than 20 million cells
     private val cellBudget = minOf(20_000_000L, Runtime.getRuntime().maxMemory() / 16)
+
+    // the zoomed-in redraw's cells, as read from the files (not yet put on a picture's grid): a screen's width and height more on every side than was asked for, so
+    // that a pan or a further zoom within it is cut from memory instead of unpacking the whole file again
+    private class Around(val box: DoubleArray, val window: MrmsWindow)
+    private val around = LinkedHashMap<String, Around>(8, 0.75f, true)
 
     // (the Analysis page's choices come first, so the initial state below reads them)
     private val analysisChoicesTaken = takeAnalysisChoices(prefs)
@@ -1160,7 +1183,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setRotationEcho(on: Boolean) {
         prefs.edit().putBoolean("mrms_rot_echo", on).apply()
         update { it.copy(rotationEcho = on) }
-        decoded.clear()
+        decoded.clear(); around.clear()
         if (shown != null && !_state.value.playing) showFrame()
     }
 
@@ -1168,7 +1191,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setWinter(on: Boolean) {
         prefs.edit().putBoolean("mrms_winter", on).apply()
         update { it.copy(winter = on, readout = null, crosshair = null, tapLatLon = null) }
-        decoded.clear()
+        decoded.clear(); around.clear()
         if (shown != null && !_state.value.playing) { if (_state.value.globe) requestGlobe(coarse = false) else showFrame() }
     }
 
@@ -1467,7 +1490,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.underAny) underPick(file)?.let { pick -> try { surface.prefetch(pick) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                 st.refsGuidance?.let { guidanceDrawer.ready(it, file.validTime) }
                 if (st.alertKinds.isNotEmpty()) alertShapesFor(file, st)      // a past time's warnings are read from the archive: done here, not at the step
-                try { ready(st, file) } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { decoded.clear() }
+                try { ready(st, file) } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { decoded.clear(); around.clear() }
             }
         }
     }
@@ -1529,13 +1552,37 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (cache) decoded[key]?.let { return it }
         val analysis = product.analysisId != null
         val f = try {
-            withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis && !quiet) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
+            if (label.startsWith("detail") && target is FrameTarget.Onto && !analysis) fromAround(product, file, box, step, target.grid)
+            else withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis && !quiet) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
         } finally { if (analysis && !quiet) update { it.copy(loadStatus = null) } }
         if (echo) dropWithoutEcho(f, product, file, step)
         // without its type file the frame stays plain and is not kept, so that the next look tries again
         val typed = !winter || foldType(f, product, file, step)
         if (cache && typed) { decoded[key] = f; trimCache() }
         return f
+    }
+
+    /** [box] of [file] on [grid], cut from the cells kept around the last redraw when they cover it; read from the file, with a new margin, when they do not. */
+    private suspend fun fromAround(product: MrmsProduct, file: MrmsFile, box: DoubleArray, step: Int, grid: Grid): MrmsFrame {
+        val key = "${file.key}|$step"
+        val kept = around[key]?.takeIf { it.box[0] <= box[0] && it.box[1] <= box[1] && it.box[2] >= box[2] && it.box[3] >= box[3] }
+        val window = kept?.window ?: run {
+            val width = box[2] - box[0]; val height = box[3] - box[1]
+            val cell = product.cellDegrees * step
+            // one box width and height on each side (nine times the area), or less of a margin when that would be more cells than are kept for one field
+            val margin = ((sqrt(AROUND_CELLS / (width / cell * (height / cell))) - 1.0) / 2.0).coerceIn(0.0, 1.0)
+            val wide = doubleArrayOf(box[0] - width * margin, box[1] - height * margin, box[2] + width * margin, box[3] + height * margin)
+            val read = withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, wide[0], wide[1], wide[2], wide[3], step) } } }.window
+            if (read.values.size <= AROUND_CELLS) {
+                around[key] = Around(wide, read)
+                var total = around.values.sumOf { it.window.values.size }
+                val oldest = around.entries.iterator()
+                while (total > 2 * AROUND_CELLS && oldest.hasNext()) { total -= oldest.next().value.window.values.size; oldest.remove() }
+            }
+            read
+        }
+        val values = withContext(Dispatchers.Default) { core.reproject(window.values, window.grid, grid) }
+        return MrmsFrame(MrmsWindow(grid, values, window.validTime, window.sourceCellDegrees), file)
     }
 
     /** Winter mode: puts MRMS' precipitation type of the scan's time into [f] (see [WinterRadar]); false when it could not be had. */
@@ -1597,7 +1644,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun <T> withMemory(block: suspend () -> T): T = try {
         block()
     } catch (e: OutOfMemoryError) {
-        decoded.clear()
+        decoded.clear(); around.clear()
         System.gc()
         try { block() } catch (e: OutOfMemoryError) { throw RefsException("Not enough memory for this view. Zoom in, or turn off some overlays.") }
     }
@@ -1890,6 +1937,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         viewport = clampedViewport(left, top, right, bottom)
+        if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
     }
 
@@ -1917,12 +1965,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val product = st.product
         val sector = st.sector
         detailJob = viewModelScope.launch {
-            delay(400)
-            try {
-                val layer = if (rainSince != null) rainDetailLayer(rainSince, v) else detailLayer(product, file!!, v)
+            delay(DETAIL_WAIT_MS)
+            // shown only while it is still the picture that was asked for
+            fun show(layer: DetailLayer?) {
                 val now = _state.value
                 val same = if (rainSince != null) now.rainSince == rainSince else now.file?.key == file!!.key && now.product == product
                 if (same && now.sector == sector && !now.globe && view === v) update { it.copy(detail = layer) }
+            }
+            try {
+                show(if (rainSince != null) rainDetailLayer(rainSince, v) else detailLayer(product, file!!, v) { show(it) })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -1941,7 +1992,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return DetailLayer(bitmap, (w.colMin / cols).toFloat(), (1.0 - (w.rowMax + 1.0) / rows).toFloat(), ((w.colMax + 1.0) / cols).toFloat(), (1.0 - w.rowMin / rows).toFloat(), ref.cellDegrees * stepOf(ref) * 111.0)
     }
 
-    private suspend fun detailLayer(product: MrmsProduct, file: MrmsFile, v: View): DetailLayer? {
+    /** In steps: [first] gets the radar over the overview as soon as it is drawn, then (when there is a surface analysis) the same with lines, text and marks; the result adds the analysis. */
+    private suspend fun detailLayer(product: MrmsProduct, file: MrmsFile, v: View, first: (DetailLayer) -> Unit): DetailLayer? {
         val w = visibleWindow(v)
         val step = mrmsStep(product.cellDegrees, w.west, w.east, 3500, false)
         val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(product.cellDegrees * step, w.south, w.north)) ?: return null
@@ -1950,15 +2002,32 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val g2 = frame.window.grid
         val box = View("Detail", 0, 0, g2.columns, g2.rows, pixelScale(g2, 8), 1, g2)
         val ov = overlayLayers(file, "detail", coords, box, cache = false) { p -> mrmsStep(p.cellDegrees, w.west, w.east, 3500, false) }
-        val under = underParts(file, box)
-        val plots = plotsFor(file, box, coords)
+        // the surface analysis is the slow part to place (most of the first step when it was in it): it waits for the second, unless its fill lies under the radar
+        val early = if (_state.value.underTemp) underParts(file, box) else null
         val synthetic = synthetic(product, g2)
-        val bitmap = withMemory { withContext(Dispatchers.Default) {
-            val alertShapes = alertShapesFor(file)
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = under.fill, surfaceWind = under.wind, fieldLines = under.lines, stations = plots)
-        } }
+        val settings = _state.value.settings
         val cols = v.grid.columns.toFloat(); val rows = v.grid.rows.toFloat()
-        return DetailLayer(bitmap, (w.colMin / cols).toFloat(), (1.0 - (w.rowMax + 1.0) / rows).toFloat(), ((w.colMax + 1.0) / cols).toFloat(), (1.0 - w.rowMin / rows).toFloat(), frame.window.sourceCellDegrees * step * 111.0)
+        fun layer(bitmap: Bitmap, above: List<Bitmap> = emptyList(), backing: Int? = null) = DetailLayer(bitmap, (w.colMin / cols).toFloat(), (1.0 - (w.rowMax + 1.0) / rows).toFloat(), ((w.colMax + 1.0) / cols).toFloat(), (1.0 - w.rowMin / rows).toFloat(), frame.window.sourceCellDegrees * step * 111.0, above, backing)
+        // (see-through where there is no data: the stretched overview's thick lines stay up to read by until the fine ones are drawn)
+        val field = withMemory { withContext(Dispatchers.Default) {
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, contours = settings.contours, barbDensity = settings.barbDensity, halo = mrmsHasHalo(product), underlay = early?.fill, fieldLines = emptyList(), part = RenderPart.Field)
+        } }
+        first(layer(field))
+        val plots = plotsFor(file, box, coords)
+        val alertShapes = alertShapesFor(file)
+        val background = if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt()
+        // the borders, text and marks, and the surface analysis, are layers of their own: each is drawn once and laid over the radar
+        val text = withMemory { withContext(Dispatchers.Default) {
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over)
+        } }
+        // lines and text first; the surface analysis, the slowest to place, after them, with the overview's stretched drawing of it showing until then
+        if (!_state.value.let { it.underAny || it.refsGuidance != null }) return layer(field, listOf(text), background)
+        first(layer(field, listOf(text)))
+        val under = early ?: underParts(file, box)
+        val analysis = withMemory { withContext(Dispatchers.Default) {
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false)
+        } }
+        return layer(field, listOf(analysis, text), background)       // (the stations stay over the analysis' lines)
     }
 
     /** The cells of the shown (Lambert) grid that are on screen, and the lat / lon box that surely covers them. */
@@ -2058,14 +2127,19 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (!st.globe || st.playing || st.rainSince != null || product.analysisId != null || globeStep(product) <= 1 || globeDetailFor(st) != null) return
         val key = globeDetailKey(st)
         globeDetailJob = viewModelScope.launch {
-            delay(400)
+            delay(250)
             try {
-                val dx = (view[2] - view[0]) * 0.15; val dy = (view[3] - view[1]) * 0.15         // a margin, so a small drag keeps the detail
-                val box = doubleArrayOf(view[0] - dx, view[1] - dy, view[2] + dx, view[3] + dy)
-                val step = mrmsStep(product.cellDegrees, box[0], box[2], 3500, dataSaver)
+                // the cells are as fine as what is on screen (with a little over) calls for; around them, as on the flat map, a margin of up to the screen's width and
+                // height on every side (less when that would be more cells than are kept for one field), so a drag or a further zoom keeps the sharp drawing
+                val width = view[2] - view[0]; val height = view[3] - view[1]
+                val east = view[2] + width * 0.15; val west = view[0] - width * 0.15
+                val step = mrmsStep(product.cellDegrees, west, east, 3500, dataSaver)
+                val cell = product.cellDegrees * step
+                val margin = ((sqrt(AROUND_CELLS / (width / cell * (height / cell))) - 1.0) / 2.0).coerceIn(0.15, 1.0)
+                val box = doubleArrayOf(view[0] - width * margin, view[1] - height * margin, view[2] + width * margin, view[3] + height * margin)
                 val frame = decode(product, file, "globe-detail", box, step, cache = false)
                 // the overlays at the same cells, as the flat map's zoomed drawing has them
-                val over = globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, box[0], box[2], 3500, dataSaver) }, "globe-detail|overlay", cache = false).map { it.first }
+                val over = globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, west, east, 3500, dataSaver) }, "globe-detail|overlay", cache = false).map { it.first }
                 val now = _state.value
                 if (!now.globe || globeDetailKey(now) != key) return@launch
                 globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0, over)
@@ -2100,7 +2174,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val redraw = settings.dataSaver != _state.value.settings.dataSaver
         val linesChanged = settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
         update { it.copy(settings = settings) }
-        if (redraw) { decoded.clear(); if (shown != null) showFrame() } else if (linesChanged && shown != null) showFrame()
+        if (redraw) { decoded.clear(); around.clear(); if (shown != null) showFrame() } else if (linesChanged && shown != null) showFrame()
     }
 
 

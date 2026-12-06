@@ -947,6 +947,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The UI reports which part of the picture is on screen (after pinch-zoom / pan): a finer picture of it is drawn once the zoom settles. */
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         viewport = clampedViewport(left, top, right, bottom)
+        if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
     }
 
@@ -963,16 +964,26 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val window = if (product == null || data == null || st.globe || st.playing || data.size < product.grid.cells) null else detailWindow(v, l, t, r, b)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailJob = viewModelScope.launch {
-            delay(400)
+            delay(250)
             try {
                 val valid = st.times.getOrNull(st.timeIndex)
                 val settings = _state.value.settings
                 val style = withAutoStops(product!!.style, data!!)
-                val guide = overlayLines(valid, product.grid)
-                val bitmap = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity, fieldLines = listOfNotNull(guide?.lines))
+                fun show(layer: DetailLayer) { if (view === v && values === data && _state.value.product == product) update { it.copy(detail = layer) } }
+                val field = withContext(Dispatchers.Default) {
+                    renderer.render(product, style, data, st.members, window.view, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
-                if (view === v && values === data && _state.value.product == product) update { it.copy(detail = DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 3.0)) }
+                show(detailParts(window, 3.0, dark, field))
+                val text = withContext(Dispatchers.Default) {
+                    renderer.render(product, style, data, st.members, window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid), counties = settings.counties, part = RenderPart.Over)
+                }
+                show(detailParts(window, 3.0, dark, field, listOf(text)))
+                // the guidance lines last, as they take a fetch of their own
+                val guide = overlayLines(valid, product.grid) ?: return@launch
+                val lines = withContext(Dispatchers.Default) {
+                    renderer.render(product, style, data, st.members, window.view, dark, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
+                }
+                show(detailParts(window, 3.0, dark, field, listOf(lines, text)))
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }

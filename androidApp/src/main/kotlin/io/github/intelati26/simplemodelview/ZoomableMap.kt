@@ -185,11 +185,13 @@ internal fun ZoomableMap(
             } else Image(image, contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             // a finer picture of the zoomed-in part, over the overview
             detail?.let { d ->
-                val detailImage = remember(d) { d.bitmap.asImageBitmap() }
+                val images = remember(d) { (listOf(d.bitmap) + d.above).map { it.asImageBitmap() } }
                 Canvas(Modifier.fillMaxSize()) {
                     val w = this.size.width; val h = this.size.height   // this.size: the picture's, not the screen's `size` above
                     val x = (d.left * w).roundToInt(); val y = (d.top * h).roundToInt()
-                    drawImage(detailImage, dstOffset = IntOffset(x, y), dstSize = IntSize((d.right * w).roundToInt() - x, (d.bottom * h).roundToInt() - y))
+                    val at = IntOffset(x, y); val area = IntSize((d.right * w).roundToInt() - x, (d.bottom * h).roundToInt() - y)
+                    d.backing?.let { drawRect(Color(it), androidx.compose.ui.geometry.Offset(x.toFloat(), y.toFloat()), androidx.compose.ui.geometry.Size(area.width.toFloat(), area.height.toFloat())) }
+                    for (image in images) drawImage(image, dstOffset = at, dstSize = area)
                 }
             }
             crosshair?.let { (fx, fy) ->

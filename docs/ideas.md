@@ -84,3 +84,8 @@ A running list, so an idea survives a crash or a closed session. One or two line
 - mPING reports (waiting on a key).
 - [NOMADS SPC products](nomads-spc-post.md).
 - A [stable release channel](update-channels.md).
+
+## Zoomed redraw: next steps
+- Pixels already chosen: at a given zoom, draw the radar once over an area wider than the screen and only move it on a pan (no redraw until the zoom or scan changes). The cost is bitmap memory: 3 x 3 screens at full resolution is about 90 MB, so it would be at a lower resolution or a smaller margin.
+- Globe: the same order as the flat maps (product, then lines, then underlay) as separate layers; it still draws one whole picture, coarse then full.
+- GFS and regional REFS stay soft or get no redraw when zoomed in very far (the redraw's pixels-per-cell limit).

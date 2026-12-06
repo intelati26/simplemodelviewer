@@ -782,6 +782,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** The UI reports which part of the picture is on screen: once the zoom has settled, only the cells on screen are drawn again, finer, over the overview. */
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         viewport = clampedViewport(left, top, right, bottom)
+        if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         detailJob?.cancel()
         val st = _state.value
         val (product, values, base) = shown ?: return
@@ -794,10 +795,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val window = if (st.globe || st.playing) null else zoomWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         detailJob = viewModelScope.launch {
-            delay(400)
+            delay(250)
             try {
-                val layer = detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run)
-                if (shown?.second === values) update { it.copy(detail = layer) }
+                fun show(layer: DetailLayer) { if (shown?.second === values) update { it.copy(detail = layer) } }
+                show(detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run) { show(it) })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -809,13 +810,17 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private fun zoomWindow(base: View, l: Float, t: Float, r: Float, b: Float): DetailWindow? = detailWindow(base, l, t, r, b, maxScale = 32)
 
     /** The cells of [window] drawn finer (contours, barbs and lines at that scale), with the vorticity layer when it is on. */
-    private suspend fun detailLayer(product: Product, values: FloatArray, window: DetailWindow, valid: Long?, run: Long?): DetailLayer {
+    private suspend fun detailLayer(product: Product, values: FloatArray, window: DetailWindow, valid: Long?, run: Long?, first: (DetailLayer) -> Unit = {}): DetailLayer {
         val settings = _state.value.settings
         val vort = shownVort
-        val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), alerts = outlookDraws(core, outlook, window.view, valid, run), contours = settings.contours, counties = settings.counties, barbDensity = settings.barbDensity)
+        val field = withContext(Dispatchers.Default) {
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field)
         }
-        return DetailLayer(bitmap, window.left, window.top, window.right, window.bottom, 25.0)
+        first(detailParts(window, 25.0, dark, field))
+        val text = withContext(Dispatchers.Default) {
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over)
+        }
+        return detailParts(window, 25.0, dark, field, listOf(text))
     }
 
     fun onTap(fx: Float, fy: Float) {
