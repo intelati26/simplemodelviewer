@@ -117,11 +117,17 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.globe) return null
         val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
         val c = contourLayers
-        return if (c != null && c.view === v) lines + c.layers else lines
+        val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
+        return (if (c != null && c.view === v) lines + c.layers else lines) + o
     }
 
     private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
     private var contourLayers: GpuContours? = null
+    private var outlineLayers: Pair<View, List<GpuLayer>>? = null
+    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
+        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
+        return if (outlineLayers != null) emptyList() else draws
+    }
     private fun traceContourLayers(product: Product, values: FloatArray, v: View): GpuContours? {
         if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
         val spec = Contours.specFor(product.id, product.style.units) ?: return null
@@ -804,7 +810,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, values, view) }
         val gf = gpuFieldFor(product, values, view, vort != null)
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vort), alerts = outlookDraws(core, outlook, view, file.valid, file.run), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vort), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
         // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
         // whole region) several times too large until the finer redraw arrives.

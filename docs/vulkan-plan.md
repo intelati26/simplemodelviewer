@@ -86,3 +86,6 @@ Done this way so far: lines (all pages), field and city names (MRMS only), conto
 
 ### Status: storm reports on the GPU (MRMS, alpha switch)
 `GpuMapEngine.reports` draws the SPC reports as the bitmap does (red inverted triangle on top, blue square, green circle, white edges; magnitudes when zoomed in), in screen pixels: squares as a zero-length thick line, circles as the text layer's dot, triangles as stacked rows. The bitmap leaves them out while the GPU owns the field. Seen on the emulator on MRMS (all three kinds on screen); magnitude labels and a Pixel run not seen yet. Cities still do not step aside for report marks on the GPU path.
+
+### Status: outlook outlines on the GPU for NBM, REFS and GFS (alpha switch)
+The three model pages draw their SPC outlook areas through the same `alertLayers` as MRMS while the GPU owns the field, and their bitmaps leave them out (the layers are kept per view and appended to the line layers). Seen on the emulator on NBM (a rainfall outlook's outlines over the GPU field and contours); REFS and GFS compile the same way but were not run, and the hatched (significant) outlook areas are still unseen anywhere. Those pages have no station plots or storm reports to move.

@@ -160,11 +160,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val v = view
         val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
         val c = contourLayers
-        return if (c != null && c.view === v) lines + c.layers else lines
+        val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
+        return (if (c != null && c.view === v) lines + c.layers else lines) + o
     }
 
     private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
     private var contourLayers: GpuContours? = null
+    private var outlineLayers: Pair<View, List<GpuLayer>>? = null
+    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
+        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
+        return if (outlineLayers != null) emptyList() else draws
+    }
     private fun traceContourLayers(product: Product, style: Style, values: FloatArray, v: View): GpuContours? {
         if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
         val spec = Contours.specFor(product.id, style.units) ?: return null
@@ -679,7 +685,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val style = withAutoStops(product.style, data)
             contourLayers = traceContourLayers(product, style, data, v)
             val gf = gpuFieldFor(product, style, data, v)
-            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlookDraws(core, outlook, v, valid), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
             Four(picture, style, v, gf)
         }
         view = v
