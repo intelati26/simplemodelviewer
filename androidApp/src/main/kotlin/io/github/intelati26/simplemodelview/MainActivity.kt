@@ -992,7 +992,7 @@ internal fun SettingsDialog(
                 // the alpha app only: the GPU map (still being built), for quicker redraws; a failing GPU puts the bitmap back and says so on the map
                 if (LocalContext.current.packageName.endsWith(".alpha")) {
                     var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 0) == 4) }
-                    SwitchRow("Faster map redraws (GPU, alpha test)", "Draws the map lines, the MRMS radar and its place names, and NBM contours on the GPU, so panning and zooming stay sharp without redrawing the picture. Still being built: some layers stay as they were, and if the GPU cannot draw the map goes back to the old way and says so at the top. Reopen the page after changing it.", gpuMap) {
+                    SwitchRow("Faster map redraws (GPU, alpha test)", "Draws the map lines, fields, contours, wind barbs, station plots, alerts and place names on the GPU, so panning and zooming stay sharp without redrawing the picture. Still being built: some layers stay as they were, and if the GPU cannot draw the map goes back to the old way and says so at the top. Reopen the page after changing it." + (AppContainer.gpuFallbackReason?.let { "\n\nThe GPU gave up this run: $it" } ?: ""), gpuMap) {
                         gpuMap = it
                         AppContainer.prefs.edit().putInt("gpu_lines_test", if (it) 4 else 0).putBoolean("gpu_contours_only", it).apply()
                     }

@@ -110,6 +110,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     private fun fail(why: String) {
         android.util.Log.w("GpuMap", why)
+        AppContainer.gpuFallbackReason = why
         failed = true
         stop()
         post { onFailed() }

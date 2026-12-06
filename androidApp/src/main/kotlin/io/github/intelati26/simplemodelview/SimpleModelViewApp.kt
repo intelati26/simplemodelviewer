@@ -38,6 +38,9 @@ class SimpleModelViewApp : Application() {
 }
 
 object AppContainer {
+    /** Why the GPU map last gave up and the bitmap took over this run (null: it has not); shown under the alpha's GPU switch in Settings. */
+    @Volatile var gpuFallbackReason: String? = null
+
     private lateinit var app: Application
     fun init(application: Application) { app = application }
 
