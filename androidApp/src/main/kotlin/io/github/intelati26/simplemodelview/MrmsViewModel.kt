@@ -75,6 +75,7 @@ import simplemodelview.globeForward
 import simplemodelview.globeInverse
 import simplemodelview.isValidEmail
 import simplemodelview.mrmsHasHalo
+import simplemodelview.WindProducts
 import simplemodelview.mrmsStep
 import simplemodelview.placeLabel
 import simplemodelview.readout
@@ -115,6 +116,7 @@ data class MrmsState(
     val files: List<MrmsFile> = emptyList(),
     val index: Int = 0,
     val map: Bitmap? = null,
+    val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
     val detail: DetailLayer? = null,
     val style: Style? = null,
     val crosshair: Pair<Float, Float>? = null,   // fractions (0..1) of the picture
@@ -222,6 +224,28 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var shownGrid: Grid? = null                      // the grid of what the (flat or globe) picture shows
     private var view: View? = null
     private var gpuCache: Pair<List<Any?>, List<GpuLayer>>? = null
+    private var gpuOff = false
+    private var tableCache: Pair<Style, Triple<IntArray, Float, Float>?>? = null
+
+    /** The scan as a GPU field (preference "gpu_lines_test" = 4), for a plain picture the GPU can draw as the core would: banded or blended colors, no halo, no contours or barbs of the field's own. */
+    private fun gpuFieldFor(synthetic: Product, values: FloatArray, v: View, product: MrmsProduct): GpuField? {
+        if (gpuOff || AppContainer.prefs.getInt("gpu_lines_test", 0) != 4 || _state.value.globe) return null
+        val style = synthetic.style
+        if (mrmsHasHalo(product) || style.cubic || WindProducts.planeLevel(synthetic.id) != null) return null
+        val table = tableCache?.takeIf { it.first == style }?.second ?: gpuColorTable(style).also { tableCache = style to it }
+        val (lut, lo, hi) = table ?: return null
+        if (values.size != v.grid.columns * v.grid.rows) return null
+        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, lut, lo, hi, style.factor.toFloat(), style.offset.toFloat(), v.scale > 1)
+    }
+
+    /** The GPU could not draw (no surface, a driver that fails): the page goes back to the bitmap, field and lines in it, for good. */
+    fun gpuFailed() {
+        if (gpuOff) return
+        gpuOff = true
+        gpuCache = null
+        update { it.copy(gpuField = null) }
+        if (shown != null) showFrame()
+    }
 
     /**
      * The line layers for the GPU map (first slice, behind the "gpu_lines_test" preference: 1 as the lines look, 2 in magenta to compare with the bitmap lines). The
@@ -1802,11 +1826,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun paint(final: Boolean) {
             if (dirty) {
                 dirty = false
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime)) } }
+                val gf = if (cmp == null && ov.isEmpty() && fill == null && wind == null && lines.isEmpty() && !_state.value.settings.contours) gpuFieldFor(synthetic, window.values, v, product) else null
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = gf == null) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
-                update { it.copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, gpuField = gf, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
@@ -2005,6 +2030,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val (l, t, r, b) = viewport.toList()
         val area = (r - l) * (b - t)
         val zoomedIn = area < 0.5f
+        if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU field is sharp at any zoom)
         val rainSince = st.rainSince
         // the cells are coarser than the files' (CONUS), or the picture is zoomed in so far (a fifth of it or less) that a finer drawing of the part on screen, twice the pixels
         // to a cell and smoothed between them, shows better than the overview stretched: a rainfall total and a scan alike
