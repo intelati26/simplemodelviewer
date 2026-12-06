@@ -221,17 +221,32 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Pair<Product, FloatArray>? = null     // what the picture shows, for the read-out
     private var shownGrid: Grid? = null                      // the grid of what the (flat or globe) picture shows
     private var view: View? = null
-    private var gpuCache: Pair<View, List<GpuLayer>>? = null
+    private var gpuCache: Pair<List<Any?>, List<GpuLayer>>? = null
 
-    /** The line layers for the GPU map (first slice, behind the "gpu_lines_test" preference: 1 as the lines look, 2 in magenta to compare with the bitmap lines). Null when off. */
+    /**
+     * The line layers for the GPU map (first slice, behind the "gpu_lines_test" preference: 1 as the lines look, 2 in magenta to compare with the bitmap lines). The
+     * same layers, colors and weights as [MapLines.draw]; which show is decided by the zoom (counties under about 1500 km across, highways under [ROADS_MAX_KM]).
+     * Null when off.
+     */
     fun gpuLayers(): List<GpuLayer>? {
         val mode = AppContainer.prefs.getInt("gpu_lines_test", 0)
         val v = view ?: return null
         if (mode == 0 || _state.value.globe) return null
-        gpuCache?.let { if (it.first === v) return it.second }
-        val px = android.content.res.Resources.getSystem().displayMetrics.density
-        val color = if (mode == 2) 0xFFFF00FF.toInt() else if (dark) 0xFFD0D0D0.toInt() else 0xFF323232.toInt()
-        return listOf(GpuLayer(AppContainer.lines.fractions("statev2", v), color, 1.5f * px)).also { gpuCache = v to it }
+        val roads = AppContainer.extras.state.value.roads
+        val key = listOf(v, mode, dark, roads, _state.value.settings.counties)
+        gpuCache?.let { if (it.first == key) return it.second }
+        val unit = android.content.res.Resources.getSystem().displayMetrics.density * 0.8f
+        val km = renderer.kilometersAcross(v).toFloat().coerceAtLeast(1f)
+        fun layer(name: String, color: Int, weight: Float, maxKm: Float = Float.MAX_VALUE) =
+            GpuLayer(AppContainer.lines.fractions(name, v), if (mode == 2) 0xFFFF00FF.toInt() else color, weight * unit, if (maxKm == Float.MAX_VALUE) 0f else km / maxKm)
+        val edge = if (dark) 0xFF8A8A8A.toInt() else 0xFF5A5A5A.toInt()
+        val out = ArrayList<GpuLayer>()
+        out += layer("mx", edge, 1.0f)
+        out += layer("ca", edge, 1.0f)
+        if (_state.value.settings.counties != 2) out += layer("county", if (dark) 0x50AAAAAA else 0x50606060, 0.5f, 1500f)
+        if (roads) out += layer("roads", ROADS_COLOR, 1.0f, ROADS_MAX_KM.toFloat())
+        out += layer("statev2", if (dark) 0xFFD0D0D0.toInt() else 0xFF323232.toInt(), 1.3f)
+        return out.also { gpuCache = key to it }
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)      // visible part of the flat picture: left, top, right, bottom fractions
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }

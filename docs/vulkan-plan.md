@@ -36,4 +36,6 @@ Owner decisions: the GPU layer is Vulkan, following wX's principles; one render 
 - OpenGL ES 3.0, from Kotlin (EGL on a TextureView, GpuMapView.kt), no native code yet: line segments in picture fractions uploaded once (MapLines.fractions), drawn as instanced quads, the zoom and pan reaching the shader as numbers. Behind the preference `gpu_lines_test` (1 true colors, 2 magenta to compare), MRMS flat map, state borders only; off by default.
 - Checked on the emulator (ES 3.0 translator, Vulkan present): lines line up with the picture at every zoom tried, stay 1.5 dp thin, and no redraw happens on a zoom. Not yet checked: during a live pinch and on the Pixel, other layers, the dark theme, the globe, and a lost surface (rotation, app switch).
 - The tap and pan gestures still reach the map under the surface.
-- Next: all line layers with the app's colors and widths, then the field as a texture.
+- All line layers now (Mexico, Canada, counties under about 1500 km across, highways under 900 km when on, states), with the bitmap lines' colors and weights, shown or hidden by the zoom alone; clipped to the picture. Preference 3 forces a start failure to see the fallback: the page keeps the bitmap lines, no crash (checked).
+- Still drawn twice while the bitmap path keeps its lines (step 3 removes them, with a flag so a fallback brings them back).
+- Next: the field as a texture.

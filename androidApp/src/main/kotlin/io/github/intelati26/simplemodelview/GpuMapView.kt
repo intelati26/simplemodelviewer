@@ -14,8 +14,8 @@ import android.view.TextureView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** One layer of line segments for the GPU, as (x1, y1, x2, y2) in fractions of the picture (x right, y down), drawn [width] pixels wide in [argb]. */
-class GpuLayer(val segments: FloatArray, val argb: Int, val widthPx: Float)
+/** One layer of line segments for the GPU, as (x1, y1, x2, y2) in fractions of the picture (x right, y down), drawn [widthPx] pixels wide in [argb], once the zoom reaches [showFromScale]. */
+class GpuLayer(val segments: FloatArray, val argb: Int, val widthPx: Float, val showFromScale: Float = 0f)
 
 /** Where the picture sits on the screen: the zoom, the pan, and the size the picture has at zoom 1 (as [ZoomableMap] lays it out). */
 class GpuTransform(val viewW: Float, val viewH: Float, val fitW: Float, val fitH: Float, val scale: Float, val offX: Float, val offY: Float)
@@ -55,7 +55,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         handler.post { synchronized(this) { queued = false }; draw() }
     }
 
-    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { handler.post { start(st); draw() } }
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { render() }
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { handler.post { stop() }; return true }
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
@@ -68,6 +68,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
     private fun start(st: SurfaceTexture) {
+        if (AppContainer.prefs.getInt("gpu_lines_test", 0) == 3) return fail("forced by the test preference (3)")   // (to see the fallback)
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val ver = IntArray(2)
         if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, ver, 0, ver, 1)) return fail("no EGL display")
@@ -113,13 +114,22 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
     private fun draw() {
+        try { drawNow() } catch (e: Throwable) { fail("drawing failed: $e") }   // (an out-of-memory upload or a lost context must not take the app down: the page falls back to the bitmap lines)
+    }
+
+    private fun drawNow() {
         if (!ready) return
         val t = transform ?: return
         val now = layers
-        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return
+        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
         upload(now)
         GLES30.glViewport(0, 0, width, height)
         GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        // lines stay inside the picture (a segment that crosses its edge would otherwise be drawn out over the margin)
+        val left = (t.viewW / 2f + t.offX - t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat()); val right = (t.viewW / 2f + t.offX + t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat())
+        val top = (t.viewH / 2f + t.offY - t.fitH * t.scale / 2f).coerceIn(0f, height.toFloat()); val bottom = (t.viewH / 2f + t.offY + t.fitH * t.scale / 2f).coerceIn(0f, height.toFloat())
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glScissor(Math.round(left), Math.round(height - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glUseProgram(program)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), width.toFloat(), height.toFloat())
@@ -127,6 +137,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
         val colorAt = GLES30.glGetUniformLocation(program, "color"); val widthAt = GLES30.glGetUniformLocation(program, "halfWidth")
         for ((i, l) in now.withIndex()) {
+            if (t.scale < l.showFromScale) continue   // (a layer that belongs to a closer view only: counties, highways)
             val a = (l.argb ushr 24) / 255f
             GLES30.glUniform4f(colorAt, ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)   // (premultiplied)
             GLES30.glUniform1f(widthAt, l.widthPx / 2f)
