@@ -195,6 +195,8 @@ data class StationDetail(val metar: simplemodelview.Metar, val history: List<sim
 private const val AROUND_CELLS = 2_500_000
 
 /** How long the map must rest before the zoomed-in redraw begins. */
+/** How much more than the screen the zoomed redraw covers, on each side, as a share of the screen: a drag stays on it a good way before it is drawn again. */
+private const val DETAIL_MARGIN = 0.25f
 private const val DETAIL_WAIT_MS = 80L
 
 class MrmsViewModel(app: Application) : AndroidViewModel(app) {
@@ -2014,7 +2016,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** In steps: [first] gets the radar over the overview as soon as it is drawn, then (when there is a surface analysis) the same with lines, text and marks; the result adds the analysis. */
     private suspend fun detailLayer(product: MrmsProduct, file: MrmsFile, v: View, first: (DetailLayer) -> Unit): DetailLayer? {
-        val w = visibleWindow(v)
+        // drawn over more than the screen shows (a quarter of its size more on each side), so a drag stays on the sharp picture a good way before it must be made again
+        val (vl, vt, vr, vb) = viewport.toList()
+        val mx = (vr - vl) * DETAIL_MARGIN; val my = (vb - vt) * DETAIL_MARGIN
+        val wide = floatArrayOf((vl - mx).coerceAtLeast(0f), (vt - my).coerceAtLeast(0f), (vr + mx).coerceAtMost(1f), (vb + my).coerceAtMost(1f))
+        val widen = ((wide[2] - wide[0]) / (vr - vl).coerceAtLeast(0.0001f)).coerceIn(1f, 1f + 2 * DETAIL_MARGIN)
+        val w = visibleWindow(v, wide)
         val step = mrmsStep(product.cellDegrees, w.west, w.east, 3500, false)
         val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(product.cellDegrees * step, w.south, w.north)) ?: return null
         val coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
@@ -2030,23 +2037,23 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         fun layer(bitmap: Bitmap, above: List<Bitmap> = emptyList(), backing: Int? = null) = DetailLayer(bitmap, (w.colMin / cols).toFloat(), (1.0 - (w.rowMax + 1.0) / rows).toFloat(), ((w.colMax + 1.0) / cols).toFloat(), (1.0 - w.rowMin / rows).toFloat(), frame.window.sourceCellDegrees * step * 111.0, above, backing)
         // (see-through where there is no data: the stretched overview's thick lines stay up to read by until the fine ones are drawn)
         val field = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, contours = settings.contours, barbDensity = settings.barbDensity, halo = mrmsHasHalo(product), underlay = early?.fill, fieldLines = emptyList(), part = RenderPart.Field)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, contours = settings.contours, barbDensity = settings.barbDensity, halo = mrmsHasHalo(product), underlay = early?.fill, fieldLines = emptyList(), part = RenderPart.Field, symbolWiden = widen)
         } }
         first(layer(field))
-        val plots = plotsFor(file, box, coords, grow = ZOOMED_STATIONS)
+        val plots = plotsFor(file, box, coords, grow = ZOOMED_STATIONS * widen)
         val alertShapes = alertShapesFor(file)
         val background = if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt()
         val extras = withContext(Dispatchers.IO) { AppContainer.extras.of(file.validTime) }
         // the borders, text and marks, and the surface analysis, are layers of their own: each is drawn once and laid over the radar
         val text = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over, stationGrowth = ZOOMED_STATIONS, extras = MapExtras(cities = extras.cities, reports = extras.reports))
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over, stationGrowth = ZOOMED_STATIONS * widen, extras = MapExtras(cities = extras.cities, reports = extras.reports), symbolWiden = widen)
         } }
         // lines and text first; the surface analysis, the slowest to place, after them, with the overview's stretched drawing of it showing until then
         if (!extras.roads && !_state.value.let { it.underAny || it.refsGuidance != null }) return layer(field, listOf(text), background)
         first(layer(field, listOf(text)))
         val under = early ?: underParts(file, box)
         val analysis = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads))
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads), symbolWiden = widen)
         } }
         return layer(field, listOf(analysis, text), background)       // (the stations stay over the analysis' lines)
     }

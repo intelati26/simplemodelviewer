@@ -78,12 +78,15 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** Off for a layer that only adds to a picture that already has its borders. */
                borders: Boolean = true, stationGrowth: Float = 1f,
                /** Highways (under the borders and everything after them), city names and storm reports. */
-               extras: MapExtras? = null): Bitmap {
+               extras: MapExtras? = null,
+               /** A picture drawn over more than what is on screen (a margin for the drag): symbols are sized as if it were this many times narrower. */
+               symbolWiden: Float = 1f): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
         val w = view.pixelWidth
         val h = view.pixelHeight
+        val sw = (w / symbolWiden).toInt()        // (what sizes are relative to)
         val argb = IntArray(if (fieldPart) w * h else 0)
         val memberRgb = IntArray(10) { Palettes.memberColors[memberNames.getOrNull(it)] ?: 0x808080 }
         val paintLines = PaintballLines.isPaintballLines(product.id)
@@ -124,16 +127,16 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         }
         if (overPart && extras?.roads == true && kilometersAcross(view) <= ROADS_MAX_KM) Timings.timed("lines") { lines.draw(canvas, view, dark, roadsOnly = true) }
         if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
-        if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, w) } }
+        if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, sw) } }
         if (fieldPart) WindProducts.planeLevel(product.id)?.let { level ->
-            if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, w, contours, barbDensity, barbZoom)
+            if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom)
         }
-        if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, w) }
+        if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw) }
         if (overPart && surfaceWind != null) Timings.timed("barbs") {      // laid out for what is on screen, like the wind products' barbs
-            val lineWidth = (maxOf(1.2f, w / 1300f) * barbZoom).coerceAtLeast(0.6f)
-            drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, w * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom)
+            val lineWidth = (maxOf(1.2f, sw / 1300f) * barbZoom).coerceAtLeast(0.6f)
+            drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, sw * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom)
         }
-        if (overPart && alerts.isNotEmpty()) drawAlerts(canvas, alerts, w)
+        if (overPart && alerts.isNotEmpty()) drawAlerts(canvas, alerts, sw)
         val place: PlaceProjection = { lat, lon ->
             val s = view.scale.toFloat() / view.step
             val g = core.latLonToGrid(view.grid, lat, lon)
