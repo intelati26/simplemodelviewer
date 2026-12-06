@@ -107,6 +107,14 @@ data class GfsState(
 class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
     private val handoff = GlobeHandoff(core)
+    private val gpu = GpuMapEngine(core, MapRenderer(core, AppContainer.lines))
+
+    /** The line layers for the GPU map (test preference "gpu_lines_test"), from the shared engine, for the flat map only (the globe stays a bitmap); null when off. */
+    fun gpuLayers(): List<GpuLayer>? {
+        val v = shown?.third ?: return null
+        if (_state.value.globe) return null
+        return gpu.layers(v, dark, false, _state.value.settings.counties)
+    }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
     private val prefs = AppContainer.prefs
     private val repo = AppContainer.gfs
