@@ -314,7 +314,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R32F, f.gridCols, f.gridRows, 0, GLES30.GL_RED, GLES30.GL_FLOAT,
-                ByteBuffer.allocateDirect(f.values.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(f.values); it.rewind() })
+                ByteBuffer.allocateDirect(f.values.size * 4).order(ByteOrder.nativeOrder()).also { b -> val fb = b.asFloatBuffer(); for (x in f.values) fb.put(if (x.isNaN()) NO_DATA else x); b.rewind() })
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[1])
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA32F, f.stops.size / 4, 1, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT,
@@ -399,6 +399,7 @@ void main() {
     uv = c;
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
 }"""
+        const val NO_DATA = -3.0e38f
         const val FIELD_FRAGMENT = """#version 300 es
 precision highp float;
 precision highp int;
@@ -417,7 +418,7 @@ in vec2 uv;
 out vec4 outColor;
 vec4 colorAt(vec2 q);
 float at(int c, int r) { return texelFetch(values, ivec2(clamp(c, 0, gridSize.x - 1), clamp(r, 0, gridSize.y - 1)), 0).r; }
-bool bad(float v) { return v != v; }
+bool bad(float v) { return v != v || v < -1.0e30; }       // (no data is a huge negative number as well as NaN: some GPUs' compilers drop the v != v test)
 vec4 colorAt(vec2 q) {
     // cell centers are whole numbers; row 0 is the south edge, the picture's top is its north
     float column = cells.x + q.x * cells.z - 0.5;
