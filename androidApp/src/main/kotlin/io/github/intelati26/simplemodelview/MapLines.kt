@@ -44,6 +44,8 @@ class MapLines(private val context: Context, private val core: Core) {
         }
 
         // projected lines per grid; MRMS windows make many grids, so only the few most recent are kept
+        // grids projected in full, kept for good: a later grid in the same projection (every zoomed window) is these cells scaled and shifted
+        val anchors = ArrayList<Pair<Grid, FloatArray>>()
         val cells = object : LinkedHashMap<Grid, FloatArray>(8, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Grid, FloatArray>) = size > 6
         }
@@ -73,8 +75,31 @@ class MapLines(private val context: Context, private val core: Core) {
         return Layer(raw, trig)
     }
 
+    /** Points that tell how one grid's cells follow another's: far apart, none on a line with the others. */
+    private val probes = arrayOf(doubleArrayOf(25.0, -125.0), doubleArrayOf(49.0, -67.0), doubleArrayOf(37.0, -96.0), doubleArrayOf(31.0, -75.0))
+
+    /**
+     * The cells of [grid] from the cells [from] of grid [of], when the two are one projection (a window of the same Lambert grid, at any cell size): the column is
+     * a scale and a shift of the other's, the row likewise. Null when they are not (checked on points that were not used to find the scale and shift), and the
+     * lines are projected in full. This costs a few milliseconds where projecting in full costs a few hundred.
+     */
+    private fun shifted(of: Grid, from: FloatArray, grid: Grid): FloatArray? {
+        val a = probes.map { core.latLonToGrid(of, it[0], it[1]) }
+        val b = probes.map { core.latLonToGrid(grid, it[0], it[1]) }
+        val sc = (b[1][0] - b[0][0]) / (a[1][0] - a[0][0]); val sr = (b[1][1] - b[0][1]) / (a[1][1] - a[0][1])
+        if (!sc.isFinite() || !sr.isFinite() || sc == 0.0 || sr == 0.0) return null
+        val dc = b[0][0] - sc * a[0][0]; val dr = b[0][1] - sr * a[0][1]
+        for (k in 2..3) if (Math.abs(sc * a[k][0] + dc - b[k][0]) > 0.02 * Math.max(1.0, Math.abs(sc)) || Math.abs(sr * a[k][1] + dr - b[k][1]) > 0.02 * Math.max(1.0, Math.abs(sr))) return null
+        val out = FloatArray(from.size)
+        val fc = sc.toFloat(); val fr = sr.toFloat(); val gc = dc.toFloat(); val gr = dr.toFloat()
+        var i = 0
+        while (i < from.size) { out[i] = from[i] * fc + gc; out[i + 1] = from[i + 1] * fr + gr; out[i + 2] = from[i + 2] * fc + gc; out[i + 3] = from[i + 3] * fr + gr; i += 4 }
+        return out
+    }
+
     private fun cellsFor(layer: Layer, grid: Grid): FloatArray = synchronized(layer) {
         layer.cells.getOrPut(grid) {
+            for ((of, cellsOf) in layer.anchors) shifted(of, cellsOf, grid)?.let { return@getOrPut it }
             val raw = layer.raw
             val cells = FloatArray(raw.size)
             var i = 0
@@ -84,6 +109,7 @@ class MapLines(private val context: Context, private val core: Core) {
                 cells[i] = a[0].toFloat(); cells[i + 1] = a[1].toFloat(); cells[i + 2] = b[0].toFloat(); cells[i + 3] = b[1].toFloat()
                 i += 4
             }
+            if (layer.anchors.size < 3) layer.anchors.add(grid to cells)
             cells
         }
     }

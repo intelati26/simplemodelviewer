@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.PathEffect
@@ -156,7 +157,10 @@ internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier 
 internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
     val m = data.meteogram
     val zone = data.zone
-    val faint = ink.copy(alpha = 0.16f)
+    // the classic look's two panels, and the grid, as picked in Settings
+    val skyPanel = Color(MeteogramLook.skyPanel ?: MeteogramLook.SKY_DEFAULT); val lowPanel = Color(MeteogramLook.lowPanel ?: MeteogramLook.LOW_DEFAULT)
+    val gridColor = MeteogramLook.gridColor?.let { Color(it) }; val gridAlpha = MeteogramLook.gridPercent?.let { it / 100f }
+    val faint = (gridColor ?: ink).copy(alpha = gridAlpha ?: 0.16f)
     // over a light background the fills and lines are stronger (a pale tint disappears there), over a dark one softer
     val onLight = ink.luminance() < 0.5f
     val pal = palette.pick(onLight)       // (the classic look keeps its own colors)
@@ -165,10 +169,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     val compact = size.height < 120.dp.toPx()
     val muted = ink.copy(alpha = 0.65f)
     // "classic": an amber sky panel over a charcoal temperature panel, with its own colors (a brown warm fill, a blue cold fill, a light blue temperature line)
-    val topInk = if (classic) Color(0xFF202124) else ink
-    val lowInk = if (classic) Color(0xFFE8E8E8) else ink
+    val topInk = if (classic) MeteogramLook.inkOn(skyPanel.toArgb()) else ink
+    val lowInk = if (classic) MeteogramLook.inkOn(lowPanel.toArgb()) else ink
     val mutedTop = topInk.copy(alpha = 0.7f); val mutedLow = lowInk.copy(alpha = 0.7f)
-    val faintTop = if (classic) topInk.copy(alpha = 0.18f) else faint; val faintLow = if (classic) lowInk.copy(alpha = 0.18f) else faint
+    val faintTop = if (classic) (gridColor ?: topInk).copy(alpha = gridAlpha ?: 0.18f) else faint; val faintLow = if (classic) (gridColor ?: lowInk).copy(alpha = gridAlpha ?: 0.18f) else faint
     val t0 = window?.first ?: m.start
     val t1 = window?.second ?: min(m.until, m.from + hours * 3600L)
     val span = (t1 - t0).toFloat().coerceAtLeast(1f)
@@ -189,7 +193,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         // a one-row strip is one panel: the temperature (with its change from a day earlier) is drawn in the same space as the clouds, rain and wind
         val topH = if (compact) avail else avail * 0.585f; val gap = if (compact) 0f else 4.dp.toPx(); val lowH = if (compact) topH else avail - topH - gap; val axisY = if (compact) topH else topH + gap + lowH
         fun x(t: Long) = (t - t0) / span * w
-        if (classic) { drawRect(Color(0xFFFFBF22), Offset(0f, 0f), Size(w, topH)); drawRect(Color(0xFF1A1C1E), Offset(0f, topH), Size(w, size.height - topH)) }
+        if (classic) { drawRect(skyPanel, Offset(0f, 0f), Size(w, topH)); drawRect(lowPanel, Offset(0f, topH), Size(w, size.height - topH)) }
         fun label(text: String, at: Offset, color: Color = muted, size: Float = 9f) = drawText(measurer, text, at, TextStyle(fontSize = size.sp, color = color))
 
         // the day lines and labels
@@ -228,8 +232,8 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         }
 
         // behind a label over the sky, and behind a temperature (light words on the classic look, so a dark edge)
-        val skyHalo = if (classic) Color(0xFFFFBF22) else if (onLight) Color.White else Color(0xFF202428)
-        val tempHalo = if (classic) Color(0xFF1A1C1E) else skyHalo
+        val skyHalo = if (classic) skyPanel else if (onLight) Color.White else Color(0xFF202428)
+        val tempHalo = if (classic) lowPanel else skyHalo
         /** Words with a thin edge of [halo] around the letters: readable over anything, and covering only the letters. */
         fun outlined(text: androidx.compose.ui.text.TextLayoutResult, at: Offset, halo: Color) {
             drawText(text, color = halo, topLeft = at, drawStyle = Stroke(width = 2.5f.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
@@ -331,7 +335,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         var titleEnd = Offset.Zero          // the corner the title reaches: the high's own label stays clear of it
         title?.let { t ->
             // the title outlined in the background's color, so it reads over the lines and the clouds still show around it
-            val layout = measurer.measure(t, TextStyle(fontSize = 9.sp, color = if (classic) Color(0xFF202124) else ink))
+            val layout = measurer.measure(t, TextStyle(fontSize = 9.sp, color = if (classic) topInk else ink))
             outlined(layout, Offset(3.dp.toPx(), 2.dp.toPx()), skyHalo)
             titleEnd = Offset(3.dp.toPx() + layout.size.width, 2.dp.toPx() + layout.size.height)
             taken += rect(layout, Offset(3.dp.toPx(), 2.dp.toPx()))
@@ -365,7 +369,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
                 val hiP = warm.maxByOrNull { it.tempF!! }!!; val loP = warm.minByOrNull { it.tempF!! }!!
                 if (hiP.tempF!! - loP.tempF!! >= 3f) for ((pt, above) in listOf(hiP to true, loP to false)) {
                     val cx = x(pt.t); val cy = yt(pt.tempF!!)
-                    drawCircle(if (classic) Color(0xFF1A1C1E) else Color.Black.copy(alpha = 0.6f), 4.dp.toPx(), Offset(cx, cy))
+                    drawCircle(if (classic) lowPanel else Color.Black.copy(alpha = 0.6f), 4.dp.toPx(), Offset(cx, cy))
                     drawCircle(Color.White, 2.5f.dp.toPx(), Offset(cx, cy))
                     val tl = measurer.measure("${pt.tempF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
                     val tx = (cx - tl.size.width / 2f).coerceIn(1f, w - tl.size.width - 1f)

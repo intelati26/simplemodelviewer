@@ -40,7 +40,7 @@ object BackupPrefs {
         "gfs_product" to text(), "gfs_sector" to text(), "gfs_level" to int(10, 1000), "gfs_color" to text(), "nbm_product" to text(), "nbm_sector" to text(), "analysis_product" to text(), "analysis_sector" to text(),
         "analysis_lines" to text(), "mrms_refs" to text(), "mrms_under_rh" to bool(), "mrms_under_field" to text(), "mrms_under_barbs" to text(), "mrms_under_z500" to bool(), "mrms_rot_echo" to bool(), "export_save" to bool(), "mrms_under_tl" to bool(), "mrms_station_density" to int(0, 100),
         "today_place" to text(), "today_gust_line" to int(0, 1000), "today_thunder_line" to int(0, 1000), "point_place" to text(), "app_mode" to text(),
-        "today_meteo_hours" to int(-1, 1000), "today_meteo_classic" to bool(), "meteo_colors" to text(), "overview_sector" to text(), "mrms_rot_min" to number(0, 100),
+        "today_meteo_hours" to int(-1, 1000), "today_meteo_classic" to bool(), "meteo_colors" to text(), "meteo_bg" to int(Int.MIN_VALUE, Int.MAX_VALUE), "meteo_sky" to int(Int.MIN_VALUE, Int.MAX_VALUE), "meteo_low" to int(Int.MIN_VALUE, Int.MAX_VALUE), "meteo_grid" to int(Int.MIN_VALUE, Int.MAX_VALUE), "meteo_grid_alpha" to int(0, 100), "overview_sector" to text(), "mrms_rot_min" to number(0, 100),
         "wind_streamlines" to bool(), "refs_vorticity" to bool(), "gfs_vorticity" to bool(), "loop_bar_open" to bool(), "pan_lock" to bool(),
         "refs_compare" to text(), "gfs_compare" to text(), "nbm_compare" to text(), "analysis_compare" to text(), "mrms_compare" to text(),     // each page's second compare pane
         "sounding_favorites" to lines(),                  // the starred sounding stations: "id, name, latitude, longitude" with tabs

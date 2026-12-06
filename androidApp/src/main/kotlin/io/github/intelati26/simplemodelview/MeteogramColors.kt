@@ -85,6 +85,21 @@ object MeteogramLook {
     var background by mutableStateOf<Int?>(AppContainer.prefs.takeIf { it.contains(BG) }?.getInt(BG, 0))
         private set
 
+    /** The Classic look's two panels (null: its amber sky and charcoal temperature panel), and the grid: its color (null: the ink of the panel) and strength in percent (null: the look's own). */
+    const val SKY_DEFAULT = 0xFFFFBF22.toInt()
+    const val LOW_DEFAULT = 0xFF1A1C1E.toInt()
+    private fun saved(key: String): Int? = AppContainer.prefs.takeIf { it.contains(key) }?.getInt(key, 0)
+    var skyPanel by mutableStateOf(saved("meteo_sky")); private set
+    var lowPanel by mutableStateOf(saved("meteo_low")); private set
+    var gridColor by mutableStateOf(saved("meteo_grid")); private set
+    var gridPercent by mutableStateOf(saved("meteo_grid_alpha")); private set
+
+    private fun store(key: String, value: Int?) { AppContainer.prefs.edit().apply { if (value == null) remove(key) else putInt(key, value) }.apply() }
+    fun setSkyPanel(context: Context, argb: Int?) { store("meteo_sky", argb); skyPanel = argb; MeteogramWidgetProvider.enqueueNow(context) }
+    fun setLowPanel(context: Context, argb: Int?) { store("meteo_low", argb); lowPanel = argb; MeteogramWidgetProvider.enqueueNow(context) }
+    fun setGridColor(context: Context, argb: Int?) { store("meteo_grid", argb); gridColor = argb; MeteogramWidgetProvider.enqueueNow(context) }
+    fun setGridPercent(context: Context, percent: Int?) { store("meteo_grid_alpha", percent); gridPercent = percent; MeteogramWidgetProvider.enqueueNow(context) }
+
     fun setPalette(context: Context, p: MeteogramColors) { AppContainer.prefs.edit().putString(MeteogramColors.PREF, p.id).apply(); palette = p; MeteogramWidgetProvider.enqueueNow(context) }
 
     /** [argb] null goes back to the defaults. */
@@ -111,32 +126,52 @@ internal fun MeteogramColorSettings() {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (p in MeteogramColors.all) FilterChip(selected = p === palette, onClick = { MeteogramLook.setPalette(context, p) }, label = { Text(p.label) })
         }
-        Text("Background")
-        val hsv = remember(bg) { FloatArray(3).also { android.graphics.Color.colorToHSV(bg ?: 0xFF202428.toInt(), it) } }
-        var hue by remember(bg == null) { mutableFloatStateOf(hsv[0]) }
-        var sat by remember(bg == null) { mutableFloatStateOf(hsv[1]) }
-        var value by remember(bg == null) { mutableFloatStateOf(hsv[2]) }
-        fun apply() { MeteogramLook.setBackground(context, android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))) }
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = bg == null, onClick = { MeteogramLook.setBackground(context, null) }, label = { Text("Default") })
-            for (c in listOf(0xFF202428, 0xFF000000, 0xFF0B2545, 0xFF1B3A2A, 0xFF3B1F2B, 0xFFF4F4F6, 0xFFFFF3D6, 0xFFDCEBFA).map { it.toInt() }) {
-                Box(
-                    Modifier.size(34.dp).background(Color(c), RoundedCornerShape(6.dp)).border(if (bg == c) 3.dp else 1.dp, if (bg == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
-                        .clickable { android.graphics.Color.colorToHSV(c, hsv); hue = hsv[0]; sat = hsv[1]; value = hsv[2]; MeteogramLook.setBackground(context, c) },
-                )
-            }
+        ColorChoice("Background", bg, null, "Default (the app's surface; a widget's own background)", listOf(0xFF202428, 0xFF000000, 0xFF0B2545, 0xFF1B3A2A, 0xFF3B1F2B, 0xFFF4F4F6, 0xFFFFF3D6, 0xFFDCEBFA).map { it.toInt() }) { MeteogramLook.setBackground(context, it) }
+        Text("A widget uses this color when its background is set to Custom; the Today card uses it unless Classic colors is on.", style = MaterialTheme.typography.bodySmall)
+        Text("Classic colors: the two panels", style = MaterialTheme.typography.titleSmall)
+        ColorChoice("Sky panel (clouds, rain, wind)", MeteogramLook.skyPanel, MeteogramLook.SKY_DEFAULT, "Default (amber)", listOf(0xFFFFBF22, 0xFFFFD98A, 0xFFB8D8F0, 0xFFCFD8DC, 0xFF37474F, 0xFF0B2545, 0xFF000000, 0xFFFFFFFF).map { it.toInt() }) { MeteogramLook.setSkyPanel(context, it) }
+        ColorChoice("Temperature panel", MeteogramLook.lowPanel, MeteogramLook.LOW_DEFAULT, "Default (charcoal)", listOf(0xFF1A1C1E, 0xFF000000, 0xFF0B2545, 0xFF1B3A2A, 0xFF3B1F2B, 0xFF37474F, 0xFFF4F4F6, 0xFFDCEBFA).map { it.toInt() }) { MeteogramLook.setLowPanel(context, it) }
+        Text("Grid lines", style = MaterialTheme.typography.titleSmall)
+        ColorChoice("Grid color", MeteogramLook.gridColor, null, "Automatic (the panel's text color)", listOf(0xFFFFFFFF, 0xFF000000, 0xFF9E9E9E, 0xFF1E6FD9, 0xFFD8431A, 0xFF2E9E4F).map { it.toInt() }, fineTune = false) { MeteogramLook.setGridColor(context, it) }
+        val percent = MeteogramLook.gridPercent
+        Text(if (percent == null) "Grid strength: the look's own" else "Grid strength: $percent%", style = MaterialTheme.typography.labelSmall)
+        Slider(value = (percent ?: 17).toFloat(), onValueChange = { MeteogramLook.setGridPercent(context, it.toInt()) }, valueRange = 0f..60f)
+        FilterChip(selected = percent == null, onClick = { MeteogramLook.setGridPercent(context, null) }, label = { Text("Default strength") })
+    }
+}
+
+/**
+ * One color to choose: ready colors, "default" ([current] null), and hue / saturation / brightness sliders to fine-tune ([fineTune] off: only the ready colors). [startAt]
+ * is where the sliders begin while nothing is chosen (the default color, when it has one).
+ */
+@Composable
+private fun ColorChoice(title: String, current: Int?, startAt: Int?, defaultLabel: String, ready: List<Int>, fineTune: Boolean = true, onSet: (Int?) -> Unit) {
+    Text(title)
+    val hsv = remember(current) { FloatArray(3).also { android.graphics.Color.colorToHSV(current ?: startAt ?: 0xFF202428.toInt(), it) } }
+    var hue by remember(current == null) { mutableFloatStateOf(hsv[0]) }
+    var sat by remember(current == null) { mutableFloatStateOf(hsv[1]) }
+    var value by remember(current == null) { mutableFloatStateOf(hsv[2]) }
+    fun apply() { onSet(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))) }
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = current == null, onClick = { onSet(null) }, label = { Text("Default") })
+        for (c in ready) {
+            Box(
+                Modifier.size(34.dp).background(Color(c), RoundedCornerShape(6.dp)).border(if (current == c) 3.dp else 1.dp, if (current == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                    .clickable { android.graphics.Color.colorToHSV(c, hsv); hue = hsv[0]; sat = hsv[1]; value = hsv[2]; onSet(c) },
+            )
         }
+    }
+    if (fineTune) {
         Text("Hue", style = MaterialTheme.typography.labelSmall)
         Slider(value = hue, onValueChange = { hue = it; apply() }, valueRange = 0f..360f)
         Text("Saturation", style = MaterialTheme.typography.labelSmall)
         Slider(value = sat, onValueChange = { sat = it; apply() }, valueRange = 0f..1f)
         Text("Brightness", style = MaterialTheme.typography.labelSmall)
         Slider(value = value, onValueChange = { value = it; apply() }, valueRange = 0f..1f)
-        val shown = bg ?: 0xFF202428.toInt()
+        val shown = current ?: startAt ?: 0xFF202428.toInt()
         Box(Modifier.fillMaxWidth().height(40.dp).background(Color(shown), RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-            Text(if (bg == null) "Default (the app's surface; a widget's own background)" else "Sample", color = MeteogramLook.inkOn(shown), fontSize = 12.sp)
+            Text(if (current == null) defaultLabel else "Sample", color = MeteogramLook.inkOn(shown), fontSize = 12.sp)
         }
-        Text("A widget uses this color when its background is set to Custom; the Today card uses it unless Classic colors is on.", style = MaterialTheme.typography.bodySmall)
-    }
+    } else if (current == null) Text(defaultLabel, style = MaterialTheme.typography.bodySmall)
 }
