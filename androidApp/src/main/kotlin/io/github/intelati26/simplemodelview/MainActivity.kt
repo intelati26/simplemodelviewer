@@ -438,6 +438,7 @@ private fun GlobeView(s: UiState, vm: RefsViewModel) {
 /** The REFS map picture (see [ZoomableMap]). */
 @Composable
 private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBottom: Dp = 0.dp) {
+    LocationMarks.watch()
     val bitmap = s.map ?: return
     val second = s.paneB
     if (s.compare && (second != null || s.paneBLoading) && s.other != null && !s.playing) {
@@ -1008,6 +1009,17 @@ internal fun SettingsDialog(
                             onChange(settings.copy(showTimings = m > 0))
                         }, label = { Text(name) })
                     }
+                }
+                // the location markers: a dot for each saved place, a dot in a circle for the GPS position (while My location is on)
+                var marks by remember { mutableStateOf(LocationMarks.master) }
+                SwitchRow("Location markers", "A dot on the map for each saved place and a dot in a circle for your position (the position only while My location is on). Reopen a page after changing it.", marks) { marks = it; LocationMarks.master = it }
+                if (marks) {
+                    var savedOn by remember { mutableStateOf(LocationMarks.saved) }
+                    var gpsOn by remember { mutableStateOf(LocationMarks.gps) }
+                    var exportOn by remember { mutableStateOf(LocationMarks.inExports) }
+                    SwitchRow("Saved places", "A dot for each place in your list.", savedOn) { savedOn = it; LocationMarks.saved = it }
+                    SwitchRow("GPS position", "A dot in a circle where you are.", gpsOn) { gpsOn = it; LocationMarks.gps = it }
+                    SwitchRow("Markers in exports", "Put them on shared pictures and loops too. Off: exports stay clean.", exportOn) { exportOn = it; LocationMarks.inExports = it }
                 }
                 SwitchRow("Use these in exports too", "Wind barb spacing and county lines in shared pictures and loops. Off: exports keep the standard look, so the screen can show more than reads well in a picture.", settings.optionsInExport) {
                     onChange(settings.copy(optionsInExport = it))

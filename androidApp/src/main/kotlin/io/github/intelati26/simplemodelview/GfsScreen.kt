@@ -64,6 +64,7 @@ import simplemodelview.nbmLoopSpans
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long, String, Boolean, String) -> Unit) {
+    LocationMarks.watch()
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

@@ -120,7 +120,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
         val c = contourLayers
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        return (if (c != null && c.view === v) lines + c.layers else lines) + o
+        return (if (c != null && c.view === v) lines + c.layers else lines) + o + gpu.markLayers(LocationMarks.current(), v, dark)
     }
 
     /** The product's contour lines as GPU layers for the view they were traced on (test preference 1 or 2); made off the main thread when the picture is. */

@@ -292,7 +292,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuLayers(): List<GpuLayer>? {
         val v = view ?: return null
         if (_state.value.globe) return null
-        return gpu.layers(v, dark, AppContainer.extras.state.value.roads, _state.value.settings.counties)
+        return gpu.layers(v, dark, AppContainer.extras.state.value.roads, _state.value.settings.counties)?.let { it + gpu.markLayers(LocationMarks.current(), v, dark) }
     }
     private var viewport = floatArrayOf(0f, 0f, 1f, 1f)      // visible part of the flat picture: left, top, right, bottom fractions
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }

@@ -75,6 +75,7 @@ private const val NBM_DISCLAIMER = "Data: NOAA/NWS National Blend of Models. Exp
 /** The National Blend of Models page: forecasts to 11 days from NOAA's open data, over the same map machinery as the other pages. */
 @Composable
 internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
+    LocationMarks.watch()
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

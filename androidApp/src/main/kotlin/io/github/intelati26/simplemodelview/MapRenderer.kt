@@ -84,7 +84,9 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** A picture drawn over more than what is on screen (a margin for the drag): symbols are sized as if it were this many times narrower. */
                symbolWiden: Float = 1f,
                /** Off when the GPU draws the wind barbs (the stack's level key is still drawn). */
-               windBarbs: Boolean = true): Bitmap {
+               windBarbs: Boolean = true,
+               /** Location markers (exports only; the screen's are the GPU's): a dot for a saved place, a dot in a circle for the GPS position. */
+               marks: List<LocationMark> = emptyList()): Bitmap {
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
@@ -142,6 +144,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (overPart && extras != null) drawCities(canvas, extras.cities, place, w, h, dark, stationGrowth, stations.map { it.x to it.y } + extras.reports.map { r -> place(r.lat, r.lon)!!.let { it[0].toFloat() to it[1].toFloat() } })
         if (overPart && stations.isNotEmpty()) Timings.timed("stations") { drawStationPlots(canvas, stations, dark, (w * stationGrowth).toInt()) }
         if (overPart && extras != null) drawReports(canvas, extras.reports, place, w, h, dark, stationGrowth, labels = stationGrowth > 1f)
+        if (overPart && marks.isNotEmpty()) drawLocationMarks(canvas, marks, place, w)
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
         return bitmap
     }
@@ -157,6 +160,22 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val u = values.copyOfRange(cells * uv.first, cells * (uv.first + 1)); val v = values.copyOfRange(cells * uv.second, cells * (uv.second + 1))
         val grid = product.grid
         return simplemodelview.Vorticity.absolute(u, v, grid.columns, grid.rows, 3000.0) { c, r -> core.gridToLatLon(grid, c, r)[0] }
+    }
+
+    private fun drawLocationMarks(canvas: Canvas, marks: List<LocationMark>, place: PlaceProjection, width: Int) {
+        val r = maxOf(4f, width / 220f)
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt() }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = r * 0.35f; color = 0xFF1E88E5.toInt() }
+        val ringEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = r * 0.35f + 2f; color = 0xF2FFFFFF.toInt() }
+        for (m in marks) {
+            val p = place(m.lat, m.lon) ?: continue
+            val x = p[0].toFloat(); val y = p[1].toFloat()
+            if (m.gps) { canvas.drawCircle(x, y, r * 2.4f, ringEdge); canvas.drawCircle(x, y, r * 2.4f, ring) }
+            canvas.drawCircle(x, y, r + 1.5f, edge)
+            fill.color = if (m.gps) 0xFF1E88E5.toInt() else 0xFF1565C0.toInt()
+            canvas.drawCircle(x, y, r, fill)
+        }
     }
 
     /** The borders (and counties) of [view] alone, on nothing: what stands in a picture's place while it is made. */

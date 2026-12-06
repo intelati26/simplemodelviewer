@@ -78,6 +78,7 @@ private const val ANALYSIS_NOTE = "Data: NOAA/NWS surface analysis and NOAA/NSSL
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
+    LocationMarks.watch()
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

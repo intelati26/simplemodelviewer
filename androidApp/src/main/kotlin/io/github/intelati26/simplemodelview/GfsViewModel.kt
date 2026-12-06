@@ -120,7 +120,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val c = contourLayers
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
         val b = windBarbLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        return (if (c != null && c.view === v) lines + c.layers else lines) + o + b
+        return (if (c != null && c.view === v) lines + c.layers else lines) + o + b + gpu.markLayers(LocationMarks.current(), v, dark)
     }
 
     private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)

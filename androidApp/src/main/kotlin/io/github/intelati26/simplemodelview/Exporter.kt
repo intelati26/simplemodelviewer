@@ -127,7 +127,7 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
             val d = pf.drawing ?: job.drawing
             val map = withContext(Dispatchers.Default) {
                 renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, d.contours, extras.halo, d.barbDensity, d.counties,
-                    underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations, surfaceWind = extras.surfaceWind)
+                    underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations, surfaceWind = extras.surfaceWind, marks = LocationMarks.forExport())
             }
             lines += LineKey.lines(pf.product, pf.style, d.contours, extras.fieldLines, dark = false)
             colorKeys += extras.keys
