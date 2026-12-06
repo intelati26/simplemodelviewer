@@ -122,6 +122,7 @@ data class MrmsState(
     val gpuAlerts: List<GpuLayer> = emptyList(),      // the alert, outlook and storm-track outlines drawn by the GPU
     val gpuMarks: List<GpuLayer> = emptyList(),       // the station wind barbs drawn by the GPU
     val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
+    val gpuFields: List<GpuField> = emptyList(),   // all the fields the GPU draws, in order: under the radar, the radar, its overlays
     val detail: DetailLayer? = null,
     val style: Style? = null,
     val crosshair: Pair<Float, Float>? = null,   // fractions (0..1) of the picture
@@ -233,9 +234,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The scan as a GPU field (preference "gpu_lines_test" = 4), for a plain picture the GPU can draw as the core would: banded or blended colors, no halo, no contours or barbs of the field's own. */
     private fun gpuFieldFor(synthetic: Product, values: FloatArray, v: View, product: MrmsProduct): GpuField? {
         if (_state.value.globe) return null
-        if (mrmsHasHalo(product) || WindProducts.planeLevel(synthetic.id) != null) return null
+        if (WindProducts.planeLevel(synthetic.id) != null) return null
         if (_state.value.settings.contours && Contours.specFor(synthetic.id, synthetic.style.units) != null) return null      // (the field's own contour lines are drawn with the field)
-        return gpu.field(synthetic.style, values, v)
+        return gpu.fieldOn(synthetic.style, values, v.grid, v, null, if (mrmsHasHalo(product)) 1 else 0, false)
     }
 
     private var textJob: Job? = null
@@ -279,7 +280,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
-        update { it.copy(gpuField = null, gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
+        update { it.copy(gpuField = null, gpuFields = emptyList(), gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
         if (shown != null) showFrame()
     }
 
@@ -986,7 +987,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A layer of the shown picture for the read-out: its values are not kept (they are as big as the picture), [values] gets them again when a tap needs them. */
     private class ShownOverlay(val name: String, val product: Product, val values: suspend () -> FloatArray)
-    private class OverlayResult(val layer: Overlay, val shown: ShownOverlay, val info: String)
+    private class OverlayResult(val layer: Overlay, val shown: ShownOverlay, val info: String, val gpu: GpuField? = null, val marks: List<GpuLayer>? = null)
     private var shownOverlays: List<ShownOverlay> = emptyList()
     private var globeLayers: List<GlobeOverlay> = emptyList()           // the overlays as the globe draws them
     private var readoutJob: Job? = null
@@ -1018,7 +1019,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val shortName = layerLabel(layer, layers.size)
             val product = Product(ov.directory, ov.displayTitle, ov.group, style, hasMembers = false, timeDimension = null, grid = g)
             // (a translucent layer is not thickened: drawing it several times would stack its opacity)
-            results += OverlayResult(Overlay(bitmap, dst, overlayIsSparse(ov) && layer.opacity >= 1.0, overlayIsMarker(ov), overlayMarkerScale(ov), halo = mrmsHasHalo(ov), markerColor = overlayMarkerColor(ov)), ShownOverlay(shortName, product) { decode(ov, file, "$label|overlay|${base.grid.id}", gridCoverBox(core, base.grid), stepOf(ov), cache, FrameTarget.Onto(base.grid)).window.values }, "$shortName ${formatClock(file.validTime)}")
+            val bold = overlayIsSparse(ov) && layer.opacity >= 1.0
+            // for the GPU (the main picture only): a grid layer is a field of its own, strike crosses are marks; what neither can take keeps the page on the bitmap
+            val gpuField = if (cache && !overlayIsMarker(ov)) gpu.fieldOn(style, frame.window.values, g, base, null, if (mrmsHasHalo(ov)) 1 else if (bold) 2 else 0, false) else null
+            val gpuMarks = if (cache && overlayIsMarker(ov)) gpu.markerLayers(bitmap, overlayMarkerScale(ov), overlayMarkerColor(ov)) else null
+            results += OverlayResult(Overlay(bitmap, dst, bold, overlayIsMarker(ov), overlayMarkerScale(ov), halo = mrmsHasHalo(ov), markerColor = overlayMarkerColor(ov)), ShownOverlay(shortName, product) { decode(ov, file, "$label|overlay|${base.grid.id}", gridCoverBox(core, base.grid), stepOf(ov), cache, FrameTarget.Onto(base.grid)).window.values }, "$shortName ${formatClock(file.validTime)}", gpuField, gpuMarks)
         }
         return results
     }
@@ -1835,6 +1840,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         shown = synthetic to window.values
         var ov: List<OverlayResult> = emptyList()
         var fill: Overlay? = null
+        var fillGpu: GpuField? = null
         var marks: List<Float> = emptyList()
         var fillStyle: Style = tempStyle()
         var wind: SurfaceWind? = null
@@ -1848,17 +1854,20 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun paint(final: Boolean) {
             if (dirty) {
                 dirty = false
-                val gf = if (cmp == null && ov.isEmpty() && fill == null) gpuFieldFor(synthetic, window.values, v, product) else null
+                // the GPU takes the scan with every layer over and under it when each can be drawn there (a grid layer, strike crosses, the surface fill); else the bitmap keeps them all
+                val baseGpu = if (cmp == null) gpuFieldFor(synthetic, window.values, v, product) else null
+                val gf = if (baseGpu != null && ov.all { it.gpu != null || it.marks != null } && (fill == null || fillGpu != null)) baseGpu else null
+                val fieldsAll = if (gf == null) emptyList() else listOfNotNull(fillGpu) + gf + ov.mapNotNull { it.gpu }
                 lastStorm = AppContainer.extras.of(file.validTime).reports
                 val allAlerts = alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime)
                 val over = gf != null || (cmp == null && gpu.linesOwned())
-                val alertGpu = if (over) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>()
+                val alertGpu = (if (gf != null) ov.flatMap { it.marks ?: emptyList() } else emptyList()) + (if (over) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>())
                 val alertsRest = if (over) emptyList() else allAlerts
                 val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (over) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (over) MapExtras(false, emptyList(), emptyList()) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !over) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
-                update { it.copy(map = bitmap, gpuField = gf, gpuOver = over, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, gpuField = gf, gpuFields = fieldsAll, gpuOver = over, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
@@ -1874,7 +1883,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.underTemp) {
                     val f = stage { underFillField(st, t) }
                     if (f == null) underInfo += "no ${AnalysisCatalog.byId(st.underFill)?.title?.lowercase() ?: "fill"}"
-                    else { fill = underFill(t.grid, f, rectOn(t.grid, v)); fillStyle = f.style; marks = fillMarks(f); under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
+                    else { fill = underFill(t.grid, f, rectOn(t.grid, v)); fillGpu = gpu.fieldOn(f.style.copy(opacity = Underlay.FILL_OPACITY), f.values, t.grid, v, rectOn(t.grid, v), 0, true); fillStyle = f.style; marks = fillMarks(f); under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                 }
             }
             dirty = true      // (the read-out note changes too)

@@ -34,6 +34,10 @@ class GpuLayer(
 class GpuField(
     val values: FloatArray, val gridCols: Int, val gridRows: Int, val col0: Int, val row0: Int, val cols: Int, val rows: Int,
     val stops: FloatArray, val banded: Boolean, val hideBelow: Float, val alpha: Float, val factor: Float, val offset: Float, val smooth: Boolean,
+    /** Where the grid lies on the picture (left, top, right, bottom as fractions of it) when it is a coarser grid of its own over a part of the picture (the surface analysis under the radar); null: the picture's own grid and view. */
+    val dst: FloatArray? = null,
+    /** 0 plain; 1 the shapes edged in black with a white halo around them (hail swaths, rotation tracks); 2 thickened by a pixel (single cells, thin tracks). */
+    val effect: Int = 0,
 )
 
 /** The stops of a banded or blended style for the GPU (value, r, g, b a stop); null for a style the GPU does not draw (categorical, paintball). */
@@ -58,10 +62,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     @Volatile private var layers: List<GpuLayer> = emptyList()
     @Volatile private var uploaded: List<GpuLayer>? = null
     @Volatile private var transform: GpuTransform? = null
-    @Volatile private var field: GpuField? = null
-    private var fieldUploaded: GpuField? = null
+    @Volatile private var fields: List<GpuField> = emptyList()
+    private val fieldUploaded = ArrayList<GpuField?>()
+    private val fieldTex = ArrayList<IntArray>()
     private var fieldProgram = 0
-    private val tex = IntArray(2)
     private var quadVao = 0
     private var fillProgram = 0
     private var fillQuadVao = 0
@@ -86,10 +90,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     init { surfaceTextureListener = this; isOpaque = false }
 
-    fun set(newLayers: List<GpuLayer>, newField: GpuField?, newText: List<GpuTextLayer>, t: GpuTransform) {
+    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform) {
         layers = newLayers
         text = newText
-        field = newField
+        fields = newFields
         transform = t
         render()
     }
@@ -138,7 +142,6 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0); GLES30.glVertexAttribDivisor(0, 0)
             GLES30.glBindVertexArray(0)
         }
-        GLES30.glGenTextures(2, tex, 0)
         textProgram = link(TEXT_VERTEX, TEXT_FRAGMENT)
         if (textProgram == 0) return fail("text shader did not build")
         val at = IntArray(1); GLES30.glGenTextures(1, at, 0); atlasTex = at[0]
@@ -153,7 +156,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             EGL14.eglTerminate(display)
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
-        ready = false; uploaded = null; fieldUploaded = null; textSlots.clear(); atlas = null
+        ready = false; uploaded = null; fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
     }
 
     /** New segment arrays go into GPU buffers (once); the same arrays again are not uploaded. */
@@ -210,7 +213,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
         GLES30.glScissor(Math.round(left), Math.round(height - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        field?.let { drawField(it, t, left, top, right, bottom) }
+        for ((i, f) in fields.withIndex()) drawField(i, f, t)
         GLES30.glUseProgram(program)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), width.toFloat(), height.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
@@ -302,8 +305,11 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
     /** The field: one quad over the picture; each pixel looks up the value of its place in the grid (the core's rule: between cells smooth, nearest across families or gaps) and its color in the table. */
-    private fun drawField(f: GpuField, t: GpuTransform, left: Float, top: Float, right: Float, bottom: Float) {
-        if (fieldUploaded !== f) {
+    /** One field: its own two textures (the values, the color table), made when the field is new; the shader draws it over the picture (or its part of it). */
+    private fun drawField(i: Int, f: GpuField, t: GpuTransform) {
+        while (fieldTex.size <= i) { val ids = IntArray(2); GLES30.glGenTextures(2, ids, 0); fieldTex.add(ids); fieldUploaded.add(null) }
+        val tex = fieldTex[i]
+        if (fieldUploaded[i] !== f) {
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R32F, f.gridCols, f.gridRows, 0, GLES30.GL_RED, GLES30.GL_FLOAT,
@@ -313,20 +319,27 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA32F, f.stops.size / 4, 1, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT,
                 ByteBuffer.allocateDirect(f.stops.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(f.stops); it.rewind() })
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
-            fieldUploaded = f
+            fieldUploaded[i] = f
         }
-        val x0 = t.viewW / 2f + t.offX - t.fitW * t.scale / 2f; val x1 = x0 + t.fitW * t.scale
-        val y0 = t.viewH / 2f + t.offY - t.fitH * t.scale / 2f; val y1 = y0 + t.fitH * t.scale
+        val px0 = t.viewW / 2f + t.offX - t.fitW * t.scale / 2f; val py0 = t.viewH / 2f + t.offY - t.fitH * t.scale / 2f
+        val pw = t.fitW * t.scale; val ph = t.fitH * t.scale
+        val d = f.dst
+        val x0 = if (d != null) px0 + d[0] * pw else px0; val x1 = if (d != null) px0 + d[2] * pw else px0 + pw
+        val y0 = if (d != null) py0 + d[1] * ph else py0; val y1 = if (d != null) py0 + d[3] * ph else py0 + ph
         val p = fieldProgram
         GLES30.glUseProgram(p)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), width.toFloat(), height.toFloat())
         GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "rect"), x0, y0, x1, y1)
-        GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "cells"), f.col0.toFloat(), f.row0.toFloat(), f.cols.toFloat(), f.rows.toFloat())
+        // a grid of its own over part of the picture shows all its cells; the picture's own grid shows the cells of the view
+        if (d != null) GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "cells"), 0f, 0f, f.gridCols.toFloat(), f.gridRows.toFloat())
+        else GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "cells"), f.col0.toFloat(), f.row0.toFloat(), f.cols.toFloat(), f.rows.toFloat())
         GLES30.glUniform2i(GLES30.glGetUniformLocation(p, "gridSize"), f.gridCols, f.gridRows)
         GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "scale"), f.factor, f.offset, f.hideBelow, f.alpha)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "stopCount"), f.stops.size / 4)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "banded"), if (f.banded) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "smoothing"), if (f.smooth) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "effect"), f.effect)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "pxUV"), 1f / maxOf(1f, x1 - x0), 1f / maxOf(1f, y1 - y0))
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "values"), 0); GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "table"), 1)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[1])
@@ -397,15 +410,18 @@ uniform vec4 scale;      // factor, offset, hide below, opacity
 uniform int stopCount;
 uniform int banded;
 uniform int smoothing;
+uniform int effect;      // 0 plain, 1 black edge and white halo, 2 a pixel thicker
+uniform vec2 pxUV;       // one screen pixel in uv
 in vec2 uv;
 out vec4 outColor;
+vec4 colorAt(vec2 q);
 float at(int c, int r) { return texelFetch(values, ivec2(clamp(c, 0, gridSize.x - 1), clamp(r, 0, gridSize.y - 1)), 0).r; }
 bool bad(float v) { return v != v; }
-void main() {
+vec4 colorAt(vec2 q) {
     // cell centers are whole numbers; row 0 is the south edge, the picture's top is its north
-    float column = cells.x + uv.x * cells.z - 0.5;
-    float row = cells.y + cells.w - uv.y * cells.w - 0.5;
-    if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { outColor = vec4(0.0); return; }
+    float column = cells.x + q.x * cells.z - 0.5;
+    float row = cells.y + cells.w - q.y * cells.w - 0.5;
+    if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { return vec4(0.0); }
     float raw;
     if (smoothing == 0) {
         raw = at(int(floor(column + 0.5)), int(floor(row + 0.5)));
@@ -418,13 +434,13 @@ void main() {
         if (apart || bad(a) || bad(b) || bad(c) || bad(d)) raw = fx < 0.5 ? (fy < 0.5 ? a : c) : (fy < 0.5 ? b : d);
         else raw = (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy;
     }
-    if (bad(raw)) { outColor = vec4(0.0); return; }
+    if (bad(raw)) { return vec4(0.0); }
     float shown = raw * scale.x + scale.y;
-    if (shown < scale.z) { outColor = vec4(0.0); return; }
+    if (shown < scale.z) { return vec4(0.0); }
     vec4 first = texelFetch(table, ivec2(0, 0), 0);
     vec3 rgb;
     if (banded == 1) {
-        if (shown < first.x - 1e-9) { outColor = vec4(0.0); return; }
+        if (shown < first.x - 1e-9) { return vec4(0.0); }
         int band = 0;
         for (int i = 1; i < stopCount; i++) { if (shown >= texelFetch(table, ivec2(i, 0), 0).x - 1e-9) band = i; else break; }
         rgb = texelFetch(table, ivec2(band, 0), 0).yzw;
@@ -441,7 +457,33 @@ void main() {
             }
         }
     }
-    outColor = vec4(rgb * scale.w, scale.w);
+    return vec4(rgb * scale.w, scale.w);
+}
+void main() {
+    vec4 c = colorAt(uv);
+    if (effect == 1) {
+        if (c.a > 0.0) {
+            // the shape's own border pixels: black
+            bool edge = colorAt(uv + vec2(pxUV.x, 0.0)).a == 0.0 || colorAt(uv - vec2(pxUV.x, 0.0)).a == 0.0 || colorAt(uv + vec2(0.0, pxUV.y)).a == 0.0 || colorAt(uv - vec2(0.0, pxUV.y)).a == 0.0;
+            if (edge) c = vec4(0.0, 0.0, 0.0, c.a);
+        } else {
+            // clear pixels within two pixels of a shape: the white halo
+            bool near = false;
+            for (int k = 0; k < 8 && !near; k++) {
+                float a = float(k) * 0.785398;
+                vec2 d = vec2(cos(a), sin(a));
+                near = colorAt(uv + d * pxUV * 1.5).a > 0.0 || colorAt(uv + d * pxUV * 3.0).a > 0.0;
+            }
+            if (near) c = vec4(0.92, 0.92, 0.92, 0.92);
+        }
+    } else if (effect == 2 && c.a == 0.0) {
+        vec4 n = colorAt(uv + vec2(pxUV.x, 0.0));
+        if (n.a == 0.0) n = colorAt(uv - vec2(pxUV.x, 0.0));
+        if (n.a == 0.0) n = colorAt(uv + vec2(0.0, pxUV.y));
+        if (n.a == 0.0) n = colorAt(uv - vec2(0.0, pxUV.y));
+        c = n;
+    }
+    outColor = c;
 }"""
         const val TEXT_VERTEX = """#version 300 es
 precision highp float;

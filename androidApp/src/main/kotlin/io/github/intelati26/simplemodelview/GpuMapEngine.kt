@@ -86,6 +86,50 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return GpuTextLayer(out, size, contourInk(color, dark), if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt(), dots = false)
     }
 
+    /**
+     * A field of any grid as a GPU field in [style]: on the picture's own grid (the radar, the overlays on it), or on a grid of its own over the part [dst] of the picture
+     * (picture pixels: the surface analysis under the radar). [effect] 1: edged in black with a white halo, 2: a pixel thicker (see [GpuField]); null when it cannot be drawn.
+     */
+    fun fieldOn(style: Style, values: FloatArray, grid: simplemodelview.Grid, v: View, dst: android.graphics.RectF?, effect: Int, smooth: Boolean): GpuField? {
+        if (off || mode() != 4 || style.cubic) return null
+        val stops = gpuStops(style) ?: return null
+        if (values.size != grid.columns * grid.rows) return null
+        val own = dst == null || grid.id == v.grid.id
+        val pw = v.pixelWidth.toFloat(); val ph = v.pixelHeight.toFloat()
+        return GpuField(values, grid.columns, grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(),
+            effect == 0 && (smooth || (own && v.scale > 1)), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect)
+    }
+
+    /**
+     * Strike crosses (lightning) for the GPU: one cross a lit cell of [bitmap] (one pixel a cell of the picture's grid, the cell's color), black rim under the color, sizes in
+     * screen pixels. Null when there are too many different colors to keep as layers.
+     */
+    fun markerLayers(bitmap: android.graphics.Bitmap, scale: Float, color: Int?): List<GpuLayer>? {
+        val bw = bitmap.width; val bh = bitmap.height
+        val px = IntArray(bw * bh); bitmap.getPixels(px, 0, bw, 0, 0, bw, bh)
+        val dens = android.content.res.Resources.getSystem().displayMetrics.density
+        val arm = 3.2f * dens * scale
+        val groups = LinkedHashMap<Int, ArrayList<Float>>()
+        for (i in px.indices) {
+            val c = px[i]; val a = c ushr 24
+            if (a == 0) continue
+            val qa = (a and 0xE0) or 0x10      // (eight levels of opacity: a layer each, not one for every value)
+            val key = if (color != null) (qa shl 24) or color else (qa shl 24) or (c and 0xFFFFFF)
+            val out = groups.getOrPut(key) { ArrayList() }
+            val x = ((i % bw) + 0.5f) / bw; val y = ((i / bw) + 0.5f) / bh
+            out += x; out += y; out += x; out += y; out += -arm; out += 0f; out += arm; out += 0f
+            out += x; out += y; out += x; out += y; out += 0f; out += -arm; out += 0f; out += arm
+            if (groups.size > 64) return null
+        }
+        val rims = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
+        for ((key, segs) in groups) {
+            val arr = segs.toFloatArray()
+            rims += GpuLayer(arr, (maxOf((key ushr 24) * 2 / 3, 90) shl 24), 3.4f * dens * scale * 0.55f + 1.2f, anchored = true)
+            inks += GpuLayer(arr, key, 1.7f * dens * scale * 0.55f + 0.6f, anchored = true)
+        }
+        return rims + inks
+    }
+
     /** [values] of the grid [v] shows, as a GPU field in [style]; null when the GPU field is off or the colors are not ones the shader can walk (the page has already checked its own products). */
     fun field(style: Style, values: FloatArray, v: View): GpuField? {
         if (off || mode() != 4) return null
