@@ -118,6 +118,7 @@ data class MrmsState(
     val index: Int = 0,
     val map: Bitmap? = null,
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
+    val gpuOver: Boolean = false,                    // the GPU draws what goes over the picture (lines, plots, alerts, reports, names), with or without its field
     val gpuAlerts: List<GpuLayer> = emptyList(),      // the alert, outlook and storm-track outlines drawn by the GPU
     val gpuMarks: List<GpuLayer> = emptyList(),       // the station wind barbs drawn by the GPU
     val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
@@ -248,7 +249,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         textJob?.cancel()
         val st = _state.value
         val v = view
-        if (st.gpuField == null || v == null) { if (st.gpuText.isNotEmpty() || st.gpuMarks.isNotEmpty()) update { it.copy(gpuText = emptyList(), gpuMarks = emptyList()) }; return }
+        if (!st.gpuOver || v == null) { if (st.gpuText.isNotEmpty() || st.gpuMarks.isNotEmpty()) update { it.copy(gpuText = emptyList(), gpuMarks = emptyList()) }; return }
         val vp = viewport.copyOf()
         val dark = dark
         val reports = if (st.stations) lastReports else emptyList()
@@ -262,7 +263,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val rp = if (storm.isNotEmpty()) gpu.reports(storm, v, vp, dark) else (emptyList<GpuLayer>() to emptyList())
                 Quad(pl?.texts ?: emptyList(), pl?.marks ?: emptyList(), pl?.tapPlots ?: emptyList(), c, rp.first, rp.second)
             }
-            if (view === v && _state.value.gpuField != null) {
+            if (view === v && _state.value.gpuOver) {
                 shownPlots = tap
                 update { it.copy(gpuText = repTexts + texts + listOfNotNull(cityLayer), gpuMarks = repMarks + marks) }
             }
@@ -278,7 +279,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuFailed() {
         if (gpu.off) return
         gpu.fail()
-        update { it.copy(gpuField = null, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
+        update { it.copy(gpuField = null, gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
         if (shown != null) showFrame()
     }
 
@@ -1850,13 +1851,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val gf = if (cmp == null && ov.isEmpty() && fill == null) gpuFieldFor(synthetic, window.values, v, product) else null
                 lastStorm = AppContainer.extras.of(file.validTime).reports
                 val allAlerts = alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime)
-                val alertGpu = if (gf != null) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>()
-                val alertsRest = if (gf != null) emptyList() else allAlerts
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (gf != null) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (gf != null) MapExtras(false, emptyList(), emptyList()) else if (cmp == null && gpu.linesOwned()) MapExtras(false, it.cities, it.reports) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !(gf != null || (cmp == null && gpu.linesOwned()))) } }
+                val over = gf != null || (cmp == null && gpu.linesOwned())
+                val alertGpu = if (over) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>()
+                val alertsRest = if (over) emptyList() else allAlerts
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (over) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (over) MapExtras(false, emptyList(), emptyList()) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !over) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
-                update { it.copy(map = bitmap, gpuField = gf, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, gpuField = gf, gpuOver = over, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
@@ -2126,20 +2128,21 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, ov.map { it.layer }, contours = settings.contours, barbDensity = settings.barbDensity, halo = mrmsHasHalo(product), underlay = early?.fill, fieldLines = emptyList(), part = RenderPart.Field, symbolWiden = widen)
         } }
         first(layer(field))
+        val gpuDetail = _state.value.gpuOver
         val plots = plotsFor(file, box, coords, grow = ZOOMED_STATIONS * widen)
         val alertShapes = alertShapesFor(file)
         val background = if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt()
         val extras = withContext(Dispatchers.IO) { AppContainer.extras.of(file.validTime) }
         // the borders, text and marks, and the surface analysis, are layers of their own: each is drawn once and laid over the radar
         val text = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = plots, part = RenderPart.Over, stationGrowth = ZOOMED_STATIONS * widen, extras = MapExtras(cities = extras.cities, reports = extras.reports), symbolWiden = widen)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, alerts = if (gpuDetail) emptyList() else alertDraws(box, alertShapes) + outlookDraws(core, outlook, box, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, box, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, box, file.validTime) + stormDraws(core, AppContainer.stormMotion, box, file.validTime), counties = settings.counties, stations = if (gpuDetail) emptyList() else plots, part = RenderPart.Over, borders = !gpuDetail, stationGrowth = ZOOMED_STATIONS * widen, extras = if (gpuDetail) MapExtras(false, emptyList(), emptyList()) else MapExtras(cities = extras.cities, reports = extras.reports), symbolWiden = widen)
         } }
         // lines and text first; the surface analysis, the slowest to place, after them, with the overview's stretched drawing of it showing until then
         if (!extras.roads && !_state.value.let { it.underAny || it.refsGuidance != null }) return layer(field, listOf(text), background)
         first(layer(field, listOf(text)))
         val under = early ?: underParts(file, box)
         val analysis = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads), symbolWiden = widen)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads && !gpuDetail), symbolWiden = widen)
         } }
         return layer(field, listOf(analysis, text), background)       // (the stations stay over the analysis' lines)
     }
