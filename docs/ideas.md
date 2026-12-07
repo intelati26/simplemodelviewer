@@ -128,3 +128,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 ## Logging, apart from crash dumps (Dec 2026, owner: "another project in itself")
 - Owner: logging for what is not a crash (a stale page, a stuck load, a GPU that gave up, a download that stalled) is a project of its own, separate from crash dumps. Not started.
 - Starting points when it is: the Timings object (on screen, and to logcat with the "+ Logcat" mode) already records stage times, and `AppContainer.gpuFallbackReason` keeps why the GPU gave up; neither survives a restart. What is missing is a small on-phone event log (what loaded, what failed, what was skipped, with times) that Settings could show or share, kept private like the rest.
+
+## 850 mb heights on MRMS and the widget (Dec 2026, owner asked)
+- Owner: "a 850 heights for the mrms/widget", with "wind/wind coming" (the 850 mb wind, to be described by the owner). Not started.
+- Starting points: the REFS/GFS wind products already carry a height plane per level (contours via the GPU height lines), and the MRMS page already takes an RTMA surface layer (Barbs / lines) the same way an upper-air layer could be added; which source gives 850 mb on the MRMS grid (a GFS/RAP analysis) and what the widget shows are open.
