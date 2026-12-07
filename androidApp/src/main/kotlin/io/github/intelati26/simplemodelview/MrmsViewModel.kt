@@ -167,6 +167,7 @@ data class MrmsState(
     val winter: Boolean = false,                      // the reflectivity colored by MRMS' precipitation type (rain, snow, hail)
     val refsGuidance: simplemodelview.RefsGuidance? = null,   // REFS probability contours over the picture
     val underHeight: Boolean = false,                 // the 500 mb height (REFS, the hour nearest the analysis) as lines
+    val underHeight850: Boolean = false,              // the 850 mb height, the same way
     val stations: Boolean = false,                    // METAR station plots over everything (aviationweather.gov)
     val stationDensity: Int = 2,                      // 1 as before, 2 and 3 closer up and down
     val station: StationDetail? = null,               // the station tapped: its reports and chart
@@ -188,7 +189,7 @@ data class MrmsState(
     val alertDetail: Pair<String, String?>? = null,   // title and text of the alert being read (text null: loading)
 ) {
     /** Any surface line layer (dewpoint, temperature, humidity) is on. */
-    val underLines: Boolean get() = underDew || underTLines || underRh || underHeight
+    val underLines: Boolean get() = underDew || underTLines || underRh || underHeight || underHeight850
     /** Any surface layer at all is on: the fill or a line. */
     val underAny: Boolean get() = underTemp || underLines || underBarbs != "off"
     val overlayName: String get() = overlayName(overlays)
@@ -206,6 +207,9 @@ private const val AROUND_CELLS = 2_500_000
 
 /** How long the map must rest before the zoomed-in redraw begins. */
 private const val DETAIL_WAIT_MS = 80L
+
+/** The 850 mb height lines: brown, apart from the 500 mb ones. */
+private const val HEIGHT850_COLOR = 0x8D5A2B
 
 class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
@@ -332,6 +336,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underTLines = prefs.getBoolean("mrms_under_tl", false),
             underRh = prefs.getBoolean("mrms_under_rh", false),
             underHeight = prefs.getBoolean("mrms_under_z500", false),
+            underHeight850 = prefs.getBoolean("mrms_under_z850", false),
             refsGuidance = simplemodelview.RefsGuidance.of(prefs.getString("mrms_refs", null)),
             rotationEcho = prefs.getBoolean("mrms_rot_echo", true),
             winter = prefs.getBoolean("mrms_winter", false),
@@ -1267,6 +1272,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setUnderTLines(on: Boolean) = setUnder { it.copy(underTLines = on) }
     fun setUnderRh(on: Boolean) = setUnder { it.copy(underRh = on) }
     fun setUnderHeight(on: Boolean) = setUnder { it.copy(underHeight = on) }
+    fun setUnderHeight850(on: Boolean) = setUnder { it.copy(underHeight850 = on) }
 
     /** The weakest shear the main rotation picture draws (a style change: the decoded windows stay). */
     fun setRotationMin(value: Double) {
@@ -1297,7 +1303,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun setUnder(change: (MrmsState) -> MrmsState) {
         update(change)
         val st = _state.value
-        prefs.edit().putBoolean("mrms_under_t", st.underTemp).putBoolean("mrms_under_td", st.underDew).putBoolean("mrms_under_tl", st.underTLines).putBoolean("mrms_under_rh", st.underRh).putBoolean("mrms_under_z500", st.underHeight).putString("mrms_under_field", st.underFill).putString("mrms_under_barbs", st.underBarbs).apply()
+        prefs.edit().putBoolean("mrms_under_t", st.underTemp).putBoolean("mrms_under_td", st.underDew).putBoolean("mrms_under_tl", st.underTLines).putBoolean("mrms_under_rh", st.underRh).putBoolean("mrms_under_z500", st.underHeight).putBoolean("mrms_under_z850", st.underHeight850).putString("mrms_under_field", st.underFill).putString("mrms_under_barbs", st.underBarbs).apply()
         if (shown != null && !_state.value.playing) showFrame()
     }
 
@@ -1474,13 +1480,23 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (st.underHeight) {
-            val z = underHeight(t)
+            val z = underHeight(t, 500)
             if (z == null) missing += "500 mb height"
             else {
                 val spec = Contours.specFor("z500", "m")!!
                 lines += FieldLines(z.values, z.grid, Style(), spec, "z5|${z.run}|${t.pick.valid / 3600}|${z.grid.id}", dst, name = "500 mb height")
                 info += "500 mb REFS ${z.run.takeLast(3)} +${z.lead} h"
                 shown += ShownOverlay("500 mb", Product("surface_z500", "500 mb height (REFS ${z.run}, +${z.lead} h)", MrmsCatalog.MODEL, Style(units = "m", digits = 0), hasMembers = false, timeDimension = null, grid = z.grid)) { z.values }
+            }
+        }
+        if (st.underHeight850) {
+            val z = underHeight(t, 850)
+            if (z == null) missing += "850 mb height"
+            else {
+                val spec = Contours.specFor("z850", "m")!!.copy(color = HEIGHT850_COLOR)
+                lines += FieldLines(z.values, z.grid, Style(), spec, "z8|${z.run}|${t.pick.valid / 3600}|${z.grid.id}", dst, name = "850 mb height")
+                info += "850 mb REFS ${z.run.takeLast(3)} +${z.lead} h"
+                shown += ShownOverlay("850 mb", Product("surface_z850", "850 mb height (REFS ${z.run}, +${z.lead} h)", MrmsCatalog.MODEL, Style(units = "m", digits = 0), hasMembers = false, timeDimension = null, grid = z.grid)) { z.values }
             }
         }
         return UnderLineSet(lines, shown, missing, info)
@@ -1504,10 +1520,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val heightCache = LinkedHashMap<String, SynopticHeight?>()
 
     /** The REFS 500 mb height for the hour of [t]'s analysis, put on [t]'s grid (the lines are drawn from a field on the picture's own grid). */
-    private suspend fun underHeight(t: UnderTemp): SynopticHeight? {
-        val key = "${t.pick.valid / 3600}|${t.grid.id}"
+    private suspend fun underHeight(t: UnderTemp, level: Int): SynopticHeight? {
+        val key = "$level|${t.pick.valid / 3600}|${t.grid.id}"
         synchronized(heightCache) { if (heightCache.containsKey(key)) return heightCache[key] }
-        val z = heights.at(t.pick.valid, System.currentTimeMillis() / 1000)?.let { raw ->
+        val z = heights.at(t.pick.valid, System.currentTimeMillis() / 1000, level)?.let { raw ->
             try { SynopticHeight(withContext(Dispatchers.Default) { core.reproject(raw.values, raw.grid, t.grid) }, t.grid, raw.run, raw.lead, raw.valid) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         }
@@ -2581,7 +2597,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val underRead = exportSources["surface|${file.validTime}"]?.takeUnless { s -> main == "RTMA-RU" && s == "RTMA " + simplemodelview.formatClock(file.validTime) }
         val read = listOfNotNull(main, underRead)
         val analysisCredit = simplemodelview.ExportCaption.ANALYSIS + if (read.isEmpty()) "" else " (${read.joinToString("; ")})"
-        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight || exportSources["refs|${file.validTime}"] != null })
+        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight || st.underHeight850 || exportSources["refs|${file.validTime}"] != null })
         // (the date in full: a picture of a day of the past is looked at later)
         return simplemodelview.ExportCaption.header(sources, simplemodelview.ExportCaption.valid(file.validTime), if (name.isNotEmpty()) "+ $name" else null, surface, exportSources["refs|${file.validTime}"]?.let { "+ $it" })
     }

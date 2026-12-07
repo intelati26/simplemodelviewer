@@ -144,6 +144,12 @@ object SynopticWidgetRefresh {
             lines = listOf(FieldLines(onGrid, grid, Style(), Contours.specFor("z500", "m")!!, "z5|${z.run}|${z.valid}|${grid.id}"))
             upper = "500 mb +${z.lead} h"
         }
+        // (the 850 mb lines too, when the radar page has them on)
+        if (pick != null && AppContainer.prefs.getBoolean("mrms_under_z850", false)) SynopticHeights(AppContainer.repo).at(pick.valid, now, 850)?.let { z8 ->
+            val onGrid = core.reproject(z8.values, z8.grid, grid)
+            lines = lines + FieldLines(onGrid, grid, Style(), Contours.specFor("z850", "m")!!.copy(color = 0x8D5A2B), "z8|${z8.run}|${z8.valid}|${grid.id}")
+            upper += (if (upper.isEmpty()) "" else " · ") + "850 mb"
+        }
         val map = MapRenderer(core, AppContainer.lines).render(picture, picture.style, frame.window.values, emptyList(), view, dark = true, contours = false, halo = mrmsHasHalo(product), underlay = fill, fieldLines = lines)
         // a tap opens the radar page on what this picture shows: the scan, its area, the temperature and the heights
         for (id in ids) WidgetUpdater.setTarget(id, "mrms", "view" to "mrms", "sector" to sector.name, "valid" to file.validTime.toString())

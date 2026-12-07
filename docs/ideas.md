@@ -132,3 +132,4 @@ A running list, so an idea survives a crash or a closed session. One or two line
 ## 850 mb heights on MRMS and the widget (Dec 2026, owner asked)
 - Owner: "a 850 heights for the mrms/widget", with "wind/wind coming" (the 850 mb wind, to be described by the owner). Not started.
 - Starting points: the REFS/GFS wind products already carry a height plane per level (contours via the GPU height lines), and the MRMS page already takes an RTMA surface layer (Barbs / lines) the same way an upper-air layer could be added; which source gives 850 mb on the MRMS grid (a GFS/RAP analysis) and what the widget shows are open.
+- Built (Dec 2026): a REFS 850 mb height line switch on the MRMS Surface menu (brown, every 3 dam, same hour/lookup as the 500 mb lines; `mrms_under_z850`, in the backup), and on the radar widget when it is on. The 850 mb wind is still to come.

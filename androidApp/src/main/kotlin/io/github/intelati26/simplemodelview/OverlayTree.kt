@@ -92,7 +92,7 @@ internal fun OverlayTreeDialog(
     stormMotion: StormMotionState = StormMotionState(), onStormMotion: (Boolean) -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
-    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
+    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, underHeight850: Boolean = false, onUnderHeight850: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
     /** Winter mode (MRMS page only; null: not offered). */
     winter: Boolean? = null, onWinter: (Boolean) -> Unit = {},
     /** REFS probability guidance as contours (MRMS page only: [onRefs] null where it is not offered). */
@@ -263,7 +263,7 @@ internal fun OverlayTreeDialog(
                     }
                     // the surface under the radar
                     if (underTemp != null) {
-                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, "$underBarbs barbs".takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }).joinToString(" + ").ifEmpty { "off" }
+                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, "$underBarbs barbs".takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }, "850 mb".takeIf { underHeight850 }).joinToString(" + ").ifEmpty { "off" }
                         TreeNode("Surface", summary, "surface" in open, { toggle("surface") }) {
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -307,6 +307,13 @@ internal fun OverlayTreeDialog(
                                     Text("SPC's REFS (the RRFS ensemble mean) for the hour of the analysis: every 6 dam, the 540 / 570 / 600 heavier", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Switch(checked = underHeight, onCheckedChange = onUnderHeight)
+                            }
+                            Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("850 mb height lines", fontWeight = FontWeight.Bold)
+                                    Text("The same REFS ensemble mean at 850 mb: every 3 dam, the 150 m steps heavier, in brown", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(checked = underHeight850, onCheckedChange = onUnderHeight850)
                             }
                             onSynoptic?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Radar + temperature + 500 mb") } }
                             Note("Drawn after the radar and its overlays: they show first, the surface follows as it arrives. Each scan takes the newest analysis at or before it (about 6 MB per field, one per 15 minutes); when there is none, the National Blend of Models' forecast for that hour.")
