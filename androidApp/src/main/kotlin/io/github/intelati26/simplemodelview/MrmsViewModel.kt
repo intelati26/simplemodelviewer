@@ -1399,14 +1399,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val underWinds = LinkedHashMap<String, SurfaceWind>(4, 0.75f, true)
 
-    /** The barbs of [t]'s analysis (the wind, or the gust along the wind's direction), or null when they are off or cannot be had. */
+    /** The barbs of [t]'s analysis (the wind, with a red barb under each for the gust's excess for "gust"), or null when they are off or cannot be had. */
     private suspend fun underWind(st: MrmsState, t: UnderTemp): SurfaceWind? {
         if (st.underBarbs == "off") return null
         val key = "${t.pick.url}|${st.underBarbs}"
         synchronized(underWinds) { underWinds[key] }?.let { return it }
         val wind = try {
-            val (from, speed) = withContext(Dispatchers.IO) { surface.raw(t.pick, "WDIR") to surface.raw(t.pick, if (st.underBarbs == "gust") "GUST" else "WIND") }
-            withContext(Dispatchers.Default) { SurfaceWind(from.grid, Underlay.windPlanes(from.values, speed.values)) }
+            // the gust choice draws the sustained wind as barbs with the gust (a second analysis download) as a red number under each
+            val (from, speed) = withContext(Dispatchers.IO) { surface.raw(t.pick, "WDIR") to surface.raw(t.pick, "WIND") }
+            val gust = if (st.underBarbs == "gust") withContext(Dispatchers.IO) { surface.raw(t.pick, "GUST") } else null
+            withContext(Dispatchers.Default) { SurfaceWind(from.grid, Underlay.windPlanes(from.values, speed.values), gust?.let { Underlay.windPlanes(from.values, it.values) }) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
         synchronized(underWinds) { underWinds[key] = wind; while (underWinds.size > 3) underWinds.remove(underWinds.keys.first()) }
         return wind
@@ -2570,7 +2572,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun header(file: MrmsFile, st: MrmsState = _state.value, barbs: Boolean = true): String {
         val name = overlayName(st.overlays)
         val surface = listOfNotNull(
-            "wind barbs (kt)".takeIf { barbs && st.underBarbs == "wind" }, "gust barbs (kt)".takeIf { barbs && st.underBarbs == "gust" },      // (the globe draws none)
+            "wind barbs (kt)".takeIf { barbs && st.underBarbs == "wind" }, "wind barbs, red = gust over wind (kt)".takeIf { barbs && st.underBarbs == "gust" },      // (the globe draws none)
         ).joinToString(", ")
         val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
         val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny

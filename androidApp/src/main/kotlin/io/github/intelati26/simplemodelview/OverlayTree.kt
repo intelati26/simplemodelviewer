@@ -278,7 +278,7 @@ internal fun OverlayTreeDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for ((kind, name) in simplemodelview.Underlay.BARBS) FilterChip(underBarbs == kind, { onUnderBarbs(kind) }, label = { Text(name) })
                                 }
-                                Text("The analysis' 10 m wind, or its gust along the wind's direction, over the radar (knots)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("The analysis' 10 m wind over the radar (knots); Gust adds a red barb under each, the gust's excess over the wind", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

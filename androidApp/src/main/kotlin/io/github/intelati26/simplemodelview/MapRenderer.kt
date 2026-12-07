@@ -58,7 +58,7 @@ internal const val MARKER_RIM = 5.6f
 enum class RenderPart { All, Field, Over }
 
 /** The surface analysis' wind (or gust) for barbs over a picture: planes in the wind products' layout (true east and north, knots) on the analysis' own grid. */
-class SurfaceWind(val grid: simplemodelview.Grid, val planes: FloatArray)
+class SurfaceWind(val grid: simplemodelview.Grid, val planes: FloatArray, /** The gust in the same layout: drawn as a red barb under each (its excess over the wind). */ val gust: FloatArray? = null)
 
 val VORTICITY_STYLE = Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0, opacity = 0.75)
 
@@ -133,7 +133,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw) }
         if (overPart && surfaceWind != null) Timings.timed("barbs") {      // laid out for what is on screen, like the wind products' barbs
             val lineWidth = (maxOf(1.2f, sw / 1300f) * barbZoom).coerceAtLeast(0.6f)
-            drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, sw * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom)
+            drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, sw * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = true, keyScale = barbZoom, gusts = surfaceWind.gust)
         }
         if (overPart && alerts.isNotEmpty()) drawAlerts(canvas, alerts, sw)
         val place: PlaceProjection = { lat, lon ->

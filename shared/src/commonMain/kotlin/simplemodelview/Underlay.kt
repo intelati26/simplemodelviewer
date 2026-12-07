@@ -20,7 +20,7 @@ object Underlay {
     /** How far back from a radar scan an analysis is looked for (15-minute steps). */
     const val LOOKBACK_SECONDS = 3600L
 
-    /** What the barbs over the radar show: nothing, the 10 m wind, or the gust (from the wind's direction). */
+    /** What the barbs over the radar show: nothing, the 10 m wind, or the wind with a red barb under each for how much the gust exceeds it. */
     val BARBS = listOf("off" to "Off", "wind" to "Wind", "gust" to "Gust")
 
     /** The analysis fields the fill can be: every one of the analysis page ([AnalysisCatalog]), the temperature first. */

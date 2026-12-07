@@ -166,7 +166,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             drawContourLines(canvas, projectedContours(geo, cam, polar, width, height), f.spec.color, dark, width)
         }
         if (surfaceWind != null) Timings.timed("barbs") {
-            drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), surfaceWind.grid, surfaceWind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, trueFrame = true)
+            drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), surfaceWind.grid, surfaceWind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, trueFrame = true, gusts = surfaceWind.gust)
         }
         if (extras?.roads == true && polar == null && width / cam.radius * 6371.0 <= ROADS_MAX_KM) lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, roadsOnly = true)
         if (alerts.isNotEmpty()) Timings.timed("alerts") { alertPainter.drawAlerts(canvas, alerts, width) }       // watches, warnings and outlooks over everything

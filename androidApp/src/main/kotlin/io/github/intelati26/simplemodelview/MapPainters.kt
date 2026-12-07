@@ -210,7 +210,7 @@ internal fun drawStreamlines(canvas: Canvas, grid: Grid, values: FloatArray, uv:
 
 internal fun drawWindBarbs(
     canvas: Canvas, core: Core, proj: MapProjector, grid: Grid, values: FloatArray, level: Int, dark: Boolean,
-    spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean, keyScale: Float = 1f, glyphs: Boolean = true,
+    spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean, keyScale: Float = 1f, glyphs: Boolean = true, gusts: FloatArray? = null,
 ) {
     val cells = grid.cells
     val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
@@ -223,6 +223,7 @@ internal fun drawWindBarbs(
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     val paths = sets.map { Path() to Path() }
+    val gustPath = Path(); val gustFlags = Path()      // the gust's excess over the wind: a red barb under the wind's own
     val stages = doubleArrayOf(0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0)
     val wanted = spacing / proj.pixelsPerDegree
     val delta = stages.firstOrNull { it >= wanted } ?: stages.last()
@@ -259,6 +260,21 @@ internal fun drawWindBarbs(
                                 eu = (-speed * Math.sin(bearing)).toFloat(); nv = (-speed * Math.cos(bearing)).toFloat()
                             }
                             val glyph = WindBarbs.glyph(here[0].toFloat(), here[1].toFloat(), eu * ex + nv * nx, -(eu * ey + nv * ny), speed, length)
+                            if (gusts != null && !stack) {
+                                val g = WindProducts.speed(gusts[cells * WindProducts.U + row * grid.columns + col], gusts[cells * WindProducts.V + row * grid.columns + col])
+                                val extra = g - speed
+                                if (!g.isNaN() && extra >= 5f) {
+                                    val sx = eu * ex + nv * nx; val sy = -(eu * ey + nv * ny)
+                                    val gg = WindBarbs.glyph(here[0].toFloat(), here[1].toFloat() + length * 0.55f, sx * extra / speed, sy * extra / speed, extra, length)
+                                    var n = 0
+                                    while (n + 3 < gg.lines.size) { gustPath.moveTo(gg.lines[n], gg.lines[n + 1]); gustPath.lineTo(gg.lines[n + 2], gg.lines[n + 3]); n += 4 }
+                                    n = 0
+                                    while (n + 5 < gg.pennants.size) {
+                                        gustFlags.moveTo(gg.pennants[n], gg.pennants[n + 1]); gustFlags.lineTo(gg.pennants[n + 2], gg.pennants[n + 3]); gustFlags.lineTo(gg.pennants[n + 4], gg.pennants[n + 5]); gustFlags.close()
+                                        n += 6
+                                    }
+                                }
+                            }
                             val (path, flags) = paths[k]
                             var i = 0
                             while (i + 3 < glyph.lines.size) { path.moveTo(glyph.lines[i], glyph.lines[i + 1]); path.lineTo(glyph.lines[i + 2], glyph.lines[i + 3]); i += 4 }
@@ -280,6 +296,12 @@ internal fun drawWindBarbs(
         line.strokeWidth = lineWidth + haloExtra; line.color = halo; canvas.drawPath(path, line); canvas.drawPath(flags, line)
         line.strokeWidth = lineWidth; line.color = inks[k]; canvas.drawPath(path, line)
         fill.color = inks[k]; canvas.drawPath(flags, fill)
+    }
+    if (!gustPath.isEmpty || !gustFlags.isEmpty) {
+        val red = if (dark) 0xFFFF7A6E.toInt() else 0xFFC62828.toInt()
+        line.strokeWidth = lineWidth + haloExtra; line.color = halo; canvas.drawPath(gustPath, line); canvas.drawPath(gustFlags, line)
+        line.strokeWidth = lineWidth; line.color = red; canvas.drawPath(gustPath, line)
+        fill.color = red; canvas.drawPath(gustFlags, fill)
     }
     if (stack) {
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = (maxOf(14f, proj.width / 70f) * keyScale).coerceAtLeast(8f); isFakeBoldText = true }
