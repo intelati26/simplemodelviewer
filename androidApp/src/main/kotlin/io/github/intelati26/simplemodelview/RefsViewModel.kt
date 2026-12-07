@@ -592,9 +592,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
             try {
-                val newest = _state.value.cycles.firstOrNull()
-                if (newest == null) { update { it.copy(busy = false) }; return@launch }
-                if (_state.value.cycle != newest) openCycle(newest)
+                // assume nothing: ask the server again which runs exist, and read the newest run's files again
+                AppContainer.outlook.refreshAll()
+                val cycles = repo.findCycles(System.currentTimeMillis() / 1000)
+                val newest = cycles.firstOrNull()
+                if (newest == null) { update { it.copy(busy = false, error = "Could not reach SPC's REFS data. Check the connection and try again.") }; return@launch }
+                update { it.copy(cycles = cycles, newerCycle = null) }
+                openCycle(newest)
                 val now = System.currentTimeMillis() / 1000
                 val times = _state.value.times
                 val index = times.indices.minByOrNull { kotlin.math.abs(times[it] - now) } ?: 0
