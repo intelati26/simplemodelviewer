@@ -111,6 +111,7 @@ data class OverviewState(
     val checking: Boolean = false,                 // looking for the REFS run that has the time of the tab
     val items: List<simplemodelview.AlertGroups.Item> = emptyList(),   // the Alerts tab's list, grouped on the screen
     // ---- a day tab ----
+    val mode: MapMode = MapMode.Both,              // Days 1 to 5: convective and rain together, or either alone
     val kind: OutlookType? = null,                 // the one outlook on the map; null: everything together
     val outlooks: Map<OutlookType, OutlookData> = emptyMap(),      // the day's outlooks that could be read
     val allMap: Bitmap? = null,                    // the picture and key of everything together
@@ -129,6 +130,9 @@ data class OverviewState(
     val rainDays: Map<Int, OutlookData?> = emptyMap(), // WPC's excessive rain, Days 4 and 5
     val day: Int = 4,                                  // the day on the large map
 )
+
+/** What the map of a day from 1 to 5 shows: SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone. */
+enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall") }
 
 internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Days 4-8")
 
@@ -189,7 +193,14 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private val cache = HashMap<Int, OverviewState>()
 
-    private var kind: OutlookType? = null
+    private var kind: OutlookType? = OutlookType.Categorical      // the convective outlook shown (null: everything together, the All chip)
+    private var mode = MapMode.entries.firstOrNull { it.name == AppContainer.prefs.getString("overview_map", null) } ?: MapMode.Both
+
+    /** Days 1 to 5: convective, rainfall or both on the map. */
+    fun pickMode(m: MapMode) {
+        mode = m; AppContainer.prefs.edit().putString("overview_map", m.name).apply()
+        if (_state.value.tab == EXTENDED) pickDay(extendedDay ?: _state.value.day) else { if (kind == null) kind = OutlookType.Categorical; pickKind(kind) }
+    }
     private var kindJob: Job? = null
     private var textJob: Job? = null
     private val texts = HashMap<Int, Pair<simplemodelview.SpcDiscussion, Long>>()
@@ -198,11 +209,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     init { view = viewOf(_state.value.sector); refresh() }
 
     private var extendedDay: Int? = null       // the day and kind last looked at on the Days 4-8 tab
-    private var extendedRain = false
 
     /** The large map of the Days 4-8 tab: one day's severe chance, or on Days 4 and 5 the excessive rain. */
-    fun pickDay(day: Int, rain: Boolean = extendedRain) {
-        extendedDay = day; extendedRain = rain
+    fun pickDay(day: Int) {
+        extendedDay = day
         kindJob?.cancel()
         val st = _state.value
         if (st.tab != EXTENDED) return
@@ -215,7 +225,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun presentExtended(st: OverviewState): OverviewState {
         // as last picked, else the first day that has an area
         val day = extendedDay ?: st.severe.entries.firstOrNull { it.value?.shapes?.isNotEmpty() == true }?.key ?: 4
-        val kind = if (extendedRain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
+        val kind = if (mode == MapMode.Rain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
         val data = (if (kind == OutlookType.Rainfall) st.rainDays else st.severe)[day]
         val now = System.currentTimeMillis() / 1000
         val times = data?.let { d -> listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null } }
@@ -233,9 +243,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             else -> "No area of 15% or more severe chance is forecast for Day $day (SPC draws one only at 15% or more)."
         }
         // the severe chance carries WPC's excessive rain of the day (Days 4 and 5) as dotted blue outlines
-        val rainShown = if (kind == OutlookType.Probability) st.rainDays[day]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
+        val rainShown = if (kind == OutlookType.Probability && mode == MapMode.Both) st.rainDays[day]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
-        return st.copy(day = day, kind = kind, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
+        return st.copy(day = day, kind = kind, mode = mode, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
             lines = listOfNotNull(note?.let { OverviewLine(it) }), crosshair = null, tapped = null,
             legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
     }
@@ -266,17 +276,23 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A day tab with [type] on its map. An outlook that could not be read gives no picture (never an empty one). */
     private suspend fun present(st: OverviewState, type: OutlookType?): OverviewState {
-        val wanted = type?.takeIf { it in outlookKindsFor(st.tab) }
+        // null is the All chip; else the convective outlook of the chip (Categorical when this day lacks it), unless the mode is Rainfall alone
+        val conv = type?.takeIf { it != OutlookType.Rainfall && it in outlookKindsFor(st.tab) } ?: OutlookType.Categorical
+        val rainOnly = type != null && mode == MapMode.Rain && st.tab <= 5
+        val wanted = if (type == null) null else if (rainOnly) OutlookType.Rainfall else conv
         val data = st.outlooks[wanted ?: OutlookType.Categorical]
         val times = data?.let { d ->
             val now = System.currentTimeMillis() / 1000
             listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null }
         }
         val places = data?.let { d -> AppContainer.places.places.value.map { p -> p.name to (outlookAt(d.shapes, p.lat, p.lon)?.title?.removeSuffix(" Risk") ?: "none") } }.orEmpty()
-        val base = st.copy(kind = wanted, times = times, places = places, crosshair = null, tapped = null)
+        val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null)
         if (wanted == null) return base.copy(map = st.allMap, legend = st.allLegend, areas = st.allAreas)
-        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList()) } }
-        return base.copy(map = bitmap, legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+        val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
+        val legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty() +
+            rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty()
+        return base.copy(map = bitmap, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private val _rain = MutableStateFlow<Pair<List<simplemodelview.EroSection>?, String?>>(null to null)
@@ -663,14 +679,12 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             }
             if (s.tab == EXTENDED) {
                 ExtendedDays(s) { vm.pickDay(it) }
-                if (s.day <= 5) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = s.kind != OutlookType.Rainfall, onClick = { vm.pickDay(s.day, rain = false) }, label = { Text("Severe chance") })
-                    FilterChip(selected = s.kind == OutlookType.Rainfall, onClick = { vm.pickDay(s.day, rain = true) }, label = { Text("Rain") })
-                }
+                if (s.day <= 5) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) { MapModeMenu(s.mode, vm::pickMode) }
             }
             if (s.tab != 0 && s.tab != EXTENDED) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MapModeMenu(s.mode, vm::pickMode)
                 FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
-                for (t in outlookKindsFor(s.tab)) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
+                if (s.mode != MapMode.Rain || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
             }
             if (s.tab != 0) s.times?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
             s.note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
@@ -775,6 +789,18 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
                 Text((if (s.severe.isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (s.day == d) MaterialTheme.colorScheme.primary else Color.Transparent))
             }
+        }
+    }
+}
+
+/** The map choice of Days 1 to 5: convective and rainfall together (the default), or either one. */
+@Composable
+private fun MapModeMenu(mode: MapMode, onPick: (MapMode) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${mode.label} ▾", fontSize = 13.sp) }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (m in MapMode.entries) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
         }
     }
 }

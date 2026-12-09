@@ -72,3 +72,4 @@ The Outlook page stays until 2 and 3 have been tried on the phone.
 
 - Rain shows WPC's own Excessive Rainfall Discussion (AFOS QPFERD from the Iowa Mesonet, one product with sections for Day 1, Day 2, Day 3 and Days 4 and 5), the section of the day shown; the fixed explainer stays only while it loads or if it fails.
 - Heights & winds is an Advanced-mode button; in Simple mode the time bar stays and the page shows the watches and warnings only.
+- Days 1 to 5 have a "Map:" dropdown: Both (the default: SPC's outlook with WPC's rain as solid risk color plus dotted blue), Convective, Rainfall. On Days 1 to 3 the chips beside it (All, Categorical, Tornado, Wind, Hail) choose the convective map; the Rain chip is gone. The choice is remembered. Days 6 to 8 have no rain, so no dropdown.
