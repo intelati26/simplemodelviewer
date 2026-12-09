@@ -69,7 +69,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     fun setDark(isDark: Boolean) { if (dark != isDark) { dark = isDark; if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } } } }
 
     /** Asks the server again which runs there are, and shows the newest run's hour 1 (what "Now" means on this page too). */
-    fun load() {
+    fun load() = load(null)
+
+    /** [keepValid]: the valid time on show, kept when the newest run that has it can (a model switch, a run pick); null opens the newest run's first hour. */
+    private fun load(keepValid: Long?) {
         job?.cancel()
         job = viewModelScope.launch {
             update { it.copy(busy = true, error = null, status = "Looking for the newest run…") }
@@ -77,17 +80,21 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
                 val runs = repo.listRuns(_state.value.model, System.currentTimeMillis() / 1000)
                 if (runs.isEmpty()) throw IllegalStateException("No ${_state.value.model.title} runs were found. Check the connection and try again.")
                 update { it.copy(runs = runs) }
-                openRun(runs.first(), keepLead = null)
+                val model = _state.value.model
+                val same = keepValid?.let { valid ->
+                    runs.take(6).firstOrNull { r -> val lead = ((valid - r.epoch) / 3600).toInt(); valid >= r.epoch && lead in r.viewLeads && lead in repo.leads(r) }
+                }
+                openRun(same ?: runs.first(), keepValid = if (same != null) keepValid else null)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(busy = false, status = null, error = e.message ?: "Something went wrong") }
             }
         }
     }
 
-    private suspend fun openRun(run: HourlyRun, keepLead: Int?) {
+    private suspend fun openRun(run: HourlyRun, keepValid: Long?) {
         val leads = repo.leads(run).filter { it in run.viewLeads }
         if (leads.isEmpty()) throw IllegalStateException("${run.label} has no forecast hours yet.")
-        val at = keepLead?.let { leads.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        val at = keepValid?.let { leads.indexOf(((it - run.epoch) / 3600).toInt()) }?.takeIf { it >= 0 } ?: 0
         val products = HourlyCatalog.products(run)
         update { st -> st.copy(run = run, leads = leads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: products.first()) }
         showFrame()
@@ -98,16 +105,17 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("hourly_model", model.id).apply()
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == _state.value.product.id } ?: products.first()
+        val valid = _state.value.let { st -> st.lead?.let { st.run?.valid(it) } }       // the time on show goes with the switch
         update { it.copy(model = model, products = products, product = product, runs = emptyList(), run = null, leads = emptyList(), map = null, readout = null) }
         shown = null; view = null
-        load()
+        load(valid)
     }
 
     fun pickRun(run: HourlyRun) {
         job?.cancel()
         job = viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
-            try { openRun(run, keepLead = _state.value.lead) } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, status = null, error = e.message) } }
+            try { openRun(run, keepValid = _state.value.let { st -> st.lead?.let { st.run?.valid(it) } }) } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, status = null, error = e.message) } }
         }
     }
 

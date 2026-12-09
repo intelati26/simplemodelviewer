@@ -33,8 +33,8 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
         HourlyModel.RRFS -> if (hour % 6 == 0) 84 else 18
     }
 
-    /** The hours the page shows: 1 to 18 (the files the owner wants most; every run has them, the longer ones of the 00, 06, 12 and 18Z runs are left out). */
-    val viewLeads: IntRange get() = 1..minOf(maxLead, 18)
+    /** The hours the page shows: 1 to the run's last (18; the full 48 or 84 for the runs that go that far). */
+    val viewLeads: IntRange get() = 1..maxLead
 
     /** The first forecast hour a file exists for (the sub-hourly files start at hour 1). */
     val firstLead: Int get() = if (hasHourlyFiles) 0 else 1
