@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
         // which page opens: an intent extra (`--es page mrms`, used by the emulator scripts), else Today
         val start = pageNamed(intent?.getStringExtra("page")) ?: "today"
+        if (intent?.getStringExtra("page") == "outlook") overviewViewModel.pickTab(1)       // (the old name of the page: the Overview opens on its Day 1 tab)
         setContent {
             val dark = isSystemInDarkTheme()
             var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
@@ -172,8 +173,8 @@ class MainActivity : ComponentActivity() {
                     // each page's view model is created only when the page is first opened
                     // the page menu opens any page; the page being opened reads the favorites, places and settings the others may have changed
                     val go: (String) -> Unit = { name ->
-                        val p = pageNamed(name) ?: name
-                        if (name == "outlook") overviewViewModel.pickTab(1)       // a link to the outlook opens the Overview on its Day 1 tab
+                        val p = pageNamed(name.substringBefore(':')) ?: name
+                        if (name.substringBefore(':') == "outlook") overviewViewModel.pickTab(name.substringAfter(':', "1").toIntOrNull()?.coerceIn(1, 3) ?: 1)       // a link to the outlook opens the Overview on the tab of its day
                         open(p)
                         when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
                     }
@@ -185,7 +186,7 @@ class MainActivity : ComponentActivity() {
                         val i = widgetIntent.value ?: return@LaunchedEffect
                         widgetIntent.value = null
                         // the page asked for (an app already open is not started again: it has to turn to it here)
-                        pageNamed(i.getStringExtra("page"))?.takeIf { it in listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview") }?.let { go(it) }
+                        i.getStringExtra("page")?.takeIf { pageNamed(it) in listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview") }?.let { go(it) }
                         i.getStringExtra("place")?.let { name -> go("today"); todayViewModel.showFromWidget(name, i.getStringExtra("hours")?.toIntOrNull()) }
                         // a widget's view: the model page, on its product, area and time
                         val widgetSector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]

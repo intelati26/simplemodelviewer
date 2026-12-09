@@ -247,7 +247,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         return st.copy(day = day, kind = kind, mode = mode, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
             lines = listOfNotNull(note?.let { OverviewLine(it) }), crosshair = null, tapped = null,
-            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private suspend fun loadExtended(now: Long): OverviewState {
@@ -296,7 +296,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         val legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty() +
             rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty()
-        return base.copy(map = bitmap, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+        return base.copy(map = bitmap, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private val _rain = MutableStateFlow<Pair<List<simplemodelview.EroSection>?, String?>>(null to null)
@@ -545,8 +545,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private fun areasOf(outlooks: List<OutlookData>) = outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 } }
 
     /** The region that fits the areas of the key's [name] (an outlook level), opened as the view of the page. */
+    /** The names an area goes by in the key: SPC's level, or WPC's rain level (alone, or dotted over the convective map). */
+    fun legendNames(s: simplemodelview.OutlookShape) = listOf(s.title.removeSuffix(" Risk"), s.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)"))
+
     fun openRegionOf(name: String) {
-        val rings = _state.value.areas.filter { it.title.removeSuffix(" Risk") == name }.flatMap { it.polygons.flatten() }
+        val rings = _state.value.areas.filter { name in legendNames(it) }.flatMap { it.polygons.flatten() }
         regionFor(rings, Sector.all)?.let { pickSector(it) }
     }
 
@@ -672,7 +675,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Overview", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Overview", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
                 if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
                 SectorMenu(s.sector.name, onGlobe = null, onPick = vm::pickSector, sectors = Sector.all.filter { it.name == Sector.all[0].name || it.name in s.hazardAreas || it.name == s.sector.name })
                 TextButton(onClick = vm::refresh, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
@@ -711,7 +714,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             if (s.areas.isNotEmpty()) Text(if (s.tab == 0) "Tap a risk area on the map or its name below to open the region that fits it." else "Tap the map to read a point; tap a name below it to open its region.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
             if (s.legend.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((name, color) in s.legend.distinctBy { it.first }) Row(
-                    Modifier.then(if (s.areas.any { it.title.removeSuffix(" Risk") == name }) Modifier.clickable { vm.openRegionOf(name) } else Modifier), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.then(if (s.areas.any { name in vm.legendNames(it) }) Modifier.clickable { vm.openRegionOf(name) } else Modifier), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(10.dp).background(Color(0xFF000000.toInt() or color)))
                     Text(" $name", fontSize = 11.sp)

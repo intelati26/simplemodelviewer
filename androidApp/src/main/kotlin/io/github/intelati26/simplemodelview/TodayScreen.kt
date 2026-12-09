@@ -523,7 +523,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                                 TodayText.topThreatLine(o.top)?.let { Text(it, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                             }
                         }
-                        TextButton(onClick = { onOpen("outlook") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("See the national outlook") }
+                        TextButton(onClick = { onOpen("outlook:${s.day}") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("See the national outlook") }
                     }
                 }
 
@@ -583,14 +583,14 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         // the day's maps: categorical and the three hazards (Day 3: categorical and the severe chance), each with its name
                         val panels = s.outlook?.panels.orEmpty()
                         if (panels.isNotEmpty()) for (row in panels.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for ((name, data) in row) Column(Modifier.weight(1f).clickable { onOpen("outlook") }, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            for ((name, data) in row) Column(Modifier.weight(1f).clickable { onOpen("outlook:${s.day}") }, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 OutlookThumb(data.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.8f))
                                 Text(name, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (row.size == 1) Box(Modifier.weight(1f))
                         }
                         d.sections.firstOrNull()?.paragraphs?.firstOrNull()?.let { Text(it, fontSize = 13.sp, maxLines = 8) }
-                        TextButton(onClick = { onOpen("outlook") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Read the full discussion") }
+                        TextButton(onClick = { onOpen("outlook:${s.day}") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Read the full discussion") }
                     }
                 }
 
