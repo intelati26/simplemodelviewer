@@ -135,13 +135,18 @@ object SynopticWidgetRefresh {
             if (lo != null && hi != null) range = " · ${Math.round(lo * 9f / 5f + 32f)}–${Math.round(hi * 9f / 5f + 32f)} F"
             surface = pick.label
         }
-        // the 500 mb height of the hour of that analysis, on the same grid
+        // the temperature lines (every 10 F, the freezing line heavier, in red) from the same analysis
         var lines = emptyList<FieldLines>()
+        if (pick != null && temp != null) {
+            val tStyle = MrmsCatalog.byId(Underlay.TEMP_STYLE)?.styleIn(Units()) ?: Style()
+            lines = lines + FieldLines(temp, grid, tStyle, Underlay.temperatureSpec(false), "tl|${pick.url}|${grid.id}")
+        }
+        // the 500 mb height of the hour of that analysis, on the same grid
         var upper = ""
         val z = pick?.let { SynopticHeights(AppContainer.repo).at(it.valid, now) }
         if (z != null) {
             val onGrid = core.reproject(z.values, z.grid, grid)
-            lines = listOf(FieldLines(onGrid, grid, Style(), Contours.specFor("z500", "m")!!, "z5|${z.run}|${z.valid}|${grid.id}"))
+            lines = lines + FieldLines(onGrid, grid, Style(), Contours.specFor("z500", "m")!!, "z5|${z.run}|${z.valid}|${grid.id}")
             upper = "500 mb +${z.lead} h"
         }
         // (the 850 mb lines too, when the radar page has them on)
