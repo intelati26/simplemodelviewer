@@ -260,16 +260,16 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
                 }
         val foot: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = { readoutBlock(); controlsBlock() }
-        if (MinimalUi.on) MinimalChrome(
+        ModelLayout(
+            wide = wide, head = head, foot = foot, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
+            minimal = {
+                MinimalChrome(
             s.file?.let { nbmFrameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "gfs", onOpenPage = onOpen,
             onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, d)?.let(vm::pickIndex) },
             canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, 1) != null, step = { TimeStepMenu(vm.upperAir(s), s.frames.map { it.valid }, vm::restartLoop) },
-        ) else if (wide) Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); foot() }
-        else {
-            Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { topPx = it.height }.statusBarsPadding()) { head() }
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { bottomPx = it.height }.navigationBarsPadding()) { foot() }
-        }
-
+        )
+            },
+        )
     }
 
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->

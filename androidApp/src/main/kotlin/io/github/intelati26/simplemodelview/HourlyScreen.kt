@@ -69,7 +69,10 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             page = "hourly", onOpen = onOpen, modifier = Modifier.align(Alignment.TopStart),
             top = {
                 for (m in HourlyModel.entries) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f))
+            },
+            product = {
+                Box(Modifier.fillMaxWidth()) {
                     AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
                     DropdownMenu(productMenu, { productMenu = false }) {
                         for (p in s.products) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickProduct(p) })

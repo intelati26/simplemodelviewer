@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -44,6 +48,8 @@ internal fun ModelHeader(
     reloadLabel: String = "Now", onReload: () -> Unit,
     status: String?,
     modifier: Modifier = Modifier,
+    /** A line under the top row for the page's product control, which needs the width. */
+    product: (@Composable () -> Unit)? = null,
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var regionPicker by remember { mutableStateOf(false) }
@@ -54,7 +60,9 @@ internal fun ModelHeader(
             top()
             PanLockButton()
             PageMenu(page, onOpen)
+            SettingsMenuButton()
         }
+        product?.let { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { it() } }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(timeText, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (busy) BusySpinner(Modifier.padding(end = 2.dp))
@@ -96,5 +104,30 @@ internal fun ModelFooter(
             TimeStepRow(index, count, playing, onToggle, onPick)
         }
         Text(disclaimer, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * How a model page puts its controls over the map, the same on REFS-style pages: in the minimal interface the page's [minimal] chrome (floating pill and sheet); on a wide
+ * screen a column of [head] and [foot] on the left; otherwise [head] floats over the top of the map and [foot] over the bottom, their heights reported ([onTopHeight],
+ * [onBottomHeight]) so that a compare's panes can fit between them. The page decides what its head and foot hold.
+ */
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.ModelLayout(
+    wide: Boolean,
+    head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    foot: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    onTopHeight: (Int) -> Unit, onBottomHeight: (Int) -> Unit,
+    minimal: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+    if (MinimalUi.on) minimal()
+    else if (wide) Column(
+        Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+    ) { head(); foot() }
+    else {
+        Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { onTopHeight(it.height) }.statusBarsPadding()) { head() }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { onBottomHeight(it.height) }.navigationBarsPadding()) { foot() }
     }
 }

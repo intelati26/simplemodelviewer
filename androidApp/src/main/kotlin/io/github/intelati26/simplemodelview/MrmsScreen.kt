@@ -274,16 +274,16 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
         val spacingChip: (@Composable () -> Unit)? = if (s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)) ({ FrameSpacingChip(s.frames15, vm::setFrames15) }) else null
-        if (MinimalUi.on) MinimalChrome(
+        ModelLayout(
+            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
+            minimal = {
+                MinimalChrome(
             s.file?.let { "${if (spacingChip != null) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
             s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "mrms", onOpenPage = onOpen, trailing = spacingChip,
             onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.files.size - 1,
-        ) else if (wide) {
-            Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); readoutBlock(); controlsBlock() }
-        } else {
-            Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { topPx = it.height }.statusBarsPadding()) { head() }
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { bottomPx = it.height }.navigationBarsPadding()) { readoutBlock(); controlsBlock() }
-        }
+        )
+            },
+        )
     }
 
     if (s.contactPrompt) ContactDialog(

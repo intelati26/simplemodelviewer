@@ -208,16 +208,16 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
-        if (MinimalUi.on) MinimalChrome(
+        ModelLayout(
+            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
+            minimal = {
+                MinimalChrome(
             s.file?.let { nbmFrameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "nbm", onOpenPage = onOpen,
             onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, d)?.let(vm::pickIndex) },
             canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, 1) != null, step = { TimeStepMenu(false, s.frames.map { it.valid }, vm::restartLoop) },
-        ) else if (wide) {
-            Column(Modifier.align(Alignment.TopStart).width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); readoutBlock(); controlsBlock() }
-        } else {
-            Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { topPx = it.height }.statusBarsPadding()) { head() }
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { bottomPx = it.height }.navigationBarsPadding()) { readoutBlock(); controlsBlock() }
-        }
+        )
+            },
+        )
     }
 
     if (s.contactPrompt) ContactDialog(
