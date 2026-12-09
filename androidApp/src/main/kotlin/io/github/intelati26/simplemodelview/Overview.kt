@@ -285,7 +285,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis() / 1000
             listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null }
         }
-        val places = data?.let { d -> AppContainer.places.places.value.map { p -> p.name to (outlookAt(d.shapes, p.lat, p.lon)?.title?.removeSuffix(" Risk") ?: "none") } }.orEmpty()
+        val rainData = if (wanted != null && !rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall] else null
+        val places = data?.let { d -> AppContainer.places.places.value.map { p ->
+            val inRain = rainData?.let { outlookAt(it.shapes, p.lat, p.lon) }?.title?.removeSuffix(" rainfall risk")
+            p.name to ((outlookAt(d.shapes, p.lat, p.lon)?.title?.removeSuffix(" Risk") ?: "none") + (inRain?.let { " · $it rain" } ?: ""))
+        } }.orEmpty()
         val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null)
         if (wanted == null) return base.copy(map = st.allMap, legend = st.allLegend, areas = st.allAreas)
         val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
@@ -559,7 +563,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         if (st.tab != 0) {          // a day tab reads the point; the names under the map open regions
             val data = st.outlooks[st.kind ?: OutlookType.Categorical] ?: return
-            val rain = st.outlooks[OutlookType.Rainfall]?.takeIf { st.kind == null }?.let { outlookAt(it.shapes, ll[0], ll[1])?.title }
+            val rainData = if (st.kind == OutlookType.Rainfall) null else if (st.tab == EXTENDED) st.rainDays[st.day]?.takeIf { st.mode == MapMode.Both }
+                else st.outlooks[OutlookType.Rainfall]?.takeIf { st.kind == null || st.mode == MapMode.Both }
+            val rain = rainData?.let { outlookAt(it.shapes, ll[0], ll[1])?.title }
             update { it.copy(crosshair = fx to fy, tapped = "${simplemodelview.placeLabel(ll[0], ll[1])}: " + listOfNotNull(outlookAt(data.shapes, ll[0], ll[1])?.title ?: "no risk area here", rain).joinToString(" · ")) }
             return
         }
@@ -753,7 +759,8 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             }
             if (s.tab != 0) {          // the forecasters' words for the day, at the foot
                 if (s.tab != EXTENDED) HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                if (s.kind == OutlookType.Rainfall) {
+                if (s.kind != OutlookType.Rainfall) OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
+                if (s.kind == OutlookType.Rainfall || s.kind != null && s.mode == MapMode.Both && (if (s.tab == EXTENDED) s.day else s.tab) <= 5) {
                     LaunchedEffect(Unit) { vm.loadRain() }
                     val (sections, rainNote) = vm.rain.collectAsStateWithLifecycle().value
                     val part = sections?.let { simplemodelview.EroText.forDay(it, if (s.tab == EXTENDED) s.day else s.tab) }
@@ -764,7 +771,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                         part.headline?.let { Text(it, fontWeight = FontWeight.Medium, fontSize = 14.sp) }
                         for (p in part.paragraphs) Text(p, fontSize = 13.sp, lineHeight = 18.sp)
                     }
-                } else OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
+                }
             }
             Text("Unofficial copy of public NWS, SPC and WPC data, read every few minutes: it can be late or incomplete. Use weather.gov for warnings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
         }
@@ -783,7 +790,7 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
             Column(Modifier.weight(1f).clickable { onPick(d) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(date, fontSize = 12.sp, fontWeight = if (s.day == d) FontWeight.Bold else FontWeight.Normal)
                 val frame = Modifier.fillMaxWidth().aspectRatio(1.5f)
-                if (data != null) OutlookThumb(data.shapes, null, null, frame, filled = true) else Box(frame)
+                if (data != null) OutlookThumb(data.shapes, null, null, frame, filled = true, rain = if (s.mode == MapMode.Both && d <= 5 && s.kind != OutlookType.Rainfall) s.rainDays[d]?.shapes.orEmpty() else emptyList()) else Box(frame)
                 // (said in words too: an empty small map is not the same as one that could not be read)
                 val rain = s.rainDays[d]?.shapes?.filter { !it.hatched && it.rank >= 1 }?.maxByOrNull { it.rank }?.title?.substringBefore(' ')
                 Text((if (s.severe.isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

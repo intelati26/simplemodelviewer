@@ -110,7 +110,7 @@ internal object ThumbBorders {
  * Drawn from the shapes already downloaded for the card above it; no map lines, so it is a sketch of where the risk is, not a map to read.
  */
 @Composable
-internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Double?, lon: Double?, modifier: Modifier = Modifier, filled: Boolean = false) {      // [filled]: in the fill colors, as SPC draws Days 4-8
+internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Double?, lon: Double?, modifier: Modifier = Modifier, filled: Boolean = false, rain: List<simplemodelview.OutlookShape> = emptyList()) {      // [filled]: in the fill colors, as SPC draws Days 4-8; [rain]: WPC's excessive rain areas, outlined over it
     val bg = Color(0xFFEDEAF0)      // a little darker than white, so SPC's pale general-thunder green can be seen
     val edge = MaterialTheme.colorScheme.outline
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -143,6 +143,16 @@ internal fun OutlookThumb(shapes: List<simplemodelview.OutlookShape>, lat: Doubl
                 // SPC rings these pale fills in a darker color
                 if (filled) drawPath(path, Color(0xFF000000.toInt() or shape.color), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
             }
+        }
+        for (shape in rain.filter { !it.hatched && it.rank >= 1 }) for (polygon in shape.polygons) {
+            val path = androidx.compose.ui.graphics.Path()
+            for (ring in polygon) {
+                var i = 0
+                while (i + 1 < ring.size) { val px = x(ring[i + 1]); val py = y(ring[i]); if (i == 0) path.moveTo(px, py) else path.lineTo(px, py); i += 2 }
+                path.close()
+            }
+            drawPath(path, Color(0xFF000000.toInt() or shape.color), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            drawPath(path, Color(RAIN_OUTLINE), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))))
         }
         withTransform({ translate(ox, oy); scale(scale, scale, androidx.compose.ui.geometry.Offset.Zero) }) {
             drawPath(borders, edge.copy(alpha = 0.55f), style = androidx.compose.ui.graphics.drawscope.Stroke(0.7f / scale))
