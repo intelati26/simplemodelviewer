@@ -139,6 +139,14 @@ internal fun ModelShareDialog(
     )
 }
 
+/** The shorter forms of a forecast frame's time line, longest first: "12/09 17Z (+2 h)  2/107", then "F002: 12/09 17Z". [position] is "2/107". */
+internal fun modelTimeShort(valid: Long, leadHours: Int, position: String): List<String> {
+    val c = simplemodelview.civilFromEpoch(valid)
+    fun p(n: Int, w: Int = 2) = n.toString().padStart(w, '0')
+    val when_ = "${p(c[1])}/${p(c[2])} ${p(c[3])}Z"
+    return listOf("$when_ (+$leadHours h)  $position", "F${p(leadHours, 3)}: $when_")
+}
+
 /**
  * A line of text that steps down through [options] (longest first) until one fits the width it is given; the last is cut with an ellipsis if even it does not.
  * The step starts again from the longest when the width changes (a rotation, a wider chip beside it).

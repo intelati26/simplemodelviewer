@@ -81,7 +81,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 }
             },
             timeText = if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",
-            timeShort = if (s.run != null && s.lead != null) listOf("${formatUtc(s.run!!.valid(s.lead!!))} (+${s.lead} h)  ${s.index + 1}/${s.leads.size}", "F${s.lead.toString().padStart(3, '0')}: ${"%02d".format(simplemodelview.civilFromEpoch(s.run!!.valid(s.lead!!))[3])}Z") else emptyList(),
+            timeShort = if (s.run != null && s.lead != null) modelTimeShort(s.run!!.valid(s.lead!!), s.lead!!, "${s.index + 1}/${s.leads.size}") else emptyList(),
             busy = s.busy && s.map != null,
             run = {
                 Box {

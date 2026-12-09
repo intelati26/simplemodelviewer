@@ -212,7 +212,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
 }
                     }
                     },
-                    timeShort = s.file?.let { f -> listOf("${simplemodelview.formatUtc(f.valid)} (+${f.leadHours} h)  ${s.index + 1}/${s.frames.size}", "F${f.leadHours.toString().padStart(3, '0')}: ${"%02d".format(simplemodelview.civilFromEpoch(f.valid)[3])}Z") }.orEmpty(),
+                    timeShort = s.file?.let { f -> modelTimeShort(f.valid, f.leadHours, "${s.index + 1}/${s.frames.size}") }.orEmpty(),
                     onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
                     notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
                 )
