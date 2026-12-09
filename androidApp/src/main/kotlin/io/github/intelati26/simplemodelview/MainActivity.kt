@@ -361,24 +361,20 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
         val foot: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = { readoutBlock(); controlsBlock() }
-        if (MinimalUi.on) {
-            mapArea(Modifier.fillMaxSize())
+        // the map fills the screen (on a wide one it leaves the left column its room); the controls come over it as on every model page
+        LaunchedEffect(wide) { if (wide) { topPx = 0; bottomPx = 0 } }
+        mapArea(Modifier.fillMaxSize().padding(start = if (wide && !MinimalUi.on) 380.dp else 0.dp))
+        ModelLayout(
+            wide = wide, head = head, foot = foot, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
+            minimal = {
             MinimalChrome(
                 listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
                 s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "spc", onOpenPage = onOpen,
                 onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, d)?.let(vm::pickTime) },
                 canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, 1) != null, step = { TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop) },
             )
-        } else if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                Column(Modifier.width(380.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { head(); foot() }
-                mapArea(Modifier.weight(1f).fillMaxHeight())
-            }
-        } else {
-            mapArea(Modifier.fillMaxSize())
-            Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { topPx = it.height }.statusBarsPadding()) { head() }
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { bottomPx = it.height }.navigationBarsPadding()) { foot() }
-        }
+            },
+        )
     }
 
     if (s.contactPrompt) ContactDialog(onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt,
