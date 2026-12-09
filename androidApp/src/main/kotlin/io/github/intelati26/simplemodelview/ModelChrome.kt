@@ -47,20 +47,28 @@ internal fun ModelHeader(
     sector: String, onSector: (Sector) -> Unit, sectors: List<Sector> = Sector.all,
     canShare: Boolean, onShare: () -> Unit,
     notice: String? = null, onDismissNotice: () -> Unit = {},
-    reloadLabel: String = "Now", onReload: () -> Unit,
+    reloadLabel: String = "Now", onReload: (() -> Unit)? = null,
     status: String?,
     modifier: Modifier = Modifier,
     /** A line under the top row for the page's product control, which needs the width. */
     product: (@Composable () -> Unit)? = null,
+    /** The page's own region control (one with a globe, say), in place of the plain chooser. */
+    region: (@Composable () -> Unit)? = null,
+    /** The page's own ⋮ menu, in place of the one with Settings only. */
+    menu: (@Composable () -> Unit)? = null,
+    /** Lines at the foot of the header (what the page knows of its run, say). */
+    extra: (@Composable () -> Unit)? = null,
+    /** True inside a layout that already gives the panel its background and the status bar's room (ModelLayout). */
+    bare: Boolean = false,
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var regionPicker by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().background(panel).statusBarsPadding()) {
+    Column(if (bare) modifier.fillMaxWidth() else modifier.fillMaxWidth().background(panel).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             top()
             PanLockButton()
             PageMenu(page, onOpen)
-            SettingsMenuButton()
+            if (menu != null) menu() else SettingsMenuButton()
         }
         product?.let { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { it() } }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -69,12 +77,13 @@ internal fun ModelHeader(
             run()
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
+            if (region != null) region()
+            else TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
             TextButton(
                 onClick = onShare,
                 enabled = canShare, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp),
             ) { Text("Share") }
-            TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
+            if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
         }
         if (regionPicker) SectorPicker(sector, sectors, onGlobe = null, onMapHere = null, onPick = { regionPicker = false; onSector(it) }, onDismiss = { regionPicker = false })
         status?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -84,6 +93,7 @@ internal fun ModelHeader(
                 TextButton(onClick = onDismissNotice) { Text("OK") }
             }
         }
+        extra?.invoke()
     }
 }
 

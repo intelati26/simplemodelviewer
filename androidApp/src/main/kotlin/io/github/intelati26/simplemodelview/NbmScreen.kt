@@ -137,41 +137,31 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val at = NbmCatalog.families.indexOfFirst { it.id == activeProduct.family }
-                    ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
-                    AssistChip(onClick = { picker = true }, label = { Text(family.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
-                    ProductStepButton(next = true, enabled = at in 0 until NbmCatalog.families.size - 1) { vm.stepProduct(1) }
-                    PageMenu("nbm", onOpen)
-                    PanLockButton()
-                    MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
-                }
-                NbmVariantRow(family, activeProduct, vm::pickProduct)
-                s.notice?.let {
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = vm::dismissNotice) { Text("OK") }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        s.file?.let { nbmFrameLabel(it) + "   frame ${s.index + 1}/${s.frames.size}" } ?: "",
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
-                    AssistChip(
-                        onClick = { cyclePicker = true },
-                        label = { Text(s.cycle?.let { "Run " + it.shortLabel + (if (it.grib) " · GRIB" else "") + (if (s.following) "" else " · set") } ?: "Run") },
-                        modifier = Modifier.height(32.dp),
-                    )
-                    SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null)
-                    TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
-                }
-                s.loadStatus?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                NbmTimesLine(s.cycle, s.file)
+                ModelHeader(
+                    page = "nbm", onOpen = onOpen, bare = true,
+                    top = {
+                        val at = NbmCatalog.families.indexOfFirst { it.id == activeProduct.family }
+                        ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
+                        AssistChip(onClick = { picker = true }, label = { Text(family.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                        ProductStepButton(next = true, enabled = at in 0 until NbmCatalog.families.size - 1) { vm.stepProduct(1) }
+                    },
+                    product = { NbmVariantRow(family, activeProduct, vm::pickProduct) },
+                    menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
+                    timeText = s.file?.let { nbmFrameLabel(it) + "   frame ${s.index + 1}/${s.frames.size}" } ?: "",
+                    busy = s.busy && s.map != null,
+                    run = {
+                        AssistChip(
+                            onClick = { cyclePicker = true },
+                            label = { Text(s.cycle?.let { "Run " + it.shortLabel + (if (it.grib) " · GRIB" else "") + (if (s.following) "" else " · set") } ?: "Run") },
+                            modifier = Modifier.height(32.dp),
+                        )
+                    },
+                    sector = s.sector.name,
+                    region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null) },
+                    onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
+                    notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
+                    extra = { NbmTimesLine(s.cycle, s.file) },
+                )
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
