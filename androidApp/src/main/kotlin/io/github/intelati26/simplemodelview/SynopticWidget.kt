@@ -17,6 +17,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import simplemodelview.Contours
+import simplemodelview.HourlyCatalog
+import simplemodelview.HourlyModel
+import simplemodelview.HourlyRepository
+import simplemodelview.HourlyRun
 import simplemodelview.FrameTarget
 import simplemodelview.MrmsCatalog
 import simplemodelview.Product
@@ -148,6 +152,18 @@ object SynopticWidgetRefresh {
             val onGrid = core.reproject(z.values, z.grid, grid)
             lines = lines + FieldLines(onGrid, grid, Style(), Contours.specFor("z500", "m")!!, "z5|${z.run}|${z.valid}|${grid.id}")
             upper = "500 mb +${z.lead} h"
+        }
+        // the sea level pressure (HRRR's analysis hour at the scan's hour, every 4 hPa, the 1000 and 1020 lines heavier; the station pressure of the analysis itself follows the terrain)
+        if (pick != null) {
+            val slp = HourlyCatalog.byId(HourlyModel.HRRR, "pmsl_gfs")
+            val repo = HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
+            for (back in 0..1) {
+                val run = HourlyRun(HourlyModel.HRRR, pick.valid / 3600 * 3600 - back * 3600L)
+                val field = try { repo.loadProduct(run, 0, slp!!) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } ?: continue
+                lines = lines + FieldLines(core.reproject(field.values, field.grid, grid), grid, Style(), Contours.specFor("pmsl", "hPa")!!.copy(color = 0x6A1B9A), "slp|${run.epoch}|${grid.id}")
+                upper += (if (upper.isEmpty()) "" else " · ") + "SLP"
+                break
+            }
         }
         // (the 850 mb lines too, when the radar page has them on)
         if (pick != null && AppContainer.prefs.getBoolean("mrms_under_z850", false)) SynopticHeights(AppContainer.repo).at(pick.valid, now, 850)?.let { z8 ->
