@@ -1,5 +1,7 @@
 package simplemodelview
 
+import kotlinx.coroutines.async
+
 /**
  * The two hourly NOAA models on AWS that share one 3 km Lambert grid (1799 x 1059, which the GRIB reader of the blend decodes: templates 3.30 and 5.3 / 5.0),
  * each file a run's forecast hour with a text index (`.idx`) of its messages' byte ranges, so one field of one hour is a download of about 0.2 to 4 MB:
@@ -164,15 +166,27 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** The newest runs ([count] of them, newest first) of [model] that have at least their first hour, looking back up to [lookBackHours] hours from [nowEpochSeconds]. */
     suspend fun listRuns(model: HourlyModel, nowEpochSeconds: Long, count: Int = 12, lookBackHours: Int = 36): List<HourlyRun> {
+        val start = HourlyRun.atOrBefore(model, nowEpochSeconds)
         val found = ArrayList<HourlyRun>()
-        var run = HourlyRun.atOrBefore(model, nowEpochSeconds)
-        for (step in 0 until lookBackHours) {
-            if (found.size >= count) break
-            val head = http.get("${model.bucket}/?list-type=2&max-keys=1&prefix=${run.key(run.firstLead)}")
-            if (head.status == 200 && head.body.decodeToString().contains("<Key>")) found += run
-            run = HourlyRun(model, run.epoch - 3600)
+        var from = 0
+        // asked a wave at a time, each wave all at once (one after another, a dozen answers took seconds on a phone); more waves only if runs are missing
+        while (found.size < count && from < lookBackHours) {
+            val wave = (from until minOf(lookBackHours, from + maxOf(count + 2, 14))).map { HourlyRun(model, start.epoch - it * 3600L) }
+            val exists = kotlinx.coroutines.coroutineScope {
+                wave.map { run ->
+                    async {
+                            // (hour 1: a run that has only written its hour 0 so far has nothing to show yet)
+                        try {
+                            val head = http.get("${model.bucket}/?list-type=2&max-keys=1&prefix=${run.key(1)}")
+                            head.status == 200 && head.body.decodeToString().contains("<Key>")
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                    }
+                }.map { it.await() }
+            }
+            found += wave.filterIndexed { i, _ -> exists[i] }
+            from += wave.size
         }
-        return found
+        return found.take(count)
     }
 
     /** [product] of [run] at forecast hour [lead], on the model's own Lambert grid, in the units its style shows (several messages are made into one, as the GFS page does). */
