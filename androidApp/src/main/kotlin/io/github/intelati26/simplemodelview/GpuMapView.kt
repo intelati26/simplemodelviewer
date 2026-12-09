@@ -204,6 +204,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
         upload(now)
         GLES30.glViewport(0, 0, width, height)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)      // (still on from the last frame: the clear would then reach only that frame's picture, and what a region of another shape had drawn outside it stayed, flickering between the two buffers)
         GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glStencilMask(0xFF); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_STENCIL_BUFFER_BIT)
         // lines stay inside the picture (a segment that crosses its edge would otherwise be drawn out over the margin)
         val left = (t.viewW / 2f + t.offX - t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat()); val right = (t.viewW / 2f + t.offX + t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat())
