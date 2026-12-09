@@ -159,17 +159,22 @@ internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier 
 internal val METEOGRAM_HILO_BAND = 16.dp
 
 /**
- * Each local day's high and low in [t0, t1] with the time they fall at, from the graph's own temperature points (a day with fewer than two points is left out). The first
- * of each pair is the high; a day whose high and low are the same value gives one entry.
+ * Each local day's high and low in [t0, t1], from the graph's own temperature points (a day with fewer than two points is left out), each with the time its number is
+ * drawn at: a quarter and three quarters of the way through the day, the earlier extreme first.
  */
 internal fun dailyHighLows(points: List<simplemodelview.MeteoPoint>, zone: ZoneId, t0: Long, t1: Long): List<Triple<Long, Int, Boolean>> {
     val byDay = points.filter { it.t in t0..t1 && it.tempF != null }.groupBy { Instant.ofEpochSecond(it.t).atZone(zone).toLocalDate() }
     val out = ArrayList<Triple<Long, Int, Boolean>>()
-    for ((_, day) in byDay.toSortedMap()) {
+    for ((date, day) in byDay.toSortedMap()) {
         if (day.size < 2) continue
         val hi = day.maxByOrNull { it.tempF!! }!!; val lo = day.minByOrNull { it.tempF!! }!!
-        val pair = listOf(Triple(hi.t, hi.tempF!!.roundToInt(), true), Triple(lo.t, lo.tempF!!.roundToInt(), false)).sortedBy { it.first }
-        out += pair
+        // the two numbers sit at a quarter and three quarters of the day (the part of it the graph shows), whichever falls first on the left
+        val a = maxOf(t0, date.atStartOfDay(zone).toEpochSecond()); val b = minOf(t1, date.plusDays(1).atStartOfDay(zone).toEpochSecond())
+        if (b - a < 3 * 3600L) continue
+        val first = if (lo.t <= hi.t) lo to false else hi to true
+        val second = if (lo.t <= hi.t) hi to true else lo to false
+        out += Triple(a + (b - a) / 4, first.first.tempF!!.roundToInt(), first.second)
+        out += Triple(a + (b - a) * 3 / 4, second.first.tempF!!.roundToInt(), second.second)
     }
     return out
 }
@@ -177,7 +182,7 @@ internal fun dailyHighLows(points: List<simplemodelview.MeteoPoint>, zone: ZoneI
 internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
     val band = if (size.height >= 120.dp.toPx()) METEOGRAM_HILO_BAND.toPx() else 0f
     if (band == 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette); return }
-    // the daily highs (warm) and lows (cool) in a row over the graph, each at the time it falls
+    // the daily highs (warm) and lows (cool) in a row over the graph, evenly spaced within each day
     val t0 = window?.first ?: data.meteogram.start
     val t1 = window?.second ?: min(data.meteogram.until, data.meteogram.from + hours * 3600L)
     val span = (t1 - t0).toFloat().coerceAtLeast(1f)
