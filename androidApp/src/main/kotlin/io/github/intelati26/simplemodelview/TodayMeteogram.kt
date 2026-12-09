@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
@@ -147,14 +148,53 @@ internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier 
     val t0 = window?.first ?: data.meteogram.start
     val t1 = window?.second ?: min(data.meteogram.until, data.meteogram.from + hours * 3600L)
     Canvas(
-        modifier.fillMaxWidth().height(if (strips) 282.dp else 232.dp).then(if (custom != null) Modifier.background(Color(custom)) else Modifier).pointerInput(t0, t1, strips) {
+        modifier.fillMaxWidth().height((if (strips) 282.dp else 232.dp) + METEOGRAM_HILO_BAND).then(if (custom != null) Modifier.background(Color(custom)) else Modifier).pointerInput(t0, t1, strips) {
             detectTapGestures { p -> val t = t0 + ((p.x / size.width) * (t1 - t0)).toLong(); picked = if (picked != null) null else t }
         },
     ) { drawMeteogram(data, hours, measurer, ink, picked, classic = classic, window = window, strips = strips, palette = palette) }
 }
 
 /** The graph on any canvas (the card's, or the widget's bitmap): the whole size is used, the day labels in a band along the bottom. [title] replaces the "clouds" label. */
+/** The height of the band of daily highs and lows over the graph (a one-row strip has none: it marks the period's own high and low on the curve). */
+internal val METEOGRAM_HILO_BAND = 16.dp
+
+/**
+ * Each local day's high and low in [t0, t1] with the time they fall at, from the graph's own temperature points (a day with fewer than two points is left out). The first
+ * of each pair is the high; a day whose high and low are the same value gives one entry.
+ */
+internal fun dailyHighLows(points: List<simplemodelview.MeteoPoint>, zone: ZoneId, t0: Long, t1: Long): List<Triple<Long, Int, Boolean>> {
+    val byDay = points.filter { it.t in t0..t1 && it.tempF != null }.groupBy { Instant.ofEpochSecond(it.t).atZone(zone).toLocalDate() }
+    val out = ArrayList<Triple<Long, Int, Boolean>>()
+    for ((_, day) in byDay.toSortedMap()) {
+        if (day.size < 2) continue
+        val hi = day.maxByOrNull { it.tempF!! }!!; val lo = day.minByOrNull { it.tempF!! }!!
+        val pair = listOf(Triple(hi.t, hi.tempF!!.roundToInt(), true), Triple(lo.t, lo.tempF!!.roundToInt(), false)).sortedBy { it.first }
+        out += pair
+    }
+    return out
+}
+
 internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
+    val band = if (size.height >= 120.dp.toPx()) METEOGRAM_HILO_BAND.toPx() else 0f
+    if (band == 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette); return }
+    // the daily highs (warm) and lows (cool) in a row over the graph, each at the time it falls
+    val t0 = window?.first ?: data.meteogram.start
+    val t1 = window?.second ?: min(data.meteogram.until, data.meteogram.from + hours * 3600L)
+    val span = (t1 - t0).toFloat().coerceAtLeast(1f)
+    val onLight = ink.luminance() < 0.5f
+    val hiColor = if (onLight) Color(0xFFD84315) else Color(0xFFFF9E64); val loColor = if (onLight) Color(0xFF1565C0) else Color(0xFF8AB4FF)
+    var lastRight = -1f
+    for ((t, v, high) in dailyHighLows(data.meteogram.points, data.zone, t0, t1)) {
+        val tl = measurer.measure("$v", TextStyle(fontSize = 11.sp, color = if (high) hiColor else loColor, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+        val left = ((t - t0) / span * size.width - tl.size.width / 2f).coerceIn(0f, size.width - tl.size.width)
+        if (left < lastRight + 2.dp.toPx()) continue
+        drawText(tl, topLeft = Offset(left, (band - tl.size.height) / 2f))
+        lastRight = left + tl.size.width
+    }
+    inset(0f, band, 0f, 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette) }
+}
+
+private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
     val m = data.meteogram
     val zone = data.zone
     // the classic look's two panels, and the grid, as picked in Settings
