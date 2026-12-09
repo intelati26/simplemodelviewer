@@ -121,7 +121,9 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                ModelHeader(
+                    page = "gfs", onOpen = onOpen, bare = true, inline = true,
+                    top = {
                     var productMenu by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
                         AssistChip(onClick = { intoPane = if (s.compare) s.activePane else 0; productMenu = true }, label = { Text((if (s.compare && s.activePane == 1) s.titleB.orEmpty().ifEmpty { s.title } else s.title).ifEmpty { "Product" }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
@@ -132,8 +134,14 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                             DropdownMenuItem(text = { Text("Precipitation since a date and time…") }, onClick = { productMenu = false; pickSince = true })
                         }
                     }
-                    PageMenu("gfs", onOpen)
-                    PanLockButton()
+                    },
+                    product = {
+                        Column(Modifier.fillMaxWidth()) {
+                vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(windProducts, ap.level, ap.color, vm::pickLevel, vm::pickColor, vorticity = s.vorticity, onVorticity = vm::setVorticity,
+                otherLabel = "REFS, same time", onOther = s.file?.valid?.let { valid -> { onRefs(valid, ap.color, s.vorticity || ap.color == "absv", s.sector.name) } }) }
+                        }
+                    },
+                    menu = {
                     var more by remember { mutableStateOf(false) }
                     Box {
                         TextButton(onClick = { more = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
@@ -152,21 +160,10 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                             DropdownMenuItem(text = { Text("About") }, onClick = { more = false; about = true })
                         }
                     }
-                }
-                vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(windProducts, ap.level, ap.color, vm::pickLevel, vm::pickColor, vorticity = s.vorticity, onVorticity = vm::setVorticity,
-                otherLabel = "REFS, same time", onOther = s.file?.valid?.let { valid -> { onRefs(valid, ap.color, s.vorticity || ap.color == "absv", s.sector.name) } }) }
-                s.notice?.let {
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = vm::dismissNotice) { Text("OK") }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        s.file?.let { nbmFrameLabel(it) + "   frame ${s.index + 1}/${s.frames.size}" + (s.source?.let { src -> "   \u00B7 " + src } ?: "") } ?: "",
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
+                    },
+                    timeText = s.file?.let { nbmFrameLabel(it) + "   frame ${s.index + 1}/${s.frames.size}" + (s.source?.let { src -> "   \u00B7 " + src } ?: "") } ?: "",
+                    busy = s.busy && s.map != null,
+                    run = {
                     var runMenu by remember { mutableStateOf(false) }
                     Box {
                         AssistChip(onClick = { runMenu = true }, label = { Text(if (s.history) (s.historyRange?.let { r -> formatUtc(r.first).take(10) + "…" } ?: "History ${s.historyDays} d") else s.cycle?.let { "Run " + it.shortLabel + if (s.following) "" else " · set" } ?: "Run") }, modifier = Modifier.height(32.dp))
@@ -178,6 +175,9 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                             DropdownMenuItem(text = { Text("History: pick dates (back to 2021-03-23)") }, onClick = { runMenu = false; pickDates = true })
                         }
                     }
+                    },
+                    sector = s.sector.name,
+                    region = {
                     var sectorMenu by remember { mutableStateOf(false) }
                     var sectorPage by remember { mutableStateOf(0) }
                     var regionPicker by remember { mutableStateOf(false) }
@@ -211,14 +211,12 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                             }
 }
                     }
-                    TextButton(
-                        onClick = { sharing = true },
-                        enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp),
-                    ) { Text("Share") }
-                }
-                s.loadStatus?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    },
+                    onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
+                    notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
+                )
             }
-                }
+        }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             s.readout?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
