@@ -102,6 +102,8 @@ fun parseHourlyLeads(xml: String): List<Pair<Int, Long>> {
  */
 object HourlyCatalog {
     private const val SINGLE = "entire atmosphere (considered as a single layer)"
+    const val COMPOSITE_UH = "refc_uh_hourly"
+    const val UH25 = "uh25_hourly"
 
     fun products(model: HourlyModel): List<GfsProduct> {
         val rrfs = model == HourlyModel.RRFS
@@ -117,7 +119,33 @@ object HourlyCatalog {
             }
         }
         val gust = GfsProduct("gust_hourly", "Wind gust", GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.upperWind, hideBelow = 10.0, units = "kt", digits = 0), FloatMap { it * GfsCatalog.MS_TO_KNOTS }, GfsMessage("GUST", "surface"))
-        return own + gust
+        // helicity: the strongest updraft helicity of the last hour (the model's own storm-rotation tracks: "5-6 hour max fcst") and the storm-relative helicity now
+        fun uh(id: String, title: String, layer: String) = GfsProduct(id, title, GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.updraftHelicity, hideBelow = 25.0, units = "m2/s2", digits = 0), FloatMap { it },
+            GfsMessage("MXUPHL", layer, "uh") { lead -> "${lead - 1}-$lead hour max fcst" })
+        fun srh(id: String, title: String, layer: String) = GfsProduct(id, title, GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.helicity, hideBelow = 50.0, units = "m2/s2", digits = 0), FloatMap { it }, GfsMessage("HLCY", layer))
+        val refc = own.first { it.id == "refc_gfs" }
+        // the composite reflectivity with the 2 to 5 km updraft helicity drawn over it as lines (the page loads both)
+        val composite = GfsProduct(COMPOSITE_UH, "Composite Reflectivity + Updraft Helicity", GfsCatalog.SURFACE, refc.style, refc.convert, refc.message)
+        return own + gust + listOf(
+            composite,
+            uh(UH25, "Updraft Helicity, 2-5 km (max, last hour)", "5000-2000 m above ground"),
+            uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", "3000-0 m above ground"),
+            srh("srh3_hourly", "Storm-Relative Helicity, 0-3 km", "3000-0 m above ground"),
+            srh("srh1_hourly", "Storm-Relative Helicity, 0-1 km", "1000-0 m above ground"),
+        )
+    }
+
+    /**
+     * The products of [run]: the model's list, less what the run's files lack. An RRFS run that writes only the sub-hourly files has no hour's rain, no 0-3 km updraft helicity
+     * and no storm-relative helicity, and its 2-5 km updraft helicity is the value at the hour (UPHL), not the hour's maximum.
+     */
+    fun products(run: HourlyRun): List<GfsProduct> {
+        val all = products(run.model)
+        if (run.model != HourlyModel.RRFS || run.hasHourlyFiles) return all
+        val missing = setOf("apcp1_hourly", "uh03_hourly", "srh3_hourly", "srh1_hourly")
+        return all.filter { it.id !in missing }.map { p ->
+            if (p.id == UH25) GfsProduct(p.id, "Updraft Helicity, 2-5 km", p.group, p.style, p.convert, GfsMessage("UPHL", "5000-2000 m above ground")) else p
+        }
     }
 
     fun byId(model: HourlyModel, id: String?) = products(model).firstOrNull { it.id == id }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import simplemodelview.ContourSpec
 import simplemodelview.GfsProduct
 import simplemodelview.Grid
 import simplemodelview.HourlyCatalog
@@ -87,7 +88,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val leads = repo.leads(run).filter { it in run.viewLeads }
         if (leads.isEmpty()) throw IllegalStateException("${run.label} has no forecast hours yet.")
         val at = keepLead?.let { leads.indexOf(it) }?.takeIf { it >= 0 } ?: 0
-        update { it.copy(run = run, leads = leads, index = at) }
+        val products = HourlyCatalog.products(run)
+        update { st -> st.copy(run = run, leads = leads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: products.first()) }
         showFrame()
     }
 
@@ -138,7 +140,13 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val product = Product(st.product.id, st.product.title, st.product.group, st.product.style, hasMembers = false, timeDimension = null, grid = field.grid)
             shown = product to field.values
             view = v
-            val bitmap = withContext(Dispatchers.Default) { renderer.render(product, product.style, field.values, emptyList(), v, dark) }
+            // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
+            val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) {
+                val uhProduct = HourlyCatalog.products(run).firstOrNull { it.id == HourlyCatalog.UH25 }
+                val uh = try { uhProduct?.let { repo.loadProduct(run, lead, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (uh != null) listOf(FieldLines(uh.values, uh.grid, uhProduct!!.style, ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|${run.epoch}|$lead")) else emptyList()
+            } else emptyList()
+            val bitmap = withContext(Dispatchers.Default) { renderer.render(product, product.style, field.values, emptyList(), v, dark, fieldLines = lines) }
             update { it.copy(map = bitmap, style = product.style, busy = false, status = null, readout = null, crosshair = null) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             update { it.copy(busy = false, status = null, error = e.message ?: "Something went wrong") }

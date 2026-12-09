@@ -81,4 +81,14 @@ class HourlyTest {
     @Test fun gustIsInKnots() {
         assertEquals(19.44f, product(HourlyModel.HRRR, "gust_hourly").convert(10f), 1e-2f)
     }
+
+    @Test fun anOffHourRrfsRunHasOnlyWhatItsSubHourlyFilesHave() {
+        val base = 1_796_774_400L
+        val off = HourlyCatalog.products(HourlyRun(HourlyModel.RRFS, base + 17 * 3600))
+        assertTrue(off.none { it.id == "apcp1_hourly" || it.id == "srh3_hourly" })
+        assertEquals("UPHL", off.first { it.id == HourlyCatalog.UH25 }.message!!.variable)
+        val main = HourlyCatalog.products(HourlyRun(HourlyModel.RRFS, base + 18 * 3600))
+        assertEquals("MXUPHL", main.first { it.id == HourlyCatalog.UH25 }.message!!.variable)
+        assertTrue(main.any { it.id == "srh3_hourly" })
+    }
 }
