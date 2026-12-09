@@ -209,15 +209,11 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            for (shape in s.alertHits.take(3)) AlertCard(shape, seenBefore = remember(shape) { vm.alertSeenBefore(shape) }, onShown = { vm.markAlertSeen(shape) }, onRead = { vm.showAlertText(shape) })
-            s.readout?.let {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    if (s.tapLatLon != null) TextButton(onClick = { savingPlace = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
-                    TextButton(onClick = vm::clearTap, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
-                }
-                NearReports(s.nearReports)
-            }
+            ModelReadout(
+                s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap,
+                before = { for (shape in s.alertHits.take(3)) AlertCard(shape, seenBefore = remember(shape) { vm.alertSeenBefore(shape) }, onShown = { vm.markAlertSeen(shape) }, onRead = { vm.showAlertText(shape) }) },
+                after = { NearReports(s.nearReports) },
+            )
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             vm.activeProduct(s).let { ap -> if (ap.levels.isNotEmpty()) HeightRow(ap, vm::pickLevel) }

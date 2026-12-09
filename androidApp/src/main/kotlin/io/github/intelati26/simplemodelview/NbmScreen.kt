@@ -165,13 +165,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            s.readout?.let {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    if (s.tapLatLon != null) TextButton(onClick = { savingPlace = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
-                    TextButton(onClick = vm::clearTap, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
-                }
-            }
+            ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             OutlookRow(outlookState, s.file?.valid, onClick = { outlookDialog = true })
@@ -185,16 +179,9 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                 val runEnds = s.cycle?.let { s.leads[it.epoch] }
                 val shortNote = if (runEnds != null && ends + 6 <= runEnds) "Ends at +$ends h; this run reaches +$runEnds h" else null
                 shortNote?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NbmLoopMenu(s.loopSpanHours, s.frames, vm::setLoopSpan)
-                    TimeMenu(s.frames.map { it.valid }, s.index, { i -> nbmFrameLabel(s.frames[i]) }, vm::pickIndex, note = shortNote)
-                    CompactSlider(
-                        value = s.index.toFloat(), onValueChange = { vm.pickIndex(it.toInt()) },
-                        valueRange = 0f..(s.frames.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    )
-                }
-                LoopRangeBar(s.frames.map { it.valid }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopSpan(0) }
-                TimeStepRow(s.index, s.frames.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = true, kept = TimeStep.frames(s.frames.map { it.valid }, false)) { TimeStepMenu(false, s.frames.map { it.valid }, vm::restartLoop) }
+                ModelTimeControls(
+                    s.frames, s.index, s.playing, s.loopSpanHours, s.loopTimes != null, false, vm::pickIndex, vm::togglePlay, vm::setLoopSpan, vm::setLoopTimes, { vm.loopWindowFor(s) }, vm::restartLoop, note = shortNote,
+                )
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
@@ -297,7 +284,7 @@ private fun CycleDialog(
 
 /** "Loop: all" / "Loop: 3 days": how much of the run, from its start, Play (and a loop video) covers. */
 @Composable
-private fun NbmLoopMenu(spanHours: Int, frames: List<NbmFile>, onPick: (Int) -> Unit) {
+internal fun NbmLoopMenu(spanHours: Int, frames: List<NbmFile>, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val total = if (frames.size < 2) 0 else ((frames.last().valid - frames.first().valid) / 3600).toInt()
     val spans = nbmLoopSpans(total)

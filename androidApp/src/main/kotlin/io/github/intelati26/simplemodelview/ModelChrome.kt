@@ -137,6 +137,49 @@ internal fun ModelShareDialog(
     )
 }
 
+/**
+ * The tap read-out of a model page: the text with Save (when the page can save the place) and Clear. [before] is shown above it, whether or not there is a read-out
+ * (alert cards, say), [after] under it (reports near the tap).
+ */
+@Composable
+internal fun ModelReadout(
+    text: String?, onSave: (() -> Unit)?, onClear: () -> Unit,
+    before: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+    after: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+) {
+    Column {
+        before()
+        text?.let {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                if (onSave != null) TextButton(onClick = onSave, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
+                TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
+            }
+            after()
+        }
+    }
+}
+
+/**
+ * The time controls of a page that steps through the frames of a run (NBM, GFS): the loop span, the time list and the slider, the range bar for a loop, and Play with
+ * the step buttons. [upperAir] is the time step of the product (heights and winds have their own). [note] says a product stops short of the run, in the time list.
+ */
+@Composable
+internal fun ModelTimeControls(
+    frames: List<simplemodelview.NbmFile>, index: Int, playing: Boolean, spanHours: Int, loopTimes: Boolean, upperAir: Boolean,
+    onPick: (Int) -> Unit, onTogglePlay: () -> Unit, onSpan: (Int) -> Unit, onLoopTimes: (Pair<Long, Long>?) -> Unit, loopWindow: () -> IntRange, onRestart: () -> Unit,
+    note: String? = null,
+) {
+    val valids = frames.map { it.valid }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        NbmLoopMenu(spanHours, frames, onSpan)
+        TimeMenu(valids, index, { i -> simplemodelview.nbmFrameLabel(frames[i]) }, onPick, note = note)
+        CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(frames.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp))
+    }
+    LoopRangeBar(valids, loopWindow, index, loopTimes, onLoopTimes) { onSpan(0) }
+    TimeStepRow(index, frames.size, playing, onTogglePlay, onPick, loopToggle = true, kept = TimeStep.frames(valids, upperAir)) { TimeStepMenu(upperAir, valids, onRestart) }
+}
+
 /** The bottom of a model page: the tap read-out with its Clear, the legend, the time slider with Play and the steps, and the page's disclaimer. */
 @Composable
 internal fun ModelFooter(
@@ -148,12 +191,7 @@ internal fun ModelFooter(
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     Column(modifier.fillMaxWidth().background(panel).navigationBarsPadding()) {
-        readout?.let {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = onClearReadout, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
-            }
-        }
+        ModelReadout(readout, null, onClearReadout)
         style?.let { Legend(it, emptyList()) }
         if (count > 1) {
             CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(count - 1).toFloat(), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))

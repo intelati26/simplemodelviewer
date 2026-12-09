@@ -218,13 +218,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            s.readout?.let {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    if (s.tapLatLon != null) TextButton(onClick = { savingPlace = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
-                    TextButton(onClick = vm::clearTap, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
-                }
-            }
+            ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             OutlookRow(outlookState, s.file?.valid, onClick = { outlookDialog = true })
@@ -232,29 +226,9 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
             if (s.frames.size > 1) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    var spanMenu by remember { mutableStateOf(false) }
-                    Box {
-                        val fromShown by AppContainer.loopFromShown.collectAsStateWithLifecycle()
-                        val spans = nbmLoopSpans(((s.frames.last().valid - s.frames.first().valid) / 3600).toInt())
-                        TextButton(onClick = { spanMenu = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Text((if (s.loopSpanHours < 0) "${-s.loopSpanHours} steps" else spans.firstOrNull { it.hours == s.loopSpanHours }?.label ?: "all") + " \u25BE")
-                        }
-                        DropdownMenu(expanded = spanMenu, onDismissRequest = { spanMenu = false }) {
-                            for (n in simplemodelview.NBM_LOOP_STEPS) DropdownMenuItem(text = { Text(if (fromShown) "$n steps from the frame shown" else "First $n steps") }, onClick = { spanMenu = false; vm.setLoopSpan(-n) })
-                            for (span in spans) DropdownMenuItem(text = { Text(if (fromShown) span.label + " from the frame shown" else span.label) }, onClick = { spanMenu = false; vm.setLoopSpan(span.hours) })
-                            androidx.compose.material3.HorizontalDivider()
-                            LoopStartItem { spanMenu = false }
-                        }
-                    }
-                    TimeMenu(s.frames.map { it.valid }, s.index, { i -> nbmFrameLabel(s.frames[i]) }, vm::pickIndex)
-                    CompactSlider(
-                        value = s.index.toFloat(), onValueChange = { vm.pickIndex(it.toInt()) },
-                        valueRange = 0f..(s.frames.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    )
-                }
-                LoopRangeBar(s.frames.map { it.valid }, { vm.loopWindowFor(s) }, s.index, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopSpan(0) }
-                TimeStepRow(s.index, s.frames.size, s.playing, vm::togglePlay, vm::pickIndex, loopToggle = true, kept = TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), s.frames.map { it.valid }, vm::restartLoop) }
+                ModelTimeControls(
+                    s.frames, s.index, s.playing, s.loopSpanHours, s.loopTimes != null, vm.upperAir(s), vm::pickIndex, vm::togglePlay, vm::setLoopSpan, vm::setLoopTimes, { vm.loopWindowFor(s) }, vm::restartLoop,
+                )
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
                 }
