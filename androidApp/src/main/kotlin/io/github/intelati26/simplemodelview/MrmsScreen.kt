@@ -146,7 +146,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 // (with the frame spacing chip beside the time the line drops "Valid at" to make room)
                 val spacing = s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)
                 ModelHeader(
-                    page = "mrms", onOpen = onOpen, bare = true,
+                    page = "mrms", onOpen = onOpen, bare = true, inline = true,
                     top = {
                         val (at, stepCount) = vm.stepPosition(s)
                         ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }

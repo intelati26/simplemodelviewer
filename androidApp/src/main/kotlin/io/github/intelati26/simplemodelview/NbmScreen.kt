@@ -138,7 +138,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                 ModelHeader(
-                    page = "nbm", onOpen = onOpen, bare = true,
+                    page = "nbm", onOpen = onOpen, bare = true, inline = true,
                     top = {
                         val at = NbmCatalog.families.indexOfFirst { it.id == activeProduct.family }
                         ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }

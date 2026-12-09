@@ -63,6 +63,8 @@ internal fun ModelHeader(
     bare: Boolean = false,
     /** Tapping the time line (a page with a time picker). */
     onTimeClick: (() -> Unit)? = null,
+    /** Region, Share and Reload on the time line (a page whose run control is short), not on a line of their own. */
+    inline: Boolean = false,
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var regionPicker by remember { mutableStateOf(false) }
@@ -74,20 +76,19 @@ internal fun ModelHeader(
             if (menu != null) menu() else SettingsMenuButton()
         }
         product?.let { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { it() } }
+        val actions: @Composable () -> Unit = {
+            if (region != null) region()
+            else TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
+            TextButton(onClick = onShare, enabled = canShare, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
+            if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
+        }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(timeText, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (busy) BusySpinner(Modifier.padding(end = 2.dp))
             run()
+            if (inline) actions()
         }
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            if (region != null) region()
-            else TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
-            TextButton(
-                onClick = onShare,
-                enabled = canShare, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp),
-            ) { Text("Share") }
-            if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
-        }
+        if (!inline) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { actions() }
         if (regionPicker) SectorPicker(sector, sectors, onGlobe = null, onMapHere = null, onPick = { regionPicker = false; onSector(it) }, onDismiss = { regionPicker = false })
         status?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         notice?.let {
