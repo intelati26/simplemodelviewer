@@ -98,12 +98,12 @@ internal fun ModelShareDialog(
     makePicture: suspend (ShareArea, VideoSize) -> java.io.File?,
     makeLoop: suspend (ShareArea, VideoSize, (Int, Int) -> Unit) -> java.io.File?,
     loopTitle: String, onNotice: (String) -> Unit, disclaimer: String, onDismiss: () -> Unit,
-    globe: Boolean = false, comparing: Boolean = false,
+    globe: Boolean = false, comparing: Boolean = false, mesoAreas: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     ShareDialog(
-        canLoop = canLoop, current = sector, globe = globe, comparing = comparing, onDismiss = onDismiss,
+        canLoop = canLoop, current = sector, globe = globe, comparing = comparing, mesoAreas = mesoAreas, onDismiss = onDismiss,
         initialSize = AppContainer.videoSize, estimate = estimate,
         onShare = { area, loop, size ->
             AppContainer.videoSize = size

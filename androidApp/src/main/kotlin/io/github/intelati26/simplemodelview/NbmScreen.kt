@@ -252,27 +252,10 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     if (places) PlacesDialog(s.places, onDismiss = { places = false }, onGo = { places = false; vm.goToPlace(it) }, onDelete = AppContainer.places::delete, live = live, onEdit = AppContainer.places::edit, read = vm::readAt, marked = s.tapLatLon)
     if (restartAsk) RestartDialog(onLater = { restartAsk = false })
     if (settings) AppSettingsDialog(onDismiss = { settings = false }, onChange = vm::setSettings)
-    if (sharing) ShareDialog(
-        canLoop = s.frames.size > 1, current = s.sector.name, globe = s.globe, comparing = s.compare && s.other != null, onDismiss = { sharing = false },
-        initialSize = AppContainer.videoSize, estimate = { area, size -> vm.estimateLoopMegabytes(area, size) },
-        onShare = { area, loop, size ->
-            AppContainer.videoSize = size
-            sharing = false
-            scope.launch {
-                try {
-                    if (!loop) {
-                        val file = vm.buildShareFile(area, size) ?: return@launch
-                        shareFile(context, file, "image/png", "Share map")
-                    } else {
-                    // made in the background (the Renders list and a notification show how far it is): the share sheet opens when it is done
-                    AppContainer.renders.enqueueLoop("NBM loop · ${s.product.title}", vm::reportNotice) { progress -> vm.buildLoopFile(area, size, progress) }
-                }
-                } catch (e: Exception) {
-                    vm.reportNotice("Could not make the ${if (loop) "video" else "picture"}: ${e.message}")
-                }
-            }
-        },
-        disclaimer = NBM_DISCLAIMER,
+    if (sharing) ModelShareDialog(
+        sector = s.sector.name, canLoop = s.frames.size > 1, globe = s.globe, comparing = s.compare && s.other != null, estimate = vm::estimateLoopMegabytes,
+        makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile, loopTitle = "NBM loop · ${s.product.title}", onNotice = vm::reportNotice,
+        disclaimer = NBM_DISCLAIMER, onDismiss = { sharing = false },
     )
     if (about) AboutDialog("About the Blend page", { about = false },
         "The National Blend of Models (NBM) from NOAA's National Weather Service: a calibrated blend of many models, with chances and percentiles, " +
