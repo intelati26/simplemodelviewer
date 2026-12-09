@@ -215,7 +215,7 @@ fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String = "SPC $
 class OutlookRepository(private val http: Http) {
     /**
      * The outlook of [choice] as of [now]. A file that cannot be had throws: it is never taken to mean "no area". Days 4 to 8 are picked by the date each file is
-     * valid for, not by its number: SPC issues them once a day, so after 12Z of the next day (or when an issue is late) "day 5" in the files is today's Day 4.
+     * valid for, not by its number: SPC issues them twice a day (about 10Z, with a new window of days, and about 21Z, an update of the same window), so after 12Z of the next day (or when an issue is late) "day 5" in the files is today's Day 4.
      */
     suspend fun load(choice: OutlookChoice, now: Long = nowSeconds()): OutlookData {
         if (choice.archive.isNotEmpty()) return loadArchived(choice)
@@ -267,8 +267,8 @@ data class ArchivedOutlook(val validDate: String, val cycle: Int, val day: Int, 
 object OutlookArchive {
     const val BASE = "https://mesonet.agron.iastate.edu/api/1/nws/spc_outlook.geojson"
 
-    /** The cycles (UTC hours) of the issuances of each day's outlook. Day 1 is also updated at 01Z, which already belongs to the next calendar date. */
-    private val cycles: Map<Int, List<Int>> = mapOf(1 to listOf(1, 6, 13, 16, 20), 2 to listOf(7, 17), 3 to listOf(8, 20)) + (4..8).associateWith { listOf(10) }
+    /** The cycles (UTC hours, as the archive labels them) of the issuances of each day's outlook. Day 1 is also updated at 01Z, which already belongs to the next calendar date. Days 4 to 8 have come out twice a day since early December 2026 (about 10Z and 21Z). */
+    private val cycles: Map<Int, List<Int>> = mapOf(1 to listOf(1, 6, 13, 16, 20), 2 to listOf(7, 17), 3 to listOf(8, 20)) + (4..8).associateWith { listOf(10, 21) }
 
     /** The archive is not limited here: a date it does not hold simply has no outlook. */
     fun url(a: ArchivedOutlook) = "$BASE?day=${a.day}&valid=${a.validDate}&cycle=${a.cycle}"

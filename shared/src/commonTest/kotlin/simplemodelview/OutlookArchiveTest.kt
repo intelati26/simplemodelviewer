@@ -124,4 +124,13 @@ class AlertArchiveTest {
         assertEquals(0, AlertsRepository(onlyWatches).archived(valid, setOf(AlertKind.Warning, AlertKind.Watch)).size)      // the watches answered (with none): not an error
         assertTrue(runCatching { AlertsRepository(onlyWatches).archived(valid, setOf(AlertKind.Warning)) }.isFailure)
     }
+
+    @Test fun daysFourToEightComeOutTwiceADay() {
+        // Dec 2026: a Day 4 for the 11th was issued on the 8th at about 10Z and again at about 21Z (the archive labels them 10 and 21), both before the 11th's 12Z
+        val dayStart = epochOf(2026, 12, 11, 12, 0, 0)
+        val asOf = epochOf(2026, 12, 10, 0, 0, 0)
+        val day4 = OutlookArchive.candidates(OutlookType.Probability, dayStart, asOf, limit = 20).filter { it.day == 4 }
+        assertEquals(listOf(21, 10), day4.map { it.cycle })                                  // the newest issuance first
+        assertEquals(epochOf(2026, 12, 8, 21, 0, 0), day4.first().issued)
+    }
 }
