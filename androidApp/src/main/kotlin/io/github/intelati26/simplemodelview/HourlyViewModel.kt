@@ -44,6 +44,8 @@ data class HourlyState(
     val crosshair: Pair<Float, Float>? = null,
     val playing: Boolean = false,
     val notice: String? = null,
+    val places: List<simplemodelview.Place> = emptyList(),
+    val tapLatLon: Pair<Double, Double>? = null,
 ) {
     val lead: Int? get() = leads.getOrNull(index)
 }
@@ -128,7 +130,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (sector.name == _state.value.sector.name) return
         prefs.edit().putString("hourly_sector", sector.name).apply()
         stopPlaying()
-        update { it.copy(sector = sector) }
+        update { it.copy(sector = sector, crosshair = null, readout = null, tapLatLon = null) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }
     }
 
@@ -271,13 +273,14 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     fun onTap(fx: Float, fy: Float) {
         val (product, values) = shown ?: return
         val v = view ?: return
-        if (fx !in 0f..1f || fy !in 0f..1f) { update { it.copy(readout = null, crosshair = null) }; return }
+        if (fx !in 0f..1f || fy !in 0f..1f) { clearTap(); return }
         val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
-        update { it.copy(readout = readout(core, product, values, emptyList(), column, row), crosshair = fx to fy) }
+        val at = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
+        update { it.copy(readout = readout(core, product, values, emptyList(), column, row), crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
     }
 
-    fun clearTap() = update { it.copy(readout = null, crosshair = null) }
+    fun clearTap() = update { it.copy(readout = null, crosshair = null, tapLatLon = null) }
 
     /** Coming back to the page after a while: ask again for the newest run. */
     fun refreshIfStale() {
@@ -286,6 +289,21 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (st.run == null || System.currentTimeMillis() - lastLoad > 10 * 60 * 1000) { lastLoad = System.currentTimeMillis(); load() }
     }
     private var lastLoad = 0L
+
+    // the saved places are one list for every page: this page's copy follows it
+    init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
+
+    /** What the field reads at a position, for the places list. */
+    fun readAt(lat: Double, lon: Double): String {
+        val (product, values) = shown ?: return "Nothing is shown yet"
+        return readAtPlace(core, product, values, emptyList(), lat, lon)
+    }
+
+    /** Puts the crosshair on a saved place (opening CONUS when the sector shown does not contain it). [follow]: a live fix; it only moves the crosshair. */
+    fun goToPlace(place: simplemodelview.Place, follow: Boolean = false) = viewModelScope.goToPlaceOnPage(
+        core, place, follow, false, _state.value.sector, Sector.all[0],
+        turnGlobeTo = { }, openSector = { pickSector(Sector.all[0]); job?.join() }, view = { view }, tap = ::onTap,
+    )
 
     private fun update(change: (HourlyState) -> HourlyState) { _state.value = change(_state.value) }
 }

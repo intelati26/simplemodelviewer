@@ -213,10 +213,21 @@ internal fun ModelFooter(
     index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit,
     disclaimer: String,
     modifier: Modifier = Modifier,
+    onSaveReadout: (() -> Unit)? = null,
+    /** True inside a layout that gives the panel its background and the navigation bar's room (ModelLayout). */
+    bare: Boolean = false,
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
-    Column(modifier.fillMaxWidth().background(panel).navigationBarsPadding()) {
-        ModelReadout(readout, null, onClearReadout)
+    Column(if (bare) modifier.fillMaxWidth() else modifier.fillMaxWidth().background(panel).navigationBarsPadding()) {
+        ModelReadout(readout, onSaveReadout, onClearReadout)
+        ModelFooterControls(style, index, count, playing, onToggle, onPick, disclaimer)
+    }
+}
+
+/** The legend, the time slider with Play and the steps, and the disclaimer: the part of the footer that is the same without the read-out (the minimal layout's sheet). */
+@Composable
+internal fun ModelFooterControls(style: Style?, index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit, disclaimer: String) {
+    Column {
         style?.let { Legend(it, emptyList()) }
         if (count > 1) {
             CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(count - 1).toFloat(), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))

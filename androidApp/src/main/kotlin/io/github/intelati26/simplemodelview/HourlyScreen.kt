@@ -53,7 +53,12 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     var productMenu by remember { mutableStateOf(false) }
     var runMenu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(mapBackground), contentAlignment = Alignment.Center) {
+    var places by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
+    var savingPlace by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(mapBackground)) {
+        val wide = maxWidth >= 720.dp && maxWidth > maxHeight
+        Box(Modifier.fillMaxSize().padding(start = if (wide && !MinimalUi.on) 380.dp else 0.dp), contentAlignment = Alignment.Center) {
         val bitmap = s.map
         when {
             s.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -66,40 +71,79 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             }
             else -> BusySpinner(big = true)
         }
-        ModelHeader(
-            page = "hourly", onOpen = onOpen, modifier = Modifier.align(Alignment.TopStart),
-            top = {
-                for (m in HourlyModel.entries) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
-                Box(Modifier.weight(1f))
-            },
-            product = {
-                Box(Modifier.fillMaxWidth()) {
-                    AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
-                    DropdownMenu(productMenu, { productMenu = false }) {
-                        for (p in s.products) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickProduct(p) })
+        }
+        val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            ModelHeader(
+                page = "hourly", onOpen = onOpen, bare = true,
+                top = {
+                    for (m in HourlyModel.entries) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
+                    Box(Modifier.weight(1f))
+                },
+                product = {
+                    Box(Modifier.fillMaxWidth()) {
+                        AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
+                        DropdownMenu(productMenu, { productMenu = false }) {
+                            for (p in s.products) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickProduct(p) })
+                        }
                     }
-                }
-            },
-            timeText = if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",
-            timeShort = if (s.run != null && s.lead != null) modelTimeShort(s.run!!.valid(s.lead!!), s.lead!!, "${s.index + 1}/${s.leads.size}") else emptyList(),
-            busy = s.busy && s.map != null,
-            run = {
-                Box {
-                    AssistChip(onClick = { runMenu = true }, label = { Text(s.run?.let { "Run " + it.label.substringAfter(' ') } ?: "Run") }, modifier = Modifier.height(32.dp))
-                    DropdownMenu(runMenu, { runMenu = false }) {
-                        for (r in s.runs) DropdownMenuItem(text = { Text(r.label + if (r.hasHourlyFiles) "" else "  (surface only)") }, onClick = { runMenu = false; vm.pickRun(r) })
+                },
+                timeText = if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",
+                timeShort = if (s.run != null && s.lead != null) modelTimeShort(s.run!!.valid(s.lead!!), s.lead!!, "${s.index + 1}/${s.leads.size}") else emptyList(),
+                busy = s.busy && s.map != null,
+                run = {
+                    Box {
+                        AssistChip(onClick = { runMenu = true }, label = { Text(s.run?.let { "Run " + it.label.substringAfter(' ') } ?: "Run") }, modifier = Modifier.height(32.dp))
+                        DropdownMenu(runMenu, { runMenu = false }) {
+                            for (r in s.runs) DropdownMenuItem(text = { Text(r.label + if (r.hasHourlyFiles) "" else "  (surface only)") }, onClick = { runMenu = false; vm.pickRun(r) })
+                        }
                     }
-                }
+                },
+                sector = s.sector.name, onSector = vm::pickSector,
+                canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
+                onReload = vm::load, status = s.status,
+                menu = {
+                    SettingsMenuButton { close ->
+                        DropdownMenuItem(text = { Text("Places") }, onClick = { close(); places = true })
+                        DropdownMenuItem(text = { Text("About") }, onClick = { close(); about = true })
+                    }
+                },
+            )
+        }
+        val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
+        }
+        val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            ModelFooterControls(s.style, s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex, HOURLY_DISCLAIMER)
+        }
+        val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+        ModelLayout(
+            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { }, onBottomHeight = { },
+            minimal = {
+                MinimalChrome(
+                    if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  ${s.index + 1}/${s.leads.size}" else "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() },
+                    page = "hourly", onOpenPage = onOpen,
+                    onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.leads.size - 1,
+                )
             },
-            sector = s.sector.name, onSector = vm::pickSector,
-            canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
-            onReload = vm::load, status = s.status,
-        )
-        ModelFooter(
-            readout = s.readout, onClearReadout = vm::clearTap, style = s.style, index = s.index, count = s.leads.size, playing = s.playing,
-            onToggle = vm::togglePlay, onPick = vm::pickIndex, disclaimer = HOURLY_DISCLAIMER, modifier = Modifier.align(Alignment.BottomStart),
         )
     }
+    if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
+        var name by remember { mutableStateOf(simplemodelview.placeLabel(lat, lon)) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { savingPlace = false },
+            title = { Text("Save place") },
+            text = { androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
+            confirmButton = { TextButton(onClick = { AppContainer.places.save(name.trim(), lat, lon); savingPlace = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { savingPlace = false }) { Text("Cancel") } },
+        )
+    }
+    val live = rememberLiveControl { vm.goToPlace(it, follow = true) }
+    if (places) PlacesDialog(s.places, onDismiss = { places = false }, onGo = { places = false; vm.goToPlace(it) }, onDelete = AppContainer.places::delete, live = live, onEdit = AppContainer.places::edit, read = vm::readAt, marked = s.tapLatLon)
+    if (about) AboutDialog("About the hourly models page", { about = false },
+        "HRRR (the High-Resolution Rapid Refresh) and RRFS (the Rapid Refresh Forecast System) from NOAA, read from NOAA's open data on AWS (noaa-hrrr-bdp-pds, noaa-rrfs-ops-pds). " +
+            "A new run starts every hour; hours 1 to 18 (more on some runs) are shown, over the contiguous US.\n\n" +
+            "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for warnings or safety decisions; follow official NWS products.",
+    )
     if (sharing) ModelShareDialog(
         sector = s.sector.name, canLoop = s.leads.size > 1, estimate = vm::estimateLoopMegabytes, makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile,
         loopTitle = "${s.model.title} loop · ${s.product.title}", onNotice = vm::reportNotice, disclaimer = HOURLY_DISCLAIMER, onDismiss = { sharing = false },
