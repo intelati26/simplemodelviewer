@@ -1054,12 +1054,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * The loop (all the analyses in history, else the loop span) as an MP4, drawn from what the page showed when it was asked for: switching products,
      * turning the globe or leaving the page does not change it. A compare has both panes in every frame. [onProgress] gets (done, total).
      */
-    suspend fun buildLoopFile(onProgress: (Int, Int) -> Unit): File? {
+    suspend fun buildLoopFile(area: ShareArea, size: simplemodelview.VideoSize, onProgress: (Int, Int) -> Unit): File? {
         val st = _state.value
         val window = loopFramesFor(st)
         if (window.count() < 2) return null
         // (reading the frames reports on the page's status line: cleared when done, unless the page is loading something of its own)
-        return try { exporter.loop(exportJob(st, window), AppContainer.videoSize, onProgress) } finally { clearExportStatus() }
+        return try { exporter.loop(exportJob(st, window, area, shown?.third, viewport.copyOf()), size, onProgress) } finally { clearExportStatus() }
     }
 
     // ---- sharing ----
@@ -1069,7 +1069,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * What an export of the frames at [indices] is, taken from [st]: the extractor of each pane (the frame's field on the sector's grid; in a compare the
      * other product), the outlook drawn on it, the sector's window. On the globe or polar map the page's own drawing of it is used.
      */
-    private suspend fun exportJob(st: GfsState, indices: List<Int>): ExportJob {
+    private suspend fun exportJob(st: GfsState, indices: List<Int>, area: ShareArea, shownView: View?, port: FloatArray): ExportJob {
         val settings = st.settings.forExport()
         val globeSize = minOf(globeW, globeH)
         val files = indices.mapNotNull { i -> st.frames.getOrNull(i)?.let { i to it } }
@@ -1116,7 +1116,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             ExportFrame({ simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.GFS), simplemodelview.ExportCaption.valid(file.valid, if (st.history) "(analysis)" else "(+${file.leadHours} h)"), if (st.history) null else "Run ${st.cycle?.label ?: ""}") })
         }
         return ExportJob(
-            frames, panes, { g -> View(st.sector.name, 0, 0, g.columns, g.rows, (1400 / g.columns).coerceIn(2, 32), 1, g) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
+            frames, panes, { g -> exportWindow(core, area, g, shownView?.takeIf { it.grid === g } ?: View(st.sector.name, 0, 0, g.columns, g.rows, 1, 1, g), port, GFS_MAX_PER_CELL) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
             { ext ->
                 val c = simplemodelview.civilFromEpoch(files.first().second.valid)
                 val stamp = "${c[0]}${c[1].toString().padStart(2, '0')}${c[2].toString().padStart(2, '0')}${c[3].toString().padStart(2, '0')}"
@@ -1125,13 +1125,23 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    suspend fun buildShareFile(): File? {
+    suspend fun buildShareFile(area: ShareArea, size: simplemodelview.VideoSize?): File? {
         val st = _state.value
         if (st.file == null) return null
-        return try { exporter.picture(exportJob(st, listOf(st.index)), AppContainer.videoSize) } finally { clearExportStatus() }
+        return try { exporter.picture(exportJob(st, listOf(st.index), area, shown?.third, viewport.copyOf()), size) } finally { clearExportStatus() }
+    }
+
+    /** Estimated size of a loop video of the picture shown over [area], for the share dialog. */
+    fun estimateLoopMegabytes(area: ShareArea, size: simplemodelview.VideoSize): Double {
+        val v = shown?.third ?: return 0.0
+        val w = exportWindow(core, area, v.grid, v, viewport.copyOf(), GFS_MAX_PER_CELL)
+        return simplemodelview.VideoSize.estimateMegabytes(size, w.pixelWidth, w.pixelHeight + w.pixelWidth / 6, loopFramesFor(_state.value).size, frameMillis = 250)
     }
 
     private fun clearExportStatus() {
         if (!_state.value.busy) update { it.copy(loadStatus = null) }
     }
 }
+
+/** The most pixels a cell of the GFS grid (about 0.25 degrees) is drawn with in an export: the grid is coarse, a sector small. */
+private const val GFS_MAX_PER_CELL = 32

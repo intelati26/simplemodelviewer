@@ -76,6 +76,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     var intoPane by remember { mutableStateOf(0) }          // the product menu's 1 / 2 (set when it opens)
     var places by remember { mutableStateOf(false) }
     var rendersOpen by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     val renderJobs by AppContainer.renders.jobs.collectAsStateWithLifecycle()
     var soundingStations by remember { mutableStateOf(false) }
     var savingPlace by remember { mutableStateOf(false) }
@@ -142,7 +143,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                             if (s.frames.size > 1) DropdownMenuItem(text = { Text(if (s.history) "Save the history loop (video)" else "Save the loop (video)") }, onClick = {
                                 more = false
                                 // made in the background from what is shown now (the page can be used meanwhile): the share sheet opens when it is done
-                                AppContainer.renders.enqueueLoop("GFS loop · ${s.title}", vm::reportNotice) { progress -> vm.buildLoopFile(progress) }
+                                AppContainer.renders.enqueueLoop("GFS loop · ${s.title}", vm::reportNotice) { progress -> vm.buildLoopFile(ShareArea.Whole, AppContainer.videoSize, progress) }
                             })
                             if (renderJobs.isNotEmpty()) DropdownMenuItem(text = { Text("Renders (${renderJobs.size})") }, onClick = { more = false; rendersOpen = true })
                             if (!AppMode.simple) DropdownMenuItem(text = { Text(if (s.tapLatLon != null) "Sounding stations near the crosshair" else "Sounding stations (tap the map first)") }, enabled = s.tapLatLon != null, onClick = { more = false; soundingStations = true })
@@ -211,7 +212,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
 }
                     }
                     TextButton(
-                        onClick = { scope.launch { vm.buildShareFile()?.let { shareFile(context, it, "image/png", "Share map") } } },
+                        onClick = { sharing = true },
                         enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp),
                     ) { Text("Share") }
                 }
@@ -272,6 +273,11 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
         )
     }
 
+    if (sharing) ModelShareDialog(
+        sector = s.sector.name, canLoop = s.frames.size > 1, globe = s.globe, comparing = s.compare && s.other != null, mesoAreas = false, estimate = vm::estimateLoopMegabytes,
+        makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile, loopTitle = "GFS loop · ${s.title}", onNotice = vm::reportNotice,
+        disclaimer = "Data: NOAA GFS. Experimental viewer, not a warning or decision-support tool.", onDismiss = { sharing = false },
+    )
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(simplemodelview.placeLabel(lat, lon)) }
         AlertDialog(

@@ -102,19 +102,21 @@ internal fun ModelShareDialog(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    ShareDialog(
+    // (the dialog is hidden, not left, while a picture is made: its scope would end with it)
+    var hidden by remember { mutableStateOf(false) }
+    if (!hidden) ShareDialog(
         canLoop = canLoop, current = sector, globe = globe, comparing = comparing, mesoAreas = mesoAreas, onDismiss = onDismiss,
         initialSize = AppContainer.videoSize, estimate = estimate,
         onShare = { area, loop, size ->
             AppContainer.videoSize = size
-            onDismiss()
+            hidden = true
             scope.launch {
                 try {
                     if (!loop) makePicture(area, size)?.let { shareFile(context, it, "image/png", "Share map") }
                     else AppContainer.renders.enqueueLoop(loopTitle, onNotice) { progress -> makeLoop(area, size, progress) }
                 } catch (e: Exception) {
                     onNotice("Could not make the ${if (loop) "video" else "picture"}: ${e.message}")
-                }
+                } finally { onDismiss() }
             }
         },
         disclaimer = disclaimer,

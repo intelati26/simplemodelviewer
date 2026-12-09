@@ -20,7 +20,7 @@ import kotlin.math.floor
 class ExportCtx<S>(val st: S, val view: View?, val viewport: FloatArray, val globeW: Int, val globeH: Int, val grid: Grid? = null)
 
 /** The grid window an export covers: a meso sector, the part on screen ([viewport] of [base]), or the whole of [base]; drawn at the export's resolution. */
-internal fun exportWindow(core: Core, area: ShareArea, grid: Grid, base: View, viewport: FloatArray): View {
+internal fun exportWindow(core: Core, area: ShareArea, grid: Grid, base: View, viewport: FloatArray, maxPerCell: Int = 6): View {
     val window = when (area) {
         is ShareArea.Meso -> area.sector.view(core, grid, 1)
         ShareArea.Screen -> {
@@ -33,7 +33,7 @@ internal fun exportWindow(core: Core, area: ShareArea, grid: Grid, base: View, v
         }
         else -> base.copy(scale = 1, step = 1)
     }
-    return window.copy(scale = exportScale(window.cols, window.rows), step = 1)
+    return window.copy(scale = exportScale(window.cols, window.rows, maxPerCell), step = 1)
 }
 
 /** Whole pixels per cell for an export: about 1800 px wide, at most [maxPerCell] per cell, under about 8 million pixels. */
