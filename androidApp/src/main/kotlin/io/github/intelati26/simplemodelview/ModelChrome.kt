@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,6 +61,8 @@ internal fun ModelHeader(
     extra: (@Composable () -> Unit)? = null,
     /** True inside a layout that already gives the panel its background and the status bar's room (ModelLayout). */
     bare: Boolean = false,
+    /** Tapping the time line (a page with a time picker). */
+    onTimeClick: (() -> Unit)? = null,
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var regionPicker by remember { mutableStateOf(false) }
@@ -72,7 +75,7 @@ internal fun ModelHeader(
         }
         product?.let { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { it() } }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(timeText, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(timeText, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (busy) BusySpinner(Modifier.padding(end = 2.dp))
             run()
         }

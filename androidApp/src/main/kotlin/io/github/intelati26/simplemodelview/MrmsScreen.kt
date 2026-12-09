@@ -143,29 +143,32 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val activeProduct = vm.activeProduct(s)
-                    val (at, stepCount) = vm.stepPosition(s)
-                    ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
-                    AssistChip(onClick = { picker = true }, label = { Text(vm.activeTitle(s), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
-                    if (!AppMode.simple) TextButton(
-                        onClick = vm::flipProduct, enabled = s.other != null,
-                        modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
-                    ) { Text("\u21C4", fontSize = 20.sp) }
-                    ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
-                    PageMenu("mrms", onOpen)
-                    PanLockButton()
-                    MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
-                }
-                s.notice?.let {
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = vm::dismissNotice) { Text("OK") }
-                    }
-                }
+                // (with the frame spacing chip beside the time the line drops "Valid at" to make room)
+                val spacing = s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)
+                ModelHeader(
+                    page = "mrms", onOpen = onOpen, bare = true,
+                    top = {
+                        val (at, stepCount) = vm.stepPosition(s)
+                        ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
+                        AssistChip(onClick = { picker = true }, label = { Text(vm.activeTitle(s), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                        if (!AppMode.simple) TextButton(
+                            onClick = vm::flipProduct, enabled = s.other != null,
+                            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) { Text("\u21C4", fontSize = 20.sp) }
+                        ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
+                    },
+                    menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
+                    timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
+                    onTimeClick = { timePicker = true },
+                    busy = s.busy && s.map != null,
+                    run = { if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15) },
+                    sector = s.sector.name,
+                    region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null) },
+                    onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
+                    // to the newest frame (out of a history span or a rainfall total too), as on the model pages
+                    reloadLabel = "Now", onReload = vm::goToNow,
+                    notice = s.notice, onDismissNotice = vm::dismissNotice, status = null,
+                    extra = {
                 s.rainSince?.let { since ->
                     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -176,21 +179,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { vm.setRainSince(null) }) { Text("Radar") }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // (with the frame spacing chip beside it the line drops "Valid at" to make room)
-                    val spacing = s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)
-                    Text(
-                        s.file?.let { "${if (spacing) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
-                        Modifier.weight(1f).clickable { timePicker = true }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
-                    if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
-                    // to the newest frame (out of a history span or a rainfall total too), as on the model pages
-                    TextButton(onClick = vm::goToNow, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Now") }
-                    SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null)
-                    TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
-                }
-                MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
+                        MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
                 // the surface lines in one tap (the same switches as under Overlays): with an analysis field on show, and over the radar while one is on
                 if (vm.activeProduct(s).analysisId != null || s.underTLines || s.underDew || s.underRh) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -213,6 +202,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 // what an analysis frame being loaded is doing, as the Analysis page said it
                 s.loadStatus?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        // what an analysis frame being loaded is doing, as the Analysis page said it
+                        s.loadStatus?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    },
+                )
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
