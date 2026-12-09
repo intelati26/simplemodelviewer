@@ -4,9 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HourlyTest {
-    private val fields = HourlyFields.of(HourlyModel.HRRR)
 
     private val idx = """
         1:0:d=2026120900:REFC:entire atmosphere:6 hour fcst:
@@ -43,13 +43,27 @@ class HourlyTest {
         assertEquals("rrfs.20261209/17/rrfs.t17z.2dfld.3km.subh.f", off.filesPrefix)
     }
 
+    private fun product(model: HourlyModel, id: String) = HourlyCatalog.byId(model, id)!!
+    private fun found(entries: List<GribIndexEntry>, model: HourlyModel, id: String, lead: Int) = findGfsMessage(entries, product(model, id).wanted.first(), lead)
+
     @Test fun messagesAreFoundByTheirIndexWords() {
         val entries = parseGribIndex(idx)
-        assertEquals(44770717L to 48742308L, findGribMessage(entries, fields.getValue("temp").field, 6))
-        assertEquals(62115723L to 76167938L, findGribMessage(entries, fields.getValue("precip").field, 6))    // the hour's rain, not the total since the start
-        assertEquals(0L to 1189505L, findGribMessage(entries, fields.getValue("refc").field, 6))
-        assertNull(findGribMessage(entries, fields.getValue("temp").field, 7))
-        assertNotNull(findGribMessage(entries, fields.getValue("cape").field, 6))
+        assertEquals(44770717L to 48742308L, found(entries, HourlyModel.HRRR, "t2m_gfs", 6))
+        assertEquals(62115723L to 76167938L, found(entries, HourlyModel.HRRR, "apcp1_hourly", 6))    // the hour's rain, not the total since the start
+        assertEquals(61609909L to 62115722L, found(entries, HourlyModel.HRRR, "apcptot_gfs", 6))
+        assertEquals(0L to 1189505L, found(entries, HourlyModel.HRRR, "refc_gfs", 6))
+        assertNull(found(entries, HourlyModel.HRRR, "t2m_gfs", 7))
+        assertNotNull(found(entries, HourlyModel.HRRR, "cape_gfs", 6))
+    }
+
+    @Test fun theListIsTheGfsSurfaceListWithTheModelsWords() {
+        val rrfs = HourlyCatalog.products(HourlyModel.RRFS)
+        assertEquals(rrfs.map { it.id }.toSet().size, rrfs.size)
+        assertTrue("t2m_gfs" in rrfs.map { it.id } && "ptype_gfs" in rrfs.map { it.id } && "mucape_gfs" in rrfs.map { it.id })
+        assertEquals("MSLET", product(HourlyModel.RRFS, "pmsl_gfs").message!!.variable)
+        assertEquals("MSLMA", product(HourlyModel.HRRR, "pmsl_gfs").message!!.variable)
+        assertEquals("entire atmosphere (considered as a single layer)", product(HourlyModel.RRFS, "refc_gfs").message!!.level)
+        assertEquals("entire atmosphere", product(HourlyModel.HRRR, "refc_gfs").message!!.level)
     }
 
     @Test fun listingGivesTheHoursOfARun() {
@@ -61,10 +75,7 @@ class HourlyTest {
         assertEquals(listOf(2 to 5L), parseHourlyLeads(rrfs))
     }
 
-    @Test fun unitsAreThoseShown() {
-        assertEquals("MSLET", HourlyFields.of(HourlyModel.RRFS).getValue("mslp").field.variable)
-        assertEquals(32f, fields.getValue("temp").field.convert(273.15f), 1e-3f)
-        assertEquals(1f, fields.getValue("precip").field.convert(25.4f), 1e-5f)
-        assertEquals(1000f, fields.getValue("mslp").field.convert(100000f), 1e-3f)
+    @Test fun gustIsInKnots() {
+        assertEquals(19.44f, product(HourlyModel.HRRR, "gust_hourly").convert(10f), 1e-2f)
     }
 }

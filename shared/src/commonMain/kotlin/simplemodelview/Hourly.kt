@@ -33,6 +33,9 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
         HourlyModel.RRFS -> if (hour % 6 == 0) 84 else 18
     }
 
+    /** The hours the page shows: 1 to 18 (the files the owner wants most; every run has them, the longer ones of the 00, 06, 12 and 18Z runs are left out). */
+    val viewLeads: IntRange get() = 1..minOf(maxLead, 18)
+
     /** The first forecast hour a file exists for (the sub-hourly files start at hour 1). */
     val firstLead: Int get() = if (hasHourlyFiles) 0 else 1
 
@@ -81,34 +84,32 @@ fun parseHourlyLeads(xml: String): List<Pair<Int, Long>> {
     return out.sortedBy { it.first }
 }
 
-/** The fields read from the files, with the units shown (the index words the analysis hour "anl" and the others "N hour fcst"). */
-object HourlyFields {
-    private fun kelvinToF(k: Float) = (k - 273.15f) * 1.8f + 32f
-    private fun metersPerSecondToKnots(v: Float) = v * 1.9438445f
-    private fun metersToMiles(v: Float) = v / 1609.344f
-    private fun millimetersToInches(v: Float) = v / 25.4f
-    private fun paToHpa(v: Float) = v / 100f
-    private fun instant(lead: Int) = if (lead == 0) "anl" else "$lead hour fcst"
+/**
+ * The products of the hourly models: the GFS page's surface list (the same ids, titles, colors and conversions, see [GfsCatalog.surface]) with the messages' words of
+ * the HRRR and RRFS files in place of the GFS's (the sea level pressure and the level of the column fields differ; precipitation is the last hour and the total since the
+ * run began), and the gust. A product whose message a file does not have is not in that file's index: the page hides it, or says so.
+ */
+object HourlyCatalog {
     private const val SINGLE = "entire atmosphere (considered as a single layer)"
 
-    class Entry(val title: String, val units: String, val field: GribField)
-
-    /** The fields of [model]'s files (the words of the two models' indexes differ a little: the level of the column fields, the sea level pressure). */
-    fun of(model: HourlyModel): Map<String, Entry> {
+    fun products(model: HourlyModel): List<GfsProduct> {
         val rrfs = model == HourlyModel.RRFS
-        return linkedMapOf(
-            "refc" to Entry("Composite reflectivity", "dBZ", GribField("REFC", if (rrfs) SINGLE else "entire atmosphere", time = ::instant)),
-            "temp" to Entry("2 m temperature", "F", GribField("TMP", "2 m above ground", ::kelvinToF, time = ::instant)),
-            "dewpoint" to Entry("2 m dewpoint", "F", GribField("DPT", "2 m above ground", ::kelvinToF, time = ::instant)),
-            "gust" to Entry("Wind gust", "kt", GribField("GUST", "surface", ::metersPerSecondToKnots, time = ::instant)),
-            "cape" to Entry("Surface CAPE", "J/kg", GribField("CAPE", "surface", time = ::instant)),
-            "vis" to Entry("Visibility", "mi", GribField("VIS", "surface", ::metersToMiles, time = ::instant)),
-            "mslp" to Entry("Sea level pressure", "hPa", GribField(if (rrfs) "MSLET" else "MSLMA", "mean sea level", ::paToHpa, time = ::instant)),
-            "pwat" to Entry("Precipitable water", "in", GribField("PWAT", SINGLE, ::millimetersToInches, time = ::instant)),
-            // the hour's rain: the index words it "5-6 hour acc fcst" (there is none for the analysis hour; the sub-hourly files only have the total since the start)
-            "precip" to Entry("1 h precipitation", "in", GribField("APCP", "surface", ::millimetersToInches, time = { "${it - 1}-$it hour acc fcst" }, leadOk = { it >= 1 })),
-        )
+        val own = GfsCatalog.surface.mapNotNull { p ->
+            fun with(message: GfsMessage, id: String = p.id, title: String = p.title) = GfsProduct(id, title, p.group, p.style, p.convert, message)
+            when (p.id) {
+                "pmsl_gfs" -> with(GfsMessage(if (rrfs) "MSLET" else "MSLMA", "mean sea level"))
+                "refc_gfs" -> with(GfsMessage("REFC", if (rrfs) SINGLE else "entire atmosphere"))
+                // the hour's rain ("5-6 hour acc fcst") and the total since the run began ("0-6 hour acc fcst"), in place of the GFS's 6-hour bucket and day forms
+                "apcp6_gfs" -> with(GfsMessage("APCP", "surface", "hour") { lead -> "${lead - 1}-$lead hour acc fcst" }, "apcp1_hourly", "Precipitation, last hour")
+                "apcptot_gfs" -> with(GfsMessage("APCP", "surface", "total") { lead -> "0-$lead hour acc fcst" })
+                else -> p
+            }
+        }
+        val gust = GfsProduct("gust_hourly", "Wind gust", GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.upperWind, hideBelow = 10.0, units = "kt", digits = 0), FloatMap { it * GfsCatalog.MS_TO_KNOTS }, GfsMessage("GUST", "surface"))
+        return own + gust
     }
+
+    fun byId(model: HourlyModel, id: String?) = products(model).firstOrNull { it.id == id }
 }
 
 /** Lists, downloads and decodes an hourly model's files over [http]: runs and hours from the bucket's listing, one field from its byte range. */
@@ -135,32 +136,35 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
         return found
     }
 
-    /** The field [fieldId] of [run] at forecast hour [lead], on the model's own Lambert grid, in the units of [HourlyFields]. */
-    suspend fun loadFrame(run: HourlyRun, lead: Int, fieldId: String, status: (String) -> Unit = {}): GridField {
-        val entry = HourlyFields.of(run.model)[fieldId] ?: throw RefsException("that field is not read from ${run.model.title}'s files")
-        val bytes = message(run, lead, fieldId, entry.field, status)
-        val decoded = try { core.decodeGrib(bytes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw RefsException("could not decode the ${run.model.title} message: ${e.message}") }
-        val convert = entry.field.convert
-        val values = decoded.values
-        for (i in values.indices) values[i] = convert(values[i])
-        return GridField(decoded.grid, values)
+    /** [product] of [run] at forecast hour [lead], on the model's own Lambert grid, in the units its style shows (several messages are made into one, as the GFS page does). */
+    suspend fun loadProduct(run: HourlyRun, lead: Int, product: GfsProduct, status: (String) -> Unit = {}): GridField {
+        val planes = product.wanted.map { m -> decode(run, message(run, lead, m, status)) }
+        val first = planes.firstOrNull() ?: throw RefsException("that product has no message")
+        product.combine?.let { combine -> return GridField(first.grid, combine(planes.map { it.values })) }
+        val values = first.values
+        for (i in values.indices) values[i] = product.convert(values[i])
+        return GridField(first.grid, values)
     }
 
-    private suspend fun message(run: HourlyRun, lead: Int, fieldId: String, field: GribField, status: (String) -> Unit): ByteArray {
+    private fun decode(run: HourlyRun, bytes: ByteArray): GridField =
+        try { core.decodeGrib(bytes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw RefsException("could not decode the ${run.model.title} message: ${e.message}") }
+
+    /** The message's bytes: from the cache, or the file's index and then just its byte range. */
+    private suspend fun message(run: HourlyRun, lead: Int, message: GfsMessage, status: (String) -> Unit): ByteArray {
         val url = run.url(lead)
-        store.get(url, fieldId)?.let { return it }
+        store.get(url, message.key)?.let { return it }
         val index = indexes[url] ?: run {
-            status("Reading the GRIB index…")
+            status("Reading the GRIB index\u2026")
             val result = http.get("$url.idx")
             if (result.status != 200) throw RefsException("the ${run.model.title} index could not be read (HTTP ${result.status})")
             parseGribIndex(result.body.decodeToString()).also { indexes[url] = it; while (indexes.size > 24) indexes.remove(indexes.keys.first()) }
         }
-        val (first, last) = findGribMessage(index, field, lead) ?: throw RefsException("that hour has no ${field.variable} message")
+        val (first, last) = findGfsMessage(index, message, lead) ?: throw RefsException("that hour has no ${message.variable} message")
         val end = last ?: throw RefsException("the last message of the file cannot be sized")
-        status("Downloading ${field.variable} (${(end - first + 1) / 1000} kB)…")
+        status("Downloading ${message.variable} (${(end - first + 1) / 1000} kB)\u2026")
         val part = http.getRange(url, first, end)
         if ((part.status != 200 && part.status != 206) || part.body.isEmpty()) throw RefsException("the ${run.model.title} message could not be downloaded (HTTP ${part.status})")
-        store.put(url, fieldId, part.body)
+        store.put(url, message.key, part.body)
         return part.body
     }
 }
