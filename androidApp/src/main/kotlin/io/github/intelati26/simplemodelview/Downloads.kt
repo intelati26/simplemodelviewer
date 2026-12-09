@@ -90,6 +90,8 @@ internal fun sourceOf(url: String): String = when {
     "noaa-mrms-pds" in url -> "MRMS"
     "noaa-rtma-pds" in url -> "RTMA"
     "noaa-nbm" in url -> "NBM"
+    "noaa-hrrr" in url -> "HRRR"
+    "noaa-rrfs" in url -> "RRFS"
     "noaa-gfs" in url || "nomads.ncep" in url -> "GFS"
     "spc.noaa.gov/exper/refs" in url -> "SPC REFS"
     "spc.noaa.gov" in url -> "SPC"

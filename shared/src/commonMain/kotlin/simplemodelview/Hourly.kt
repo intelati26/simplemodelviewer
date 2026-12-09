@@ -191,7 +191,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** [product] of [run] at forecast hour [lead], on the model's own Lambert grid, in the units its style shows (several messages are made into one, as the GFS page does). */
     suspend fun loadProduct(run: HourlyRun, lead: Int, product: GfsProduct, status: (String) -> Unit = {}): GridField {
-        val planes = product.wanted.map { m -> decode(run, message(run, lead, m, status)) }
+        val planes = product.wanted.map { m -> val bytes = message(run, lead, m, status); status("Decoding ${m.variable}\u2026"); decode(run, bytes) }
         val first = planes.firstOrNull() ?: throw RefsException("that product has no message")
         product.combine?.let { combine -> return GridField(first.grid, combine(planes.map { it.values })) }
         val values = first.values
