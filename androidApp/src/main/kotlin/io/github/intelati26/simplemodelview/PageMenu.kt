@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 internal val APP_PAGES = listOf("today" to "Today", "spc" to "REFS", "mrms" to "MRMS", "nbm" to "NBM", "gfs" to "GFS", "hourly" to "HRRR/RRFS", "outlook" to "Outlook", "overview" to "Overview", "compare" to "Compare", "point" to "Extended")
 
 /** When a page looks: what is happening now (radar and the surface analysis) or what is coming (the models and the outlooks); pages that are neither have no tag. */
-internal val PAGE_WHEN = mapOf("mrms" to "Now", "overview" to "Now", "spc" to "Near future", "nbm" to "Near future", "gfs" to "Near future", "hourly" to "Near future", "outlook" to "Near future")
+internal val PAGE_WHEN = mapOf("mrms" to "Now", "overview" to "Now", "spc" to "Near future", "nbm" to "Near future", "gfs" to "Near future", "hourly" to "Hourly", "outlook" to "Near future")
 
 internal fun pageLabel(id: String, name: String): String = PAGE_WHEN[id]?.let { "$name ($it)" } ?: name
 
