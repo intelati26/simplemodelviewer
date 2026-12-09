@@ -41,6 +41,9 @@ class HourlyTest {
         assertEquals("rrfs.20261209/17/rrfs.t17z.2dfld.3km.subh.f003.conus.grib2", off.key(3))
         assertEquals(1, off.firstLead)
         assertEquals("rrfs.20261209/17/rrfs.t17z.2dfld.3km.subh.f", off.filesPrefix)
+        assertEquals("rrfs.20261209/06/rrfs.t06z.prslev.3km.f003.conus.grib2", main.pressureKey(3))
+        assertNull(off.pressureKey(3))                                                      // the off-hour runs have no pressure levels
+        assertEquals("hrrr.20261209/conus/hrrr.t17z.wrfprsf03.grib2", HourlyRun(HourlyModel.HRRR, base + 17 * 3600).pressureKey(3))
     }
 
     private fun product(model: HourlyModel, id: String) = HourlyCatalog.byId(model, id)!!

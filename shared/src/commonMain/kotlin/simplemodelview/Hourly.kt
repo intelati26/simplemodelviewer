@@ -43,6 +43,17 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
         HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfsfcf${two(lead)}.grib2"
         HourlyModel.RRFS -> "rrfs.$day/${two(hour)}/rrfs.t${two(hour)}z.2dfld.3km.${if (hasHourlyFiles) "" else "subh."}f${three(lead)}.conus.grib2"
     }
+    /**
+     * Whether the run has pressure-level files (heights, winds, temperature at 45 levels from 1000 to 2 mb, on the same grid): every HRRR run (`wrfprsf`) and the RRFS runs
+     * that write the hourly files (`prslev.3km`); the RRFS runs with only sub-hourly files (the other hours) have none.
+     */
+    val hasPressureFiles: Boolean get() = hasHourlyFiles
+
+    fun pressureKey(lead: Int): String? = if (!hasPressureFiles) null else when (model) {
+        HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfprsf${two(lead)}.grib2"
+        HourlyModel.RRFS -> "rrfs.$day/${two(hour)}/rrfs.t${two(hour)}z.prslev.3km.f${three(lead)}.conus.grib2"
+    }
+
     fun url(lead: Int): String = "${model.bucket}/${key(lead)}"
     fun valid(lead: Int): Long = epoch + lead * 3600L
 
