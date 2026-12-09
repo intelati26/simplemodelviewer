@@ -46,6 +46,7 @@ data class HourlyState(
     val notice: String? = null,
     val places: List<simplemodelview.Place> = emptyList(),
     val tapLatLon: Pair<Double, Double>? = null,
+    val detail: DetailLayer? = null,             // a finer picture of the zoomed-in part, drawn after the zoom settles
 ) {
     val lead: Int? get() = leads.getOrNull(index)
 }
@@ -247,11 +248,44 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
             val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
             val bitmap = withContext(Dispatchers.Default) { renderer.render(product, product.style, field.values, emptyList(), v, dark, fieldLines = lines) }
-            update { it.copy(map = bitmap, style = product.style, busy = false, status = null, readout = null, crosshair = null) }
+            shownLines = lines
+            update { it.copy(map = bitmap, style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null) }
+            scheduleDetail()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             update { it.copy(busy = false, status = null, error = e.message ?: "Something went wrong") }
         } catch (e: OutOfMemoryError) {
             update { it.copy(busy = false, status = null, error = "Not enough memory for this picture") }
+        }
+    }
+
+    private var shownLines: List<FieldLines> = emptyList()
+    private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
+    private val detailScheduler = DetailScheduler(viewModelScope)
+
+    /** The zoom changed: a finer picture that no longer covers the screen goes, and a new one is drawn when the zoom rests. */
+    fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
+        viewport = clampedViewport(left, top, right, bottom)
+        if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
+        scheduleDetail()
+    }
+
+    /** After the zoom has rested a moment, only the cells on screen are drawn again, finer, over the overview (as on the other pages). */
+    private fun scheduleDetail() {
+        detailScheduler.cancel()
+        val st = _state.value
+        val (product, values) = shown ?: return
+        val base = view
+        val (l, t, r, b) = viewport.toList()
+        val window = if (base == null || st.playing) null else detailWindow(base, l, t, r, b)
+        if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
+        val lines = shownLines
+        detailScheduler.schedule(250) {
+            fun show(layer: DetailLayer) { if (view === base && shown?.second === values) update { it.copy(detail = layer) } }
+            val field = withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, fieldLines = lines, part = RenderPart.Field) }
+            val stages = DetailStages({ _state.value.detail }, ::show)
+            stages.stage(detailParts(window, 3.0, dark, field))
+            val over = withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, part = RenderPart.Over) }
+            show(detailParts(window, 3.0, dark, field, listOf(over)))
         }
     }
 

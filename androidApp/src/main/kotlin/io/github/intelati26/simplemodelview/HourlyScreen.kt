@@ -66,7 +66,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
             }
             bitmap != null -> {
-                ZoomableMap(bitmap, s.crosshair, "HRRR and RRFS map", onViewport = { _, _, _, _ -> }, onTap = vm::onTap)
+                ZoomableMap(bitmap, s.crosshair, "HRRR and RRFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap)
                 LoadingCover(s.product.title.takeIf { s.busy })
             }
             else -> BusySpinner(big = true)
