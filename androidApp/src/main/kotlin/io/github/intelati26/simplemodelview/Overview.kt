@@ -237,7 +237,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         return st.copy(day = day, kind = kind, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
             lines = listOfNotNull(note?.let { OverviewLine(it) }), crosshair = null, tapped = null,
-            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + listOfNotNull(rainShown?.let { "Excessive rain (dotted)" to RAIN_OUTLINE }), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private suspend fun loadExtended(now: Long): OverviewState {
