@@ -277,6 +277,19 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         return base.copy(map = bitmap, legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
+    private val _rain = MutableStateFlow<Pair<List<simplemodelview.EroSection>?, String?>>(null to null)
+    /** WPC's Excessive Rainfall Discussion, read when the Rain outlook is shown (sections or a note why not). */
+    val rain: StateFlow<Pair<List<simplemodelview.EroSection>?, String?>> = _rain
+    private var rainAt = 0L
+
+    fun loadRain() {
+        if (_rain.value.first != null && System.currentTimeMillis() - rainAt < 15 * 60_000L) return
+        viewModelScope.launch {
+            try { _rain.value = simplemodelview.EroText.fetch(http) to null; rainAt = System.currentTimeMillis() }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { _rain.value = null to (e.message ?: "WPC's rainfall discussion could not be read.") }
+        }
+    }
+
     private fun loadText(day: Int) {
         textJob?.cancel()
         if (day == 0) return
@@ -671,7 +684,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                     Text(formatUtc(valid), fontWeight = FontWeight.Bold)
                     Text(java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(valid), java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE h a")), style = MaterialTheme.typography.bodySmall)
                 }
-                Button(onClick = { vm.openSynoptic(onSynoptic) }, enabled = !s.checking) { Text(if (s.checking) "Looking for a REFS run…" else "Heights & winds (REFS, else GFS)") }
+                if (!AppMode.simple) Button(onClick = { vm.openSynoptic(onSynoptic) }, enabled = !s.checking) { Text(if (s.checking) "Looking for a REFS run…" else "Heights & winds (REFS, else GFS)") }
             }
             if (s.areas.isNotEmpty()) Text(if (s.tab == 0) "Tap a risk area on the map or its name below to open the region that fits it." else "Tap the map to read a point; tap a name below it to open its region.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
             if (s.legend.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -724,8 +737,18 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             }
             if (s.tab != 0) {          // the forecasters' words for the day, at the foot
                 if (s.tab != EXTENDED) HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                if (s.kind == OutlookType.Rainfall) RainfallExplainer()
-                OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
+                if (s.kind == OutlookType.Rainfall) {
+                    LaunchedEffect(Unit) { vm.loadRain() }
+                    val (sections, rainNote) = vm.rain.collectAsStateWithLifecycle().value
+                    val part = sections?.let { simplemodelview.EroText.forDay(it, if (s.tab == EXTENDED) s.day else s.tab) }
+                    if (part == null) { RainfallExplainer(); if (sections != null) Text("WPC's discussion has no section for this day.", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp)) else Text(rainNote ?: "Reading WPC's discussion…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp)) }
+                    else Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("WPC's excessive rainfall discussion", fontWeight = FontWeight.SemiBold)
+                        part.valid?.let { Text("Valid $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        part.headline?.let { Text(it, fontWeight = FontWeight.Medium, fontSize = 14.sp) }
+                        for (p in part.paragraphs) Text(p, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                } else OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
             }
             Text("Unofficial copy of public NWS, SPC and WPC data, read every few minutes: it can be late or incomplete. Use weather.gov for warnings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
         }

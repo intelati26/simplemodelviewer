@@ -67,3 +67,8 @@ The Outlook page stays until 2 and 3 have been tried on the phone.
 - Severe chance / Rain chips on Days 4 and 5. Your places lists only days that put one in an area. SPC's Days 4-8 text is at the foot. No heights & winds bar here.
 - Not yet seen with a risk area drawn (every day was empty when built).
 
+
+## Settled 2026-12-09
+
+- Rain shows WPC's own Excessive Rainfall Discussion (AFOS QPFERD from the Iowa Mesonet, one product with sections for Day 1, Day 2, Day 3 and Days 4 and 5), the section of the day shown; the fixed explainer stays only while it loads or if it fails.
+- Heights & winds is an Advanced-mode button; in Simple mode the time bar stays and the page shows the watches and warnings only.
