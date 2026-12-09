@@ -1,0 +1,70 @@
+package simplemodelview
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class HourlyTest {
+    private val fields = HourlyFields.of(HourlyModel.HRRR)
+
+    private val idx = """
+        1:0:d=2026120900:REFC:entire atmosphere:6 hour fcst:
+        5:1189506:d=2026120900:VIS:surface:6 hour fcst:
+        71:44770717:d=2026120900:TMP:2 m above ground:6 hour fcst:
+        74:48742309:d=2026120900:DPT:2 m above ground:6 hour fcst:
+        84:61609909:d=2026120900:APCP:surface:0-6 hour acc fcst:
+        90:62115723:d=2026120900:APCP:surface:5-6 hour acc fcst:
+        108:76167939:d=2026120900:CAPE:surface:6 hour fcst:
+    """.trimIndent()
+
+    @Test fun runNamesFollowTheBucket() {
+        val run = HourlyRun(HourlyModel.HRRR, 1_796_774_400L)          // 2026-12-09 00Z
+        assertEquals("20261209", run.day)
+        assertEquals("hrrr.20261209/conus/hrrr.t00z.wrfsfcf06.grib2", run.key(6))
+        assertEquals(48, run.maxLead)
+        assertEquals(18, HourlyRun(HourlyModel.HRRR, run.epoch + 5 * 3600).maxLead)       // an hourly run goes out to 18 hours
+        assertEquals(run.epoch + 6 * 3600, run.valid(6))
+        assertEquals(run, HourlyRun.atOrBefore(HourlyModel.HRRR, run.epoch + 3599))
+    }
+
+    @Test fun rrfsRunsWriteHourlyOrOnlySubHourlyFiles() {
+        val base = 1_796_774_400L
+        val main = HourlyRun(HourlyModel.RRFS, base + 6 * 3600)
+        assertEquals("rrfs.20261209/06/rrfs.t06z.2dfld.3km.f003.conus.grib2", main.key(3))
+        assertEquals(84, main.maxLead)
+        assertEquals("https://noaa-rrfs-ops-pds.s3.amazonaws.com/rrfs.20261209/06/rrfs.t06z.2dfld.3km.f", "${main.model.bucket}/${main.filesPrefix}")
+        val third = HourlyRun(HourlyModel.RRFS, base + 9 * 3600)
+        assertEquals(18, third.maxLead)
+        assertEquals(0, third.firstLead)
+        val off = HourlyRun(HourlyModel.RRFS, base + 17 * 3600)
+        assertEquals("rrfs.20261209/17/rrfs.t17z.2dfld.3km.subh.f003.conus.grib2", off.key(3))
+        assertEquals(1, off.firstLead)
+        assertEquals("rrfs.20261209/17/rrfs.t17z.2dfld.3km.subh.f", off.filesPrefix)
+    }
+
+    @Test fun messagesAreFoundByTheirIndexWords() {
+        val entries = parseGribIndex(idx)
+        assertEquals(44770717L to 48742308L, findGribMessage(entries, fields.getValue("temp").field, 6))
+        assertEquals(62115723L to 76167938L, findGribMessage(entries, fields.getValue("precip").field, 6))    // the hour's rain, not the total since the start
+        assertEquals(0L to 1189505L, findGribMessage(entries, fields.getValue("refc").field, 6))
+        assertNull(findGribMessage(entries, fields.getValue("temp").field, 7))
+        assertNotNull(findGribMessage(entries, fields.getValue("cape").field, 6))
+    }
+
+    @Test fun listingGivesTheHoursOfARun() {
+        val xml = "<ListBucketResult><Contents><Key>hrrr.20261209/conus/hrrr.t00z.wrfsfcf00.grib2</Key><Size>140000000</Size></Contents>" +
+            "<Contents><Key>hrrr.20261209/conus/hrrr.t00z.wrfsfcf00.grib2.idx</Key><Size>20000</Size></Contents>" +
+            "<Contents><Key>hrrr.20261209/conus/hrrr.t00z.wrfsfcf01.grib2</Key><Size>150000000</Size></Contents></ListBucketResult>"
+        assertEquals(listOf(0 to 140000000L, 1 to 150000000L), parseHourlyLeads(xml))
+        val rrfs = "<Contents><Key>rrfs.20261209/06/rrfs.t06z.2dfld.3km.f002.conus.grib2</Key><Size>5</Size></Contents><Contents><Key>rrfs.20261209/06/rrfs.t06z.2dfld.3km.f002.conus.grib2.idx</Key><Size>5</Size></Contents>"
+        assertEquals(listOf(2 to 5L), parseHourlyLeads(rrfs))
+    }
+
+    @Test fun unitsAreThoseShown() {
+        assertEquals("MSLET", HourlyFields.of(HourlyModel.RRFS).getValue("mslp").field.variable)
+        assertEquals(32f, fields.getValue("temp").field.convert(273.15f), 1e-3f)
+        assertEquals(1f, fields.getValue("precip").field.convert(25.4f), 1e-5f)
+        assertEquals(1000f, fields.getValue("mslp").field.convert(100000f), 1e-3f)
+    }
+}
