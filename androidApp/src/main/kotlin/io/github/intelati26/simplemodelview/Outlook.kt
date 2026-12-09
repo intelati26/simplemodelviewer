@@ -175,6 +175,14 @@ internal fun outlookDrawsOfData(core: Core, data: OutlookData, view: View): List
     }
 }
 
+/** The blue of WPC's excessive rain areas drawn over another outlook. */
+internal const val RAIN_OUTLINE = 0xFF1565C0.toInt()
+
+/** WPC's excessive rain areas as dotted blue outlines (no fill), to lie over SPC's solid colors. */
+internal fun rainOutlines(core: Core, data: OutlookData, view: View): List<AlertDraw> =
+    outlookDrawsOfData(core, OutlookData(data.shapes.filter { !it.hatched && it.rank >= 1 }, data.issued, data.valid, data.expires, data.note), view)
+        .map { AlertDraw(it.rings, RAIN_OUTLINE and 0xFFFFFF, dashed = true, fill = false, weight = 1.6f) }
+
 /** The LightningCast overlay (the chance of lightning in the next hour, GOES-East): on or off, the last hour of 5-minute scans, and when they were read. */
 data class LightningState(
     val enabled: Boolean = false,

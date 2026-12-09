@@ -232,10 +232,12 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             kind == OutlookType.Rainfall -> "No excessive rain area is forecast for Day $day."
             else -> "No area of 15% or more severe chance is forecast for Day $day (SPC draws one only at 15% or more)."
         }
-        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList()) } }
+        // the severe chance carries WPC's excessive rain of the day (Days 4 and 5) as dotted blue outlines
+        val rainShown = if (kind == OutlookType.Probability) st.rainDays[day]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         return st.copy(day = day, kind = kind, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
             lines = listOfNotNull(note?.let { OverviewLine(it) }), crosshair = null, tapped = null,
-            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
+            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + listOfNotNull(rainShown?.let { "Excessive rain (dotted)" to RAIN_OUTLINE }), areas = data?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private suspend fun loadExtended(now: Long): OverviewState {
@@ -585,7 +587,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The country with the outlook areas of [outlooks], and [alerts]' outlines (watches and advisories shaded, warnings outlined). */
-    private fun draw(outlooks: List<OutlookData>, alerts: List<AlertShape>, gust: GustField? = null): Bitmap {
+    private fun draw(outlooks: List<OutlookData>, alerts: List<AlertShape>, gust: GustField? = null, extra: List<AlertDraw> = emptyList()): Bitmap {
         val grid = Grid.REFS
         val empty = Product("overview_base", "Overview", "", Style(Kind.Banded, listOf(Stop(0.0, 0xFFFFFF), Stop(1.0, 0x000000)), units = ""), false, null, grid)
         val pixels = view.scale.toFloat() / view.step
@@ -593,7 +595,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val g = core.latLonToGrid(grid, lat, lon)
             doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
         }
-        val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project)
+        val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project) + extra
         // the model's gusts are the picture itself (the outlines go over it); without them the picture is the empty map
         return if (gust != null) renderer.render(gust.product, GustUnderlay.styleOf(gust.product), gust.values, emptyList(), view, dark, alerts = draws, counties = 2)
         else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2)
@@ -769,7 +771,8 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
                 val frame = Modifier.fillMaxWidth().aspectRatio(1.5f)
                 if (data != null) OutlookThumb(data.shapes, null, null, frame, filled = true) else Box(frame)
                 // (said in words too: an empty small map is not the same as one that could not be read)
-                Text(if (s.severe.isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                val rain = s.rainDays[d]?.shapes?.filter { !it.hatched && it.rank >= 1 }?.maxByOrNull { it.rank }?.title?.substringBefore(' ')
+                Text((if (s.severe.isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (s.day == d) MaterialTheme.colorScheme.primary else Color.Transparent))
             }
         }
