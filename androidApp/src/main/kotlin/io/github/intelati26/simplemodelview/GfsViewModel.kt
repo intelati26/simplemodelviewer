@@ -1035,17 +1035,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun upperAir(st: GfsState): Boolean = st.product != GfsHistory.SINCE_ID && GfsCatalog.surfaceById(st.product) == null
 
     /** The frames Play and a loop video show: those of the time step, within the range chosen on the time bar, else (a history loop: all of them) the span from the start or from the frame shown. */
-    fun loopFramesFor(st: GfsState): List<Int> {
-        val valid = st.frames.map { it.valid }
-        val kept = TimeStep.frames(valid, upperAir(st))
-        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(valid, a, b) }?.let { range -> return kept.filter { it in range }.ifEmpty { range.toList() } }
-        if (st.history) return kept
-        val shown = kept.indexOfFirst { it >= st.index }.let { if (it < 0) kept.lastIndex else it }
-        return kept.slice(nbmLoopWindow(kept.map { st.frames[it] }, st.loopSpanHours, if (AppContainer.loopFromShown.value) shown else 0))
-    }
+    fun loopFramesFor(st: GfsState): List<Int> = modelLoopFrames(st.frames, upperAir(st), st.loopTimes, st.loopSpanHours, st.index, st.history, AppContainer.loopFromShown.value)
 
     /** From the first to the last of [loopFramesFor], for the range bar. */
-    fun loopWindowFor(st: GfsState): IntRange = loopFramesFor(st).let { if (it.isEmpty()) IntRange.EMPTY else it.first()..it.last() }
+    fun loopWindowFor(st: GfsState): IntRange = modelLoopWindow(loopFramesFor(st))
 
     /** A running loop starts over (after the time step changed). */
     fun restartLoop() { if (_state.value.playing) { stopPlaying(); startPlaying() } }

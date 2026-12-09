@@ -682,16 +682,10 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The frames Play and a loop video show: those of the time step, within the range chosen on the time bar, else the span from the start (or from the frame shown). */
-    fun loopFramesFor(st: NbmState): List<Int> {
-        val valid = st.frames.map { it.valid }
-        val kept = TimeStep.frames(valid, false)
-        st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(valid, a, b) }?.let { range -> return kept.filter { it in range }.ifEmpty { range.toList() } }
-        val shown = kept.indexOfFirst { it >= st.index }.let { if (it < 0) kept.lastIndex else it }
-        return kept.slice(nbmLoopWindow(kept.map { st.frames[it] }, st.loopSpanHours, if (AppContainer.loopFromShown.value) shown else 0))
-    }
+    fun loopFramesFor(st: NbmState): List<Int> = modelLoopFrames(st.frames, false, st.loopTimes, st.loopSpanHours, st.index, false, AppContainer.loopFromShown.value)
 
     /** From the first to the last of [loopFramesFor], for the range bar. */
-    fun loopWindowFor(st: NbmState): IntRange = loopFramesFor(st).let { if (it.isEmpty()) IntRange.EMPTY else it.first()..it.last() }
+    fun loopWindowFor(st: NbmState): IntRange = modelLoopWindow(loopFramesFor(st))
 
     /** How long a loop holds frame [i], in forecast hours of [LOOP_BASE_MILLIS]: its own spacing, or the same short rest for every picture when a longer step skips frames. */
     private fun holdFor(frames: List<NbmFile>, i: Int): Int = if (TimeStep.surface > 1) STEPPED_HOLD else nbmStepHours(frames, i)

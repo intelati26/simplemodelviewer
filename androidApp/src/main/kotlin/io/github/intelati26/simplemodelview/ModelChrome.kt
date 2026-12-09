@@ -261,3 +261,21 @@ internal fun androidx.compose.foundation.layout.BoxScope.ModelLayout(
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { onBottomHeight(it.height) }.navigationBarsPadding()) { foot() }
     }
 }
+
+/**
+ * The frames Play and a loop video show on a page that steps through the frames of a run (NBM, GFS): those of the time step ([upperAir]: heights and winds have their own),
+ * within the range chosen on the time bar ([loopTimes]); else, in a history, all of them; else the span from the start, or from the frame shown when [fromShown] is on.
+ */
+internal fun modelLoopFrames(
+    frames: List<simplemodelview.NbmFile>, upperAir: Boolean, loopTimes: Pair<Long, Long>?, spanHours: Int, index: Int, history: Boolean, fromShown: Boolean,
+): List<Int> {
+    val valid = frames.map { it.valid }
+    val kept = TimeStep.frames(valid, upperAir)
+    loopTimes?.let { (a, b) -> simplemodelview.loopIndices(valid, a, b) }?.let { range -> return kept.filter { it in range }.ifEmpty { range.toList() } }
+    if (history) return kept
+    val shown = kept.indexOfFirst { it >= index }.let { if (it < 0) kept.lastIndex else it }
+    return kept.slice(simplemodelview.nbmLoopWindow(kept.map { frames[it] }, spanHours, if (fromShown) shown else 0))
+}
+
+/** From the first to the last of [loop], for the range bar. */
+internal fun modelLoopWindow(loop: List<Int>): IntRange = if (loop.isEmpty()) IntRange.EMPTY else loop.first()..loop.last()
