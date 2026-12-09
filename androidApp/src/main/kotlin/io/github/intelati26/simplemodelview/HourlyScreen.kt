@@ -50,12 +50,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
-    val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var productMenu by remember { mutableStateOf(false) }
     var runMenu by remember { mutableStateOf(false) }
-    var regionPicker by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxSize().background(mapBackground), contentAlignment = Alignment.Center) {
         val bitmap = s.map
         when {
@@ -69,8 +65,9 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             }
             else -> BusySpinner(big = true)
         }
-        Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ModelHeader(
+            page = "hourly", onOpen = onOpen, modifier = Modifier.align(Alignment.TopStart),
+            top = {
                 for (m in HourlyModel.entries) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
                 Box(Modifier.weight(1f)) {
                     AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
@@ -78,48 +75,24 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         for (p in s.products) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickProduct(p) })
                     }
                 }
-                PanLockButton()
-                PageMenu("hourly", onOpen)
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val run = s.run
-                val lead = s.lead
-                Text(
-                    if (run != null && lead != null) "${formatUtc(run.valid(lead))}  (+$lead h)   hour ${s.index + 1}/${s.leads.size}" else "",
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
+            },
+            timeText = if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",
+            busy = s.busy && s.map != null,
+            run = {
                 Box {
-                    AssistChip(onClick = { runMenu = true }, label = { Text(run?.let { "Run " + it.label.substringAfter(' ') } ?: "Run") }, modifier = Modifier.height(32.dp))
+                    AssistChip(onClick = { runMenu = true }, label = { Text(s.run?.let { "Run " + it.label.substringAfter(' ') } ?: "Run") }, modifier = Modifier.height(32.dp))
                     DropdownMenu(runMenu, { runMenu = false }) {
                         for (r in s.runs) DropdownMenuItem(text = { Text(r.label + if (r.hasHourlyFiles) "" else "  (surface only)") }, onClick = { runMenu = false; vm.pickRun(r) })
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text(s.sector.name + " ▾", maxLines = 1) }
-                TextButton(onClick = { scope.launch { vm.buildShareFile()?.let { shareFile(context, it, "image/png", "Share map") } } }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
-                TextButton(onClick = vm::load, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Now") }
-            }
-            if (regionPicker) SectorPicker(s.sector.name, Sector.all, onGlobe = null, onMapHere = null, onPick = { regionPicker = false; vm.pickSector(it) }, onDismiss = { regionPicker = false })
-            s.status?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).navigationBarsPadding()) {
-            s.readout?.let {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = vm::clearTap, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
-                }
-            }
-            s.style?.let { Legend(it, emptyList()) }
-            if (s.leads.size > 1) {
-                CompactSlider(
-                    value = s.index.toFloat(), onValueChange = { vm.pickIndex(it.toInt()) },
-                    valueRange = 0f..(s.leads.size - 1).toFloat(), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                )
-                TimeStepRow(s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex)
-            }
-            Text(HOURLY_DISCLAIMER, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+            },
+            sector = s.sector.name, onSector = vm::pickSector,
+            canShare = s.map != null, makeShare = vm::buildShareFile,
+            onReload = vm::load, status = s.status,
+        )
+        ModelFooter(
+            readout = s.readout, onClearReadout = vm::clearTap, style = s.style, index = s.index, count = s.leads.size, playing = s.playing,
+            onToggle = vm::togglePlay, onPick = vm::pickIndex, disclaimer = HOURLY_DISCLAIMER, modifier = Modifier.align(Alignment.BottomStart),
+        )
     }
 }

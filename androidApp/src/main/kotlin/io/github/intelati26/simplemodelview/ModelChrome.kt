@@ -1,0 +1,100 @@
+package io.github.intelati26.simplemodelview
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import simplemodelview.Sector
+import simplemodelview.Style
+
+/**
+ * The top of a model page, the same on every page that uses it: [top] (the page's own chips and menus: model, product), the lock and page menu; then the time on show
+ * ([timeText]), the page's [run] control, and a line of the region (the shared chooser), Share and Reload. A page gives what is its own and gets the rest.
+ * This is the start of one chrome for all the model pages (see docs/ideas.md); the HRRR/RRFS page is the first to use it.
+ */
+@Composable
+internal fun ModelHeader(
+    page: String, onOpen: (String) -> Unit,
+    top: @Composable RowScope.() -> Unit,
+    timeText: String, busy: Boolean, run: @Composable () -> Unit,
+    sector: String, onSector: (Sector) -> Unit, sectors: List<Sector> = Sector.all,
+    canShare: Boolean, makeShare: suspend () -> java.io.File?,
+    reloadLabel: String = "Now", onReload: () -> Unit,
+    status: String?,
+    modifier: Modifier = Modifier,
+) {
+    val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+    var regionPicker by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    Column(modifier.fillMaxWidth().background(panel).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            top()
+            PanLockButton()
+            PageMenu(page, onOpen)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(timeText, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (busy) BusySpinner(Modifier.padding(end = 2.dp))
+            run()
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
+            TextButton(
+                onClick = { scope.launch { makeShare()?.let { shareFile(context, it, "image/png", "Share map") } } },
+                enabled = canShare, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp),
+            ) { Text("Share") }
+            TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
+        }
+        if (regionPicker) SectorPicker(sector, sectors, onGlobe = null, onMapHere = null, onPick = { regionPicker = false; onSector(it) }, onDismiss = { regionPicker = false })
+        status?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** The bottom of a model page: the tap read-out with its Clear, the legend, the time slider with Play and the steps, and the page's disclaimer. */
+@Composable
+internal fun ModelFooter(
+    readout: String?, onClearReadout: () -> Unit,
+    style: Style?,
+    index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit,
+    disclaimer: String,
+    modifier: Modifier = Modifier,
+) {
+    val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+    Column(modifier.fillMaxWidth().background(panel).navigationBarsPadding()) {
+        readout?.let {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onClearReadout, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
+            }
+        }
+        style?.let { Legend(it, emptyList()) }
+        if (count > 1) {
+            CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(count - 1).toFloat(), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+            TimeStepRow(index, count, playing, onToggle, onPick)
+        }
+        Text(disclaimer, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
