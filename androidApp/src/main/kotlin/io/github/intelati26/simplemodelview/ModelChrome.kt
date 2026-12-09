@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import simplemodelview.Sector
+import simplemodelview.VideoSize
 import simplemodelview.Style
 
 /**
@@ -44,7 +45,8 @@ internal fun ModelHeader(
     top: @Composable RowScope.() -> Unit,
     timeText: String, busy: Boolean, run: @Composable () -> Unit,
     sector: String, onSector: (Sector) -> Unit, sectors: List<Sector> = Sector.all,
-    canShare: Boolean, makeShare: suspend () -> java.io.File?,
+    canShare: Boolean, onShare: () -> Unit,
+    notice: String? = null, onDismissNotice: () -> Unit = {},
     reloadLabel: String = "Now", onReload: () -> Unit,
     status: String?,
     modifier: Modifier = Modifier,
@@ -53,8 +55,6 @@ internal fun ModelHeader(
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var regionPicker by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     Column(modifier.fillMaxWidth().background(panel).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             top()
@@ -71,14 +71,54 @@ internal fun ModelHeader(
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
             TextButton(
-                onClick = { scope.launch { makeShare()?.let { shareFile(context, it, "image/png", "Share map") } } },
+                onClick = onShare,
                 enabled = canShare, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp),
             ) { Text("Share") }
             TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
         }
         if (regionPicker) SectorPicker(sector, sectors, onGlobe = null, onMapHere = null, onPick = { regionPicker = false; onSector(it) }, onDismiss = { regionPicker = false })
         status?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        notice?.let {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onDismissNotice) { Text("OK") }
+            }
+        }
     }
+}
+
+/**
+ * The Share dialog of a model page with what happens after it: a picture is made and the share sheet opens; a loop is made in the background (the Renders list and a
+ * notification show how far it is) and the share sheet opens when it is done. A page gives how to make each ([makePicture], [makeLoop]) and gets the rest, so the
+ * pages do not each carry this.
+ */
+@Composable
+internal fun ModelShareDialog(
+    sector: String, canLoop: Boolean, estimate: (ShareArea, VideoSize) -> Double,
+    makePicture: suspend (ShareArea, VideoSize) -> java.io.File?,
+    makeLoop: suspend (ShareArea, VideoSize, (Int, Int) -> Unit) -> java.io.File?,
+    loopTitle: String, onNotice: (String) -> Unit, disclaimer: String, onDismiss: () -> Unit,
+    globe: Boolean = false, comparing: Boolean = false,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    ShareDialog(
+        canLoop = canLoop, current = sector, globe = globe, comparing = comparing, onDismiss = onDismiss,
+        initialSize = AppContainer.videoSize, estimate = estimate,
+        onShare = { area, loop, size ->
+            AppContainer.videoSize = size
+            onDismiss()
+            scope.launch {
+                try {
+                    if (!loop) makePicture(area, size)?.let { shareFile(context, it, "image/png", "Share map") }
+                    else AppContainer.renders.enqueueLoop(loopTitle, onNotice) { progress -> makeLoop(area, size, progress) }
+                } catch (e: Exception) {
+                    onNotice("Could not make the ${if (loop) "video" else "picture"}: ${e.message}")
+                }
+            }
+        },
+        disclaimer = disclaimer,
+    )
 }
 
 /** The bottom of a model page: the tap read-out with its Clear, the legend, the time slider with Play and the steps, and the page's disclaimer. */

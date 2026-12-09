@@ -19,6 +19,7 @@ import simplemodelview.HourlyModel
 import simplemodelview.HourlyRun
 import simplemodelview.Product
 import simplemodelview.Sector
+import simplemodelview.VideoSize
 import simplemodelview.Style
 import simplemodelview.View
 import simplemodelview.readout
@@ -42,6 +43,7 @@ data class HourlyState(
     val readout: String? = null,
     val crosshair: Pair<Float, Float>? = null,
     val playing: Boolean = false,
+    val notice: String? = null,
 ) {
     val lead: Int? get() = leads.getOrNull(index)
 }
@@ -163,16 +165,50 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The picture on screen as a PNG to share. */
-    suspend fun buildShareFile(): java.io.File? {
-        val bitmap = _state.value.map ?: return null
+    // ---- sharing (the picture or a loop of the run's hours, as the other model pages: see Exporter) ----
+    private val exporter = Exporter(renderer) { exportDir(getApplication()) }
+
+    fun reportNotice(text: String) = update { it.copy(notice = text) }
+    fun dismissNotice() = update { it.copy(notice = null) }
+
+    private fun areaView(area: ShareArea, grid: Grid): View = exportWindow(core, area, grid, viewFor(_state.value.sector, grid), floatArrayOf(0f, 0f, 1f, 1f))
+
+    /** What an export of the hours at [indices] of the run on show is: each hour's field read again (kept on the disk), over the area chosen. */
+    private fun exportJob(area: ShareArea, indices: List<Int>): ExportJob {
         val st = _state.value
-        val name = "${st.model.id}_${st.product.id}_${st.run?.epoch ?: 0}_f${st.lead ?: 0}.png"
-        return withContext(Dispatchers.IO) {
-            val file = java.io.File(exportDir(getApplication()), name)
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            file
+        val run = st.run ?: throw IllegalStateException("no run")
+        val product = st.product
+        val leads = indices.map { st.leads[it] }
+        val pane = ExportPane(product.title) { i ->
+            val lead = leads[i]
+            val field = repo.loadProduct(run, lead, product)
+            val shown = Product(product.id, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = field.grid)
+            val lines = if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
+            PaneField(field.grid, field.values, shown, extras = { RenderExtras(fieldLines = lines) })
         }
+        return ExportJob(
+            leads.map { lead -> ExportFrame({ "${st.model.title} ${run.label}  +$lead h  valid ${simplemodelview.formatUtc(run.valid(lead))}" }) },
+            listOf(pane), { grid -> areaView(area, grid) }, Drawing(false, 2, DEFAULT_BARB_DENSITY),
+            { ext -> "${st.model.id}_${product.id}_${run.epoch}_f${leads.first()}.$ext" }, frameMillis = 250,
+        )
+    }
+
+    suspend fun buildShareFile(area: ShareArea, size: VideoSize?): java.io.File? {
+        val st = _state.value
+        if (st.run == null || st.map == null) return null
+        return exporter.picture(exportJob(area, listOf(st.index)), size)
+    }
+
+    suspend fun buildLoopFile(area: ShareArea, size: VideoSize, onProgress: (Int, Int) -> Unit): java.io.File? {
+        val st = _state.value
+        if (st.leads.size < 2) return null
+        return exporter.loop(exportJob(area, st.leads.indices.toList()), size, onProgress)
+    }
+
+    fun estimateLoopMegabytes(area: ShareArea, size: VideoSize): Double {
+        val grid = shown?.first?.grid ?: return 0.0
+        val window = areaView(area, grid)
+        return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight + window.pixelWidth / 6, _state.value.leads.size, frameMillis = 250)
     }
 
     fun pickProduct(product: GfsProduct) {
@@ -207,11 +243,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             shown = product to field.values
             view = v
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
-            val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) {
-                val uhProduct = HourlyCatalog.products(run).firstOrNull { it.id == HourlyCatalog.UH25 }
-                val uh = try { uhProduct?.let { repo.loadProduct(run, lead, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                if (uh != null) listOf(FieldLines(uh.values, uh.grid, uhProduct!!.style, ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|${run.epoch}|$lead")) else emptyList()
-            } else emptyList()
+            val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
             val bitmap = withContext(Dispatchers.Default) { renderer.render(product, product.style, field.values, emptyList(), v, dark, fieldLines = lines) }
             update { it.copy(map = bitmap, style = product.style, busy = false, status = null, readout = null, crosshair = null) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -219,6 +251,13 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: OutOfMemoryError) {
             update { it.copy(busy = false, status = null, error = "Not enough memory for this picture") }
         }
+    }
+
+    /** The updraft helicity lines (50 thin, 100 heavy) of an hour, for the composite reflectivity; none when they cannot be read. */
+    private suspend fun uhLines(run: HourlyRun, lead: Int): List<FieldLines> {
+        val uhProduct = HourlyCatalog.products(run).firstOrNull { it.id == HourlyCatalog.UH25 } ?: return emptyList()
+        val uh = try { repo.loadProduct(run, lead, uhProduct) } catch (e: CancellationException) { throw e } catch (_: Exception) { return emptyList() }
+        return listOf(FieldLines(uh.values, uh.grid, uhProduct.style, ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|${run.epoch}|$lead"))
     }
 
     /** The sector's window of the model's grid, drawn at as many whole pixels per cell as keep the picture under about six million. */

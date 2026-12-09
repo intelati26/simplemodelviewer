@@ -52,6 +52,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
     var productMenu by remember { mutableStateOf(false) }
     var runMenu by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(mapBackground), contentAlignment = Alignment.Center) {
         val bitmap = s.map
         when {
@@ -90,7 +91,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 }
             },
             sector = s.sector.name, onSector = vm::pickSector,
-            canShare = s.map != null, makeShare = vm::buildShareFile,
+            canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
             onReload = vm::load, status = s.status,
         )
         ModelFooter(
@@ -98,4 +99,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             onToggle = vm::togglePlay, onPick = vm::pickIndex, disclaimer = HOURLY_DISCLAIMER, modifier = Modifier.align(Alignment.BottomStart),
         )
     }
+    if (sharing) ModelShareDialog(
+        sector = s.sector.name, canLoop = s.leads.size > 1, estimate = vm::estimateLoopMegabytes, makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile,
+        loopTitle = "${s.model.title} loop · ${s.product.title}", onNotice = vm::reportNotice, disclaimer = HOURLY_DISCLAIMER, onDismiss = { sharing = false },
+    )
 }
