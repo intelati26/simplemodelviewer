@@ -63,6 +63,8 @@ internal fun ModelHeader(
     bare: Boolean = false,
     /** Tapping the time line (a page with a time picker). */
     onTimeClick: (() -> Unit)? = null,
+    /** Shorter forms of [timeText], longest first, for when it does not fit the line ("F002: 17Z"). */
+    timeShort: List<String> = emptyList(),
     /** Region, Share and Reload on the time line (a page whose run control is short), not on a line of their own. */
     inline: Boolean = false,
 ) {
@@ -83,7 +85,7 @@ internal fun ModelHeader(
             if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(timeText, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FitText(listOf(timeText) + timeShort, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it }, MaterialTheme.typography.bodySmall)
             if (busy) BusySpinner(Modifier.padding(end = 2.dp))
             run()
             if (inline) actions()
@@ -134,6 +136,21 @@ internal fun ModelShareDialog(
             }
         },
         disclaimer = disclaimer,
+    )
+}
+
+/**
+ * A line of text that steps down through [options] (longest first) until one fits the width it is given; the last is cut with an ellipsis if even it does not.
+ * The step starts again from the longest when the width changes (a rotation, a wider chip beside it).
+ */
+@Composable
+internal fun FitText(options: List<String>, modifier: Modifier, style: androidx.compose.ui.text.TextStyle) {
+    var step by remember { mutableStateOf(0) }
+    var width by remember { mutableStateOf(0) }
+    val shown = options[step.coerceAtMost(options.lastIndex)]
+    Text(
+        shown, modifier.onSizeChanged { if (it.width != width) { width = it.width; step = 0 } }, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (it.hasVisualOverflow && step < options.lastIndex) step += 1 },
     )
 }
 
