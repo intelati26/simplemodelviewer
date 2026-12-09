@@ -41,6 +41,7 @@ data class HourlyState(
     val error: String? = null,
     val readout: String? = null,
     val crosshair: Pair<Float, Float>? = null,
+    val playing: Boolean = false,
 ) {
     val lead: Int? get() = leads.getOrNull(index)
 }
@@ -63,7 +64,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val model = HourlyModel.of(prefs.getString("hourly_model", null)) ?: HourlyModel.HRRR
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == prefs.getString("hourly_product", null) } ?: products.first()
-        return HourlyState(model = model, products = products, product = product)
+        val sector = Sector.all.firstOrNull { it.name == prefs.getString("hourly_sector", null) } ?: Sector.all[0]
+        return HourlyState(model = model, products = products, product = product, sector = sector)
     }
 
     fun setDark(isDark: Boolean) { if (dark != isDark) { dark = isDark; if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } } } }
@@ -119,7 +121,62 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A region of the country (the shared chooser's): the same picture, redrawn over it. */
+    fun pickSector(sector: Sector) {
+        if (sector.name == _state.value.sector.name) return
+        prefs.edit().putString("hourly_sector", sector.name).apply()
+        stopPlaying()
+        update { it.copy(sector = sector) }
+        job?.cancel(); job = viewModelScope.launch { showFrame() }
+    }
+
+    private var playJob: Job? = null
+
+    fun togglePlay() { if (_state.value.playing) stopPlaying() else startPlaying() }
+
+    private fun stopPlaying() { playJob?.cancel(); playJob = null; if (_state.value.playing) update { it.copy(playing = false, status = null) } }
+
+    /** Reads every hour of the run first (kept on the disk, so each is fast the second time), then steps through them, round and round, until stopped. */
+    private fun startPlaying() {
+        val st = _state.value
+        val run = st.run ?: return
+        if (st.leads.size < 2) return
+        job?.cancel()
+        update { it.copy(playing = true) }
+        playJob = viewModelScope.launch {
+            try {
+                for ((n, lead) in st.leads.withIndex()) {
+                    update { it.copy(status = "Loading hour ${n + 1} of ${st.leads.size}…") }
+                    repo.loadProduct(run, lead, st.product)
+                }
+                update { it.copy(status = null) }
+                var i = _state.value.index
+                while (true) {
+                    i = (i + 1) % st.leads.size
+                    update { it.copy(index = i) }
+                    showFrame()
+                    kotlinx.coroutines.delay(if (i == st.leads.size - 1) 1200L else 350L)
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                update { it.copy(playing = false, busy = false, status = null, error = e.message ?: "Something went wrong") }
+            }
+        }
+    }
+
+    /** The picture on screen as a PNG to share. */
+    suspend fun buildShareFile(): java.io.File? {
+        val bitmap = _state.value.map ?: return null
+        val st = _state.value
+        val name = "${st.model.id}_${st.product.id}_${st.run?.epoch ?: 0}_f${st.lead ?: 0}.png"
+        return withContext(Dispatchers.IO) {
+            val file = java.io.File(exportDir(getApplication()), name)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file
+        }
+    }
+
     fun pickProduct(product: GfsProduct) {
+        stopPlaying()
         prefs.edit().putString("hourly_product", product.id).apply()
         update { it.copy(product = product) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }
@@ -131,6 +188,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickIndex(i: Int) {
+        stopPlaying()
         val st = _state.value
         if (i !in st.leads.indices || i == st.index) return
         update { it.copy(index = i) }

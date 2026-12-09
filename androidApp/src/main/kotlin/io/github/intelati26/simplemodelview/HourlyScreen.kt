@@ -34,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import simplemodelview.HourlyModel
+import simplemodelview.Sector
 import simplemodelview.formatUtc
 
 private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs). Experimental viewer, not a warning or decision-support tool."
@@ -51,6 +53,9 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var productMenu by remember { mutableStateOf(false) }
     var runMenu by remember { mutableStateOf(false) }
+    var regionPicker by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxSize().background(mapBackground), contentAlignment = Alignment.Center) {
         val bitmap = s.map
         when {
@@ -73,6 +78,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         for (p in s.products) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickProduct(p) })
                     }
                 }
+                PanLockButton()
                 PageMenu("hourly", onOpen)
             }
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -89,8 +95,13 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         for (r in s.runs) DropdownMenuItem(text = { Text(r.label + if (r.hasHourlyFiles) "" else "  (surface only)") }, onClick = { runMenu = false; vm.pickRun(r) })
                     }
                 }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text(s.sector.name + " ▾", maxLines = 1) }
+                TextButton(onClick = { scope.launch { vm.buildShareFile()?.let { shareFile(context, it, "image/png", "Share map") } } }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
                 TextButton(onClick = vm::load, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Now") }
             }
+            if (regionPicker) SectorPicker(s.sector.name, Sector.all, onGlobe = null, onMapHere = null, onPick = { regionPicker = false; vm.pickSector(it) }, onDismiss = { regionPicker = false })
             s.status?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).navigationBarsPadding()) {
@@ -102,14 +113,11 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             }
             s.style?.let { Legend(it, emptyList()) }
             if (s.leads.size > 1) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { vm.pickIndex(s.index - 1) }, enabled = s.index > 0) { Text("◀") }
-                    CompactSlider(
-                        value = s.index.toFloat(), onValueChange = { vm.pickIndex(it.toInt()) },
-                        valueRange = 0f..(s.leads.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 4.dp),
-                    )
-                    TextButton(onClick = { vm.pickIndex(s.index + 1) }, enabled = s.index < s.leads.size - 1) { Text("▶") }
-                }
+                CompactSlider(
+                    value = s.index.toFloat(), onValueChange = { vm.pickIndex(it.toInt()) },
+                    valueRange = 0f..(s.leads.size - 1).toFloat(), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                )
+                TimeStepRow(s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex)
             }
             Text(HOURLY_DISCLAIMER, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
