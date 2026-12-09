@@ -108,7 +108,6 @@ class MainActivity : ComponentActivity() {
     private val hourlyViewModel: HourlyViewModel by viewModels()
     private val pointViewModel: PointViewModel by viewModels()
     private val compareViewModel: CompareViewModel by viewModels()
-    private val outlookViewModel: OutlookBrowserViewModel by viewModels()
     private val overviewViewModel: OverviewViewModel by viewModels()
     private val todayViewModel: TodayViewModel by viewModels()
 
@@ -148,7 +147,7 @@ class MainActivity : ComponentActivity() {
         val start = pageNamed(intent?.getStringExtra("page")) ?: "today"
         setContent {
             val dark = isSystemInDarkTheme()
-            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "outlook", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
+            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
             fun open(p: String) { AppContainer.prefs.edit().putString("page", p).apply(); page = p }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 // a render that finished (or whose notification was tapped): the system share sheet for it
@@ -172,7 +171,9 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), color = MaterialTheme.colorScheme.background) {
                     // each page's view model is created only when the page is first opened
                     // the page menu opens any page; the page being opened reads the favorites, places and settings the others may have changed
-                    val go: (String) -> Unit = { p ->
+                    val go: (String) -> Unit = { name ->
+                        val p = pageNamed(name) ?: name
+                        if (name == "outlook") overviewViewModel.pickTab(1)       // a link to the outlook opens the Overview on its Day 1 tab
                         open(p)
                         when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
                     }
@@ -184,7 +185,7 @@ class MainActivity : ComponentActivity() {
                         val i = widgetIntent.value ?: return@LaunchedEffect
                         widgetIntent.value = null
                         // the page asked for (an app already open is not started again: it has to turn to it here)
-                        pageNamed(i.getStringExtra("page"))?.takeIf { it in listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "outlook", "overview") }?.let { go(it) }
+                        pageNamed(i.getStringExtra("page"))?.takeIf { it in listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview") }?.let { go(it) }
                         i.getStringExtra("place")?.let { name -> go("today"); todayViewModel.showFromWidget(name, i.getStringExtra("hours")?.toIntOrNull()) }
                         // a widget's view: the model page, on its product, area and time
                         val widgetSector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
@@ -214,7 +215,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     else if (page == "compare") CompareScreen(compareViewModel, go)
-                    else if (page == "outlook") OutlookScreen(outlookViewModel, go)
                     else if (page == "overview") OverviewScreen(overviewViewModel, go, { sector -> mrmsViewModel.showAlertArea(sector); go("mrms") }) { valid, run, sector ->
                         // the region of the overview goes with it: REFS, else GFS, opens on the same area
                         if (run != null) viewModel.pickSector(sector) else gfsViewModel.pickSector(sector)
@@ -1301,4 +1301,5 @@ private fun PlaceSearchBox(onPick: (simplemodelview.PlaceHit) -> Unit) {
 }
 
 /** A page asked for by name. The surface analysis page is gone: its fields are on the radar page, which an old link to it opens. */
-private fun pageNamed(name: String?): String? = if (name == "analysis") "mrms" else name
+/** The page a saved or requested name means: the old Analysis page is the radar page, and the Outlook page was folded into the Overview. */
+private fun pageNamed(name: String?): String? = when (name) { "analysis" -> "mrms"; "outlook" -> "overview"; else -> name }

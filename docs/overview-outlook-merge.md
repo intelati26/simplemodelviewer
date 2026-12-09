@@ -1,6 +1,6 @@
 # Overview + Outlook: merge sketch
 
-2026-12-03. A sketch; steps 1 to 3 are built (2026-12-04), 4 is not. The page keeps the name Overview; the Outlook page goes away.
+2026-12-03. A sketch; steps 1 to 3 are built (2026-12-04), 4 too (2026-12-09). The page keeps the name Overview; the Outlook page goes away.
 
 ## Layout
 
