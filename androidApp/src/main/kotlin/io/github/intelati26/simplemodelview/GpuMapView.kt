@@ -59,10 +59,10 @@ class GpuTransform(val viewW: Float, val viewH: Float, val fitW: Float, val fitH
 class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private val thread = HandlerThread("gpu-map").apply { start() }
     private val handler = Handler(thread.looper)
-    @Volatile private var layers: List<GpuLayer> = emptyList()
+    /** What a frame draws, published as one piece: the GL thread reads it once, so a frame never mixes the layers of one picture with the field or the transform of another (the bands that flickered on a change of region). */
+    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform)
+    @Volatile private var scene: Scene? = null
     @Volatile private var uploaded: List<GpuLayer>? = null
-    @Volatile private var transform: GpuTransform? = null
-    @Volatile private var fields: List<GpuField> = emptyList()
     private val fieldUploaded = ArrayList<GpuField?>()
     private val fieldTex = ArrayList<IntArray>()
     private var fieldProgram = 0
@@ -70,7 +70,6 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var fillProgram = 0
     private var fillQuadVao = 0
     private var ebo = IntArray(0)
-    @Volatile private var text: List<GpuTextLayer> = emptyList()
     private class TextSlot(val vao: Int, val vbo: Int) { var layer: GpuTextLayer? = null; var count = 0 }
     private val textSlots = ArrayList<TextSlot>()
     private var atlas: GlyphAtlas? = null
@@ -91,10 +90,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     init { surfaceTextureListener = this; isOpaque = false }
 
     fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform) {
-        layers = newLayers
-        text = newText
-        fields = newFields
-        transform = t
+        scene = Scene(newLayers, newFields, newText, t)
         render()
     }
 
@@ -201,8 +197,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     private fun drawNow() {
         if (!ready) return
-        val t = transform ?: return
-        val now = layers
+        val sc = scene ?: return
+        val t = sc.transform
+        val now = sc.layers
         val frameStart = System.nanoTime()
         if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
         upload(now)
@@ -214,7 +211,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
         GLES30.glScissor(Math.round(left), Math.round(height - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        for ((i, f) in fields.withIndex()) drawField(i, f, t)
+        for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
         GLES30.glUseProgram(program)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), width.toFloat(), height.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
@@ -233,7 +230,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (l.clip == 3) endClip()
         }
         GLES30.glBindVertexArray(0)
-        val names = text
+        val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
         EGL14.eglSwapBuffers(display, eglSurface)
