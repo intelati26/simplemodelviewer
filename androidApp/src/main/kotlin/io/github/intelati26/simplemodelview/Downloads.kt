@@ -122,9 +122,16 @@ internal fun formatBytes(n: Long): String = when {
 @Composable
 fun BusySpinner(modifier: Modifier = Modifier, size: Dp = 16.dp, stroke: Dp = 2.dp, big: Boolean = false) {
     var open by remember { mutableStateOf(false) }
+    // the circle fills as the running downloads arrive (their total size is known); it just spins while a size is unknown or nothing is downloading
+    val entries by DownloadMonitor.state.collectAsState()
+    val running = entries.filter { it.running }
+    val progress = if (running.isNotEmpty() && running.all { it.total > 0 }) (running.sumOf { it.received }.toFloat() / running.sumOf { it.total }).coerceIn(0f, 1f) else null
     // a finger-sized target around a small spinner
     Box(modifier.size(if (big) 64.dp else size + 16.dp).clickable { open = true }.semantics { contentDescription = "Downloads" }, contentAlignment = Alignment.Center) {
-        if (big) CircularProgressIndicator() else CircularProgressIndicator(Modifier.size(size), strokeWidth = stroke)
+        val ring = if (big) Modifier else Modifier.size(size)
+        val width = if (big) 4.dp else stroke
+        if (progress != null) CircularProgressIndicator(progress = { progress }, modifier = ring, strokeWidth = width)
+        else CircularProgressIndicator(modifier = ring, strokeWidth = width)
     }
     if (open) DownloadsDialog { open = false }
 }
