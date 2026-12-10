@@ -35,9 +35,10 @@ import java.util.concurrent.TimeUnit
 class SevereWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == SevereFrames.ACTION_STEP) {
-            // a tap on the picture: the next hour (the nearest, then two hours on, then two more), from the pictures already drawn: no network
+            // a tap on the picture or the › arrow: the next slide; the ‹ arrow: the one before (both wrap around), from the pictures already drawn: no network
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) { SevereFrames.step(context, id); SevereFrames.show(context, AppWidgetManager.getInstance(context), id) }
+            val by = intent.getIntExtra(SevereFrames.EXTRA_BY, 1)
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) { SevereFrames.step(context, id, by); SevereFrames.show(context, AppWidgetManager.getInstance(context), id) }
             return
         }
         super.onReceive(context, intent)
@@ -145,6 +146,8 @@ object SevereWidgetPlan {
  */
 object SevereFrames {
     const val ACTION_STEP = "io.github.intelati26.simplemodelview.SEVERE_STEP"
+    /** How many slides a step moves: 1 forward, -1 back. */
+    const val EXTRA_BY = "by"
     /** The most pictures a widget keeps (see [SevereWidgetPlan]). */
     const val FRAMES = 10
     private fun file(context: Context, id: Int, k: Int) = java.io.File(context.cacheDir, "severe_${id}_$k.png")
@@ -185,9 +188,9 @@ object SevereFrames {
     /** Why the pictures after the last one kept could not be made (shown as a "!" on the button, and in the log). */
     fun note(id: Int, text: String) { AppContainer.prefs.edit().putString("severe_note_$id", text).apply() }
 
-    fun step(context: Context, id: Int) {
+    fun step(context: Context, id: Int, by: Int = 1) {
         val n = count(context, id).coerceAtLeast(1)
-        AppContainer.prefs.edit().putInt("severe_step_$id", (AppContainer.prefs.getInt("severe_step_$id", 0) + 1) % n).apply()
+        AppContainer.prefs.edit().putInt("severe_step_$id", Math.floorMod(AppContainer.prefs.getInt("severe_step_$id", 0) + by, n)).apply()
     }
 
     fun show(context: Context, manager: AppWidgetManager, id: Int) {
@@ -203,6 +206,15 @@ object SevereFrames {
         )
         views.setOnClickPendingIntent(R.id.severe_root, step)
         views.setOnClickPendingIntent(R.id.severe_image, step)
+        views.setOnClickPendingIntent(R.id.severe_next, step)
+        // (its own request code: the same action with other extras would otherwise replace the forward one)
+        views.setOnClickPendingIntent(R.id.severe_back, PendingIntent.getBroadcast(
+            context, 3000 + id, Intent(context, SevereWidgetProvider::class.java).setAction(ACTION_STEP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_BY, -1),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        ))
+        // one slide: nothing to step through
+        val arrows = if (n > 1) android.view.View.VISIBLE else android.view.View.GONE
+        views.setViewVisibility(R.id.severe_back, arrows); views.setViewVisibility(R.id.severe_next, arrows)
         val valid = AppContainer.prefs.getString("severe_valids_$id", null)?.split(",")?.getOrNull(k)
         val sector = AppContainer.prefs.getString("severe_sector_$id", null)
         val gfs = SevereWidgetSource.gfsAt(id, k)

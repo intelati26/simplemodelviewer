@@ -52,7 +52,7 @@ class SevereWidgetConfigActivity : ComponentActivity() {
                         var slides by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.slides(id)) }
                         var step by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.step(id)) }
                         Text("Slides and spacing", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("How many pictures the widget keeps (a tap steps through them) and how far apart they are, from now: 10 slides 12 h apart reach +108 h (the REFS reaches about +60 h). Default: the usual set (REFS now, +12, +24 h; GFS now, +12, +18, +24, +36 h).", Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text("How many pictures the widget keeps (the ‹ › arrows step through them both ways; a tap on the picture goes on) and how far apart they are, from now: 10 slides 12 h apart reach +108 h (the REFS reaches about +60 h). Default: the usual set (REFS now, +12, +24 h; GFS now, +12, +18, +24, +36 h).", Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
                         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                             androidx.compose.material3.FilterChip(selected = slides == 0, onClick = { slides = 0; SevereWidgetPlan.set(id, slides, step) }, label = { Text("Default slides") })
