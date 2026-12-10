@@ -35,4 +35,18 @@ class StormMotionTest {
         assertEquals("MRMS_PROBSEVERE_20261205_195038.json", files[nearestStormTime(files.keys, newest + 90)])
         assertNull(nearestStormTime(files.keys, newest + 3600))
     }
+
+    @Test
+    fun aTapFindsTheStormAndReadsItsNumbers() {
+        val text = """{"features":[{"geometry":{"type":"Polygon","coordinates":[[[-95.0,36.0],[-94.8,36.0],[-94.8,36.2],[-95.0,36.2],[-95.0,36.0]]]},""" +
+            """"properties":{"MOTION_EAST":"10","MOTION_SOUTH":"0","ProbTor":"12","ProbHail":"40","ProbWind":"20","ProbSevere":"45","MESH":"1.25","COMPREF":"62.5","MAXLLAZ":"0.0114","P98MLAZ":"0.008"}}]}"""
+        val storms = parseStormTracks(text)
+        assertEquals(storms[0], stormAt(storms, 36.1, -94.9))                  // inside
+        assertNull(stormAt(storms, 36.1, -94.75))                              // just outside, 13 km from the middle
+        assertEquals(storms[0], stormAt(storms, 36.1, -94.75, km = 15.0))
+        assertNull(stormAt(storms, 37.0, -94.9))
+        val site = RadarSite("KINX", "Tulsa", 36.18, -95.56, "Operate", 0)
+        assertEquals("ProbSevere storm: Tor 12% · Hail 40% · Wind 20% · any 45%\nshear 0-2 km 11.4, 3-6 km 8.0 (x10⁻³ /s) · hail 1.25 in · 62 dBZ · open KINX (59 km)",
+            stormReadout(storms[0], site, 59.4))
+    }
 }

@@ -261,6 +261,7 @@ internal fun OverlayTreeDialog(
                         if (stormMotion.busy) Note("Reading\u2026")
                         if (stormMotion.enabled) stormMotion.note?.let { Note(it, true) }
                         Note("A straight-line extension, not a forecast: storms turn, grow and die.")
+                        Note("With the arrows or Check velocity on, a tap on a storm reads its ProbSevere chances (tornado, hail, wind), shear, hail size and the closest working radar.")
                         Text("Check velocity", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                         Text("Outline in magenta the storms whose ProbSevere tornado chance (ProbTor) reaches this, and list each with the closest radar that is scanning now, to open its velocity in wX.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

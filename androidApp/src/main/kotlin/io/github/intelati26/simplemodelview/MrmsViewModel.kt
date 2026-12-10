@@ -2010,11 +2010,25 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
         var text = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon)
         outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "\n$it" }
+        stormLine(lat, lon)?.let { text += "\n$it" }
         val near = reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()
         update { it.copy(crosshair = fx to fy, readout = text, nearReports = near, tapLatLon = lat to lon, alertHits = hits) }
         appendOverlayReadouts(text, lat, lon)
+    }
+
+    /**
+     * The ProbSevere storm under a tap (its chances, shear, hail and the closest working radar), when the storms are read (storm motion arrows or Check velocity on)
+     * for the frame shown.
+     */
+    private fun stormLine(lat: Double, lon: Double): String? {
+        val at = _state.value.file?.validTime ?: return null
+        val storm = simplemodelview.stormAt(AppContainer.stormMotion.storms(at), lat, lon) ?: return null
+        AppContainer.radarSites.want()
+        val now = System.currentTimeMillis() / 1000
+        val site = AppContainer.radarSites.sites.filter { it.active(now) }.minByOrNull { simplemodelview.distanceKm(storm.lat, storm.lon, it.lat, it.lon) }
+        return simplemodelview.stormReadout(storm, site, site?.let { simplemodelview.distanceKm(storm.lat, storm.lon, it.lat, it.lon) })
     }
 
     /** The storm reports within [km] of a tap, newest first, a line or two each. */
@@ -2074,6 +2088,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var text = if (column !in 0 until grid.columns || row !in 0 until grid.rows)
             "${placeLabel(ll[0], ll[1])}   outside the MRMS area" else readout(core, product, values, emptyList(), column, row)
         outlook.readoutAt(ll[0], ll[1], _state.value.file?.validTime)?.let { text += "\n$it" }
+        stormLine(ll[0], ll[1])?.let { text += "\n$it" }
         val near = reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)
         val hits = _state.value.file?.let { f -> shapesAt(alertShapesNow(f), ll[0], ll[1]) } ?: emptyList()
         update { it.copy(readout = text, nearReports = near, tapLatLon = ll[0] to ll[1], alertHits = hits) }

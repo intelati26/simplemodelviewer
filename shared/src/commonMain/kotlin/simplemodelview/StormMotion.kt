@@ -17,7 +17,23 @@ import kotlin.math.hypot
 class StormTrack(
     val lat: Double, val lon: Double, val east: Double, val north: Double,
     val probTor: Int? = null, val lowShear: Double? = null, val midShear: Double? = null, val beamKm: Double? = null, val outline: DoubleArray = DoubleArray(0),
+    /** ProbSevere's other chances (%), its largest expected hail (MESH, inches) and its strongest reflectivity (dBZ). */
+    val probSevere: Int? = null, val probHail: Int? = null, val probWind: Int? = null, val meshInches: Double? = null, val maxDbz: Double? = null,
 ) {
+    /** The tap is inside the storm's outline (lat, lon pairs). */
+    fun contains(lat: Double, lon: Double): Boolean {
+        val n = outline.size / 2
+        if (n < 3) return false
+        var inside = false
+        var j = n - 1
+        for (i in 0 until n) {
+            val yi = outline[2 * i]; val xi = outline[2 * i + 1]; val yj = outline[2 * j]; val xj = outline[2 * j + 1]
+            if ((yi > lat) != (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside
+            j = i
+        }
+        return inside
+    }
+
     /** Fast enough for a motion arrow (a slower one would be a stub). */
     val moving: Boolean get() = speed >= STORM_SLOWEST
 
@@ -57,7 +73,8 @@ fun parseStormTracks(text: String): List<StormTrack> = try {
             val south = number("MOTION_SOUTH") ?: 0.0
             val outline = DoubleArray(points.size * 2) { i -> (points[i / 2][1 - i % 2] as JsonPrimitive).content.toDouble() }
             // every storm is kept (a slow one can still rotate); the arrows skip the slow ones
-            StormTrack(lat, lon, east, -south, number("ProbTor")?.toInt(), number("MAXLLAZ"), number("P98MLAZ"), number("AVG_BEAM_HGT"), outline).takeIf { points.isNotEmpty() }
+            StormTrack(lat, lon, east, -south, number("ProbTor")?.toInt(), number("MAXLLAZ"), number("P98MLAZ"), number("AVG_BEAM_HGT"), outline,
+                number("ProbSevere")?.toInt(), number("ProbHail")?.toInt(), number("ProbWind")?.toInt(), number("MESH"), number("COMPREF")).takeIf { points.isNotEmpty() }
         } catch (_: Exception) { null }
     }
 } catch (_: Exception) { emptyList() }
@@ -87,4 +104,25 @@ class StormMotionRepository(private val http: Http) {
         if (result.status != 200) throw RefsException("storm motion could not be read (HTTP ${result.status})")
         return result.body.decodeToString()
     }
+}
+
+/** The storm a tap is on: the one whose outline holds it, or else the nearest middle within [km]. */
+fun stormAt(storms: List<StormTrack>, lat: Double, lon: Double, km: Double = 8.0): StormTrack? =
+    storms.firstOrNull { it.contains(lat, lon) } ?: storms.minByOrNull { distanceKm(lat, lon, it.lat, it.lon) }?.takeIf { distanceKm(lat, lon, it.lat, it.lon) <= km }
+
+/**
+ * A storm's ProbSevere numbers as the tap read-out shows them: the four chances, then the shear (x10^-3 /s, as the rotation products show it), hail size and
+ * strongest echo, and the closest working radar ([site], [km]) to look at its velocity.
+ */
+fun stormReadout(s: StormTrack, site: RadarSite?, km: Double?): String {
+    fun pct(v: Int?) = v?.let { "$it%" } ?: "?"
+    fun shear(v: Double?) = v?.let { ((it * 1000 * 10).toLong() / 10.0).toString() } ?: "?"
+    val first = "ProbSevere storm: Tor ${pct(s.probTor)} · Hail ${pct(s.probHail)} · Wind ${pct(s.probWind)} · any ${pct(s.probSevere)}"
+    val second = listOfNotNull(
+        "shear 0-2 km ${shear(s.lowShear)}, 3-6 km ${shear(s.midShear)} (x10⁻³ /s)",
+        s.meshInches?.takeIf { it > 0.0 }?.let { "hail ${((it * 100).toLong() / 100.0)} in" },
+        s.maxDbz?.let { "${it.toInt()} dBZ" },
+        site?.let { "open ${it.id}" + (km?.let { k -> " (${k.toInt()} km)" } ?: "") },
+    ).joinToString(" · ")
+    return "$first\n$second"
 }
