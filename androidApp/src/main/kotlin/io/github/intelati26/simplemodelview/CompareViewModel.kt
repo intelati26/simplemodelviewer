@@ -45,6 +45,8 @@ enum class CompareMode { Side, Overlay, Difference, Grid }
 /** One pane of the grid layout: its label and its picture (null while it is being drawn). */
 class PaneImage(val label: String, val bitmap: Bitmap?)
 
+internal const val RECORD_KEY = "compare_record"
+
 data class CompareState(
     val busy: Boolean = true,
     val status: String? = null,
@@ -78,6 +80,8 @@ data class CompareState(
     /** The hours the comparison can start at (the run's times the radar covers), and the one it starts at: the scored hours are that one and the next few. */
     val starts: List<Long> = emptyList(),
     val startIndex: Int = 0,
+    /** The rankings of the recent REFS runs (the default comparison of each), for the record across runs. */
+    val record: List<simplemodelview.RunRecord> = simplemodelview.CompareRecord.parse(AppContainer.prefs.getString(RECORD_KEY, null)),
 )
 
 /**
@@ -212,7 +216,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         // in the gap the comparison starts at the early runs' first hour (F01), so they are not scored 0 for hours before they began; Start at still goes earlier
         val startIndex = if (hourlySources.isEmpty()) 0 else availableSteps.indexOfFirst { times[it] == next + 3600 }.coerceAtLeast(0)
         if (startIndex > 0) {
-            scoredSteps = availableSteps.drop(startIndex).take(4)
+            scoredSteps = availableSteps.drop(startIndex).take(simplemodelview.EARLY_HOURS)
             timeSteps = (scoredSteps + nowStep).distinct().sorted()
         }
         update {
@@ -398,6 +402,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             val ranked = rankMembers(members.indices.map { m -> MemberRank(members[m], m, scores[m].toList()) })
             update { it.copy(ranks = ranked, scored = (k + 1) to scoredSteps.size) }
         }
+        keepRecord(area)
         // until a member is chosen by hand, the best match is the one shown
         val best = _state.value.ranks.firstOrNull { !it.headline.isNaN() }
         if (autoMember && best != null && best.index != _state.value.member) {
@@ -418,7 +423,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val times = repo.validTimes(s, p)
             val runStart = _state.value.run?.let { cycleStart(it) } ?: return@launch
-            scoredSteps = availableSteps.drop(index).take(4)
+            scoredSteps = availableSteps.drop(index).take(simplemodelview.EARLY_HOURS)
             timeSteps = (scoredSteps + nowStep).distinct().sorted()
             val first = timeSteps.indexOf(scoredSteps.first())
             update {
@@ -429,6 +434,21 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             redraw()
             startScoring()
         }
+    }
+
+    /**
+     * Keeps this run's ranking for the record across runs, when it is the default comparison (the whole map, from the run's first hour, all four early hours): the
+     * REFS members only, so runs are scored alike. A run scored again replaces its line.
+     */
+    private fun keepRecord(area: IntArray?) {
+        val st = _state.value
+        val run = st.run ?: return
+        if (area != null || st.startIndex != 0 || scoredSteps.size < simplemodelview.EARLY_HOURS) return
+        val scores = st.ranks.filter { it.index < refsCount && !it.headline.isNaN() }.map { it.name to it.headline }
+        if (scores.isEmpty()) return
+        val record = simplemodelview.CompareRecord.add(st.record, simplemodelview.RunRecord(run.label, st.scoredHours, scores))
+        AppContainer.prefs.edit().putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)).apply()
+        update { it.copy(record = record) }
     }
 
     fun pickTime(index: Int) {

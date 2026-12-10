@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -251,7 +254,13 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 12.dp)) {
         val area = if (s.inView) " (on screen)" else " (whole map)"
         val progress = s.scored?.let { (done, of) -> if (done < of) "  scoring $done of $of hours…" else "" } ?: if (s.members.isEmpty()) "" else "  scoring…"
-        Text((if (s.startIndex == 0) "Initial conditions" else "From ${s.starts.getOrNull(s.startIndex)?.let { formatClock(it) }.orEmpty()}") + "$area, best match first$progress", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        var showRecord by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text((if (s.startIndex == 0) "Initial conditions" else "From ${s.starts.getOrNull(s.startIndex)?.let { formatClock(it) }.orEmpty()}") + "$area, best match first$progress",
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { showRecord = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Record (${s.record.size})", fontSize = 12.sp) }
+        }
+        if (showRecord) RecordDialog(s.record) { showRecord = false }
         Text("Neighborhood score (30 km) at 20/35/45 dBZ weighted 1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
@@ -272,4 +281,46 @@ private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () ->
         Text(r.scores.joinToString("  ") { g(it) }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
         Text(f(r.headline), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/**
+ * The record across runs: each REFS member's mean score over the runs kept (each run's default comparison: the whole map, its first four hours), and how often it
+ * ranked first and in the top three. The newest 10 runs, or all.
+ */
+@Composable
+private fun RecordDialog(record: List<simplemodelview.RunRecord>, onDismiss: () -> Unit) {
+    var all by remember { mutableStateOf(false) }
+    val runs = if (all) record.size else minOf(10, record.size)
+    val rows = simplemodelview.CompareRecord.summary(record, runs)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record across runs") },
+        text = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !all, onClick = { all = false }, label = { Text("Last 10 runs") })
+                    FilterChip(selected = all, onClick = { all = true }, label = { Text("All ${record.size}") })
+                }
+                Text(if (record.isEmpty()) "No runs yet. A run is kept when its first four hours are scored over the whole map from its first hour (open the page about four hours after a run's time)."
+                    else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's first four hours (20/35/45 dBZ); 1st and top 3 count the runs it ranked there.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                if (rows.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("Member", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        for (h in listOf("runs", "mean", "1st", "top 3")) Text(h, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(46.dp))
+                    }
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(rows.size) { i ->
+                            val r = rows[i]
+                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                Text(r.name, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                for (v in listOf("${r.runs}", "%.2f".format(r.mean), "${r.firsts}", "${r.topThree}")) Text(v, fontSize = 13.sp, modifier = Modifier.width(46.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

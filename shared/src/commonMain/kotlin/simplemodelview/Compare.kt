@@ -159,8 +159,11 @@ fun rankMembers(ranks: List<MemberRank>): List<MemberRank> =
 fun nearestTimeIndex(times: List<Long>, target: Long): Int =
     if (times.isEmpty()) -1 else times.indices.minByOrNull { abs(times[it] - target) }!!
 
+/** How many of a run's first hours the comparison scores. */
+const val EARLY_HOURS = 4
+
 /** The first [count] time steps of a run that radar already covers: at or after the run's start, no later than the newest radar frame (a few minutes of slack). */
-fun earlyTimeIndices(runStart: Long, times: List<Long>, latestRadar: Long, count: Int = 4): List<Int> =
+fun earlyTimeIndices(runStart: Long, times: List<Long>, latestRadar: Long, count: Int = EARLY_HOURS): List<Int> =
     times.indices.filter { times[it] >= runStart && times[it] <= latestRadar + 300 }.take(count)
 
 /** When a run starts (epoch seconds). */

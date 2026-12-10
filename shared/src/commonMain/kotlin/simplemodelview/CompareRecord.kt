@@ -1,0 +1,48 @@
+package simplemodelview
+
+/**
+ * One REFS run's ranking, as the Compare page scored it: each member's mean score over the run's first hours the radar covers (the default comparison, whole map),
+ * so runs are scored alike and can be put side by side. [scores] is in rank order; a member with no score (a quiet map) is left out.
+ */
+data class RunRecord(val run: String, val hours: List<Int>, val scores: List<Pair<String, Double>>)
+
+/** A member's record over the runs kept: how many it was scored in, its mean, and how often it ranked first and in the top three. */
+data class MemberRecord(val name: String, val runs: Int, val mean: Double, val firsts: Int, val topThree: Int)
+
+/**
+ * The rankings of the recent REFS runs, kept as text (one run a line: `run|f01,f02,...|name=0.291;name=0.25`) so it fits the preferences and a settings backup.
+ * A run scored again replaces its line; the newest [KEEP] runs are kept.
+ */
+object CompareRecord {
+    const val KEEP = 120
+
+    fun parse(text: String?): List<RunRecord> = text.orEmpty().lines().mapNotNull { line ->
+        val parts = line.split('|')
+        if (parts.size != 3 || parts[0].isBlank()) return@mapNotNull null
+        val hours = parts[1].split(',').mapNotNull { it.trim().toIntOrNull() }
+        val scores = parts[2].split(';').mapNotNull { entry ->
+            val at = entry.lastIndexOf('=')
+            if (at <= 0) null else entry.substring(at + 1).toDoubleOrNull()?.takeIf { !it.isNaN() }?.let { entry.substring(0, at) to it }
+        }
+        if (scores.isEmpty()) null else RunRecord(parts[0], hours, scores)
+    }
+
+    fun format(records: List<RunRecord>): String = records.joinToString("\n") { r ->
+        fun three(v: Double) = (kotlin.math.round(v * 1000) / 1000).toString()
+        "${r.run}|${r.hours.joinToString(",")}|" + r.scores.joinToString(";") { (name, score) -> "${name.replace('|', ' ').replace(';', ' ')}=${three(score)}" }
+    }
+
+    /** [records] with [run] in it (in place of an older scoring of the same run), newest run last, at most [KEEP]. */
+    fun add(records: List<RunRecord>, run: RunRecord): List<RunRecord> =
+        (records.filter { it.run != run.run } + run).sortedBy { it.run }.takeLast(KEEP)
+
+    /** Every member's record, best mean first; [lastRuns] limits it to the newest runs. */
+    fun summary(records: List<RunRecord>, lastRuns: Int = Int.MAX_VALUE): List<MemberRecord> {
+        val runs = records.sortedBy { it.run }.takeLast(lastRuns)
+        val names = runs.flatMap { r -> r.scores.map { it.first } }.distinct()
+        return names.map { name ->
+            val mine = runs.mapNotNull { r -> r.scores.indexOfFirst { it.first == name }.takeIf { it >= 0 }?.let { place -> place to r.scores[place].second } }
+            MemberRecord(name, mine.size, mine.map { it.second }.average(), mine.count { it.first == 0 }, mine.count { it.first < 3 })
+        }.sortedWith(compareByDescending<MemberRecord> { it.mean }.thenBy { it.name })
+    }
+}
