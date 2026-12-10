@@ -26,6 +26,7 @@ def first_clause(text):
             return text[:i]
     return text
 
+SKIPPED = {"Docs", "Ideas"}      # notes for the project, not changes to the app
 families = {}
 for subject in log.stdout.splitlines():
     head, sep, rest = subject.partition(": ")
@@ -34,11 +35,11 @@ for subject in log.stdout.splitlines():
     else:
         family, text = "Other", subject
     first = first_clause(text).strip().rstrip(".")
-    if first and not subject.startswith("Version "):
+    if first and not subject.startswith("Version ") and family not in SKIPPED:
         families.setdefault(family, []).append(first)
 changes = []
 for family, items in families.items():
-    line = "; ".join(items)
+    line = "; ".join(reversed(items))      # oldest first: a family's feature, then its tweaks
     if len(line) > 170:
         line = line[:167].rsplit(" ", 1)[0] + "..."
     changes.append(f"{family}: {line}")
