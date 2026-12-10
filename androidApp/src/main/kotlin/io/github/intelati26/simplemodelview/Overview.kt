@@ -82,6 +82,7 @@ import simplemodelview.AlertGroups
 import simplemodelview.TodayText
 import simplemodelview.convectiveDayStart
 import simplemodelview.formatClock
+import androidx.core.content.edit
 
 /** One line of the overview's summary: the words, and how dangerous they are (0 plain, 1 notable, 2 dangerous, 3 emergency) for the color. */
 data class OverviewLine(val text: String, val tier: Int = 0)
@@ -251,7 +252,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     /** The day maps' shading: REFS storm gusts, an NBM chance, or none. The maps are drawn again. */
     fun pickShading(choice: Shading) {
         if (choice == shading) return
-        shading = choice; AppContainer.prefs.edit().putString("overview_under", choice.name).apply()
+        shading = choice; AppContainer.prefs.edit { putString("overview_under", choice.name) }
         cache.clear()
         refresh()
     }
@@ -286,7 +287,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Days 1 to 5: convective, rainfall or both on the map. */
     fun pickMode(m: MapMode) {
-        mode = m; AppContainer.prefs.edit().putString("overview_map", m.name).apply()
+        mode = m; AppContainer.prefs.edit { putString("overview_map", m.name) }
         if (_state.value.tab == EXTENDED) pickDay(extendedDay ?: _state.value.day) else { if (kind == null) kind = OutlookType.Categorical; pickKind(kind) }
     }
     private var kindJob: Job? = null
@@ -426,7 +427,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     /** The regional view (the sectors of the model pages): the map is drawn zoomed to it, and the model button opens the same region. */
     fun pickSector(sector: Sector) {
         if (sector.name == _state.value.sector.name) return
-        AppContainer.prefs.edit().putString("overview_sector", sector.name).apply()
+        AppContainer.prefs.edit { putString("overview_sector", sector.name) }
         view = viewOf(sector)
         cache.clear()
         prefetchJob?.cancel()
@@ -839,7 +840,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
                 var by by remember { mutableStateOf(if (prefs.getString("overview_group", null) == "Region") AlertGroups.By.Region else AlertGroups.By.Hazard) }
                 val toggled = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (choice in AlertGroups.By.entries) FilterChip(selected = by == choice, onClick = { by = choice; prefs.edit().putString("overview_group", choice.name).apply() }, label = { Text(choice.name) })
+                    for (choice in AlertGroups.By.entries) FilterChip(selected = by == choice, onClick = { by = choice; prefs.edit { putString("overview_group", choice.name) } }, label = { Text(choice.name) })
                 }
                 val groups = remember(s.items, by) { AlertGroups.group(s.items, by) { a -> regionFor(a.rings, Sector.all)?.name } }
                 for (g in groups) {

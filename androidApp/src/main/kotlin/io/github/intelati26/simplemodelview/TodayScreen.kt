@@ -66,6 +66,7 @@ import simplemodelview.SpcMesoscale
 import simplemodelview.TodayText
 import simplemodelview.formatClock
 import simplemodelview.outlookAt
+import androidx.core.content.edit
 
 /** What SPC says about one place for one outlook day. */
 data class PlaceOutlook(
@@ -162,10 +163,10 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         if (hours != null && hours > 0) setMeteoHours(hours)
     }
 
-    fun pickPlace(place: Place) { prefs.edit().putString("today_place", place.name).apply(); update { it.copy(place = place) }; load() }
+    fun pickPlace(place: Place) { prefs.edit { putString("today_place", place.name) }; update { it.copy(place = place) }; load() }
     fun pickDay(day: Int) { update { it.copy(day = day) }; load() }
-    fun setLine(line: Int) { prefs.edit().putInt("today_thunder_line", line).apply(); update { it.copy(line = line) } }
-    fun setGustLine(line: Int) { prefs.edit().putInt("today_gust_line", line).apply(); update { it.copy(gustLine = line) } }
+    fun setLine(line: Int) { prefs.edit { putInt("today_thunder_line", line) }; update { it.copy(line = line) } }
+    fun setGustLine(line: Int) { prefs.edit { putInt("today_gust_line", line) }; update { it.copy(gustLine = line) } }
     fun refresh() = load()
     /** The Now card alone, for a screen left open. */
     fun refreshNow() = loadNow(_state.value.place)
@@ -184,9 +185,9 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setMeteoClassic(on: Boolean) { prefs.edit().putBoolean("today_meteo_classic", on).apply(); update { it.copy(meteoClassic = on) } }
+    fun setMeteoClassic(on: Boolean) { prefs.edit { putBoolean("today_meteo_classic", on) }; update { it.copy(meteoClassic = on) } }
 
-    fun setMeteoHours(hours: Int) { prefs.edit().putInt("today_meteo_hours", hours).apply(); update { it.copy(meteoHours = hours) } }
+    fun setMeteoHours(hours: Int) { prefs.edit { putInt("today_meteo_hours", hours) }; update { it.copy(meteoHours = hours) } }
 
     private fun loadMeteo(place: Place?) {
         meteoJob?.cancel()

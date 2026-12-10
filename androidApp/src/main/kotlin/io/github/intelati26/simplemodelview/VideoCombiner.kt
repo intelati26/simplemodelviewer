@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import simplemodelview.VideoSize
 import java.io.File
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * Puts finished loop videos together: [stack] shows two above one another (each picture of either is drawn when it changes, so two loops of different
@@ -69,11 +71,11 @@ internal object VideoCombiner {
                     val ia = ca.indexAt(t); val ib = cb.indexAt(t)
                     if (composed == null || ia != lastA || ib != lastB) {
                         val pa = ca.picture(ia); val pb = cb.picture(ib)
-                        composed = Bitmap.createBitmap(sized.first, sized.second, Bitmap.Config.ARGB_8888).also { bm ->
+                        composed = createBitmap(sized.first, sized.second).also { bm ->
                             val canvas = Canvas(bm)
                             canvas.drawColor(Color.WHITE)
-                            canvas.drawBitmap(Bitmap.createScaledBitmap(pa, sized.first, (ca.height * scale).toInt().coerceAtLeast(1), true), 0f, 0f, null)
-                            canvas.drawBitmap(Bitmap.createScaledBitmap(pb, sized.first, (bHeight * scale).toInt().coerceAtLeast(1), true), 0f, (ca.height * scale), null)
+                            canvas.drawBitmap(pa.scale(sized.first, (ca.height * scale).toInt().coerceAtLeast(1)), 0f, 0f, null)
+                            canvas.drawBitmap(pb.scale(sized.first, (bHeight * scale).toInt().coerceAtLeast(1)), 0f, (ca.height * scale), null)
                         }
                         lastA = ia; lastB = ib
                     }
@@ -100,11 +102,11 @@ internal object VideoCombiner {
                 for ((c, clip) in clips.withIndex()) {
                     for (i in clip.starts.indices) {
                         val picture = clip.picture(i)
-                        val fitted = Bitmap.createBitmap(sized.first, sized.second, Bitmap.Config.ARGB_8888).also { bm ->
+                        val fitted = createBitmap(sized.first, sized.second).also { bm ->
                             val canvas = Canvas(bm)
                             canvas.drawColor(Color.WHITE)
                             val k = minOf(sized.first.toFloat() / picture.width, sized.second.toFloat() / picture.height)
-                            canvas.drawBitmap(Bitmap.createScaledBitmap(picture, (picture.width * k).toInt().coerceAtLeast(1), (picture.height * k).toInt().coerceAtLeast(1), true), 0f, 0f, null)
+                            canvas.drawBitmap(picture.scale((picture.width * k).toInt().coerceAtLeast(1), (picture.height * k).toInt().coerceAtLeast(1)), 0f, 0f, null)
                         }
                         val end = if (i + 1 < clip.starts.size) clip.starts[i + 1] else clip.durationUs
                         exporter.addFor(fitted, ((end - clip.starts[i]) / 1000).toInt().coerceAtLeast(1), last = c == clips.size - 1 && i == clip.starts.size - 1)

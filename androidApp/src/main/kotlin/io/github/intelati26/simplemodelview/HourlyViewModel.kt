@@ -24,6 +24,7 @@ import simplemodelview.Style
 import simplemodelview.View
 import simplemodelview.readout
 import kotlin.math.floor
+import androidx.core.content.edit
 
 /** What the hourly models page shows: HRRR or RRFS, a run, a forecast hour (1 to 18) and one of the GFS page's surface products. */
 data class HourlyState(
@@ -120,7 +121,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickModel(model: HourlyModel) {
         if (model == _state.value.model) return
-        prefs.edit().putString("hourly_model", model.id).apply()
+        prefs.edit { putString("hourly_model", model.id) }
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == _state.value.product.id } ?: products.first()
         val valid = _state.value.let { st -> st.lead?.let { st.run?.valid(it) } }       // the time on show goes with the switch
@@ -140,7 +141,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     /** A region of the country (the shared chooser's): the same picture, redrawn over it. */
     fun pickSector(sector: Sector) {
         if (sector.name == _state.value.sector.name) return
-        prefs.edit().putString("hourly_sector", sector.name).apply()
+        prefs.edit { putString("hourly_sector", sector.name) }
         stopPlaying()
         update { it.copy(sector = sector, globe = false, crosshair = null, readout = null, tapLatLon = null) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }
@@ -276,7 +277,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickProduct(product: GfsProduct) {
         stopPlaying()
-        prefs.edit().putString("hourly_product", product.id).apply()
+        prefs.edit { putString("hourly_product", product.id) }
         update { it.copy(product = product) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }
     }

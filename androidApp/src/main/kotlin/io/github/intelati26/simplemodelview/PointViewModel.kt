@@ -21,6 +21,7 @@ import simplemodelview.buildPointTable
 import simplemodelview.epochSeconds
 import simplemodelview.formatUtc
 import simplemodelview.nwsGapTable
+import androidx.core.content.edit
 
 data class PointState(
     val places: List<Place> = emptyList(),
@@ -76,7 +77,7 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickPlace(index: Int) {
         val place = _state.value.places.getOrNull(index) ?: return
-        prefs.edit().putString("point_place", "${place.lat},${place.lon}").apply()
+        prefs.edit { putString("point_place", "${place.lat},${place.lon}") }
         update { it.copy(placeIndex = index, selected = null) }
         load()
     }
@@ -124,7 +125,7 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
                     val station = if (old != null) null else nws.station(point) { id -> bulletins.station(probe, id) != null }
                         ?: throw IllegalStateException("No bulletin station was found near ${place.name}.")
                     saved = listOf(old?.get(0) ?: station!!.id, old?.get(1) ?: station!!.name.replace('|', '/'), old?.get(2) ?: point.gridUrl, point.timeZone)
-                    prefs.edit().putString(key, saved.joinToString("|")).apply()
+                    prefs.edit { putString(key, saved.joinToString("|")) }
                 }
                 val (id, name, gridUrl, zone) = saved
                 update { it.copy(station = id, stationName = name, zone = zone.takeIf { z -> z.isNotBlank() }, status = "Reading the bulletins for $id") }

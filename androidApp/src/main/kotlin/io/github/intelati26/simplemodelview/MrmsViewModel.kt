@@ -84,6 +84,7 @@ import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
+import androidx.core.content.edit
 
 /** A finer picture of the part of the map that is zoomed into, drawn over the whole-sector picture; the edges are fractions of that picture (top-down). */
 class DetailLayer(val bitmap: Bitmap, val left: Float, val top: Float, val right: Float, val bottom: Float, val cellKilometers: Double,
@@ -405,7 +406,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The header's frame spacing: every radar scan, or the analysis times. The time on show is kept. */
     fun setFrames15(on: Boolean) {
         if (on == _state.value.frames15) return
-        prefs.edit().putBoolean("mrms_frames_15m", on).apply()
+        prefs.edit { putBoolean("mrms_frames_15m", on) }
         stopPlaying()
         otherFiles.clear()
         synchronized(gateListings) { gateListings.clear() }
@@ -630,7 +631,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 update { cleared(it).copy(product = spec.product, rainSince = end - spec.product.rainDays * 86400L, globe = false) }
                 showFrame()
             }
-            else -> { prefs.edit().putString("mrms_product", spec.product.id).apply(); update { cleared(it).copy(product = spec.product, rainSince = null) }; load() }
+            else -> { prefs.edit { putString("mrms_product", spec.product.id) }; update { cleared(it).copy(product = spec.product, rainSince = null) }; load() }
         }
     }
 
@@ -662,7 +663,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val product = withSavedLevel(picked)      // a 3D mosaic field comes back at the height last used for it
-        prefs.edit().putString("mrms_product", product.id).apply()
+        prefs.edit { putString("mrms_product", product.id) }
         val before = _state.value
         if (!before.compare && specOf(before) != PaneSpec(product)) { keepTime = before.file?.validTime.takeIf { before.rainSince == null }; update { it.copy(other = specOf(before)) } }
         update { it.copy(product = product, rainSince = null, rainInfo = null) }      // the crosshair stays: showCurrent reads the new product there
@@ -683,7 +684,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (o.levels.isEmpty()) return
             val l = index.coerceIn(0, o.levels.size - 1)
             if (l == o.level) return
-            prefs.edit().putInt("mrms_level_${o.id}", l).apply()
+            prefs.edit { putInt("mrms_level_${o.id}", l) }
             update { it.copy(other = PaneSpec(o.copy(level = l)), paneB = null) }
             showFrame()
             return
@@ -692,7 +693,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (current.levels.isEmpty()) return
         val level = index.coerceIn(0, current.levels.size - 1)
         if (level == current.level) return
-        prefs.edit().putInt("mrms_level_${current.id}", level).apply()
+        prefs.edit { putInt("mrms_level_${current.id}", level) }
         update { it.copy(product = current.copy(level = level)) }
         load()
     }
@@ -718,7 +719,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAlertKinds(kinds: Set<AlertKind>) {
-        prefs.edit().putString("mrms_alerts", kinds.joinToString(",") { it.name }).apply()
+        prefs.edit { putString("mrms_alerts", kinds.joinToString(",") { it.name }) }
         update { it.copy(alertKinds = kinds, alertShapes = it.alertShapes.filter { s -> s.kind in kinds }, alertHits = emptyList(), alertNote = null) }
         viewModelScope.launch { refreshAlerts(force = true); showFrameIfNewest() }
     }
@@ -839,7 +840,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** Sets the whole stack (empty: none), saves it, lists the overlay files in the span of the radar frames and redraws. */
     private fun setOverlays(layers: List<OverlayLayer>) {
         stopPlaying()
-        prefs.edit().putString("mrms_overlays", encodeOverlays(layers.map { OverlaySpec(it.product.id, it.product.level, it.thresholdIndex, it.opacity) })).apply()
+        prefs.edit { putString("mrms_overlays", encodeOverlays(layers.map { OverlaySpec(it.product.id, it.product.level, it.thresholdIndex, it.opacity) })) }
         shownOverlays = emptyList()
         update { it.copy(overlays = layers, overlayFiles = emptyMap(), overlayStyles = emptyList(), overlayInfo = null) }
         frameJob?.cancel()
@@ -866,7 +867,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The product of the Rotation switch (saved); the stack is redrawn with it when rotation is on. */
     fun setRotationChoice(id: String) {
         if (id !in OverlayPresets.rotationChoices) return
-        prefs.edit().putString("overlay_rotation", id).apply()
+        prefs.edit { putString("overlay_rotation", id) }
         val now = OverlayPresets.comboOf(_state.value.overlays.map { it.product.id })
         update { it.copy(rotationChoice = id) }
         if (now?.rotation != null) setOverlays(layersFrom(OverlayPresets.combo(id, now.hail, now.lightning)))
@@ -875,7 +876,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The product of the Hail switch (saved); the stack is redrawn with it when hail is on. */
     fun setHailChoice(id: String) {
         if (id !in OverlayPresets.hailChoices) return
-        prefs.edit().putString("overlay_hail", id).apply()
+        prefs.edit { putString("overlay_hail", id) }
         val now = OverlayPresets.comboOf(_state.value.overlays.map { it.product.id })
         update { it.copy(hailChoice = id) }
         if (now?.hail != null) setOverlays(layersFrom(OverlayPresets.combo(now.rotation, id, now.lightning)))
@@ -890,9 +891,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setOverlayThreshold(index: Int) {
         val layers = _state.value.overlays
         val only = layers.singleOrNull() ?: return
-        prefs.edit().putInt("mrms_overlay_idx_${only.product.id}", index).apply()
+        prefs.edit { putInt("mrms_overlay_idx_${only.product.id}", index) }
         val updated = listOf(only.copy(thresholdIndex = index))
-        prefs.edit().putString("mrms_overlays", encodeOverlays(updated.map { OverlaySpec(it.product.id, it.product.level, it.thresholdIndex, it.opacity) })).apply()
+        prefs.edit { putString("mrms_overlays", encodeOverlays(updated.map { OverlaySpec(it.product.id, it.product.level, it.thresholdIndex, it.opacity) })) }
         update { it.copy(overlays = updated) }
         showFrame()
     }
@@ -1094,13 +1095,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var globeDetailJob: Job? = null
 
     fun setStations(on: Boolean) {
-        prefs.edit().putBoolean("mrms_stations", on).apply()
+        prefs.edit { putBoolean("mrms_stations", on) }
         update { it.copy(stations = on) }
         if (shown != null && !_state.value.playing) showFrame()
     }
 
     fun setStationDensity(level: Int) {
-        prefs.edit().putInt("mrms_station_density", level).apply()
+        prefs.edit { putInt("mrms_station_density", level) }
         update { it.copy(stationDensity = level) }
         if (shown != null && !_state.value.playing && _state.value.stations) showFrame()
     }
@@ -1272,14 +1273,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The weakest shear the main rotation picture draws (a style change: the decoded windows stay). */
     fun setRotationMin(value: Double) {
-        prefs.edit().putFloat("mrms_rot_min", value.toFloat()).apply()
+        prefs.edit { putFloat("mrms_rot_min", value.toFloat()) }
         update { it.copy(rotationMin = value) }
         if (shown != null && !_state.value.playing) showFrame()
     }
 
     /** Turns the radar-echo check of rotation on or off; the windows already decoded are let go (they were masked, or not, the other way). */
     fun setRotationEcho(on: Boolean) {
-        prefs.edit().putBoolean("mrms_rot_echo", on).apply()
+        prefs.edit { putBoolean("mrms_rot_echo", on) }
         update { it.copy(rotationEcho = on) }
         decoded.clear(); around.clear()
         if (shown != null && !_state.value.playing) showFrame()
@@ -1287,7 +1288,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Turns winter mode on or off; the windows already decoded are let go (their values carry the type, or do not). */
     fun setWinter(on: Boolean) {
-        prefs.edit().putBoolean("mrms_winter", on).apply()
+        prefs.edit { putBoolean("mrms_winter", on) }
         update { it.copy(winter = on, readout = null, crosshair = null, tapLatLon = null) }
         decoded.clear(); around.clear()
         if (shown != null && !_state.value.playing) { if (_state.value.globe) requestGlobe(coarse = false) else showFrame() }
@@ -1299,7 +1300,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun setUnder(change: (MrmsState) -> MrmsState) {
         update(change)
         val st = _state.value
-        prefs.edit().putBoolean("mrms_under_t", st.underTemp).putBoolean("mrms_under_td", st.underDew).putBoolean("mrms_under_tl", st.underTLines).putBoolean("mrms_under_rh", st.underRh).putBoolean("mrms_under_z500", st.underHeight).putBoolean("mrms_under_z850", st.underHeight850).putString("mrms_under_field", st.underFill).putString("mrms_under_barbs", st.underBarbs).apply()
+        prefs.edit { putBoolean("mrms_under_t", st.underTemp).putBoolean("mrms_under_td", st.underDew).putBoolean("mrms_under_tl", st.underTLines).putBoolean("mrms_under_rh", st.underRh).putBoolean("mrms_under_z500", st.underHeight).putBoolean("mrms_under_z850", st.underHeight850).putString("mrms_under_field", st.underFill).putString("mrms_under_barbs", st.underBarbs) }
         if (shown != null && !_state.value.playing) showFrame()
     }
 
@@ -1504,7 +1505,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val guidanceDrawer = GuidanceDrawer()
 
     fun setRefsGuidance(guidance: simplemodelview.RefsGuidance?) {
-        prefs.edit().putString("mrms_refs", guidance?.productId ?: "").apply()
+        prefs.edit { putString("mrms_refs", guidance?.productId ?: "") }
         update { it.copy(refsGuidance = guidance) }
         showFrame()
     }
@@ -1559,7 +1560,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         (listOfNotNull(overlays) + under).joinToString("  \u00B7  ").ifEmpty { null }
 
     fun pickSector(sector: Sector) {
-        prefs.edit().putString("mrms_sector", sector.name).apply()
+        prefs.edit { putString("mrms_sector", sector.name) }
         stopPlaying()
         update { it.copy(sector = sector, globe = false, crosshair = null, readout = null, tapLatLon = null) }
         showFrame()
@@ -2043,7 +2044,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun markAlertSeen(shape: AlertShape) {
         val now = System.currentTimeMillis() / 1000
         val kept = prefs.getStringSet("seen_alerts", emptySet()).orEmpty().filter { (it.substringAfterLast('|').toLongOrNull() ?: 0L) > now - 2 * 86400 && it.substringBeforeLast('|') != alertKey(shape) }
-        prefs.edit().putStringSet("seen_alerts", (kept + "${alertKey(shape)}|$now").toSet()).apply()
+        prefs.edit { putStringSet("seen_alerts", (kept + "${alertKey(shape)}|$now").toSet()) }
     }
 
     /** The overlay layers' values at a tap are fetched (from the cache, or decoded again from the downloaded file): the read-out follows a moment later. */
@@ -2353,8 +2354,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** True when display or source choices were imported: the app restarts to take them up. */
     suspend fun importSettings(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean {
         val b = PageSettings.import(resolver, uri, prefs, _state.value.settings, { n -> update { it.copy(notice = n) } }, ::setSettings) ?: return false
-        b.product?.let { prefs.edit().putString("product", it).apply() }       // (the SPC page's own choices)
-        b.sector?.let { prefs.edit().putString("sector", it).apply() }
+        b.product?.let { prefs.edit { putString("product", it) } }       // (the SPC page's own choices)
+        b.sector?.let { prefs.edit { putString("sector", it) } }
         update { it.copy(favorites = b.favorites.toSet(), places = b.places.map { p -> Place(p.name, p.lat, p.lon) }) }
         if (isValidEmail(_state.value.settings.contactEmail)) dismissContactPrompt()
         val extras = SettingsTransfer.apply(prefs, b)
@@ -2371,7 +2372,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- loop ----
     /** Chooses how many of the newest scans Play (and a loop video) covers, or 0 for all of them. Restarts a running loop. */
     fun setLoopLength(frames: Int) {
-        prefs.edit().putInt("mrms_loop_frames", frames).apply()
+        prefs.edit { putInt("mrms_loop_frames", frames) }
         val wasPlaying = _state.value.playing
         if (wasPlaying) stopPlaying()
         update { it.copy(loopLength = frames, loopTimes = null) }

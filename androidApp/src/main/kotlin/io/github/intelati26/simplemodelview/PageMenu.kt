@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 
 /** The pages of the app: the id saved as the page last used, and the name on the page menu. */
 internal val APP_PAGES = listOf("today" to "Today", "spc" to "REFS", "mrms" to "MRMS", "nbm" to "NBM", "gfs" to "GFS", "hourly" to "HRRR/RRFS", "overview" to "Overview", "compare" to "Compare", "point" to "Extended")
@@ -36,7 +37,7 @@ internal object AppMode {
     /** True until the first choice is made on a new install. */
     var undecided by mutableStateOf(prefs.getString("app_mode", null) == null && !prefs.contains("page"))
         private set
-    fun set(simple: Boolean) { this.simple = simple; undecided = false; prefs.edit().putString("app_mode", if (simple) "simple" else "advanced").apply() }
+    fun set(simple: Boolean) { this.simple = simple; undecided = false; prefs.edit { putString("app_mode", if (simple) "simple" else "advanced") } }
     fun offers(id: String) = !simple || id in SIMPLE_PAGES
     fun pages() = APP_PAGES.filter { offers(it.first) }
 }

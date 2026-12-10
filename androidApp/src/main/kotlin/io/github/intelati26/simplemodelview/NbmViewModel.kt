@@ -47,6 +47,7 @@ import simplemodelview.readout
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
+import androidx.core.content.edit
 
 /** The National Blend of Models page: a field, a run, a sector, the run's forecast frames and the one being shown. */
 data class NbmState(
@@ -273,7 +274,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     fun swapPanes() {
         val st = _state.value
         val o = st.other ?: return
-        prefs.edit().putString("nbm_product", o.id).apply()
+        prefs.edit { putString("nbm_product", o.id) }
         update { it.copy(product = o, other = st.product, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
         load()
     }
@@ -286,7 +287,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { showCurrent() }
             return
         }
-        prefs.edit().putString("nbm_product", picked.id).apply()
+        prefs.edit { putString("nbm_product", picked.id) }
         update { st -> st.copy(product = picked, other = if (st.compare) st.other else st.product.takeIf { it.id != picked.id } ?: st.other) }
         load()
     }
@@ -323,7 +324,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickSector(sector: Sector) {
-        prefs.edit().putString("nbm_sector", sector.name).apply()
+        prefs.edit { putString("nbm_sector", sector.name) }
         stopPlaying()
         update { it.copy(sector = sector, globe = false, crosshair = null, readout = null, tapLatLon = null) }
         showFrame()
@@ -644,7 +645,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     // ---- loop ----
     /** Chooses how much of the run Play (and a loop video) covers, from its start, in hours; 0 = all. Restarts a running loop. */
     fun setLoopSpan(hours: Int) {
-        prefs.edit().putInt("nbm_loop_hours", hours).apply()
+        prefs.edit { putInt("nbm_loop_hours", hours) }
         val wasPlaying = _state.value.playing
         if (wasPlaying) stopPlaying()
         update { it.copy(loopSpanHours = hours, loopTimes = null) }

@@ -46,6 +46,7 @@ import simplemodelview.ThunderTiming
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.content.edit
 
 /** One chance and what the previous run said for the same period. */
 data class Chance(val percent: Double?, val earlier: Double?)
@@ -72,7 +73,7 @@ object NwsPlaceGrid {
         val key = "nws_grid_${place.lat}_${place.lon}"
         prefs.getString(key, null)?.split("|")?.takeIf { it.size == 2 && it[0].startsWith("http") }?.let { return it[0] to it[1] }
         val point = nws.point(place.lat, place.lon)?.takeIf { it.gridUrl.startsWith("http") } ?: return null
-        prefs.edit().putString(key, point.gridUrl + "|" + point.timeZone).apply()
+        prefs.edit { putString(key, point.gridUrl + "|" + point.timeZone) }
         return point.gridUrl to point.timeZone
     }
 }

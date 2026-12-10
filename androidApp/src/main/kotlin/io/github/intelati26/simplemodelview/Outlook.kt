@@ -25,6 +25,7 @@ import simplemodelview.OutlookRepository
 import simplemodelview.View
 import simplemodelview.outlookAt
 import simplemodelview.outlookReadout
+import androidx.core.content.edit
 
 /** An outlook file that was read: its areas and when it was read (epoch seconds). */
 class LoadedOutlook(val data: OutlookData, val asOf: Long)
@@ -57,7 +58,7 @@ class OutlookModel(private val repo: OutlookRepository, private val prefs: Share
 
     /** Draws [type] (null: no outlook). */
     fun setType(type: OutlookType?) {
-        prefs.edit().putString("outlook_type", type?.name).apply()
+        prefs.edit { putString("outlook_type", type?.name) }
         change { OutlookState(type = type, version = it.version + 1) }
     }
 
@@ -213,14 +214,14 @@ class LightningCastModel(private val repo: simplemodelview.LightningCastReposito
     /** Keeps the pasted [text] as the placefile link and switches the layer on; false (nothing kept) when it is not an https link. */
     fun setUrl(text: String): Boolean {
         val clean = simplemodelview.LightningCast.cleanUrl(text) ?: return false
-        prefs.edit().putString("lightningcast_url", clean).apply()
+        prefs.edit { putString("lightningcast_url", clean) }
         setEnabled(true)
         return true
     }
 
     fun setEnabled(on: Boolean) {
         if (on && url == null) return
-        prefs.edit().putBoolean("lightningcast", on).apply()
+        prefs.edit { putBoolean("lightningcast", on) }
         job?.cancel()
         _state.value = LightningState(enabled = on, busy = on)
         if (on) refresh()
@@ -271,14 +272,14 @@ class ProbSevereModel(private val repo: simplemodelview.ProbSevereRepository, pr
 
     fun setUrl(text: String): Boolean {
         val clean = simplemodelview.LightningCast.cleanUrl(text) ?: return false
-        prefs.edit().putString("probsevere_url", clean).apply()
+        prefs.edit { putString("probsevere_url", clean) }
         setEnabled(true)
         return true
     }
 
     fun setEnabled(on: Boolean) {
         if (on && url == null) return
-        prefs.edit().putBoolean("probsevere", on).apply()
+        prefs.edit { putBoolean("probsevere", on) }
         job?.cancel()
         _state.value = ProbSevereState(enabled = on, busy = on)
         if (on) refresh()
@@ -328,14 +329,14 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
     private fun now() = System.currentTimeMillis() / 1000
 
     fun setEnabled(on: Boolean) {
-        prefs.edit().putBoolean("storm_motion", on).apply()
+        prefs.edit { putBoolean("storm_motion", on) }
         job?.cancel()
         _state.value = StormMotionState(enabled = on, version = _state.value.version + 1, checkAt = _state.value.checkAt)
     }
 
     /** The ProbTor % from which a storm is flagged for a look at its radar's velocity (0: off). */
     fun setCheckAt(percent: Int) {
-        prefs.edit().putInt("velocity_check", percent).apply()
+        prefs.edit { putInt("velocity_check", percent) }
         job?.cancel()
         _state.value = StormMotionState(enabled = _state.value.enabled, version = _state.value.version + 1, checkAt = percent)
         if (percent > 0) AppContainer.radarSites.want()

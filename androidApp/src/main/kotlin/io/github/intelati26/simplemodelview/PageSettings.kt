@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import simplemodelview.BackupPlace
 import simplemodelview.Place
 import simplemodelview.SettingsBackup
+import androidx.core.content.edit
 
 /**
  * The minimal layout is one choice for every map page and every product on them (the cards pages, Today and Overview, have no such layout): this is the one place the
@@ -28,7 +29,7 @@ object PageSettings {
     fun readUnits(prefs: SharedPreferences) = simplemodelview.Units(prefs.getBoolean("u_metric_length", false), prefs.getBoolean("u_celsius", false), prefs.getBoolean("u_km", false))
 
     fun saveUnits(prefs: SharedPreferences, units: simplemodelview.Units) {
-        prefs.edit().putBoolean("u_metric_length", units.metricLength).putBoolean("u_celsius", units.celsius).putBoolean("u_km", units.kilometers).apply()
+        prefs.edit { putBoolean("u_metric_length", units.metricLength).putBoolean("u_celsius", units.celsius).putBoolean("u_km", units.kilometers) }
     }
 
     fun save(prefs: SharedPreferences, settings: Settings) {
@@ -58,7 +59,7 @@ object PageSettings {
         val b = readSettingsFile(resolver, uri)
         if (b == null) { notice("That file is not a simplemodelview settings file."); return null }
         apply(current.copy(wifiOnlyLoop = b.wifiOnlyLoop, cacheMegabytes = b.cacheMegabytes, contactEmail = b.contactEmail.ifEmpty { current.contactEmail }))
-        prefs.edit().putStringSet("favorites", b.favorites.toSet()).apply()
+        prefs.edit { putStringSet("favorites", b.favorites.toSet()) }
         AppContainer.places.replaceAll(b.places.map { Place(it.name, it.lat, it.lon) })
         return b
     }

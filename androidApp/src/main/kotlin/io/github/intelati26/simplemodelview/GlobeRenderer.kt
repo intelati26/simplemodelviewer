@@ -22,6 +22,7 @@ import simplemodelview.Style
 import simplemodelview.View
 import simplemodelview.WindProducts
 import simplemodelview.globeForward
+import androidx.core.graphics.createBitmap
 
 /** The side of the square a globe or polar picture is saved at, and of a loop frame (before the video size scales it). */
 internal const val GLOBE_EXPORT_SIDE = 3000
@@ -111,7 +112,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
         val pictureStart = System.nanoTime()
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(if (dark) 0xFF070B14.toInt() else 0xFFE8EDF3.toInt())
         val cx = width / 2f
@@ -125,7 +126,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         if (keep) {
             if (underKey != layerKey || under == null) {
                 under?.recycle()
-                under = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawUnder(Canvas(it), cam, polar, width, height, dark, cx, cy, r) }
+                under = createBitmap(width, height).also { drawUnder(Canvas(it), cam, polar, width, height, dark, cx, cy, r) }
                 underKey = layerKey
             }
             canvas.drawBitmap(under!!, 0f, 0f, null)
@@ -153,7 +154,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             if (keep) {
                 if (overKey != layerKey || over == null) {
                     over?.recycle()
-                    over = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawLines(Canvas(it), cam, polar, width, height, dark, stride, counties) }
+                    over = createBitmap(width, height).also { drawLines(Canvas(it), cam, polar, width, height, dark, stride, counties) }
                     overKey = layerKey
                 }
                 canvas.drawBitmap(over!!, 0f, 0f, null)

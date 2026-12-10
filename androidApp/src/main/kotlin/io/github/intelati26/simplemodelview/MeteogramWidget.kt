@@ -59,6 +59,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import simplemodelview.Place
 import java.util.concurrent.TimeUnit
+import androidx.core.content.edit
 
 /**
  * Home-screen widget of the combined forecast graph (rain, cloud, wind and gusts, temperature and its change from a day earlier) for one saved place and one length, chosen for
@@ -117,7 +118,7 @@ object MeteogramWidgetChoice {
     /** How opaque the background is, 0 (see through) to 100 (solid); the graph's lines and text stay solid. */
     fun opacity(id: Int): Int = AppContainer.prefs.getInt(opacityKey(id), 100).coerceIn(0, 100)
     fun set(id: Int, place: Place, hours: Int, style: MeteogramBackground, opacity: Int) {
-        AppContainer.prefs.edit().putString(placeKey(id), place.name).putInt(hoursKey(id), hours).putString(styleKey(id), style.name).putInt(opacityKey(id), opacity).apply()
+        AppContainer.prefs.edit { putString(placeKey(id), place.name).putInt(hoursKey(id), hours).putString(styleKey(id), style.name).putInt(opacityKey(id), opacity) }
     }
 
     fun refresh(context: Context, id: Int) {

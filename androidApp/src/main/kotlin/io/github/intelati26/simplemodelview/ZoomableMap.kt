@@ -45,6 +45,7 @@ import kotlin.math.roundToInt
 import simplemodelview.GlobeCamera
 import simplemodelview.globeForward
 import simplemodelview.visibleFractions
+import androidx.core.content.edit
 
 /**
  * "Pan lock", for reading values with the crosshair: while it is on, a one-finger drag moves the crosshair (the read-out follows) instead of panning the map. Two fingers
@@ -53,7 +54,7 @@ import simplemodelview.visibleFractions
 internal object PanLock {
     var on by mutableStateOf(AppContainer.prefs.getBoolean("pan_lock", false))
         private set
-    fun toggle() { on = !on; AppContainer.prefs.edit().putBoolean("pan_lock", on).apply() }
+    fun toggle() { on = !on; AppContainer.prefs.edit { putBoolean("pan_lock", on) } }
 }
 
 /** The zoom and pan of a map, so that two panes of a compare can share them. */

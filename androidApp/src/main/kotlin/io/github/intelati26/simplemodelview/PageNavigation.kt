@@ -10,6 +10,7 @@ import simplemodelview.Sector
 import simplemodelview.View
 import simplemodelview.placeLabel
 import simplemodelview.readout
+import androidx.core.content.edit
 
 /** What a compare's lower picture holds, kept for the tapped read-out. */
 internal class SecondShown(val product: Product, val values: FloatArray, val members: List<String> = emptyList())
@@ -58,7 +59,7 @@ internal fun CoroutineScope.goToPlaceOnPage(
 /** The favorites with [id] added or removed, saved (every page shares the one list). */
 fun toggleFavorite(prefs: android.content.SharedPreferences, current: Set<String>, id: String): Set<String> {
     val favorites = if (id in current) current - id else current + id
-    prefs.edit().putStringSet("favorites", favorites).apply()
+    prefs.edit { putStringSet("favorites", favorites) }
     return favorites
 }
 

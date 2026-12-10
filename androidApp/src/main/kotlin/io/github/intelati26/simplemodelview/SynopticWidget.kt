@@ -34,6 +34,8 @@ import simplemodelview.mrmsHasHalo
 import simplemodelview.mrmsStep
 import simplemodelview.styleIn
 import java.util.concurrent.TimeUnit
+import androidx.core.graphics.scale
+import androidx.core.content.edit
 
 /**
  * Home-screen widget: the newest MRMS composite reflectivity over the sector the MRMS page showed last, on the surface temperature (RTMA, translucent) with the
@@ -88,7 +90,7 @@ object SynopticWidgetRefresh {
                 try {
                     val picture = render(aspectOf(manager, ids), ids)
                     WidgetUpdater.show(context, manager, ids, picture, null, "mrms")
-                    prefs.edit().putBoolean("synoptic_widget_shown", true).putLong("synoptic_widget_time", System.currentTimeMillis() / 1000).apply()
+                    prefs.edit { putBoolean("synoptic_widget_shown", true).putLong("synoptic_widget_time", System.currentTimeMillis() / 1000) }
                     return true
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -202,7 +204,7 @@ object SynopticWidgetRefresh {
 
     internal fun caption(map: Bitmap, text: String): Bitmap {
         val width = minOf(map.width, 900)
-        val out = (if (map.width > width) Bitmap.createScaledBitmap(map, width, map.height * width / map.width, true) else map).copy(Bitmap.Config.ARGB_8888, true)
+        val out = (if (map.width > width) map.scale(width, map.height * width / map.width) else map).copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(out)
         val size = (width / 34f).coerceAtLeast(12f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = size }

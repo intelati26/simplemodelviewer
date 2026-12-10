@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.core.content.edit
 
 /** One place to mark on a map: a saved place (a dot) or the device's position (a dot inside a circle). */
 data class LocationMark(val lat: Double, val lon: Double, val gps: Boolean)
@@ -17,16 +18,16 @@ object LocationMarks {
     private val prefs get() = AppContainer.prefs
     var master: Boolean
         get() = prefs.getBoolean("loc_marks", true)
-        set(v) { prefs.edit().putBoolean("loc_marks", v).apply() }
+        set(v) { prefs.edit { putBoolean("loc_marks", v) } }
     var saved: Boolean
         get() = prefs.getBoolean("loc_marks_saved", true)
-        set(v) { prefs.edit().putBoolean("loc_marks_saved", v).apply() }
+        set(v) { prefs.edit { putBoolean("loc_marks_saved", v) } }
     var gps: Boolean
         get() = prefs.getBoolean("loc_marks_gps", true)
-        set(v) { prefs.edit().putBoolean("loc_marks_gps", v).apply() }
+        set(v) { prefs.edit { putBoolean("loc_marks_gps", v) } }
     var inExports: Boolean
         get() = prefs.getBoolean("loc_marks_export", false)
-        set(v) { prefs.edit().putBoolean("loc_marks_export", v).apply() }
+        set(v) { prefs.edit { putBoolean("loc_marks_export", v) } }
 
     /** What to mark now (empty when the master switch is off). */
     fun current(): List<LocationMark> {

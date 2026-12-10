@@ -19,6 +19,7 @@ import simplemodelview.City
 import simplemodelview.ReportKind
 import simplemodelview.StormReport
 import simplemodelview.reportDayStart
+import androidx.core.content.edit
 
 /** What else a map can carry: highways, city names and SPC's storm reports. [version] changes when there is something new to draw. */
 /** As wX has it: highways only once the picture is this narrow (its zoom 0.45), in a plain gray under the other lines. */
@@ -43,9 +44,9 @@ class MapExtrasModel(private val context: Context, private val repo: simplemodel
 
     private fun now() = System.currentTimeMillis() / 1000
 
-    fun setReports(on: Boolean) { prefs.edit().putBoolean("storm_reports", on).apply(); _state.value = _state.value.copy(reports = on, note = null, version = _state.value.version + 1) }
-    fun setRoads(on: Boolean) { prefs.edit().putBoolean("map_roads", on).apply(); _state.value = _state.value.copy(roads = on) }
-    fun setCities(on: Boolean) { prefs.edit().putBoolean("map_cities", on).apply(); _state.value = _state.value.copy(cities = on) }
+    fun setReports(on: Boolean) { prefs.edit { putBoolean("storm_reports", on) }; _state.value = _state.value.copy(reports = on, note = null, version = _state.value.version + 1) }
+    fun setRoads(on: Boolean) { prefs.edit { putBoolean("map_roads", on) }; _state.value = _state.value.copy(roads = on) }
+    fun setCities(on: Boolean) { prefs.edit { putBoolean("map_cities", on) }; _state.value = _state.value.copy(cities = on) }
 
     /** What goes on the picture of a frame of [at]: the reports of its day (12Z to 12Z) up to then. */
     fun of(at: Long): MapExtras {

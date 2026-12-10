@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import androidx.core.graphics.createBitmap
 
 /** One name for the GPU map: [x] and [y] are where the place is, as fractions of the picture (y down); [dx], [dy] move it by screen pixels, and [align] is -1 (text starts at the point), 0 (centered) or 1 (text ends at it). */
 class GpuLabel(val text: String, val x: Float, val y: Float, val dx: Float = 0f, val dy: Float = 0f, val align: Int = 0)
@@ -39,8 +40,8 @@ internal class GlyphAtlas(val sizePx: Float) {
         width = columns * cell; height = rows * cell
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sizePx; typeface = Typeface.DEFAULT; color = 0xFFFFFFFF.toInt() }
         ascent = -text.ascent()
-        val fill = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val outline = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val fill = createBitmap(width, height)
+        val outline = createBitmap(width, height)
         val fc = Canvas(fill); val oc = Canvas(outline)
         val stroke = Paint(text).apply { style = Paint.Style.STROKE; strokeWidth = sizePx / 5f; strokeJoin = Paint.Join.ROUND }
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }

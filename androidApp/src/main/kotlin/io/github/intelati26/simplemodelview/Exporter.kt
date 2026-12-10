@@ -9,6 +9,8 @@ import simplemodelview.Style
 import simplemodelview.VideoSize
 import simplemodelview.View
 import java.io.File
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /*
  * The one way out of every page: the extractor (GRIB, GeoTIFF, Zarr, ...) of a page gives a [PaneField] for each time step, and from there it is the same flow
@@ -80,7 +82,7 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
                 val first = videoSize
                 if (first == null) {
                     val (sw, sh) = size.scaled(picture.width, picture.height)
-                    if (sw != picture.width) picture = Bitmap.createScaledBitmap(picture, sw, sh, true)
+                    if (sw != picture.width) picture = picture.scale(sw, sh)
                     videoSize = picture.width to picture.height
                 } else if (picture.width != first.first || picture.height != first.second) picture = fitted(picture, first.first, first.second)
                 if (exporter == null) exporter = LoopExporter(out, picture.width, picture.height, size.bitrate(picture.width, picture.height, (1000 / job.frameMillis)), frameMillis = job.frameMillis)
@@ -98,7 +100,7 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
     /** [picture] whole inside [w] x [h] on white: a frame laid out differently from the first (a line more, a key less) would else be cut off in the video. */
     private fun fitted(picture: Bitmap, w: Int, h: Int): Bitmap {
         val s = minOf(w.toFloat() / picture.width, h.toFloat() / picture.height)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, h)
         val canvas = android.graphics.Canvas(out)
         canvas.drawColor(android.graphics.Color.WHITE)
         val dw = picture.width * s

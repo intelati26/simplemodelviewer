@@ -43,6 +43,8 @@ import simplemodelview.readout
 import simplemodelview.withAutoStops
 import java.io.File
 import kotlin.math.floor
+import androidx.core.graphics.createBitmap
+import androidx.core.content.edit
 
 /** What part of the map an export covers. */
 sealed class ShareArea {
@@ -275,7 +277,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun showSevere(valid: Long, sector: Sector) {
         wantedValid = valid
         stopPlaying()
-        prefs.edit().putString("sector", sector.name).apply()
+        prefs.edit { putString("sector", sector.name) }
         update { it.copy(sector = sector, crosshair = null, readout = null, globe = false) }
         if (store != null && _state.value.products.isNotEmpty()) pickSevereWind() else wantSevere = true
     }
@@ -285,7 +287,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         wantedValid = valid
         wantWind = false; wantSevere = false
         stopPlaying()
-        prefs.edit().putString("product", productId).putString("sector", sector.name).apply()
+        prefs.edit { putString("product", productId).putString("sector", sector.name) }
         update { it.copy(sector = sector, crosshair = null, readout = null, globe = false, compare = false, paneB = null) }
         val product = _state.value.products.firstOrNull { it.id == productId }
         if (store != null && product != null) viewModelScope.launch {
@@ -371,7 +373,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun pickWindLevel(level: Int) {
         val st = _state.value
         val product = windProduct(level, st.windColor) ?: windProduct(level, "speed") ?: return
-        prefs.edit().putInt("wind_level", level).apply()
+        prefs.edit { putInt("wind_level", level) }
         update { it.copy(windLevel = level, windColor = WindProducts.parse(product.id)?.second?.key ?: it.windColor) }
         pickProduct(product)
     }
@@ -379,7 +381,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The severe-weather setup: the stack (500 mb height, 850 / 700 / 500 mb barbs) over the 2-m dewpoint. */
     fun pickSevereWind() {
         val product = windProduct(WindProducts.STACK, "td2m") ?: return
-        prefs.edit().putInt("wind_level", WindProducts.STACK).putString("wind_color", "td2m").apply()
+        prefs.edit { putInt("wind_level", WindProducts.STACK).putString("wind_color", "td2m") }
         update { it.copy(windLevel = WindProducts.STACK, windColor = "td2m") }
         pickProduct(product)
     }
@@ -387,7 +389,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun pickWindColor(colorKey: String) {
         val st = _state.value
         val product = windProduct(st.windLevel, colorKey) ?: return
-        prefs.edit().putString("wind_color", colorKey).apply()
+        prefs.edit { putString("wind_color", colorKey) }
         update { it.copy(windColor = colorKey) }
         pickProduct(product)
     }
@@ -396,7 +398,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private fun migrateWindFavorites(favorites: Set<String>): Set<String> {
         if (favorites.none { WindProducts.isWind(it) }) return favorites
         val migrated = favorites.filter { !WindProducts.isWind(it) }.toSet() + WindProducts.CHOOSER_ID
-        prefs.edit().putStringSet("favorites", migrated).apply()
+        prefs.edit { putStringSet("favorites", migrated) }
         return migrated
     }
 
@@ -430,8 +432,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun selectProductInternal(product: Product, keepHour: Boolean) {
         val s = store ?: return
-        prefs.edit().putString("product", product.id).apply()
-        simplemodelview.RefsGuidance.of(product.id)?.let { prefs.edit().putString("refs_window", it.window.name).apply() }
+        prefs.edit { putString("product", product.id) }
+        simplemodelview.RefsGuidance.of(product.id)?.let { prefs.edit { putString("refs_window", it.window.name) } }
         WindProducts.parse(product.id)?.let { (level, color) -> update { it.copy(windLevel = level, windColor = color.key) } }
         val times = repo.validTimes(s, product)
         val before = _state.value
@@ -548,7 +550,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The guidance drawn as lines over the picture (null: none). */
     fun setOverlay(guidance: simplemodelview.RefsGuidance?) {
-        prefs.edit().putString("refs_overlay", guidance?.productId ?: "").apply()
+        prefs.edit { putString("refs_overlay", guidance?.productId ?: "") }
         update { it.copy(overlay = guidance, overlayNote = null) }
         viewModelScope.launch { rerender() }
     }
@@ -585,7 +587,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickMember(index: Int) {
-        _state.value.members.getOrNull(index)?.let { prefs.edit().putString("member_name", it).apply() }
+        _state.value.members.getOrNull(index)?.let { prefs.edit { putString("member_name", it) } }
         update { it.copy(member = index) }
         showFrame()
     }
@@ -598,14 +600,14 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** Before [showValid] from the GFS page: the color and vorticity switch of that view, and its area when REFS has it. */
     fun prepareWind(colorKey: String, vorticity: Boolean, sector: Sector?) {
         val color = colorKey.takeIf { k -> WindProducts.colors.any { it.key == k && it.key != "absv" } } ?: "speed"
-        prefs.edit().putString("wind_color", color).apply()
+        prefs.edit { putString("wind_color", color) }
         update { it.copy(windColor = color) }
         setSettings(_state.value.settings.copy(refsVorticity = vorticity))
         if (sector != null) pickSector(sector)
     }
 
     fun pickSector(sector: Sector) {
-        prefs.edit().putString("sector", sector.name).apply()
+        prefs.edit { putString("sector", sector.name) }
         update { it.copy(sector = sector, crosshair = null, readout = null) }
         viewModelScope.launch { placeholder(); rerender() }
     }
@@ -723,7 +725,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
     fun showMapHere() {
         val sector = handoff.leaving(_state.value.cam, globeW, globeH) ?: return
-        prefs.edit().putString("sector", sector.name).apply()
+        prefs.edit { putString("sector", sector.name) }
         update { it.copy(sector = sector, globe = false, crosshair = null, readout = null, tapLatLon = null) }
         viewModelScope.launch { rerender() }
     }
@@ -801,7 +803,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val extras = SettingsTransfer.apply(prefs, b)
         Sector.all.firstOrNull { it.name == b.sector }?.let { setGlobe(false); pickSector(it) }
         val product = b.product?.let { id -> _state.value.products.firstOrNull { it.id == id } }
-        if (product != null) pickProduct(product) else b.product?.let { prefs.edit().putString("product", it).apply() }
+        if (product != null) pickProduct(product) else b.product?.let { prefs.edit { putString("product", it) } }
         update { it.copy(notice = PageSettings.importedNotice(b, extras)) }
         return extras > 0
     }
@@ -939,7 +941,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Chooses how many frames Play (and a loop video) covers: the first [frames], or 0 for the whole run. Restarts a running loop. */
     fun setLoopLength(frames: Int) {
-        prefs.edit().putInt("loop_frames", frames).apply()
+        prefs.edit { putInt("loop_frames", frames) }
         val wasPlaying = _state.value.playing
         if (wasPlaying) stopPlaying()
         update { it.copy(loopLength = frames, loopTimes = null) }
@@ -1034,7 +1036,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val settings = _state.value.settings
                 val style = withAutoStops(product!!.style, data!!)
                 fun show(layer: DetailLayer) { if (view === v && values === data && _state.value.product == product) update { it.copy(detail = layer) } }
-                val field = if (windOver) android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888) else withContext(Dispatchers.Default) {
+                val field = if (windOver) createBitmap(1, 1) else withContext(Dispatchers.Default) {
                     renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, part = RenderPart.Field)
                 }
                 val stages = DetailStages({ _state.value.detail }, ::show)

@@ -10,6 +10,7 @@ import simplemodelview.encodePlaces
 import simplemodelview.movePlace
 import simplemodelview.placeLabel
 import simplemodelview.validLatLon
+import androidx.core.content.edit
 
 /**
  * The saved places, one list for every page (REFS, MRMS, NBM, GFS, Analysis, Extended): a page sees a change at once, and none keeps a copy of its own to
@@ -20,7 +21,7 @@ class PlacesStore(private val prefs: SharedPreferences) {
     val places: StateFlow<List<Place>> = _places
 
     private fun write(list: List<Place>) {
-        prefs.edit().putString("places", encodePlaces(list)).apply()
+        prefs.edit { putString("places", encodePlaces(list)) }
         _places.value = list
     }
 

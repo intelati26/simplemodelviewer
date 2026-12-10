@@ -26,6 +26,10 @@ import simplemodelview.epochSeconds
 import simplemodelview.formatUtc
 import simplemodelview.withAutoStops
 import java.util.concurrent.TimeUnit
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
+import androidx.core.content.edit
 
 /**
  * Home-screen widget of the severe-weather setup (no radar): the REFS mean 500 mb height and wind barbs over the 2-m dewpoint, for the hour nearest now,
@@ -75,7 +79,7 @@ class SevereWidgetProvider : AppWidgetProvider() {
 object SevereWidgetArea {
     fun key(id: Int) = "severe_area_$id"
     fun of(id: Int): Sector = Sector.all.firstOrNull { it.name == AppContainer.prefs.getString(key(id), null) } ?: Sector.all[0]
-    fun set(id: Int, sector: Sector) { AppContainer.prefs.edit().putString(key(id), sector.name).apply() }
+    fun set(id: Int, sector: Sector) { AppContainer.prefs.edit { putString(key(id), sector.name) } }
 
     /** Puts the loading message on the widget and asks for a picture now (after its area was chosen). */
     fun refresh(context: Context, id: Int) {
@@ -98,7 +102,7 @@ object SevereWidgetSource {
     fun mode(id: Int): String = AppContainer.prefs.getString(key(id), "refs").let { if (it == "gfs" || it == "mixed") it else "refs" }
     fun gfs(id: Int): Boolean = mode(id) == "gfs"
     fun mixed(id: Int): Boolean = mode(id) == "mixed"
-    fun set(id: Int, mode: String) { AppContainer.prefs.edit().putString(key(id), mode).apply() }
+    fun set(id: Int, mode: String) { AppContainer.prefs.edit { putString(key(id), mode) } }
 
     /** Whether slide [k] of the widget is a GFS picture. */
     fun gfsAt(id: Int, k: Int): Boolean = when (mode(id)) {
@@ -120,8 +124,8 @@ object SevereWidgetPlan {
     fun stepKey(id: Int) = "severe_step_hours_$id"
     fun slides(id: Int): Int = AppContainer.prefs.getInt(slidesKey(id), 0)       // 0: not chosen
     fun step(id: Int): Int = AppContainer.prefs.getInt(stepKey(id), 0)
-    fun set(id: Int, slides: Int, step: Int) { AppContainer.prefs.edit().putInt(slidesKey(id), slides).putInt(stepKey(id), step).apply() }
-    fun forget(id: Int) { AppContainer.prefs.edit().remove(slidesKey(id)).remove(stepKey(id)).remove("severe_span_$id").apply() }
+    fun set(id: Int, slides: Int, step: Int) { AppContainer.prefs.edit { putInt(slidesKey(id), slides).putInt(stepKey(id), step) } }
+    fun forget(id: Int) { AppContainer.prefs.edit { remove(slidesKey(id)).remove(stepKey(id)).remove("severe_span_$id") } }
 
     /** The hours after now of all the widget's pictures, the first being 0. */
     fun all(id: Int): List<Int> {
@@ -159,7 +163,7 @@ object SevereFrames {
 
     fun forget(context: Context, id: Int) {
         for (k in 0 until FRAMES) file(context, id, k).delete()
-        AppContainer.prefs.edit().remove("severe_step_$id").remove("severe_valids_$id").apply()
+        AppContainer.prefs.edit { remove("severe_step_$id").remove("severe_valids_$id") }
     }
 
     /** Keeps [pictures] (and the valid time of each, for the button), showing the first. */
@@ -171,7 +175,7 @@ object SevereFrames {
     /** A new set of pictures is coming: the old ones go, and the first one shown will be the first drawn. */
     fun begin(context: Context, id: Int) {
         for (k in 0 until FRAMES) file(context, id, k).delete()
-        AppContainer.prefs.edit().putInt("severe_step_$id", 0).remove("severe_valids_$id").remove("severe_note_$id").apply()
+        AppContainer.prefs.edit { putInt("severe_step_$id", 0).remove("severe_valids_$id").remove("severe_note_$id") }
     }
 
     /**
@@ -182,15 +186,15 @@ object SevereFrames {
         try { file(context, id, k).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) { }
         // (frame 0 is also the widget's picture for the code that only asks whether it has one)
         if (k == 0) try { java.io.File(context.cacheDir, "widget_$id.png").outputStream().use { o -> picture.compress(Bitmap.CompressFormat.PNG, 100, o) } } catch (_: Exception) { }
-        AppContainer.prefs.edit().putString("severe_valids_$id", valids.joinToString(",")).putString("severe_sector_$id", sector).apply()
+        AppContainer.prefs.edit { putString("severe_valids_$id", valids.joinToString(",")).putString("severe_sector_$id", sector) }
     }
 
     /** Why the pictures after the last one kept could not be made (shown as a "!" on the button, and in the log). */
-    fun note(id: Int, text: String) { AppContainer.prefs.edit().putString("severe_note_$id", text).apply() }
+    fun note(id: Int, text: String) { AppContainer.prefs.edit { putString("severe_note_$id", text) } }
 
     fun step(context: Context, id: Int, by: Int = 1) {
         val n = count(context, id).coerceAtLeast(1)
-        AppContainer.prefs.edit().putInt("severe_step_$id", Math.floorMod(AppContainer.prefs.getInt("severe_step_$id", 0) + by, n)).apply()
+        AppContainer.prefs.edit { putInt("severe_step_$id", Math.floorMod(AppContainer.prefs.getInt("severe_step_$id", 0) + by, n)) }
     }
 
     fun show(context: Context, manager: AppWidgetManager, id: Int) {
@@ -222,7 +226,7 @@ object SevereFrames {
         val target = simplemodelview.StateConfig(if (gfs) simplemodelview.AppPage.GFS else simplemodelview.AppPage.REFS).let { c ->
             if (valid != null && sector != null) c.copy(sector = sector, valid = valid.toLongOrNull(), view = if (gfs) simplemodelview.StateConfig.VIEW_JET_DEW else simplemodelview.StateConfig.VIEW_SEVERE) else c
         }
-        val open = Intent(context, MainActivity::class.java).forOpenApp().setData(android.net.Uri.parse(target.toUri()))
+        val open = Intent(context, MainActivity::class.java).forOpenApp().setData(target.toUri().toUri())
         views.setOnClickPendingIntent(R.id.severe_open, PendingIntent.getActivity(context, 1000 + id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         views.setTextViewText(R.id.severe_open, (if (gfs) "GFS \u2197  " else "REFS \u2197  ") + "${k + 1}/$n" + if (AppContainer.prefs.getString("severe_note_$id", null) != null) " !" else "")
         manager.updateAppWidget(id, views)
@@ -400,7 +404,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
      */
     private fun withCaptionBar(map: Bitmap, aspect: Float?, text: String): Bitmap {
         val width = minOf(map.width, 900)
-        val m = if (map.width > width) Bitmap.createScaledBitmap(map, width, map.height * width / map.width, true) else map
+        val m = if (map.width > width) map.scale(width, map.height * width / map.width) else map
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = (width / 34f).coerceAtLeast(12f) }
         while (paint.measureText(text) > width - 16f && paint.textSize > 8f) paint.textSize -= 1f
         val band = (paint.textSize * 1.9f).toInt()
@@ -408,8 +412,8 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val area = height - band
         // the map is fitted inside the area above the bar (smaller when the area is smaller; never stretched)
         val k = minOf(1f, minOf(width.toFloat() / m.width, area.toFloat() / m.height))
-        val drawn = if (k < 1f) Bitmap.createScaledBitmap(m, (m.width * k).toInt().coerceAtLeast(1), (m.height * k).toInt().coerceAtLeast(1), true) else m
-        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val drawn = if (k < 1f) m.scale((m.width * k).toInt().coerceAtLeast(1), (m.height * k).toInt().coerceAtLeast(1)) else m
+        val out = createBitmap(width, height)
         val canvas = android.graphics.Canvas(out)
         canvas.drawColor(0xFF202428.toInt())
         canvas.drawBitmap(drawn, (width - drawn.width) / 2f, (area - drawn.height) / 2f, null)

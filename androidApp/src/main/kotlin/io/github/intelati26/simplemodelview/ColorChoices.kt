@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import simplemodelview.ColorChoice
 import simplemodelview.ColorScales
 import simplemodelview.Style
+import androidx.core.content.edit
 
 /**
  * The color bar's choices (the range shown and the color-vision-safe colors), one per color scale, kept in the prefs; every picture and legend draws its style through
@@ -54,7 +55,7 @@ object ColorChoices {
         val key = ColorScales.key(style) ?: return
         val next = choices().toMutableMap().apply { if (choice.isDefault) remove(key) else put(key, choice) }
         all = next
-        AppContainer.prefs.edit().putString(KEY, ColorScales.format(next)).apply()
+        AppContainer.prefs.edit { putString(KEY, ColorScales.format(next)) }
         _version.value += 1
     }
 }

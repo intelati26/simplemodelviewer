@@ -39,6 +39,8 @@ import simplemodelview.gridCoverBox
 import simplemodelview.nearestFile
 import simplemodelview.rankMembers
 import java.io.File
+import androidx.core.graphics.createBitmap
+import androidx.core.content.edit
 
 enum class CompareMode { Side, Overlay, Outlines, Difference, Grid }
 
@@ -476,7 +478,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val scores = st.ranks.filter { it.index < refsCount && !it.headline.isNaN() }.map { it.name to it.headline }
         if (scores.isEmpty()) return
         val record = simplemodelview.CompareRecord.add(st.record, simplemodelview.RunRecord(run.label, st.scoredHours, scores))
-        AppContainer.prefs.edit().putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)).apply()
+        AppContainer.prefs.edit { putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)) }
         update { it.copy(record = record) }
     }
 
@@ -533,7 +535,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         if (ranked.isEmpty()) return
         val hours = steps.map { ((times[it] - start) / 3600).toInt() }
         val record = simplemodelview.CompareRecord.add(_state.value.record, simplemodelview.RunRecord(cycle.label, hours, ranked.map { it.name to it.headline }))
-        AppContainer.prefs.edit().putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)).apply()
+        AppContainer.prefs.edit { putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)) }
         update { it.copy(record = record) }
     }
 
@@ -605,7 +607,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val tw = v.pixelWidth; val th = v.pixelHeight
         val gap = maxOf(6, tw / 120)
         val nrows = (panes.size + ncols - 1) / ncols
-        val sheet = Bitmap.createBitmap(ncols * tw + (ncols - 1) * gap, nrows * th + (nrows - 1) * gap, Bitmap.Config.ARGB_8888)
+        val sheet = createBitmap(ncols * tw + (ncols - 1) * gap, nrows * th + (nrows - 1) * gap)
         val c = Canvas(sheet)
         c.drawColor(Color.WHITE)
         val labelSize = maxOf(16f, tw / 34f)
@@ -655,7 +657,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val noteLines = wrap("Neighborhood score (fractions skill score): the share of echo agreeing with the radar within 30 km at 20, 35 and 45 dBZ, weighted 1:2:1; 1 is a perfect match. " +
             "Columns: $hoursText, then the mean, which sets the order; a missing frame counts as 0. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
         val footer = if (scored.isEmpty()) 0 else (textSize * (1.4f + 1.15f * scored.size + 0.5f) + noteSize * (noteLines.size * 1.25f + 0.8f)).toInt()      // (as the lines are stepped below, and room under the last)
-        val out = Bitmap.createBitmap(framed.width, framed.height + footer, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(framed.width, framed.height + footer)
         val oc = Canvas(out)
         oc.drawColor(Color.WHITE)
         oc.drawBitmap(framed, 0f, 0f, null)

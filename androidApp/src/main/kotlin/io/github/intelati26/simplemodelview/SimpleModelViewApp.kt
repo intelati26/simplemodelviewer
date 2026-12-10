@@ -13,6 +13,7 @@ import simplemodelview.NbmTextRepository
 import simplemodelview.NwsPointClient
 import simplemodelview.OutlookRepository
 import simplemodelview.RefsRepository
+import androidx.core.content.edit
 
 /** One HTTP client (and its disk cache), core and repository for the whole process: the UI and the alert worker share them. */
 class SimpleModelViewApp : Application() {
@@ -29,13 +30,13 @@ class SimpleModelViewApp : Application() {
         }
         // a first launch has no saved places: Norman, OK is the one to start with, so the Extended page has a forecast to show (deleting it, or every place, is kept)
         AppContainer.prefs.let { p ->
-            if (!p.contains("places")) p.edit().putString("places", simplemodelview.encodePlaces(listOf(simplemodelview.Place("Norman, OK", 35.2220, -97.4395)))).apply()
+            if (!p.contains("places")) p.edit { putString("places", simplemodelview.encodePlaces(listOf(simplemodelview.Place("Norman, OK", 35.2220, -97.4395)))) }
         }
         // location-based alerts were removed: drop any job a development build scheduled
         androidx.work.WorkManager.getInstance(this).cancelUniqueWork("alerts")
-        AppContainer.prefs.edit().remove("rules").remove("alert_status").apply()
+        AppContainer.prefs.edit { remove("rules").remove("alert_status") }
         // Data saver was removed (it drew fewer cells; downloads were the same)
-        AppContainer.prefs.edit().remove("data_saver").apply()
+        AppContainer.prefs.edit { remove("data_saver") }
     }
 }
 
@@ -50,20 +51,20 @@ object AppContainer {
 
     /** Loops start at the frame shown (and run the chosen number of steps after it) instead of at the page's usual start. One choice for every page. */
     val loopFromShown by lazy { kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("loop_from_shown", false)) }
-    fun setLoopFromShown(on: Boolean) { prefs.edit().putBoolean("loop_from_shown", on).apply(); loopFromShown.value = on }
+    fun setLoopFromShown(on: Boolean) { prefs.edit { putBoolean("loop_from_shown", on) }; loopFromShown.value = on }
     val core by lazy { NativeCore() }
 
     /** The size chosen for videos and compare pictures: one choice for every page. */
     var videoSize: simplemodelview.VideoSize
         get() = simplemodelview.VideoSize.byName(prefs.getString("video_size", null))
-        set(value) { prefs.edit().putString("video_size", value.name).apply() }
+        set(value) { prefs.edit { putString("video_size", value.name) } }
 
     /** Whether the page should ask for a contact e-mail now: not when one is set, and at most once in 30 days (the asking is remembered). */
     fun contactPromptDue(email: String): Boolean {
         val now = System.currentTimeMillis()
         val last = prefs.getLong("contact_asked", 0L)
         if (simplemodelview.isValidEmail(email) || last != 0L && now - last < 30L * 24 * 3600 * 1000) return false
-        prefs.edit().putLong("contact_asked", now).apply()
+        prefs.edit { putLong("contact_asked", now) }
         return true
     }
 

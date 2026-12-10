@@ -37,6 +37,8 @@ import simplemodelview.nbmLoopWindow
 import simplemodelview.readout
 import java.io.File
 import kotlin.math.floor
+import androidx.core.graphics.createBitmap
+import androidx.core.content.edit
 
 /** The windows of the globe the GFS page shows (Lambert boxes of the REFS projection, like the sectors of the other pages). */
 /** The least storage the drawn globe pictures of a loop may use; with more free space they get a quarter of it, up to 2 GB (see frameBudget). */
@@ -222,7 +224,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private fun readStored(f: StoredFrame): Bitmap? = try {
         java.io.RandomAccessFile(f.file, "r").channel.use { ch ->
             val map = ch.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, ch.size())
-            Bitmap.createBitmap(f.width, f.height, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(map) }
+            createBitmap(f.width, f.height).also { it.copyPixelsFromBuffer(map) }
         }
     } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
 
@@ -347,7 +349,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The analyses of the past [days] days (a frame per run) in place of one run's forecast hours: play it, or save it as a loop video. 0 leaves history. */
     fun setHistory(days: Int) {
-        if (days > 0) prefs.edit().putInt("gfs_history_days", days).apply()
+        if (days > 0) prefs.edit { putInt("gfs_history_days", days) }
         stopPlaying()
         update { it.copy(history = days > 0, historyDays = if (days > 0) days else it.historyDays, historyRange = null, frames = if (days > 0) emptyList() else it.frames, index = 0) }
         load()
@@ -367,7 +369,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun showValid(valid: Long) {
         wantedValid = valid
         stopPlaying()
-        prefs.edit().putString("gfs_product", "hw").putInt("gfs_level", 500).apply()
+        prefs.edit { putString("gfs_product", "hw").putInt("gfs_level", 500) }
         update { it.copy(product = "hw", level = 500, crosshair = null, readout = null) }
         val frames = _state.value.frames
         if (frames.isEmpty()) return
@@ -384,7 +386,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         stopPlaying()
         val lvl = level.takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: 500
         val color = colorKey.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed"
-        prefs.edit().putString("gfs_product", "hw").putInt("gfs_level", lvl).putString("gfs_color", color).putBoolean("gfs_vorticity", vorticity).apply().also { if (sector != null) prefs.edit().putString("gfs_sector", sector.name).apply() }
+        prefs.edit { putString("gfs_product", "hw").putInt("gfs_level", lvl).putString("gfs_color", color).putBoolean("gfs_vorticity", vorticity) }.also { if (sector != null) prefs.edit { putString("gfs_sector", sector.name) } }
         update { it.copy(product = "hw", level = lvl, color = color, vorticity = vorticity, sector = sector ?: it.sector, globe = false, polar = null, crosshair = null, readout = null, tapLatLon = null) }
         val frames = _state.value.frames
         if (frames.isEmpty()) { wantedValid = valid; return }
@@ -414,27 +416,27 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val o = st.other ?: return
         stopPlaying()
-        prefs.edit().putString("gfs_product", o.product).putInt("gfs_level", o.level).putString("gfs_color", o.color).apply()
+        prefs.edit { putString("gfs_product", o.product).putInt("gfs_level", o.level).putString("gfs_color", o.color) }
         update { it.copy(product = o.product, level = o.level, color = o.color, since = o.since, other = GfsPick(st.product, st.level, st.color, st.since), paneB = null, paneBLoading = true, titleB = null, styleB = null) }
         showFrame()
     }
 
-    fun pickHeightsAndWinds() { if (forPaneB { it.copy(product = "hw") }) return; prefs.edit().putString("gfs_product", "hw").apply(); update { it.copy(product = "hw") }; showFrame() }
+    fun pickHeightsAndWinds() { if (forPaneB { it.copy(product = "hw") }) return; prefs.edit { putString("gfs_product", "hw") }; update { it.copy(product = "hw") }; showFrame() }
     private fun sinceTitle(st: GfsState, file: NbmFile) = "Precipitation from ${formatUtc((st.since ?: 0L) / 21600L * 21600L)} to ${formatUtc(file.valid)}"
 
     /** Precipitation from [start] (epoch seconds, back to 2021-03-23) to the time of the frame shown: it follows the slider and plays as a loop. */
     fun pickPrecipSince(start: Long) {
         if (forPaneB { it.copy(product = GfsHistory.SINCE_ID, since = start) }) return
-        prefs.edit().putString("gfs_product", GfsHistory.SINCE_ID).apply()
+        prefs.edit { putString("gfs_product", GfsHistory.SINCE_ID) }
         update { it.copy(product = GfsHistory.SINCE_ID, since = start, crosshair = null, readout = null) }
         showFrame()
     }
 
-    fun pickSurface(id: String) { if (forPaneB { it.copy(product = id) }) return; prefs.edit().putString("gfs_product", id).apply(); update { it.copy(product = id) }; showFrame() }
-    fun pickLevel(level: Int) { if (forPaneB { it.copy(product = "hw", level = level) }) return; prefs.edit().putInt("gfs_level", level).apply(); update { it.copy(level = level, product = "hw") }; showFrame() }
-    fun pickColor(key: String) { if (forPaneB { it.copy(product = "hw", color = key) }) return; prefs.edit().putString("gfs_color", key).apply(); update { it.copy(color = key, product = "hw") }; showFrame() }
+    fun pickSurface(id: String) { if (forPaneB { it.copy(product = id) }) return; prefs.edit { putString("gfs_product", id) }; update { it.copy(product = id) }; showFrame() }
+    fun pickLevel(level: Int) { if (forPaneB { it.copy(product = "hw", level = level) }) return; prefs.edit { putInt("gfs_level", level) }; update { it.copy(level = level, product = "hw") }; showFrame() }
+    fun pickColor(key: String) { if (forPaneB { it.copy(product = "hw", color = key) }) return; prefs.edit { putString("gfs_color", key) }; update { it.copy(color = key, product = "hw") }; showFrame() }
 
-    fun setVorticity(on: Boolean) { prefs.edit().putBoolean("gfs_vorticity", on).apply(); update { it.copy(vorticity = on) }; showFrame() }
+    fun setVorticity(on: Boolean) { prefs.edit { putBoolean("gfs_vorticity", on) }; update { it.copy(vorticity = on) }; showFrame() }
 
     /**
      * The absolute vorticity at the level of the heights and winds, drawn translucent over the picture (under the height lines and barbs): the strong values (a trough, a shortwave, a
@@ -471,7 +473,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickSector(sector: Sector) {
-        prefs.edit().putString("gfs_sector", sector.name).apply()
+        prefs.edit { putString("gfs_sector", sector.name) }
         stopPlaying()
         update { it.copy(sector = sector, globe = false, polar = null, crosshair = null, readout = null, tapLatLon = null) }
         showFrame()
@@ -860,7 +862,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val settings = _state.value.settings
         val vort = shownVort
         val windOver = _state.value.gpuFields.isNotEmpty()        // (the GPU draws the color and vorticity; the heights and barbs are laid out again for the zoom)
-        val field = if (windOver) android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888) else withContext(Dispatchers.Default) {
+        val field = if (windOver) createBitmap(1, 1) else withContext(Dispatchers.Default) {
             renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, overlays = listOfNotNull(vort?.let { vorticityOverlay(it.first, it.second.style, window.view) }), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, part = RenderPart.Field)
         }
         if (!windOver) first(detailParts(window, 25.0, dark, field))
@@ -939,7 +941,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- loop ----
     fun setLoopSpan(hours: Int) {
-        prefs.edit().putInt("gfs_loop_hours", hours).apply()
+        prefs.edit { putInt("gfs_loop_hours", hours) }
         val wasPlaying = _state.value.playing
         if (wasPlaying) stopPlaying()
         update { it.copy(loopSpanHours = hours, loopTimes = null) }

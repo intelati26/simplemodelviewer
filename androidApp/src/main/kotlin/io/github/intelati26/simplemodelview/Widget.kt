@@ -22,6 +22,9 @@ import simplemodelview.epochSeconds
 import simplemodelview.formatUtc
 import simplemodelview.withAutoStops
 import java.util.concurrent.TimeUnit
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
+import androidx.core.content.edit
 
 /** Home-screen widget: the newest picture of the product and sector the app showed last. Refreshes about hourly and when added. */
 class RefsWidgetProvider : AppWidgetProvider() {
@@ -57,7 +60,7 @@ object WidgetUpdater {
      */
     fun due(key: String, minAgeSeconds: Long = 120): Boolean = System.currentTimeMillis() / 1000 - AppContainer.prefs.getLong(key, 0L) >= minAgeSeconds
 
-    fun stamp(key: String) { AppContainer.prefs.edit().putLong(key, System.currentTimeMillis() / 1000).apply() }
+    fun stamp(key: String) { AppContainer.prefs.edit { putLong(key, System.currentTimeMillis() / 1000) } }
 
     /**
      * Puts the background refresh of every widget that is on a home screen back with its current schedule and conditions: the system keeps the work it was given when the widget was
@@ -79,16 +82,16 @@ object WidgetUpdater {
 
     fun hasPicture(context: Context, id: Int) = cacheFile(context, id).exists()
 
-    fun forget(context: Context, id: Int) { cacheFile(context, id).delete(); AppContainer.prefs.edit().remove("widget_open_$id").apply() }
+    fun forget(context: Context, id: Int) { cacheFile(context, id).delete(); AppContainer.prefs.edit { remove("widget_open_$id") } }
 
     /** Where a tap on widget [id] goes (a widget whose picture is a view of a page opens that view: the Jet + dew widget opens the REFS page on the same area and hour). Kept as its link. */
     fun setTarget(id: Int, target: simplemodelview.StateConfig) {
-        AppContainer.prefs.edit().putString("widget_open_$id", target.toUri()).apply()
+        AppContainer.prefs.edit { putString("widget_open_$id", target.toUri()) }
     }
 
     private fun targetIntent(context: Context, id: Int): Intent? {
         val saved = AppContainer.prefs.getString("widget_open_$id", null) ?: return null
-        if (simplemodelview.StateConfig.parse(saved) != null) return Intent(context, MainActivity::class.java).forOpenApp().setData(android.net.Uri.parse(saved))
+        if (simplemodelview.StateConfig.parse(saved) != null) return Intent(context, MainActivity::class.java).forOpenApp().setData(saved.toUri())
         // (a widget set up by an older build: "page|key=value|...", read as extras)
         val parts = saved.split("|")
         return Intent(context, MainActivity::class.java).forOpenApp().apply {
@@ -113,7 +116,7 @@ object WidgetUpdater {
     /** [clearBackground]: the widget's own backdrop is left clear, because the picture carries its own (a color with an opacity the user chose). */
     fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null, save: Boolean = true, clearBackground: Boolean = false) {
         if (picture != null && save) for (id in ids) try { cacheFile(context, id).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) {}
-        val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).forOpenApp().apply { simplemodelview.AppPage.named(page)?.let { setData(android.net.Uri.parse(simplemodelview.StateConfig(it).toUri())) } }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).forOpenApp().apply { simplemodelview.AppPage.named(page)?.let { setData(simplemodelview.StateConfig(it).toUri().toUri()) } }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget)
             if (picture != null) views.setImageViewBitmap(R.id.widget_image, picture)
@@ -164,7 +167,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val hour = if (times.isEmpty()) 0 else (times[t] - cycle.epochSeconds) / 3600
         val header = "Run ${cycle.label}   Valid ${if (times.isEmpty()) "" else formatUtc(times[t])}  (f${hour.toString().padStart(2, '0')})"
         var picture = renderer.shareImage(map, product, style, header, repo.members(store))
-        if (picture.width > 900) picture = Bitmap.createScaledBitmap(picture, 900, picture.height * 900 / picture.width, true)
+        if (picture.width > 900) picture = picture.scale(900, picture.height * 900 / picture.width)
         // a tap opens the REFS page on what this picture shows: its product, area and time
         for (id in ids) if (times.isNotEmpty()) WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.REFS, product = product.id, sector = sector.name, valid = times[t]))
         return picture

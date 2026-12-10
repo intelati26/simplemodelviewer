@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 
 /** The colors the forecast graph draws its data in (rain bars, wind, the temperature line, the dewpoint, the warm and cold fills, the freezing line). */
 class MeteogramInks(val rain: Color, val wind: Color, val temp: Color, val dew: Color, val warm: Color, val cold: Color, val freeze: Color)
@@ -100,7 +101,7 @@ object MeteogramLook {
     fun setGridColor(context: Context, argb: Int?) { store("meteo_grid", argb); gridColor = argb; MeteogramWidgetProvider.enqueueNow(context) }
     fun setGridPercent(context: Context, percent: Int?) { store("meteo_grid_alpha", percent); gridPercent = percent; MeteogramWidgetProvider.enqueueNow(context) }
 
-    fun setPalette(context: Context, p: MeteogramColors) { AppContainer.prefs.edit().putString(MeteogramColors.PREF, p.id).apply(); palette = p; MeteogramWidgetProvider.enqueueNow(context) }
+    fun setPalette(context: Context, p: MeteogramColors) { AppContainer.prefs.edit { putString(MeteogramColors.PREF, p.id) }; palette = p; MeteogramWidgetProvider.enqueueNow(context) }
 
     /** [argb] null goes back to the defaults. */
     fun setBackground(context: Context, argb: Int?) {

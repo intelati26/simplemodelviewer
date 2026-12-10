@@ -20,6 +20,9 @@ import simplemodelview.Style
 import simplemodelview.View
 import simplemodelview.WindProducts
 import simplemodelview.fixed
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withClip
 
 /** A second field drawn over the data (under the map lines): [bitmap] has one pixel per cell of its own window and is stretched onto [dst], in pixels of the base picture. */
 class Overlay(
@@ -106,7 +109,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (fieldPart) Timings.timed("raster") { core.render(values, view, if (paintLines) Style(Kind.Paintball, units = "members") else style, memberRgb, argb) }
         if (halo && fieldPart) outline(argb, w, h, edgeFor(w))
         val picture = argb
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
         if (part == RenderPart.All) canvas.drawColor(background ?: if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt())
         if (fieldPart && underlay != null) Timings.timed("underlay") { canvas.drawBitmap(underlay.bitmap, null, underlay.dst, Paint().apply { isFilterBitmap = true }) }
@@ -186,7 +189,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
 
     /** The borders (and counties) of [view] alone, on nothing: what stands in a picture's place while it is made. */
     fun basemap(view: View, dark: Boolean, counties: Int): Bitmap =
-        Bitmap.createBitmap(view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888).also { lines.draw(Canvas(it), view, dark, counties) }
+        createBitmap(view.pixelWidth, view.pixelHeight).also { lines.draw(Canvas(it), view, dark, counties) }
 
     // the traced lines of the last few fields and views (a loop over an hourly field draws the same lines on every frame of the hour)
     private val fieldLineCache = LinkedHashMap<Pair<String, View>, List<ContourLine>>(8, 0.75f, true)
@@ -260,15 +263,14 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     /** Diagonal lines inside [path] instead of a solid fill, so what is underneath stays readable. */
     private fun hatchInside(canvas: Canvas, path: android.graphics.Path, paint: Paint, gap: Float, kind: Int = 1) {
         val box = android.graphics.RectF().also { path.computeBounds(it, true) }
-        canvas.save()
-        canvas.clipPath(path)
-        var x = box.left - box.height()
-        if (kind and 1 != 0) while (x < box.right) { canvas.drawLine(x, box.bottom, x + box.height(), box.top, paint); x += gap }
-        if (kind and 2 != 0) {
-            x = box.left
-            while (x < box.right + box.height()) { canvas.drawLine(x, box.bottom, x - box.height(), box.top, paint); x += gap }
+        canvas.withClip(path) {
+            var x = box.left - box.height()
+            if (kind and 1 != 0) while (x < box.right) { drawLine(x, box.bottom, x + box.height(), box.top, paint); x += gap }
+            if (kind and 2 != 0) {
+                x = box.left
+                while (x < box.right + box.height()) { drawLine(x, box.bottom, x - box.height(), box.top, paint); x += gap }
+            }
         }
-        canvas.restore()
     }
 
     /** Alert outlines over everything else: a dark casing under a colored line so they read on any background. */
@@ -416,7 +418,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     private fun drawHaloed(canvas: Canvas, overlay: Overlay, w: Int, h: Int) {
         val plain = Paint().apply { isFilterBitmap = false }
         try {
-            val layer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val layer = createBitmap(w, h)
             Canvas(layer).drawBitmap(overlay.bitmap, null, overlay.dst, plain)
             val pixels = IntArray(w * h)
             layer.getPixels(pixels, 0, w, 0, 0, w, h)
@@ -478,7 +480,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val keyRows = lineKeyRows(lineKey, map.width - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
         val bars = byFamily(combineKeys(listOf(KeyBar(emptyList(), style, memberNames)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) }))
-        val out = Bitmap.createBitmap(map.width, headerHeight + map.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(map.width, headerHeight + map.height + barsHeight(bars, legendHeight, titleSize) + keyHeight)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
@@ -583,7 +585,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     /** The picture to share from a compare: both panes one above the other, each with its name on it and its own color key. */
     fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0, colorKeys: List<ColorKey> = emptyList(), lineKey: List<LineKeyItem> = emptyList()): Bitmap {
         val w = a.width
-        val bScaled = if (b.width == w) b else Bitmap.createScaledBitmap(b, w, (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1), true)
+        val bScaled = if (b.width == w) b else b.scale(w, (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1))
         val pad = maxOf(12, w / 90)
         val titleSize = maxOf(18f, w / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
@@ -593,7 +595,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
         val bars = byFamily(combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) }))
-        val out = Bitmap.createBitmap(w, headerHeight + a.height + bScaled.height + barsHeight(bars, legendHeight, titleSize) + keyHeight, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, headerHeight + a.height + bScaled.height + barsHeight(bars, legendHeight, titleSize) + keyHeight)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         val text = Paint().apply { isAntiAlias = true; color = Color.BLACK; textSize = titleSize; isFakeBoldText = true }
@@ -613,14 +615,14 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         pane(bScaled, titleB, headerHeight + a.height)
         val after = drawBars(canvas, bars, productA, pad.toFloat(), (headerHeight + a.height + bScaled.height).toFloat(), w - 2f * pad, legendHeight.toFloat(), titleSize)
         drawLineKey(canvas, keyRows, pad.toFloat(), after + titleSize * 0.2f, titleSize * 0.7f)
-        if (maxWidth in 1 until out.width) return Bitmap.createScaledBitmap(out, maxWidth, (out.height.toLong() * maxWidth / out.width).toInt(), true)     // the chosen picture size
+        if (maxWidth in 1 until out.width) return out.scale(maxWidth, (out.height.toLong() * maxWidth / out.width).toInt())     // the chosen picture size
         return out
     }
 
     /** A compare pane's layers (its field, then the lines over it) flattened on [background] into one picture. */
     fun composeLayers(layers: List<Bitmap>, background: Int): Bitmap {
         val first = layers.first()
-        val out = Bitmap.createBitmap(first.width, first.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(first.width, first.height)
         val canvas = Canvas(out)
         canvas.drawColor(background)
         for (l in layers) canvas.drawBitmap(l, 0f, 0f, null)

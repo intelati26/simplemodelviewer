@@ -32,6 +32,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.core.content.edit
 
 /** The days of the NBM forecast at the bulletin station nearest a place, with the station and the place's time zone. */
 data class PointForecast(val station: String, val stationName: String, val zone: ZoneId, val days: List<PointDay>, val cycle: String, val source: String = "NBM")
@@ -54,7 +55,7 @@ class PointForecastReader(private val bulletins: NbmTextRepository, private val 
             val point = nws.point(place.lat, place.lon) ?: return null
             val station = if (old != null) null else nws.station(point) { id -> bulletins.station(probe, id) != null } ?: return null
             saved = listOf(old?.get(0) ?: station!!.id, old?.get(1) ?: station!!.name.replace('|', '/'), old?.get(2) ?: point.gridUrl, point.timeZone)
-            prefs.edit().putString(key, saved.joinToString("|")).apply()
+            prefs.edit { putString(key, saved.joinToString("|")) }
         }
         return saved
     }

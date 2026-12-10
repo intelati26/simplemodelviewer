@@ -101,6 +101,8 @@ import simplemodelview.Palettes
 import simplemodelview.Product
 import simplemodelview.Sector
 import simplemodelview.Style
+import androidx.core.net.toUri
+import androidx.core.content.edit
 
 class MainActivity : ComponentActivity() {
     private val viewModel: RefsViewModel by viewModels()
@@ -151,7 +153,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val dark = isSystemInDarkTheme()
             var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || asked != null) } ?: "today") }
-            fun open(p: String) { AppContainer.prefs.edit().putString("page", p).apply(); page = p }
+            fun open(p: String) { AppContainer.prefs.edit { putString("page", p) }; page = p }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 // a render that finished (or whose notification was tapped): the system share sheet for it
                 val offered by AppContainer.renders.offer.collectAsStateWithLifecycle()
@@ -166,7 +168,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(renderJobs.isNotEmpty()) {
                     if (renderJobs.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 && !AppContainer.prefs.getBoolean("asked_notifications", false) &&
                         androidx.core.content.ContextCompat.checkSelfPermission(renderContext, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        AppContainer.prefs.edit().putBoolean("asked_notifications", true).apply()
+                        AppContainer.prefs.edit { putBoolean("asked_notifications", true) }
                         notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
@@ -1017,7 +1019,7 @@ internal fun SettingsDialog(
                         (if (unrestricted) "Allowed now." else "Not allowed now."), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = {
                         val intent = if (unrestricted) android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                            else android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName))
+                            else android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, ("package:" + context.packageName).toUri())
                         try { launcher.launch(intent) } catch (_: Exception) { }
                     }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
@@ -1062,7 +1064,7 @@ internal fun SettingsDialog(
                     var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 4) == 4) }
                     SwitchRow("Faster map redraws (GPU)", "Draws the map lines, fields, contours, wind barbs, station plots, alerts and place names on the GPU, so panning and zooming stay sharp without redrawing the picture. Some layers still stay as they were, and if the GPU cannot draw, the map goes back to the old way (slower) and says so at the top. Reopen the page after changing it." + (AppContainer.gpuFallbackReason?.let { "\n\nThe GPU gave up this run: $it" } ?: ""), gpuMap) {
                         gpuMap = it
-                        AppContainer.prefs.edit().putInt("gpu_lines_test", if (it) 4 else 0).putBoolean("gpu_contours_only", it).apply()
+                        AppContainer.prefs.edit { putInt("gpu_lines_test", if (it) 4 else 0).putBoolean("gpu_contours_only", it) }
                     }
                 }
                 var logTimings by remember { mutableStateOf(AppContainer.prefs.getBoolean("log_timings", false)) }
@@ -1072,7 +1074,7 @@ internal fun SettingsDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val mode = if (logTimings && settings.showTimings) 2 else if (settings.showTimings) 1 else 0
                         for ((m, name) in listOf(0 to "Off", 1 to "On screen", 2 to "+ Logcat")) FilterChip(mode == m, {
-                            logTimings = m == 2; Timings.logging = m == 2; AppContainer.prefs.edit().putBoolean("log_timings", m == 2).apply()
+                            logTimings = m == 2; Timings.logging = m == 2; AppContainer.prefs.edit { putBoolean("log_timings", m == 2) }
                             onChange(settings.copy(showTimings = m > 0))
                         }, label = { Text(name) })
                     }
@@ -1182,7 +1184,7 @@ internal fun ShareDialog(
                         Text("Save to Photos", style = MaterialTheme.typography.labelLarge)
                         Text("No share sheet: the picture or video goes to Pictures / Movies in a simplemodelview folder (Android 10+).", style = MaterialTheme.typography.bodySmall)
                     }
-                    Switch(saveToPhotos, { saveToPhotos = it; AppContainer.prefs.edit().putBoolean("export_save", it).apply() })
+                    Switch(saveToPhotos, { saveToPhotos = it; AppContainer.prefs.edit { putBoolean("export_save", it) } })
                 }
                 Disclaimer(Modifier.padding(top = 8.dp), disclaimer)
             }

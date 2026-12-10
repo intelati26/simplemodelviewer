@@ -42,6 +42,8 @@ import simplemodelview.userAgent
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import androidx.core.net.toUri
+import androidx.core.content.edit
 
 /**
  * The app's own updater: reads the project's GitHub releases (the beta line for the release app, the rolling "alpha" release for the alpha app), compares the build NUMBER
@@ -84,7 +86,7 @@ object Updater {
         try {
             val info = Updates.latest(AppContainer.http, channel(context))
             val now = System.currentTimeMillis()
-            AppContainer.prefs.edit().putLong("update_checked", now).apply()
+            AppContainer.prefs.edit { putLong("update_checked", now) }
             _state.value = if (info != null && Updates.isNewer(installedCode(context), info)) State.Available(info) else State.UpToDate(now)
         } catch (e: CancellationException) {
             throw e
@@ -154,7 +156,7 @@ object Updater {
     }
 
     /** The system's page where this app is allowed to install apps (the first update asks for it once). */
-    fun permissionIntent(context: Context) = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
+    fun permissionIntent(context: Context) = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, ("package:" + context.packageName).toUri())
 }
 
 /** The installer's answer: the confirmation page when the system wants a tap, else the result (the app is replaced and restarted on success). */

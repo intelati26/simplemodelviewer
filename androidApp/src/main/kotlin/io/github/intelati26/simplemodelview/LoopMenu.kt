@@ -32,6 +32,7 @@ import simplemodelview.loopRangeSummary
 import simplemodelview.loopSpanLabel
 import simplemodelview.loopSpanOptions
 import simplemodelview.loopTimesFor
+import androidx.core.content.edit
 
 /** "Loop: 12" / "Loop: all": how many frames Play (and a loop video) covers; 0 = all [total] frames. */
 @Composable
@@ -77,7 +78,7 @@ internal fun LoopStartItem(onDone: () -> Unit) {
 /** Whether the loop's range bar is open (kept for every page; folded away by default). */
 internal object LoopBar {
     var open by mutableStateOf(AppContainer.prefs.getBoolean("loop_bar_open", false))
-    fun toggle() { open = !open; AppContainer.prefs.edit().putBoolean("loop_bar_open", open).apply() }
+    fun toggle() { open = !open; AppContainer.prefs.edit { putBoolean("loop_bar_open", open) } }
 }
 
 /**
@@ -92,7 +93,7 @@ internal object TimeStep {
     fun hours(upperAir: Boolean): Int = if (upperAir) upper else surface
     fun set(upperAir: Boolean, hours: Int) {
         if (upperAir) upper = hours else surface = hours
-        AppContainer.prefs.edit().putInt(if (upperAir) "time_step_upper" else "time_step_surface", hours).apply()
+        AppContainer.prefs.edit { putInt(if (upperAir) "time_step_upper" else "time_step_surface", hours) }
     }
     /** The frames of [valid] that the arrows and loops visit. */
     fun frames(valid: List<Long>, upperAir: Boolean): List<Int> = simplemodelview.stepIndices(valid, hours(upperAir))

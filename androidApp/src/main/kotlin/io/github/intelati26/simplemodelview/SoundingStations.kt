@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import simplemodelview.BufkitModel
 import simplemodelview.BufkitStation
 import simplemodelview.placeLabel
+import androidx.core.content.edit
 
 /**
  * The sounding stations the user starred: kept as text lines ("id, name, latitude, longitude" with tabs) in the preferences, so a favorite is offered from any point, near it or not.
@@ -41,7 +42,7 @@ internal object SoundingFavorites {
     fun toggle(station: BufkitStation): List<BufkitStation> {
         val now = read()
         val next = if (now.any { it.id == station.id }) now.filter { it.id != station.id } else now + station
-        AppContainer.prefs.edit().putStringSet(KEY, next.map { "${it.id}\t${it.name.replace('\t', ' ')}\t${it.lat}\t${it.lon}" }.toSet()).apply()
+        AppContainer.prefs.edit { putStringSet(KEY, next.map { "${it.id}\t${it.name.replace('\t', ' ')}\t${it.lat}\t${it.lon}" }.toSet()) }
         return next
     }
 }
