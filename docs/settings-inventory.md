@@ -82,7 +82,7 @@ One home per choice, three homes in all:
 
 1. **Map choices**: a *Map* folder in Settings for the general map choices. Built: contours, 500 mb streamlines, barb spacing, county lines, location markers (with saved places, GPS, in exports) and "Use these in exports too" moved there from Display and Advanced. Map layers on each page keeps the page's own layers (highways, the SPC outlook).
 2. **Simple / Advanced**: built as Settings → Layout → Pages (Simple / Advanced, with what each shows). The button on the Today header is gone; the page menu's "Show all pages" / "Fewer pages" line stays as the shortcut from a page.
-3. **Data saver**: investigated, below. Not changed yet.
+3. **Data saver**: investigated (below), then **removed** at the owner's word: anything that saves real data (no read-ahead, shorter loops) costs usability, and caching (Storage → cache size) and Wi-Fi-only loops already cover the rest. Every page now always draws at full resolution; the old preference is cleared at start and an old backup's `dataSaver` is ignored.
 4. **MRMS overlay tree**: the owner's "??": the question is explained below.
 
 Also fixed: "Units (MRMS page)" now says what reads the units (the radar page and Today's temperature).
