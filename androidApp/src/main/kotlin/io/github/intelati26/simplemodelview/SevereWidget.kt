@@ -207,7 +207,10 @@ object SevereFrames {
         val sector = AppContainer.prefs.getString("severe_sector_$id", null)
         val gfs = SevereWidgetSource.gfsAt(id, k)
         // the REFS page on the same view, or (for a GFS picture) the GFS page
-        val open = Intent(context, MainActivity::class.java).forOpenApp().putExtra("page", if (gfs) "gfs" else "spc").apply { if (valid != null && sector != null) { if (gfs) putExtra("view", "gfsSevere") else putExtra("severe", "1"); putExtra("sector", sector); putExtra("valid", valid) } }
+        val target = simplemodelview.StateConfig(if (gfs) simplemodelview.AppPage.GFS else simplemodelview.AppPage.REFS).let { c ->
+            if (valid != null && sector != null) c.copy(sector = sector, valid = valid.toLongOrNull(), view = if (gfs) simplemodelview.StateConfig.VIEW_JET_DEW else simplemodelview.StateConfig.VIEW_SEVERE) else c
+        }
+        val open = Intent(context, MainActivity::class.java).forOpenApp().setData(android.net.Uri.parse(target.toUri()))
         views.setOnClickPendingIntent(R.id.severe_open, PendingIntent.getActivity(context, 1000 + id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         views.setTextViewText(R.id.severe_open, (if (gfs) "GFS \u2197  " else "REFS \u2197  ") + "${k + 1}/$n" + if (AppContainer.prefs.getString("severe_note_$id", null) != null) " !" else "")
         manager.updateAppWidget(id, views)

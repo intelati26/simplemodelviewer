@@ -173,7 +173,7 @@ object SynopticWidgetRefresh {
         }
         val map = MapRenderer(core, AppContainer.lines).render(picture, picture.style, frame.window.values, emptyList(), view, dark = true, contours = false, halo = mrmsHasHalo(product), underlay = fill, fieldLines = lines)
         // a tap opens the radar page on what this picture shows: the scan, its area, the temperature and the heights
-        for (id in ids) WidgetUpdater.setTarget(id, "mrms", "view" to "mrms", "sector" to sector.name, "valid" to file.validTime.toString())
+        for (id in ids) WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.MRMS, sector = sector.name, valid = file.validTime))
         return caption(cropTo(map, aspect), zulu(file.validTime) + (if (surface.isNotEmpty()) " · ${surface.replace("RTMA ", "RTMA\u00A0")}" else "") + range + (if (upper.isNotEmpty()) " · $upper" else ""))
     }
 

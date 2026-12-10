@@ -147,7 +147,7 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
                 }
                 val aspect = SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)) ?: 2f
                 // a tap opens the Today page on this place, with the same length of graph
-                WidgetUpdater.setTarget(id, "today", "place" to place.name, "hours" to MeteogramWidgetChoice.hours(id).toString())
+                WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.TODAY, place = place.name, hours = MeteogramWidgetChoice.hours(id)))
                 val picture = meteogramBitmap(data, MeteogramWidgetChoice.hours(id), place.name, aspect, MeteogramWidgetChoice.style(id), MeteogramWidgetChoice.opacity(id), MeteogramLook.palette)
                 WidgetUpdater.show(applicationContext, manager, intArrayOf(id), picture, null, page = "today", clearBackground = true)
             }

@@ -81,13 +81,16 @@ object WidgetUpdater {
 
     fun forget(context: Context, id: Int) { cacheFile(context, id).delete(); AppContainer.prefs.edit().remove("widget_open_$id").apply() }
 
-    /** Where a tap on widget [id] goes: the app's [page] with [extras] (a widget whose picture is a view of a page opens that view: the Jet + dew widget opens the REFS page on the same area and hour). */
-    fun setTarget(id: Int, page: String, vararg extras: Pair<String, String>) {
-        AppContainer.prefs.edit().putString("widget_open_$id", (listOf(page) + extras.map { (k, v) -> "$k=$v" }).joinToString("|")).apply()
+    /** Where a tap on widget [id] goes (a widget whose picture is a view of a page opens that view: the Jet + dew widget opens the REFS page on the same area and hour). Kept as its link. */
+    fun setTarget(id: Int, target: simplemodelview.StateConfig) {
+        AppContainer.prefs.edit().putString("widget_open_$id", target.toUri()).apply()
     }
 
     private fun targetIntent(context: Context, id: Int): Intent? {
-        val parts = AppContainer.prefs.getString("widget_open_$id", null)?.split("|") ?: return null
+        val saved = AppContainer.prefs.getString("widget_open_$id", null) ?: return null
+        if (simplemodelview.StateConfig.parse(saved) != null) return Intent(context, MainActivity::class.java).forOpenApp().setData(android.net.Uri.parse(saved))
+        // (a widget set up by an older build: "page|key=value|...", read as extras)
+        val parts = saved.split("|")
         return Intent(context, MainActivity::class.java).forOpenApp().apply {
             putExtra("page", parts[0])
             for (p in parts.drop(1)) p.split("=", limit = 2).takeIf { it.size == 2 }?.let { putExtra(it[0], it[1]) }
@@ -110,7 +113,7 @@ object WidgetUpdater {
     /** [clearBackground]: the widget's own backdrop is left clear, because the picture carries its own (a color with an opacity the user chose). */
     fun show(context: Context, manager: AppWidgetManager, ids: IntArray, picture: Bitmap?, message: String?, page: String? = null, save: Boolean = true, clearBackground: Boolean = false) {
         if (picture != null && save) for (id in ids) try { cacheFile(context, id).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) {}
-        val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).forOpenApp().apply { if (page != null) putExtra("page", page) }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(context, if (page == null) 0 else 1, Intent(context, MainActivity::class.java).forOpenApp().apply { simplemodelview.AppPage.named(page)?.let { setData(android.net.Uri.parse(simplemodelview.StateConfig(it).toUri())) } }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget)
             if (picture != null) views.setImageViewBitmap(R.id.widget_image, picture)
@@ -163,7 +166,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         var picture = renderer.shareImage(map, product, style, header, repo.members(store))
         if (picture.width > 900) picture = Bitmap.createScaledBitmap(picture, 900, picture.height * 900 / picture.width, true)
         // a tap opens the REFS page on what this picture shows: its product, area and time
-        for (id in ids) if (times.isNotEmpty()) WidgetUpdater.setTarget(id, "spc", "view" to "refs", "product" to product.id, "sector" to sector.name, "valid" to times[t].toString())
+        for (id in ids) if (times.isNotEmpty()) WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.REFS, product = product.id, sector = sector.name, valid = times[t]))
         return picture
     }
 }

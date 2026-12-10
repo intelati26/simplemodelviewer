@@ -144,11 +144,11 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) widgetIntent.value = intent          // (not again after a rotation)
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
         // which page opens: an intent extra (`--es page mrms`, used by the emulator scripts), else Today
-        val start = pageNamed(intent?.getStringExtra("page")) ?: "today"
-        if (intent?.getStringExtra("page") == "outlook") overviewViewModel.pickTab(1)       // (the old name of the page: the Overview opens on its Day 1 tab)
+        val asked = intent?.stateConfig()
+        val start = asked?.page?.id ?: "today"
         setContent {
             val dark = isSystemInDarkTheme()
-            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || intent?.hasExtra("page") == true) } ?: "today") }
+            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || asked != null) } ?: "today") }
             fun open(p: String) { AppContainer.prefs.edit().putString("page", p).apply(); page = p }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 // a render that finished (or whose notification was tapped): the system share sheet for it
@@ -185,25 +185,43 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(widgetIntent.value) {
                         val i = widgetIntent.value ?: return@LaunchedEffect
                         widgetIntent.value = null
-                        // the page asked for (an app already open is not started again: it has to turn to it here)
-                        i.getStringExtra("page")?.takeIf { pageNamed(it) in listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview") }?.let { go(it) }
-                        i.getStringExtra("place")?.let { name -> go("today"); todayViewModel.showFromWidget(name, i.getStringExtra("hours")?.toIntOrNull()) }
+                        // where the app was asked to open (a widget, a notification, a link): an app already open is not started again, so it turns to it here
+                        val c = i.stateConfig() ?: return@LaunchedEffect
+                        val sector = simplemodelview.Sector.all.firstOrNull { it.name == c.sector } ?: simplemodelview.Sector.all[0]
+                        go(c.page.id)
+                        c.day?.let { d -> if (d <= 3) overviewViewModel.pickTab(d) else { overviewViewModel.pickTab(4); overviewViewModel.pickDay(d) } }
+                        c.place?.let { name -> todayViewModel.showFromWidget(name, c.hours) }
+                        val valid = c.valid
                         // a widget's view: the model page, on its product, area and time
-                        val widgetSector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
-                        val widgetValid = i.getStringExtra("valid")?.toLongOrNull()
-                        if (widgetValid != null) when (i.getStringExtra("view")) {
-                            "refs" -> i.getStringExtra("product")?.let { id -> go("spc"); viewModel.showWidgetView(id, widgetValid, widgetSector) }
-                            "mrms" -> { go("mrms"); mrmsViewModel.showWidgetView(widgetSector, widgetValid) }
-                            "gfsSevere" -> {          // the Jet + dew picture of the GFS: the 500 mb height with the three winds over the dewpoint
-                                go("gfs")
-                                gfsViewModel.showView(widgetValid, simplemodelview.WindProducts.STACK, "td2m", gfsViewModel.state.value.vorticity, GFS_SECTORS.firstOrNull { it.name == widgetSector.name })
+                        if (valid != null) when {
+                            c.view == simplemodelview.StateConfig.VIEW_SEVERE -> viewModel.showSevere(valid, sector)
+                            c.view == simplemodelview.StateConfig.VIEW_JET_DEW -> {          // the Jet + dew picture of the GFS: the 500 mb height with the three winds over the dewpoint
+                                gfsViewModel.showView(valid, simplemodelview.WindProducts.STACK, "td2m", gfsViewModel.state.value.vorticity, GFS_SECTORS.firstOrNull { it.name == sector.name })
                             }
+                            c.page == simplemodelview.AppPage.REFS -> c.product?.let { id -> viewModel.showWidgetView(id, valid, sector) }
+                            c.page == simplemodelview.AppPage.MRMS -> mrmsViewModel.showWidgetView(sector, valid)
+                            else -> {}
                         }
-                        if (i.getStringExtra("severe") == "1") {
-                            val sector = simplemodelview.Sector.all.firstOrNull { it.name == i.getStringExtra("sector") } ?: simplemodelview.Sector.all[0]
-                            go("spc")
-                            i.getStringExtra("valid")?.toLongOrNull()?.let { viewModel.showSevere(it, sector) }
-                        }
+                        // a point: the crosshair on it
+                        // (in the activity's scope: this effect ends as soon as the intent is cleared)
+                        c.point?.let { (lat, lon) -> lifecycleScope.launch {
+                            val p = simplemodelview.Place("Link", lat, lon)
+                            // (a page just opened has no picture yet to put a crosshair on: wait for its first one, a minute at most)
+                            val ready: () -> Boolean = when (c.page) {
+                                simplemodelview.AppPage.REFS -> { { viewModel.state.value.map != null } }; simplemodelview.AppPage.MRMS -> { { mrmsViewModel.state.value.map != null } }
+                                simplemodelview.AppPage.NBM -> { { nbmViewModel.state.value.map != null && nbmViewModel.state.value.style != null } }; simplemodelview.AppPage.GFS -> { { gfsViewModel.state.value.map != null && gfsViewModel.state.value.style != null } }
+                                simplemodelview.AppPage.HOURLY -> { { hourlyViewModel.state.value.map != null && hourlyViewModel.state.value.style != null } }
+                                else -> { { true } }
+                            }
+                            var waited = 0
+                            while (!ready() && waited < 60_000) { kotlinx.coroutines.delay(250); waited += 250 }
+                            when (c.page) {
+                                simplemodelview.AppPage.REFS -> viewModel.goToPlace(p); simplemodelview.AppPage.MRMS -> mrmsViewModel.goToPlace(p)
+                                simplemodelview.AppPage.NBM -> nbmViewModel.goToPlace(p); simplemodelview.AppPage.GFS -> gfsViewModel.goToPlace(p)
+                                simplemodelview.AppPage.HOURLY -> hourlyViewModel.goToPlace(p)
+                                else -> {}
+                            }
+                        } }
                     }
                     if (page == "today") TodayScreen(todayViewModel, go)
                     else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)
@@ -1298,5 +1316,16 @@ private fun PlaceSearchBox(onPick: (simplemodelview.PlaceHit) -> Unit) {
 }
 
 /** A page asked for by name. The surface analysis page is gone: its fields are on the radar page, which an old link to it opens. */
+/**
+ * Where an intent asks the app to open: a link (its data), else its extras (`page`, `place`, `valid`, ...: widgets, notifications, the emulator scripts); null when it asks
+ * for nothing (the launcher).
+ */
+internal fun Intent.stateConfig(): simplemodelview.StateConfig? {
+    data?.toString()?.let { u -> simplemodelview.StateConfig.parse(u)?.let { return it } }
+    val keys = listOf("page", "place", "view", "valid", "severe")
+    if (keys.none { hasExtra(it) }) return null
+    return simplemodelview.StateConfig.from { k -> getStringExtra(k) }
+}
+
 /** The page a saved or requested name means: the old Analysis page is the radar page, and the Outlook page was folded into the Overview. */
 private fun pageNamed(name: String?): String? = when (name) { "analysis" -> "mrms"; "outlook" -> "overview"; else -> name }
