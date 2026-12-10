@@ -133,7 +133,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
             val line = buildString {
                 s.run?.let { append("REFS ${it.label}") }
                 if (s.mode == CompareMode.Grid) append(" · the radar and ${s.tiles.size - (if (s.gridDiff) 0 else 1)} best members")
-                else s.members.getOrNull(s.member)?.let { append(" · $it") }
+                else (s.runNote ?: s.members.getOrNull(s.member))?.let { append(" · $it") }
                 if (s.modelTime != null && s.obsTime != null) append(" · radar ${formatClock(s.obsTime!!)} (${(s.obsTime!! - s.modelTime!!) / 60} min from the model)")
             }
             Text(s.error ?: s.status ?: line, fontSize = 12.sp, color = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -159,7 +159,7 @@ private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Floa
     val mode = s.mode
     val tiled = mode == CompareMode.Side || mode == CompareMode.Grid
     val panes: List<PaneImage> = when (mode) {
-        CompareMode.Side -> listOf(PaneImage("Radar", s.obs), PaneImage(s.members.getOrNull(s.member) ?: "REFS", s.model))
+        CompareMode.Side -> listOf(PaneImage("Radar", s.obs), PaneImage(s.runNote ?: s.members.getOrNull(s.member) ?: "REFS", s.model))
         CompareMode.Grid -> s.tiles
         else -> emptyList()
     }

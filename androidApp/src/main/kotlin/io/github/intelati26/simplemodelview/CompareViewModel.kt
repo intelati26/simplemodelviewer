@@ -73,6 +73,8 @@ data class CompareState(
     val diff: Bitmap? = null,
     val obsTime: Long? = null,
     val modelTime: Long? = null,
+    /** The HRRR entry's run at the time shown ("HRRR 14Z F01"), when it is the one shown; null for a REFS member. */
+    val runNote: String? = null,
 )
 
 /**
@@ -107,6 +109,17 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private var region: IntArray? = null                  // the cells on screen (first column, first row, last column, last row), null: the whole map
     private var showJob: Job? = null
     private var viewportF = floatArrayOf(0f, 0f, 1f, 1f)  // the part of the picture on screen, as fractions (left, top, right, bottom)
+
+    /**
+     * The HRRR beside the REFS members, as its newest run gives it: at each time scored, the run that started an hour before (F01), the freshest start the hourly runs
+     * give. REFS already holds HRRR runs as members (its own cycle's, and the time-lagged ones 6 and 12 hours older: "HRRR TL06", "HRRR TL12"), so a time whose F01 run
+     * is one of those is left out (not scored twice). It comes after the members in the list ([refsCount] on); the run is named with each picture ("HRRR 14Z F01").
+     */
+    private class HourlySource(val model: simplemodelview.HourlyModel, val runs: List<simplemodelview.HourlyRun>)
+    private val hourly = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
+    private var hourlySources: List<HourlySource> = emptyList()
+    private val hourlyLeads = java.util.concurrent.ConcurrentHashMap<Long, Set<Int>>()      // run (model hash and epoch) -> the hours it has written
+    private var refsCount = 0
 
     // drawn panes by what they show, so another mode, another member or a re-order of the grid needs no new drawing; kept to about 100 MB
     private val tileCache = LinkedHashMap<String, Bitmap>(32, 0.75f, true)
@@ -172,7 +185,15 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val nowStep = times.indices.lastOrNull { times[it] in start..(latest + 300) } ?: early.last()
         scoredSteps = early
         timeSteps = (early + nowStep).distinct().sorted()
-        val members = repo.members(s)
+        val refsMembers = repo.members(s)
+        update { it.copy(status = "Looking for the HRRR and RRFS runs…") }
+        hourlySources = coroutineScope {
+            listOf(simplemodelview.HourlyModel.HRRR).map { m ->
+                async { try { HourlySource(m, hourly.listRuns(m, now, count = 10, lookBackHours = 16)).takeIf { it.runs.isNotEmpty() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+            }.awaitAll().filterNotNull()
+        }
+        refsCount = refsMembers.size
+        val members = refsMembers + hourlySources.map { "${it.model.title} F01 (newest run)" }
         val shown = members.indexOf("RRFS Ctl").takeIf { it >= 0 } ?: 0
         update {
             it.copy(run = run, times = timeSteps.map { i -> times[i] }, hours = timeSteps.map { i -> ((times[i] - start) / 3600).toInt() },
@@ -198,7 +219,62 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         return filled
     }
 
-    private suspend fun modelAt(step: Int, member: Int): FloatArray = repo.readFrameTimed(store!!, product!!, step, member).values
+    private suspend fun modelAt(step: Int, member: Int): FloatArray? =
+        if (member < refsCount) repo.readFrameTimed(store!!, product!!, step, member).values else hourlyAt(step, hourlySources.getOrNull(member - refsCount))
+
+    /**
+     * The run of [source] that has the valid time [valid] at F01, with that hour; null when it is not there yet, or when it is the REFS run's own cycle (REFS has that
+     * run as a member already).
+     */
+    private suspend fun hourlyRunAt(source: HourlySource, valid: Long): Pair<simplemodelview.HourlyRun, Int>? {
+        val run = source.runs.firstOrNull { it.epoch == valid - 3600 } ?: return null
+        if (run.epoch in inRefs(source.model)) return null
+        val key = run.epoch * 31 + source.model.ordinal
+        val leads = hourlyLeads[key] ?: hourly.leads(run).toSet().also { hourlyLeads[key] = it }
+        return if (1 in leads) run to 1 else null
+    }
+
+    /** The runs of [model] that the REFS run holds as members: its own cycle's ("HRRR"), and 6 and 12 hours older ("HRRR TL06", "HRRR TL12"), as the member list names them. */
+    private fun inRefs(model: simplemodelview.HourlyModel): Set<Long> {
+        val start = _state.value.run?.let { cycleStart(it) } ?: return emptySet()
+        val names = _state.value.members.take(refsCount).toSet()
+        return buildSet {
+            if (model.title in names) add(start)
+            for (h in listOf(6, 12, 18, 24)) if ("${model.title} TL%02d".format(h) in names) add(start - h * 3600L)
+        }
+    }
+
+    /** "HRRR 14Z F01" for the HRRR entry at a time step, the reason it is blank otherwise; null for a REFS member. */
+    private suspend fun hourlyLabel(step: Int, member: Int): String? {
+        val source = hourlySources.getOrNull(member - refsCount) ?: return null
+        if (member < refsCount) return null
+        val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
+        val run = source.runs.firstOrNull { it.epoch == valid - 3600 }
+        return when {
+            run != null && run.epoch in inRefs(source.model) -> "${source.model.title} ${"%02d".format(run.hour)}Z F01: a REFS member already"
+            else -> hourlyRunAt(source, valid)?.let { (r, _) -> "${source.model.title} ${"%02d".format(r.hour)}Z F01" } ?: "${source.model.title} F01: not there yet"
+        }
+    }
+
+    /**
+     * An hourly model's composite reflectivity at a time step of the REFS run, from its newest run that has it, on the REFS grid: the same 3 km Lambert grid (the corners
+     * are checked; another grid is reprojected). Null when no recent run has that time.
+     */
+    private suspend fun hourlyAt(step: Int, source: HourlySource?): FloatArray? {
+        source ?: return null
+        val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
+        val (run, lead) = hourlyRunAt(source, valid) ?: return null
+        val refc = simplemodelview.HourlyCatalog.products(run).firstOrNull { it.id == "refc_gfs" } ?: return null
+        val field = hourly.loadProduct(run, lead, refc)
+        return withContext(Dispatchers.Default) {
+            fun same(c: Double, r: Double): Boolean {
+                val a = core.gridToLatLon(field.grid, c, r); val b = core.gridToLatLon(Grid.REFS, c, r)
+                return kotlin.math.abs(a[0] - b[0]) < 0.01 && kotlin.math.abs(a[1] - b[1]) < 0.01
+            }
+            val aligned = field.grid.columns == Grid.REFS.columns && field.grid.rows == Grid.REFS.rows && same(0.0, 0.0) && same(1798.0, 1058.0) && same(900.0, 530.0)
+            if (aligned) field.values else core.reproject(field.values, field.grid, Grid.REFS)
+        }
+    }
 
     /** The members the grid shows, best match first (member order until the ranking is there), at most [CompareState.gridCount]. */
     private fun gridMembers(st: CompareState): List<Int> {
@@ -207,7 +283,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A member's name as a title: "REFS M01" and "RRFS" as they are, "HRRR" as "REFS HRRR" (the model runs in the REFS store). */
-    private fun memberTitle(name: String?) = (name ?: "member").let { if (it.startsWith("REFS") || it.startsWith("RRFS")) it else "REFS $it" }
+    private fun memberTitle(name: String?) = (name ?: "member").let { if (it.startsWith("REFS") || it.startsWith("RRFS") || "hourly" in it) it else "REFS $it" }
 
     private fun diffProduct(p: Product) = p.copy(id = "cref_difference", title = "Model minus radar", hasMembers = false, style = differenceStyle)
 
@@ -232,8 +308,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val full = view
         val radarMap = obs?.let { pane("R|$step|1|$dark", p, p.style, full) { it } }
         val modelMap = pane("M|$step|${st.member}|1|$dark", p, p.style, full) { modelAt(step, st.member) }
-        val diffMap = obs?.let { o -> pane("D|$step|${st.member}|1|$dark", diffProduct(p), differenceStyle, full) { CompareScore.difference(modelAt(step, st.member), o) } }
-        update { it.copy(model = modelMap, obs = radarMap, diff = diffMap, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), busy = false, status = null, error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
+        val diffMap = obs?.let { o -> pane("D|$step|${st.member}|1|$dark", diffProduct(p), differenceStyle, full) { modelAt(step, st.member)?.let { CompareScore.difference(it, o) } } }
+        val note = hourlyLabel(step, st.member)
+        update { it.copy(runNote = note, model = modelMap, obs = radarMap, diff = diffMap, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), busy = false, status = null, error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
     }
 
     /** The grid: the radar, then the best members in order, each as soon as it is drawn (larger layouts are drawn at half the cells to keep the memory down). */
@@ -242,10 +319,11 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val diff = st.gridDiff
         val dec = if (members.size + (if (diff) 0 else 1) > 4) 2 else 1
         val v = view.decimated(dec)
+        val notes = members.associateWith { hourlyLabel(step, it) }
         fun rankLabel(m: Int): String {
             val at = st.ranks.indexOfFirst { it.index == m }
             val score = st.ranks.getOrNull(at)?.headline?.takeIf { !it.isNaN() }
-            return (if (score != null) "${at + 1}. " else "") + (st.members.getOrNull(m) ?: "member") + (if (score != null) "  %.2f".format(score) else "")
+            return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: st.members.getOrNull(m) ?: "member") + (if (score != null) "  %.2f".format(score) else "")
         }
         val labels = (if (diff) emptyList() else listOf("Radar")) + members.map { if (diff) "${rankLabel(it)}  minus radar" else rankLabel(it) }
         update { it.copy(tiles = labels.map { l -> PaneImage(l, null) }, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
@@ -253,7 +331,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         var i = 0
         if (!diff) { set(i, obs?.let { pane("R|$step|$dec|$dark", p, p.style, v) { it } }); i += 1 }
         for (m in members) {
-            val bitmap = if (diff) obs?.let { o -> pane("D|$step|$m|$dec|$dark", diffProduct(p), differenceStyle, v) { CompareScore.difference(modelAt(step, m), o) } }
+            val bitmap = if (diff) obs?.let { o -> pane("D|$step|$m|$dec|$dark", diffProduct(p), differenceStyle, v) { modelAt(step, m)?.let { CompareScore.difference(it, o) } } }
             else pane("M|$step|$m|$dec|$dark", p, p.style, v) { modelAt(step, m) }
             set(i, bitmap); i += 1
         }
@@ -304,8 +382,10 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 members.indices.map { m ->
                     async(Dispatchers.Default) {
                         gate.withPermit {
-                            val field = try { repo.readFrameTimed(s, p, step, m) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                            if (field != null && field.fileTime != null) scores[m][k] = CompareScore.score(field.values, obs, columns, rows, area)
+                            val values = try {
+                                if (m < refsCount) repo.readFrameTimed(s, p, step, m).takeIf { it.fileTime != null }?.values else hourlyAt(step, hourlySources.getOrNull(m - refsCount))
+                            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            if (values != null) scores[m][k] = CompareScore.score(values, obs, columns, rows, area)
                         }
                     }
                 }.awaitAll()
@@ -362,15 +442,16 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         }
         fun draw(prod: Product, style: Style, values: FloatArray) = renderer.render(prod, style, values, emptyList(), v, dark = false, background = 0xFFFFFFFF.toInt())
         fun rank(m: Int): Pair<Int, Double?> { val at = st.ranks.indexOfFirst { it.index == m }; return at to st.ranks.getOrNull(at)?.headline?.takeIf { !it.isNaN() } }
-        fun rankLabel(m: Int): String { val (at, score) = rank(m); return (if (score != null) "${at + 1}. " else "") + memberTitle(st.members.getOrNull(m)) + (if (score != null) "  %.2f".format(score) else "") }
+        val notes = (gm + st.member).distinct().associateWith { hourlyLabel(step, it) }
+        fun rankLabel(m: Int): String { val (at, score) = rank(m); return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: memberTitle(st.members.getOrNull(m))) + (if (score != null) "  %.2f".format(score) else "") }
         val panes = ArrayList<Pair<String, Bitmap?>>()
         when (st.mode) {
             CompareMode.Side -> {
                 panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it) }
-                panes += rankLabel(st.member) to draw(p, p.style, modelAt(step, st.member))
+                panes += rankLabel(st.member) to modelAt(step, st.member)?.let { draw(p, p.style, it) }
             }
             CompareMode.Overlay -> {
-                val out = draw(p, p.style, modelAt(step, st.member)).copy(Bitmap.Config.ARGB_8888, true)
+                val out = draw(p, p.style, modelAt(step, st.member) ?: FloatArray(columns * rows) { Float.NaN }).copy(Bitmap.Config.ARGB_8888, true)
                 if (obs != null) {
                     // the radar over the model, on white where there is no echo: drawn on its own transparent layer so only its echoes go over
                     val layer = renderer.render(p, p.style, obs, emptyList(), v, dark = false, background = 0x00FFFFFF)
@@ -378,11 +459,11 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 panes += "${memberTitle(st.members.getOrNull(st.member))} under, radar over (${(st.opacity * 100).toInt()} %)" to out
             }
-            CompareMode.Difference -> panes += "${memberTitle(st.members.getOrNull(st.member))} minus radar" to obs?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(modelAt(step, st.member), it)) }
+            CompareMode.Difference -> panes += "${memberTitle(st.members.getOrNull(st.member))} minus radar" to obs?.let { o -> modelAt(step, st.member)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o)) } }
             CompareMode.Grid -> {
                 if (!st.gridDiff) panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it) }
                 for (m in gm) panes += (if (st.gridDiff) "${rankLabel(m)}  minus radar" else rankLabel(m)) to
-                    (if (st.gridDiff) obs?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(modelAt(step, m), it)) } else draw(p, p.style, modelAt(step, m)))
+                    (if (st.gridDiff) obs?.let { o -> modelAt(step, m)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o)) } } else modelAt(step, m)?.let { draw(p, p.style, it) })
             }
         }
         val tw = v.pixelWidth; val th = v.pixelHeight
