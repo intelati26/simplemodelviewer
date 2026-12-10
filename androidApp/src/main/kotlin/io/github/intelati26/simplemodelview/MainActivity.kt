@@ -960,6 +960,18 @@ internal fun SettingsDialog(
                         else -> "Wind barbs on every wind product."
                     }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (settings.windParticles) {
+                    @Composable fun LevelRow(name: String, low: String, high: String, level: Int, set: (Int) -> Unit) = Column {
+                        Text(name)
+                        androidx.compose.material3.Slider(level.toFloat(), { set(Math.round(it)) }, valueRange = 1f..simplemodelview.WindParticleSettings.LEVELS.toFloat(), steps = simplemodelview.WindParticleSettings.LEVELS - 2)
+                        Row { Text(low, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)); Text(high, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    LevelRow("Particles", "Fewer", "More", settings.particleDensity) { onChange(settings.copy(particleDensity = it)) }
+                    LevelRow("Trail length", "Shorter", "Longer", settings.particleTrail) { onChange(settings.copy(particleTrail = it)) }
+                    val d = simplemodelview.WindParticleSettings.DEFAULT_LEVEL
+                    if (settings.particleDensity != d || settings.particleTrail != d)
+                        TextButton(onClick = { onChange(settings.copy(particleDensity = d, particleTrail = d)) }) { Text("Default") }
+                }
                 Column {
                     Text("Wind barb spacing")
                     androidx.compose.material3.Slider(

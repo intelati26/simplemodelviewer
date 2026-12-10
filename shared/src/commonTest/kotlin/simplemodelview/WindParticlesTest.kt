@@ -42,4 +42,13 @@ class WindParticlesTest {
         assertEquals(WindParticleSettings.MIN, WindParticleSettings.countFor(100f, 100f))
         assertEquals((1080f * 700f / WindParticleSettings.PIXELS_PER_PARTICLE).toInt(), WindParticleSettings.countFor(1080f, 700f))
     }
+
+    @Test fun theDefaultsAreTheFirstTunedValues() {
+        assertEquals(1f, WindParticleSettings.densityFactor(WindParticleSettings.DEFAULT_LEVEL))
+        assertEquals(WindParticleSettings.FADE, WindParticleSettings.fade(WindParticleSettings.DEFAULT_LEVEL))
+        // more density, more particles; longer trails, slower fading; out-of-range levels are held to the ends
+        assertTrue(WindParticleSettings.countFor(1080f, 700f, 5) > WindParticleSettings.countFor(1080f, 700f, 1))
+        assertTrue(WindParticleSettings.fade(5) > WindParticleSettings.fade(1))
+        assertEquals(WindParticleSettings.fade(1), WindParticleSettings.fade(-3))
+    }
 }

@@ -55,7 +55,11 @@ internal fun gpuStops(style: simplemodelview.Style): FloatArray? {
  * Wind particles for the GPU map: the wind to carry them ([wind], u and v along the grid), their trails' color, and how many screen pixels a second one unit of wind
  * (a knot) carries them. While a scene has one, the map draws about 30 frames a second; nothing runs when it has none or the surface is gone.
  */
-class GpuParticles(val wind: simplemodelview.ParticleWind, val argb: Int, val pxPerUnit: Float = 2.2f, val maxSpeed: Float = 100f)
+class GpuParticles(
+    val wind: simplemodelview.ParticleWind, val argb: Int, val pxPerUnit: Float = 2.2f, val maxSpeed: Float = 100f,
+    /** The owner's density and trail-length levels (1 to 5; Settings > Map). */
+    val density: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL, val trail: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL,
+)
 
 /** Where the picture sits on the screen: the zoom, the pan, and the size the picture has at zoom 1 (as [ZoomableMap] lays it out). */
 class GpuTransform(val viewW: Float, val viewH: Float, val fitW: Float, val fitH: Float, val scale: Float, val offX: Float, val offY: Float)
@@ -331,7 +335,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val left = t.viewW / 2f + t.offX - pictW / 2f; val top = t.viewH / 2f + t.offY - pictH / 2f
         val vl = ((0f - left) / pictW).coerceIn(0f, 1f); val vt = ((0f - top) / pictH).coerceIn(0f, 1f)
         val vr = ((width - left) / pictW).coerceIn(0f, 1f); val vb = ((height - top) / pictH).coerceIn(0f, 1f)
-        val count = simplemodelview.WindParticleSettings.countFor((vr - vl) * pictW, (vb - vt) * pictH)
+        val count = simplemodelview.WindParticleSettings.countFor((vr - vl) * pictW, (vb - vt) * pictH, pt.density)
         GLES30.glBindVertexArray(quadVao)
         // (2 first) the last frame's trails, a little fainter, into the other picture
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -339,7 +343,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUseProgram(pScreenProg)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[pCur])
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pScreenProg, "screen"), 3)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(pScreenProg, "opacity"), simplemodelview.WindParticleSettings.FADE)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(pScreenProg, "opacity"), simplemodelview.WindParticleSettings.fade(pt.trail))
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         // the frame's move in small steps, each (1) moving the particles and (3) drawing them, so a fast one leaves a line
         val pointSize = maxOf(1.5f, resources.displayMetrics.density * 0.75f)

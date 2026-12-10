@@ -56,7 +56,17 @@ object WindParticleSettings {
     /** How many to draw for this many screen pixels of map: one per [PIXELS_PER_PARTICLE], at least [MIN], at most SIDE * SIDE. */
     const val PIXELS_PER_PARTICLE = 40f
     const val MIN = 1024
-    fun countFor(widthPx: Float, heightPx: Float): Int = (widthPx * heightPx / PIXELS_PER_PARTICLE).toInt().coerceIn(MIN, SIDE * SIDE)
+    fun countFor(widthPx: Float, heightPx: Float, density: Int = DEFAULT_LEVEL): Int =
+        (widthPx * heightPx / PIXELS_PER_PARTICLE * densityFactor(density)).toInt().coerceIn(MIN, SIDE * SIDE)
+
+    /** The owner's two choices (Settings > Map), each 1 to [LEVELS], [DEFAULT_LEVEL] the values first tuned: how many particles, and how long their trails last. */
+    const val LEVELS = 5
+    const val DEFAULT_LEVEL = 3
+    private val DENSITY = floatArrayOf(0.35f, 0.6f, 1f, 1.6f, 2.5f)
+    private val FADES = floatArrayOf(0.85f, 0.90f, 0.94f, 0.965f, 0.98f)
+    fun densityFactor(level: Int): Float = DENSITY[level.coerceIn(1, LEVELS) - 1]
+    /** The trails' fading a frame for a trail-length level (the middle one is [FADE]). */
+    fun fade(level: Int): Float = FADES[level.coerceIn(1, LEVELS) - 1]
 
     /** The trails' fading a frame (at 30 frames a second, about 1.2 s to fade to a tenth). */
     const val FADE = 0.94f
