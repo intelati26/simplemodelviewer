@@ -467,7 +467,7 @@ private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBot
             loadingA = s.product?.title.orEmpty().takeIf { s.busy }, loadingB = s.other.title.takeIf { s.busy || (s.paneBLoading && s.error == null) })
         return
     }
-    ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuFields = s.gpuFields, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
+    ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuFields = s.gpuFields, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed, gpuParticles = s.gpuParticles)
     LoadingCover(s.product?.title.orEmpty().takeIf { s.busy && !s.playing })
 }
 
@@ -947,8 +947,18 @@ internal fun SettingsDialog(
                 SwitchRow("Contour lines", "Draw lines for heights, sea-level pressure and temperatures over the colors (REFS), and for the freezing level and model temperatures (MRMS).", settings.contours) {
                     onChange(settings.copy(contours = it))
                 }
-                SwitchRow("500 mb wind as streamlines", "Draw lines that follow the 500 mb wind, with arrowheads, in place of the barbs (Heights and winds at 500 mb, and the 850 / 700 / 500 stack, which then shows the 500 mb flow).", settings.streamlines) {
-                    onChange(settings.copy(streamlines = it))
+                Column {
+                    Text("Wind drawn as")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!settings.streamlines && !settings.windParticles, { onChange(settings.copy(streamlines = false, windParticles = false)) }, label = { Text("Barbs") })
+                        FilterChip(settings.streamlines, { onChange(settings.copy(streamlines = true, windParticles = false)) }, label = { Text("Streamlines") })
+                        FilterChip(settings.windParticles, { onChange(settings.copy(streamlines = false, windParticles = true)) }, label = { Text("Moving") })
+                    }
+                    Text(when {
+                        settings.windParticles -> "Particles carried by the wind, leaving short trails (REFS Heights and winds, on the GPU; the stack shows the 500 mb flow). Barbs elsewhere."
+                        settings.streamlines -> "Lines that follow the 500 mb wind, with arrowheads (Heights and winds at 500 mb, and the stack). Barbs elsewhere."
+                        else -> "Wind barbs on every wind product."
+                    }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column {
                     Text("Wind barb spacing")

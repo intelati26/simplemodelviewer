@@ -51,6 +51,12 @@ internal fun gpuStops(style: simplemodelview.Style): FloatArray? {
     return out
 }
 
+/**
+ * Wind particles for the GPU map: the wind to carry them ([wind], u and v along the grid), their trails' color, and how many screen pixels a second one unit of wind
+ * (a knot) carries them. While a scene has one, the map draws about 30 frames a second; nothing runs when it has none or the surface is gone.
+ */
+class GpuParticles(val wind: simplemodelview.ParticleWind, val argb: Int, val pxPerUnit: Float = 2.2f, val maxSpeed: Float = 100f)
+
 /** Where the picture sits on the screen: the zoom, the pan, and the size the picture has at zoom 1 (as [ZoomableMap] lays it out). */
 class GpuTransform(val viewW: Float, val viewH: Float, val fitW: Float, val fitH: Float, val scale: Float, val offX: Float, val offY: Float)
 
@@ -62,7 +68,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private val thread = HandlerThread("gpu-map").apply { start() }
     private val handler = Handler(thread.looper)
     /** What a frame draws, published as one piece: the GL thread reads it once, so a frame never mixes the layers of one picture with the field or the transform of another (the bands that flickered on a change of region). */
-    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform)
+    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform, val particles: GpuParticles?)
     @Volatile private var scene: Scene? = null
     @Volatile private var uploaded: List<GpuLayer>? = null
     private val fieldUploaded = ArrayList<GpuField?>()
@@ -78,6 +84,20 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var atlasTex = 0
     private var textProgram = 0
     private var queued = false
+    // the wind particles (after webgl-wind): two textures of places (one read, one written each frame), two pictures of the trails (the same), the wind, the frame loop
+    private val pState = IntArray(2); private val pStateFbo = IntArray(2)
+    private val pScreen = IntArray(2); private val pScreenFbo = IntArray(2)
+    private var pScreenW = 0; private var pScreenH = 0
+    private var pWindTex = 0; private var pWindFor: simplemodelview.ParticleWind? = null; private var pWindW = 0; private var pWindH = 0
+    private var pFrom = 0; private var pCur = 0
+    private var pUpdate = 0; private var pDraw = 0; private var pScreenProg = 0
+    private var pViewKey: String? = null
+    private var lastStep = 0L
+    private var ticking = false
+    /** The window is on screen: the particle loop runs only then (a TextureView keeps its surface while the app is in the background). */
+    @Volatile private var shown = true
+    private val pRandom = java.util.Random()
+    private val tick = Runnable { ticking = false; draw() }
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -91,8 +111,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     init { surfaceTextureListener = this; isOpaque = false }
 
-    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform) {
-        scene = Scene(newLayers, newFields, newText, t)
+    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform, particles: GpuParticles? = null) {
+        scene = Scene(newLayers, newFields, newText, t, particles)
         render()
     }
 
@@ -105,6 +125,12 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { render() }
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { handler.post { stop() }; return true }
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        shown = visibility == VISIBLE
+        if (shown) render()      // (picks the particle loop up again)
+    }
 
     private fun fail(why: String) {
         android.util.Log.w("GpuMap", why)
@@ -156,6 +182,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
         ready = false; uploaded = null; fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
+        pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
+        handler.removeCallbacks(tick); ticking = false
     }
 
     /** New segment arrays go into GPU buffers (once); the same arrays again are not uploaded. */
@@ -215,6 +243,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glScissor(Math.round(left), Math.round(height - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
+        sc.particles?.let { drawParticles(it, t) }        // (over the field, under the lines)
         GLES30.glUseProgram(program)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), width.toFloat(), height.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
@@ -237,7 +266,129 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
         EGL14.eglSwapBuffers(display, eglSurface)
-        Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
+        if (sc.particles == null) Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
+        else if (!ticking && shown) { ticking = true; handler.postDelayed(tick, FRAME_MS) }      // (the next particle frame; the loop ends with the particles or the surface)
+    }
+
+    /**
+     * The wind particles, after webgl-wind: (1) a pass over the places texture moves every particle by the wind and starts some again at random on the part of the
+     * map on screen; (2) the trails' picture of the last frame is copied a little fainter; (3) the particles are drawn into it as points; (4) it goes over the map.
+     * The trails start over when the view moves (they are a picture of the screen) or the wind changes.
+     */
+    private fun drawParticles(pt: GpuParticles, t: GpuTransform) {
+        val w = pt.wind
+        val pictW = t.fitW * t.scale; val pictH = t.fitH * t.scale
+        if (pictW < 1f || pictH < 1f || width == 0 || height == 0) return
+        if (pUpdate == 0) {
+            pUpdate = link(P_QUAD_VERTEX, P_UPDATE_FRAGMENT); pDraw = link(P_DRAW_VERTEX, P_DRAW_FRAGMENT); pScreenProg = link(P_QUAD_VERTEX, P_SCREEN_FRAGMENT)
+            if (pUpdate == 0 || pDraw == 0 || pScreenProg == 0) return fail("particle shaders did not build")
+        }
+        val side = simplemodelview.WindParticleSettings.SIDE
+        if (pState[0] == 0) {
+            // the places: random bytes, so the particles start spread out (those off screen start again on it in the first frame)
+            GLES30.glGenTextures(2, pState, 0); GLES30.glGenFramebuffers(2, pStateFbo, 0)
+            val bytes = ByteArray(side * side * 4).also { pRandom.nextBytes(it) }
+            for (k in 0..1) {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pState[k])
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, side, side, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(bytes.size).put(bytes).also { it.rewind() })
+                nearest()
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pStateFbo[k])
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, pState[k], 0)
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        }
+        if (pWindFor !== w) {
+            if (pWindTex == 0) { val a = IntArray(1); GLES30.glGenTextures(1, a, 0); pWindTex = a[0] }
+            val pairs = w.viewPairs(NO_DATA)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pWindTex)
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG32F, w.cols, w.rows, 0, GLES30.GL_RG, GLES30.GL_FLOAT,
+                ByteBuffer.allocateDirect(pairs.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(pairs); it.rewind() })
+            nearest()
+            pWindFor = w; pWindW = w.cols; pWindH = w.rows; pViewKey = null
+        }
+        if (pScreenW != width || pScreenH != height) {
+            if (pScreen[0] == 0) { GLES30.glGenTextures(2, pScreen, 0); GLES30.glGenFramebuffers(2, pScreenFbo, 0) }
+            for (k in 0..1) {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[k])
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+                nearest()
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[k])
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, pScreen[k], 0)
+            }
+            pScreenW = width; pScreenH = height; pViewKey = null
+        }
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST); GLES30.glDisable(GLES30.GL_STENCIL_TEST)
+        // the trails are a picture of the screen: a moved view starts them again
+        val key = "${t.scale}|${t.offX}|${t.offY}|${t.fitW}|${t.fitH}"
+        if (key != pViewKey) {
+            for (k in 0..1) { GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[k]); GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT) }
+            pViewKey = key
+        }
+        val now = System.nanoTime()
+        val dt = if (lastStep == 0L) 1f / 30f else ((now - lastStep) / 1e9f).coerceIn(0f, 0.1f)
+        lastStep = now
+        val left = t.viewW / 2f + t.offX - pictW / 2f; val top = t.viewH / 2f + t.offY - pictH / 2f
+        val vl = ((0f - left) / pictW).coerceIn(0f, 1f); val vt = ((0f - top) / pictH).coerceIn(0f, 1f)
+        val vr = ((width - left) / pictW).coerceIn(0f, 1f); val vb = ((height - top) / pictH).coerceIn(0f, 1f)
+        val count = simplemodelview.WindParticleSettings.countFor((vr - vl) * pictW, (vb - vt) * pictH)
+        GLES30.glBindVertexArray(quadVao)
+        // (2 first) the last frame's trails, a little fainter, into the other picture
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[1 - pCur]); GLES30.glViewport(0, 0, width, height)
+        GLES30.glUseProgram(pScreenProg)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[pCur])
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pScreenProg, "screen"), 3)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(pScreenProg, "opacity"), simplemodelview.WindParticleSettings.FADE)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        // the frame's move in small steps, each (1) moving the particles and (3) drawing them, so a fast one leaves a line
+        val pointSize = maxOf(1.5f, resources.displayMetrics.density * 0.75f)
+        val steps = Math.ceil((pt.maxSpeed * pt.pxPerUnit * dt / simplemodelview.WindParticleSettings.STEP_PX).toDouble()).toInt().coerceIn(1, simplemodelview.WindParticleSettings.MAX_STEPS)
+        val h = dt / steps
+        val a = (pt.argb ushr 24) / 255f / steps      // (a particle adds the same ink a frame however many steps it is cut into: a slow one is not drawn darker)
+        repeat(steps) {
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pStateFbo[1 - pFrom]); GLES30.glViewport(0, 0, side, side)
+            GLES30.glUseProgram(pUpdate)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pState[pFrom])
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE4); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pWindTex)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pUpdate, "state"), 3); GLES30.glUniform1i(GLES30.glGetUniformLocation(pUpdate, "wind"), 4)
+            GLES30.glUniform2i(GLES30.glGetUniformLocation(pUpdate, "windSize"), pWindW, pWindH)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(pUpdate, "stepSize"), h * pt.pxPerUnit / pictW, h * pt.pxPerUnit / pictH)
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(pUpdate, "visible"), vl, vt, vr, vb)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pUpdate, "seed"), pRandom.nextFloat())
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pUpdate, "drop"), simplemodelview.WindParticleSettings.DROP / steps)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pUpdate, "dropBump"), simplemodelview.WindParticleSettings.DROP_BUMP / steps)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pUpdate, "maxSpeed"), pt.maxSpeed)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            pFrom = 1 - pFrom
+            GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[1 - pCur]); GLES30.glViewport(0, 0, width, height)
+            GLES30.glUseProgram(pDraw)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pState[pFrom])
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pDraw, "state"), 3)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pDraw, "side"), side)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "viewSize"), width.toFloat(), height.toFloat())
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "pictSize"), pictW, pictH)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pDraw, "pointSize"), pointSize)
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(pDraw, "color"), ((pt.argb shr 16) and 255) / 255f * a, ((pt.argb shr 8) and 255) / 255f * a, (pt.argb and 255) / 255f * a, a)
+            GLES30.glDrawArrays(GLES30.GL_POINTS, 0, count)
+        }
+        pCur = 1 - pCur
+        // (4) the trails over the map
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, width, height)
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(pScreenProg)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[pCur])
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(pScreenProg, "opacity"), 1f)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glBindVertexArray(0)
+    }
+
+    private fun nearest() {
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
     }
 
     private fun endClip() { GLES30.glStencilMask(0xFF); GLES30.glClear(GLES30.GL_STENCIL_BUFFER_BIT); GLES30.glDisable(GLES30.GL_STENCIL_TEST) }
@@ -367,6 +518,90 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     fun release() { handler.post { stop(); thread.quitSafely() } }
 
     private companion object {
+        /** The time between particle frames (about 30 a second). */
+        const val FRAME_MS = 33L
+        // the wind particles (after mapbox/webgl-wind, ISC license): a quad over the whole target, with uv 0..1
+        const val P_QUAD_VERTEX = """#version 300 es
+out vec2 uv;
+void main() {
+    vec2 c = vec2(float(gl_VertexID % 2), float(gl_VertexID / 2));
+    uv = c;
+    gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);
+}"""
+        // one texel a particle: its place (picture fractions, y down) in two bytes a coordinate, as webgl-wind keeps it; moved by the wind (u and v along the grid,
+        // v north, so up the picture), started again at random on the part of the map on screen, where there is no wind, and now and then anyway
+        const val P_UPDATE_FRAGMENT = """#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D state;
+uniform sampler2D wind;
+uniform ivec2 windSize;
+uniform vec2 stepSize;
+uniform vec4 visible;
+uniform float seed;
+uniform float drop;
+uniform float dropBump;
+uniform float maxSpeed;
+in vec2 uv;
+out vec4 outColor;
+const vec3 rc = vec3(12.9898, 78.233, 4375.85453);
+float rand(vec2 co) { float t = dot(rc.xy, co); return fract(sin(t) * (rc.z + t)); }
+bool bad(float v) { return v != v || v < -1.0e30; }
+vec2 w(int c, int r) { return texelFetch(wind, ivec2(clamp(c, 0, windSize.x - 1), clamp(r, 0, windSize.y - 1)), 0).rg; }
+void main() {
+    vec4 c = texelFetch(state, ivec2(gl_FragCoord.xy), 0);
+    vec2 pos = vec2(c.r / 255.0 + c.b, c.g / 255.0 + c.a);
+    float column = pos.x * float(windSize.x) - 0.5;
+    float row = float(windSize.y) - pos.y * float(windSize.y) - 0.5;
+    bool reset = pos.x < visible.x || pos.x > visible.z || pos.y < visible.y || pos.y > visible.w
+        || column < 0.0 || row < 0.0 || column > float(windSize.x - 1) || row > float(windSize.y - 1);
+    vec2 vel = vec2(0.0);
+    if (!reset) {
+        int c0 = max(0, min(int(column), windSize.x - 2)), r0 = max(0, min(int(row), windSize.y - 2));
+        float fx = column - float(c0), fy = row - float(r0);
+        vec2 a = w(c0, r0), b = w(c0 + 1, r0), e = w(c0, r0 + 1), d = w(c0 + 1, r0 + 1);
+        if (bad(a.x) || bad(b.x) || bad(e.x) || bad(d.x)) reset = true;
+        else vel = mix(mix(a, b, fx), mix(e, d, fx), fy);
+    }
+    vec2 sd = (pos + uv) * (seed + 1.0);
+    float fast = clamp(length(vel) / maxSpeed, 0.0, 1.0);
+    if (rand(sd + 1.3) < drop + fast * dropBump) reset = true;
+    vec2 np = reset ? visible.xy + vec2(rand(sd + 2.1), rand(sd + 3.7)) * (visible.zw - visible.xy) : pos + vec2(vel.x * stepSize.x, -vel.y * stepSize.y);
+    np = clamp(np, 0.0, 0.99998);
+    outColor = vec4(fract(np * 255.0), floor(np * 255.0) / 255.0);
+}"""
+        // a particle: its place from the texture, on the screen by the map's transform
+        const val P_DRAW_VERTEX = """#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D state;
+uniform int side;
+uniform vec2 viewSize;
+uniform vec2 pictSize;
+uniform vec2 center;
+uniform float pointSize;
+void main() {
+    vec4 c = texelFetch(state, ivec2(gl_VertexID % side, gl_VertexID / side), 0);
+    vec2 pos = vec2(c.r / 255.0 + c.b, c.g / 255.0 + c.a);
+    vec2 p = center + (pos - 0.5) * pictSize;
+    gl_PointSize = pointSize;
+    gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
+        const val P_DRAW_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec4 color;
+out vec4 outColor;
+void main() { outColor = color; }"""
+        // the trails' picture, at an opacity (rounded down a step, so faint trails end instead of lingering, as webgl-wind does)
+        const val P_SCREEN_FRAGMENT = """#version 300 es
+precision highp float;
+uniform sampler2D screen;
+uniform float opacity;
+in vec2 uv;
+out vec4 outColor;
+void main() { outColor = floor(255.0 * texture(screen, uv) * opacity) / 255.0; }"""
         // one segment per instance; the four corners of its quad come from the vertex number; the transform is applied here, per frame
         const val VERTEX = """#version 300 es
 layout(location = 0) in vec4 seg;

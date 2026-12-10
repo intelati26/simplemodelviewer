@@ -59,22 +59,26 @@ sealed class ShareArea {
 }
 
 data class Settings(val wifiOnlyLoop: Boolean = false, val cacheMegabytes: Int = 150, val contactEmail: String = "", val contours: Boolean = true, val minimalUi: Boolean = false,
-    val barbDensity: Int = DEFAULT_BARB_DENSITY, val counties: Int = 0, val optionsInExport: Boolean = false, val gfsCrop: Boolean = true, val showTimings: Boolean = false, val streamlines: Boolean = false, val refsVorticity: Boolean = false) {
+    val barbDensity: Int = DEFAULT_BARB_DENSITY, val counties: Int = 0, val optionsInExport: Boolean = false, val gfsCrop: Boolean = true, val showTimings: Boolean = false, val streamlines: Boolean = false, val refsVorticity: Boolean = false,
+    /** The wind drawn as moving particles (the REFS page, on the GPU; first pass). */
+    val windParticles: Boolean = false) {
     /** What an export is drawn with: the screen's wind barb spacing and county lines only when [optionsInExport] is on, else the defaults. */
-    fun forExport(): Settings = if (optionsInExport) this else copy(barbDensity = DEFAULT_BARB_DENSITY, counties = 0, streamlines = false, refsVorticity = false)
-    fun displayDiffers(o: Settings) = barbDensity != o.barbDensity || counties != o.counties || streamlines != o.streamlines || refsVorticity != o.refsVorticity
+    fun forExport(): Settings = if (optionsInExport) this else copy(barbDensity = DEFAULT_BARB_DENSITY, counties = 0, streamlines = false, refsVorticity = false, windParticles = false)
+    fun displayDiffers(o: Settings) = barbDensity != o.barbDensity || counties != o.counties || streamlines != o.streamlines || refsVorticity != o.refsVorticity || windParticles != o.windParticles
 }
 
 const val DEFAULT_BARB_DENSITY = 3
 
 fun Settings.withDisplayPrefs(prefs: android.content.SharedPreferences) =
-    copy(barbDensity = prefs.getInt("barb_density", DEFAULT_BARB_DENSITY).coerceIn(1, 5), counties = prefs.getInt("counties", 0).coerceIn(0, 2), optionsInExport = prefs.getBoolean("options_in_export", false), gfsCrop = prefs.getBoolean("gfs_crop", true), showTimings = prefs.getBoolean("show_timings", false), streamlines = prefs.getBoolean("wind_streamlines", false).also { WindDraw.streamlines = it }, refsVorticity = prefs.getBoolean("refs_vorticity", false).also { WindDraw.vorticity = it })
+    copy(barbDensity = prefs.getInt("barb_density", DEFAULT_BARB_DENSITY).coerceIn(1, 5), counties = prefs.getInt("counties", 0).coerceIn(0, 2), optionsInExport = prefs.getBoolean("options_in_export", false), gfsCrop = prefs.getBoolean("gfs_crop", true), showTimings = prefs.getBoolean("show_timings", false), streamlines = prefs.getBoolean("wind_streamlines", false).also { WindDraw.streamlines = it }, refsVorticity = prefs.getBoolean("refs_vorticity", false).also { WindDraw.vorticity = it }, windParticles = prefs.getBoolean("wind_particles", false).also { WindDraw.particles = it })
 
 fun android.content.SharedPreferences.Editor.putDisplay(s: Settings): android.content.SharedPreferences.Editor =
-    putInt("barb_density", s.barbDensity).putInt("counties", s.counties).putBoolean("options_in_export", s.optionsInExport).putBoolean("gfs_crop", s.gfsCrop).putBoolean("show_timings", s.showTimings).putBoolean("wind_streamlines", s.streamlines).putBoolean("refs_vorticity", s.refsVorticity).also { WindDraw.streamlines = s.streamlines; WindDraw.vorticity = s.refsVorticity }
+    putInt("barb_density", s.barbDensity).putInt("counties", s.counties).putBoolean("options_in_export", s.optionsInExport).putBoolean("gfs_crop", s.gfsCrop).putBoolean("show_timings", s.showTimings).putBoolean("wind_streamlines", s.streamlines).putBoolean("refs_vorticity", s.refsVorticity).putBoolean("wind_particles", s.windParticles).also { WindDraw.streamlines = s.streamlines; WindDraw.vorticity = s.refsVorticity; WindDraw.particles = s.windParticles }
 
 data class UiState(
-    val gpuFields: List<GpuField> = emptyList(),   // wind products: the speed (or color) field, then the vorticity layer, both drawn by the GPU
+    val gpuFields: List<GpuField> = emptyList(),
+    /** The wind as moving particles, on the GPU over the field (Settings > Map > Wind drawn as: Moving). */
+    val gpuParticles: GpuParticles? = null,   // wind products: the speed (or color) field, then the vorticity layer, both drawn by the GPU
     val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
     val detail: DetailLayer? = null,           // a finer picture of the zoomed-in part, drawn after the zoom settles
     val busy: Boolean = true,
@@ -189,6 +193,21 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         if (!WindDraw.vorticity) return listOf(base)
         val vort = zeta?.let { gpu.field(VORTICITY_STYLE, it, v) } ?: return null
         return listOf(base, vort)
+    }
+
+    /**
+     * The wind of a REFS wind product for the moving particles: its u and v planes where they lie in the frame (the stack's 500 mb pair), on the view's cells.
+     * The GPU draws them over the field.
+     */
+    private fun particlesFor(product: Product, values: FloatArray, v: View): GpuParticles? {
+        val level = simplemodelview.WindProducts.planeLevel(product.id) ?: return null
+        val g = product.grid; val cells = g.cells
+        val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)
+        val k = simplemodelview.WindProducts.stackLevels.indexOf(500)
+        val (up, vp) = if (stack) simplemodelview.WindProducts.stackU(k) to simplemodelview.WindProducts.stackV(k) else simplemodelview.WindProducts.U to simplemodelview.WindProducts.V
+        if (values.size < cells * (maxOf(up, vp) + 1)) return null
+        val wind = simplemodelview.ParticleWind(values, values, g.columns, g.rows, v.col0, v.row0, v.cols, v.rows, uAt = cells * up, vAt = cells * vp)
+        return GpuParticles(wind, if (dark) 0xB3FFFFFF.toInt() else 0x8C202020.toInt())      // (white trails on the dark map, dark ones on the light)
     }
 
     /** True when the wind product is drawn with streamlines (the 500 mb level and the stack), which the bitmap keeps. */
@@ -691,20 +710,22 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val overlay = _state.value.overlay
         val guide = overlayLines(valid, product.grid)
         var windFields: List<GpuField>? = null
+        var particles: GpuParticles? = null
         val (bitmap, style, v, gf) = withContext(Dispatchers.Default) {
             val g = product.grid
             val v = if (sector.name == "CONUS") View.whole(g) else sector.view(core, g)
             val style = withAutoStops(product.style, data)
             map.contours = map.traceContours(product, style, data, v, dark, _state.value.settings.contours)
             windFields = gpuWindFieldsFor(product, style, data, v)
-            map.barbs = if (windFields != null && !windStreamlines(product)) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
+            particles = if (windFields != null && WindDraw.particles) particlesFor(product, data, v) else null
+            map.barbs = if (windFields != null && !windStreamlines(product) && particles == null) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
             val gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
-            val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+            val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
             Four(picture, style, v, gf)
         }
         view = v
         mapRegion = sector.name
-        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
+        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
         computePaneB(product, data, v, valid)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
@@ -1042,7 +1063,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 if (!windOver) stages.stage(detailParts(window, 3.0, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+                    renderer.render(product, style, data, st.members, window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && st.gpuParticles == null)
                 }
                 stages.stage(detailParts(window, 3.0, dark, field, listOf(text), !windOver))
                 // the guidance lines last, as they take a fetch of their own

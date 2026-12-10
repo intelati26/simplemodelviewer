@@ -80,6 +80,8 @@ internal fun ZoomableMap(
     gpuLayers: List<GpuLayer>? = null,
     /** With [gpuLayers]: the field drawn by the GPU too, under the picture (which then holds only what goes over the field and the lines). */
     gpuField: GpuField? = null, gpuFields: List<GpuField> = emptyList(), gpuText: List<GpuTextLayer> = emptyList(), onGpuFailed: () -> Unit = {},
+    /** The wind as moving particles, drawn by the GPU over the field (only with [gpuLayers]). */
+    gpuParticles: GpuParticles? = null,
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -167,7 +169,7 @@ internal fun ZoomableMap(
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { GpuMapView(it) { gpuFailed = true; onGpuFailed() } },
                     modifier = Modifier.fillMaxSize(),
-                    update = { it.set(gpuLayers, allFields, gpuText, GpuTransform(size.width.toFloat(), size.height.toFloat(), fitW, fitW / aspect, scale, offset.x, offset.y)) },
+                    update = { it.set(gpuLayers, allFields, gpuText, GpuTransform(size.width.toFloat(), size.height.toFloat(), fitW, fitW / aspect, scale, offset.x, offset.y), gpuParticles) },
                     onRelease = { it.release() },
                 )
             }
