@@ -77,3 +77,49 @@ One home per choice, three homes in all:
 2. Should Simple / Advanced mode move into Settings, as well as or instead of the Today header?
 3. Should Data saver be renamed "Lower-memory map", or should it also cut downloads (it doesn't today)?
 4. Should the MRMS overlay tree keep its own Contours / Highways / Outlook switches, or link to the shared Map layers?
+
+## Owner's answers (2026-12-10) and what was done
+
+1. **Map choices**: a *Map* folder in Settings for the general map choices. Built: contours, 500 mb streamlines, barb spacing, county lines, location markers (with saved places, GPS, in exports) and "Use these in exports too" moved there from Display and Advanced. Map layers on each page keeps the page's own layers (highways, the SPC outlook).
+2. **Simple / Advanced**: built as Settings → Layout → Pages (Simple / Advanced, with what each shows). The button on the Today header is gone; the page menu's "Show all pages" / "Fewer pages" line stays as the shortcut from a page.
+3. **Data saver**: investigated, below. Not changed yet.
+4. **MRMS overlay tree**: the owner's "??": the question is explained below.
+
+Also fixed: "Units (MRMS page)" now says what reads the units (the radar page and Today's temperature).
+
+### What Simple mode hides
+
+| Where | Hidden in Simple |
+|---|---|
+| Page menu, Today's "Look closer" | NBM, GFS, HRRR/RRFS and Compare (Simple offers Today, Radar (MRMS), Overview, REFS, Extended) |
+| Product pickers (REFS, MRMS) | All but a short list (`SimpleProducts`: 12 REFS, 12 MRMS products, plus favorites and the current one); "All products (n)" shows the rest |
+| REFS, MRMS, NBM, GFS pickers | The 1 / 2 pane numbers (the second pane, compare) |
+| ⋮ menus on REFS, MRMS (and GFS's More) | Compare / One picture, Swap the two panes, Sounding stations near the crosshair |
+| REFS and MRMS footers | The loop range bar, the loop length menu, the loop toggle on the step row |
+| MRMS header | The ⇄ flip to the previous product |
+| REFS hazard row | The "Overlay ▾" chip (unless an overlay is already on) |
+| Overview | The "Heights & winds (REFS, else GFS)" button |
+| Pane taps | A tap on pane 2 does not open a compare |
+
+### Data saver: what it does
+
+The name promises less data; it saves **memory and drawing time**, not downloads:
+
+| Page | Effect |
+|---|---|
+| MRMS (map, globe, detail) | Every other cell in each direction (`mrmsStep` x2): a quarter of the cells drawn. Also skips readying the next frame (analysis or radar with surface layers) |
+| REFS | The CONUS view on the REFS grid at half resolution; sectors unchanged |
+| NBM | Every view at half resolution |
+| GFS, HRRR/RRFS, widgets, Android Auto | Nothing |
+| Downloads, everywhere | Unchanged: MRMS files are whole-CONUS, REFS reads the same Zarr chunks, NBM the same GRIB messages |
+
+What does cost data, and could make a real data saver (on a metered connection, or always):
+- Read-ahead: NBM and GFS fetch the neighboring frames in the background, Overview reads the tabs either side, MRMS readies the next frame.
+- Loops: the frame count (MRMS 30 by default) and loop length; "Wi-Fi only" already blocks loops on metered connections.
+- GFS: "Crop regions with NOMADS" (Advanced) already cuts each field from about 0.8 MB to tens of KB.
+
+Proposal: rename the current switch to **Lower-memory maps** (what it is), and make **Data saver** a real one: no read-ahead on a metered connection, NOMADS cropping on, shorter default loops on metered. To decide.
+
+### MRMS overlay tree, the question again
+
+The radar page has its own "Overlays: …" list (radar fields, alerts, lightning, ProbSevere, storm motion and the rest) instead of the "Map layers" line the model pages have. Three switches are in both: Contours, Highways and the SPC outlook kind. They are the same setting (switching one switches the other), so nothing breaks; the question is only whether the radar list should keep its own copies (everything for the radar in one list) or drop them and point to Map layers (one place for each choice). Suggested: keep them, since the radar page has no Map layers line of its own.
