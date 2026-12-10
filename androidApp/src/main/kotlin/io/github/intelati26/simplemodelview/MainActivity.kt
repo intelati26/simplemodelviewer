@@ -910,17 +910,6 @@ internal fun SettingsDialog(
         title = { Text("Settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionTitle("Data")
-                SwitchRow("Download loops on Wi-Fi only", "Play will not start a loop on a metered connection (a loop is about 15 MB).", settings.wifiOnlyLoop) {
-                    onChange(settings.copy(wifiOnlyLoop = it))
-                }
-                var storage by remember { mutableStateOf(false) }
-                Column {
-                    Text("Storage and cache")
-                    Text("What the app keeps on the device (downloaded files, model data, rainfall days), how much space it takes, and how to clear it.", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { storage = true }) { Text("Open\u2026") }
-                }
-                if (storage) StorageDialog(settings, onChange) { storage = false }
                 SectionTitle("Layout")
                 Column {
                     Text("Pages")
@@ -940,7 +929,6 @@ internal fun SettingsDialog(
                 }
                 SectionTitle("Units")
                 Column {      // (the radar page's fields follow these; the model fields have their own fixed units)
-                    Text("For the radar page, and the temperature on Today (the model pages keep their own units)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(!units.metricLength, { onUnits(units.copy(metricLength = false)) }, label = { Text("Rain: in") })
@@ -994,10 +982,31 @@ internal fun SettingsDialog(
                 }
                 }
                 }
-                CollapsibleSection("Updates", "build " + androidx.compose.ui.platform.LocalContext.current.let { Updater.installedCode(it) }) {
-                UpdateSettings()
+                SectionTitle("Data and storage")
+                SwitchRow("Download loops on Wi-Fi only", "Play will not start a loop on a metered connection (a loop is about 15 MB).", settings.wifiOnlyLoop) {
+                    onChange(settings.copy(wifiOnlyLoop = it))
                 }
-                CollapsibleSection("Widgets", "") {
+                var storage by remember { mutableStateOf(false) }
+                Column {
+                    Text("Storage and cache")
+                    Text("What the app keeps on the device (downloaded files, model data, rainfall days), how much space it takes, and how to clear it.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { storage = true }) { Text("Open\u2026") }
+                }
+                if (storage) StorageDialog(settings, onChange) { storage = false }
+                SwitchRow("Crop regions with NOMADS", "Ask NOAA's NOMADS for just the sector's box of each GFS field (tens of kilobytes instead of about 0.8 MB). If NOMADS is off or does not answer, AWS gives the field down to the sector's south edge (about half), and only then the whole field.", settings.gfsCrop) {
+                    onChange(settings.copy(gfsCrop = it))
+                }
+                var email by remember { mutableStateOf(settings.contactEmail) }
+                // follow a change from outside the field (an imported settings file) without disturbing what is being typed
+                LaunchedEffect(settings.contactEmail) { if (isValidEmail(settings.contactEmail) && settings.contactEmail != email.trim()) email = settings.contactEmail }
+                OutlinedTextField(
+                    value = email, onValueChange = { email = it; if (isValidEmail(it)) onChange(settings.copy(contactEmail = it.trim())) }, singleLine = true,
+                    label = { Text("Your email (optional)") }, isError = email.isNotEmpty() && !isValidEmail(email),
+                    supportingText = { Text(if (isValidEmail(email)) "Sent to the data provider in this app's User-Agent." else if (email.isEmpty()) "Optional. Sent to the data provider in this app's User-Agent." else "Enter a valid address; the last valid one stays in use.") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                CollapsibleSection("Widgets", "background use, forecast graph colors") {
                 Column {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
@@ -1012,8 +1021,12 @@ internal fun SettingsDialog(
                         try { launcher.launch(intent) } catch (_: Exception) { }
                     }) { Text(if (unrestricted) "Review the setting" else "Allow background use") }
                 }
+                Text("Forecast graph colors", fontWeight = FontWeight.Bold)
+                MeteogramColorSettings()
                 }
-                CollapsibleSection("Forecast graph colors", "") { MeteogramColorSettings() }
+                CollapsibleSection("Updates", "build " + androidx.compose.ui.platform.LocalContext.current.let { Updater.installedCode(it) }) {
+                UpdateSettings()
+                }
                 CollapsibleSection("Backup", "") {
                 Column {
                     Text("Back up or move your settings")
@@ -1043,12 +1056,7 @@ internal fun SettingsDialog(
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 }
-                var advanced by remember { mutableStateOf(false) }
-                TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Advanced ▴" else "Advanced ▾") }
-                if (advanced) {
-                SwitchRow("Crop regions with NOMADS", "Ask NOAA's NOMADS for just the sector's box of each GFS field (tens of kilobytes instead of about 0.8 MB). If NOMADS is off or does not answer, AWS gives the field down to the sector's south edge (about half), and only then the whole field.", settings.gfsCrop) {
-                    onChange(settings.copy(gfsCrop = it))
-                }
+                CollapsibleSection("Developer", "GPU redraws, timings") {
                 // the GPU map, on unless switched off, for quicker redraws; a failing GPU puts the bitmap back and says so on the map
                 run {
                     var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 4) == 4) }
@@ -1069,16 +1077,6 @@ internal fun SettingsDialog(
                         }, label = { Text(name) })
                     }
                 }
-                var email by remember { mutableStateOf(settings.contactEmail) }
-                // follow a change from outside the field (an imported settings file) without disturbing what is being typed
-                LaunchedEffect(settings.contactEmail) { if (isValidEmail(settings.contactEmail) && settings.contactEmail != email.trim()) email = settings.contactEmail }
-                OutlinedTextField(
-                    value = email, onValueChange = { email = it; if (isValidEmail(it)) onChange(settings.copy(contactEmail = it.trim())) }, singleLine = true,
-                    label = { Text("Your email (optional)") }, isError = email.isNotEmpty() && !isValidEmail(email),
-                    supportingText = { Text(if (isValidEmail(email)) "Sent to the data provider in this app's User-Agent." else if (email.isEmpty()) "Optional. Sent to the data provider in this app's User-Agent." else "Enter a valid address; the last valid one stays in use.") },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 }
                 Disclaimer(text = SETTINGS_NOTE)
             }
