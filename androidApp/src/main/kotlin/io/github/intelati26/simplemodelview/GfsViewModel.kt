@@ -110,49 +110,19 @@ data class GfsState(
 class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
     private val handoff = GlobeHandoff(core)
-    private val gpu = GpuMapEngine(core, MapRenderer(core, AppContainer.lines))
+    /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
+    private val map = MapViewport(core, MapRenderer(core, AppContainer.lines), viewModelScope)
+    private val gpu: GpuMapEngine get() = map.gpu
+    private val viewport: FloatArray get() = map.viewport
 
-    /** The line layers for the GPU map (test preference "gpu_lines_test"), from the shared engine, for the flat map only (the globe stays a bitmap); null when off. */
-    fun gpuLayers(): List<GpuLayer>? {
-        val v = shown?.third ?: return null
-        if (_state.value.globe) return null
-        val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
-        val c = contourLayers
-        val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        val b = windBarbLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        return (if (c != null && c.view === v) lines + c.layers else lines) + o + b + gpu.markLayers(LocationMarks.current(), v, dark)
-    }
+    /** The line layers for the GPU map, for the flat map only (the globe stays a bitmap); null when off. */
+    fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(shown?.third, dark, _state.value.settings.counties)
 
-    private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
-    private var contourLayers: GpuContours? = null
-    private var outlineLayers: Pair<View, List<GpuLayer>>? = null
-    private var windBarbLayers: Pair<View, List<GpuLayer>>? = null
-    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
-        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
-        return if (outlineLayers != null) emptyList() else draws
-    }
-    private fun traceContourLayers(product: Product, values: FloatArray, v: View): GpuContours? {
-        if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
-        val wl = simplemodelview.WindProducts.planeLevel(product.id)
-        if (wl != null && !simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)) return null
-        val spec = (if (wl != null) Contours.specFor("z${if (wl == simplemodelview.WindProducts.STACK) 500 else wl}", "m") else Contours.specFor(product.id, product.style.units)) ?: return null
-        val lines = if (wl != null) Contours.lines(simplemodelview.WindProducts.plane(values, product.grid.cells, simplemodelview.WindProducts.HEIGHT), product.grid, v, Style(), spec, every = if (v.cols > 1200 && product.grid == Grid.REFS) 3 else 1)
-            else Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
-        return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
-    }
-
-    /** True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on); a failing GPU turns it off for the run. */
-    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", true)
+    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> = map.outlines(v, gf, draws)
+    private fun gpuContoursOn(): Boolean = map.contoursOwned()
 
     /** The contours' labels, drawn by the GPU. */
-    fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === shown?.third }?.labels?.let { listOf(it) } ?: emptyList()
-
-    /** The field as a GPU field when the GPU draws this picture whole: contours and lines on the GPU, no comparison, no vorticity layer, no wind planes. */
-    private fun gpuFieldFor(product: Product, values: FloatArray, v: View, vorticity: Boolean): GpuField? {
-        val st = _state.value
-        if (!gpuContoursOn() || st.compare || st.globe || vorticity || simplemodelview.WindProducts.planeLevel(product.id) != null) return null
-        return gpu.field(product.style, values, v)
-    }
+    fun gpuText(): List<GpuTextLayer> = map.text(shown?.third)
 
     /** True when a wind product's color plane and vorticity layer can be drawn by the GPU (heights and barbs stay in the bitmap over them). */
     private fun windOnGpu(product: Product, values: FloatArray): Boolean {
@@ -172,13 +142,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** The GPU could not draw: back to the bitmap, contours and field included, for the rest of the run. */
     fun gpuFailed() {
         if (gpu.off) return
-        gpu.fail()
-        contourLayers = null
-        windBarbLayers = null
+        map.fail()
         update { it.copy(gpuField = null, gpuFields = emptyList()) }
         if (shown != null && !_state.value.globe) showFrame()
     }
-    private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
     private val prefs = AppContainer.prefs
     private val repo = AppContainer.gfs
     private val renderer = MapRenderer(core, AppContainer.lines)
@@ -832,13 +799,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val windFields = if (gpuWind) gpuWindFieldsFor(product, values, view, shownVort, shownVort != null) else null
         // a loop played zoomed in has no finer redraw: its barbs are laid out (and sized) for the part on screen
         val barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f
-        contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, values, view) }
-        val gf = gpuFieldFor(product, values, view, vort != null) ?: windFields?.firstOrNull()
+        map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, values, view, dark, st.settings.contours) }
+        val gf = map.field(product, product.style, values, view, allows = !st.compare && !st.globe && vort == null) ?: windFields?.firstOrNull()
         val wl = simplemodelview.WindProducts.planeLevel(product.id)
-        windBarbLayers = if (windFields != null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
+        map.barbs = if (windFields != null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
         val vortBitmap = if (windFields != null) null else vort
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
+            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
         }
         // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
         // whole region) several times too large until the finer redraw arrives.
@@ -846,7 +813,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val (l, t, r, b) = viewport.toList()
         val window = if (st.playing || !sameArea || (gf != null && windFields == null)) null else zoomWindow(view, l, t, r, b)
         val detail = window?.let { w -> try { detailLayer(product, values, w, file.valid, file.run) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
-        detailScheduler.cancel()                // (a redraw of the frame before is of no use now)
+        map.detail.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
         mapRegion = st.sector.name
         update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
@@ -856,13 +823,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- taps ----
-    private val detailScheduler = DetailScheduler(viewModelScope)
 
     /** The UI reports which part of the picture is on screen: once the zoom has settled, only the cells on screen are drawn again, finer, over the overview. */
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
-        viewport = clampedViewport(left, top, right, bottom)
+        map.setViewport(left, top, right, bottom)
         if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
-        detailScheduler.cancel()
+        map.detail.cancel()
         val st = _state.value
         val (product, values, base) = shown ?: return
         // the compare's lower picture has no finer redraw: drawn again when the zoom has changed, so its barbs stay the size of the upper one's
@@ -874,7 +840,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val window = if (st.globe || st.playing) null else zoomWindow(base, left.coerceIn(0f, 1f), top.coerceIn(0f, 1f), right.coerceIn(0f, 1f), bottom.coerceIn(0f, 1f))
         if (st.gpuField != null && st.gpuFields.isEmpty()) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
-        detailScheduler.schedule(250) {
+        map.detail.schedule(250) {
             fun show(layer: DetailLayer) { if (shown?.second === values) update { it.copy(detail = layer) } }
             show(detailLayer(product, values, window, _state.value.file?.valid, _state.value.file?.run, DetailStages({ _state.value.detail }, ::show)::stage))
         }
@@ -896,16 +862,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!windOver) first(detailParts(window, 25.0, dark, field))
         val text = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = windBarbLayers == null)
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
         }
         return detailParts(window, 25.0, dark, field, listOf(text), !windOver)
     }
 
     fun onTap(fx: Float, fy: Float) {
         val (product, values, v) = shown ?: return
-        if (fx !in 0f..1f || fy !in 0f..1f) { clearTap(); return }
-        val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
-        val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
+        val (column, row) = map.cellAt(v, fx, fy) ?: run { clearTap(); return }
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
         update { it.copy(crosshair = fx to fy, readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
