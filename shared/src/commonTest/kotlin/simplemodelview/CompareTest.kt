@@ -24,7 +24,7 @@ class CompareTest {
     }
 
     @Test fun aMissingFrameCountsAsZeroNotAsLeftOut() {
-        fun at(fss: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), fss, 0.0, 1)
+        fun at(fss: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), fss, 0.0, 1, fssAt = DoubleArray(3) { fss })
         val full = MemberRank("full", 0, listOf(at(0.3), at(0.5), at(0.6)))
         val late = MemberRank("late", 1, listOf(CompareScore.missing(), at(0.5), at(0.6)))
         assertEquals(0.3667, late.headline, 1e-3)
@@ -72,7 +72,7 @@ class CompareTest {
     }
 
     @Test fun membersAreRankedByTheirMeanNeighborhoodScore() {
-        fun sc(f: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), f, 0.0, 1)
+        fun sc(f: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), f, 0.0, 1, fssAt = DoubleArray(3) { f })
         val ranked = rankMembers(listOf(MemberRank("a", 0, listOf(sc(0.5), sc(0.7))), MemberRank("b", 1, listOf(sc(0.9), null)), MemberRank("quiet", 2, listOf(sc(Double.NaN))), MemberRank("c", 3, listOf(sc(0.3)))))
         assertEquals(listOf("b", "a", "c", "quiet"), ranked.map { it.name })
     }

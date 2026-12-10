@@ -147,19 +147,13 @@ object CompareScore {
 
 /** One member's scores at each of the early valid times scored (null where its frame was not there). */
 class MemberRank(val name: String, val index: Int, val scores: List<MatchScore?>) {
-    /** The headline: the mean neighborhood score over the times that have one; NaN when none do (a quiet map). */
-    val headline: Double get() = scores.mapNotNull { it?.fss }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
-
-    /** The combined score (20, 35 and 45 dBZ, see [MatchScore.combined]) over the times that have one. */
-    val combined: Double get() = scores.mapNotNull { it?.combined }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
-
-    /** The mean that ranks: the combined score, or the 35 dBZ headline. */
-    fun mean(byCombined: Boolean) = if (byCombined) combined else headline
+    /** The headline: the mean combined score (20, 35 and 45 dBZ, see [MatchScore.combined]) over the times that have one; NaN when none do (a quiet map). */
+    val headline: Double get() = scores.mapNotNull { it?.combined }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
 }
 
 /** Members best first (NaN headlines last, in member order). */
-fun rankMembers(ranks: List<MemberRank>, byCombined: Boolean = false): List<MemberRank> =
-    ranks.sortedWith(compareBy<MemberRank> { it.mean(byCombined).isNaN() }.thenByDescending { it.mean(byCombined).let { m -> if (m.isNaN()) 0.0 else m } }.thenBy { it.index })
+fun rankMembers(ranks: List<MemberRank>): List<MemberRank> =
+    ranks.sortedWith(compareBy<MemberRank> { it.headline.isNaN() }.thenByDescending { if (it.headline.isNaN()) 0.0 else it.headline }.thenBy { it.index })
 
 /** Index of the time nearest [target]; -1 when there are no times. */
 fun nearestTimeIndex(times: List<Long>, target: Long): Int =

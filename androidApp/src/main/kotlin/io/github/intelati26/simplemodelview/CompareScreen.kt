@@ -147,7 +147,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
             if (s.mode == CompareMode.Overlay) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Model", fontSize = 12.sp); Slider(s.opacity, vm::setOpacity, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)); Text("Radar", fontSize = 12.sp)
             }
-            Ranking(s, vm::pickMember, vm::setRankBy)
+            Ranking(s, vm::pickMember)
         }
     }
 }
@@ -242,36 +242,30 @@ private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Floa
 
 /** The members, best match first. */
 @Composable
-private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onRankBy: (Boolean) -> Unit) {
+private fun Ranking(s: CompareState, onPick: (Int) -> Unit) {
     val hours = s.scoredHours
-    Column(Modifier.fillMaxWidth().height(224.dp).padding(horizontal = 12.dp)) {
+    Column(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 12.dp)) {
         val area = if (s.inView) " (on screen)" else " (whole map)"
         val progress = s.scored?.let { (done, of) -> if (done < of) "  scoring $done of $of hours…" else "" } ?: if (s.members.isEmpty()) "" else "  scoring…"
         Text((if (s.startIndex == 0) "Initial conditions" else "From ${s.starts.getOrNull(s.startIndex)?.let { formatClock(it) }.orEmpty()}") + "$area, best match first$progress", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Rank by", fontSize = 11.sp)
-            FilterChip(selected = !s.byCombined, onClick = { onRankBy(false) }, label = { Text("35 dBZ", fontSize = 11.sp) }, modifier = Modifier.height(28.dp))
-            FilterChip(selected = s.byCombined, onClick = { onRankBy(true) }, label = { Text("20/35/45 combined", fontSize = 11.sp) }, modifier = Modifier.height(28.dp))
-        }
-        Text("Neighborhood score (30 km), f${hours.joinToString("/") { "%02d".format(it) }} ${if (s.byCombined) "combined" else "at 35 dBZ"}; then the 35 dBZ and combined means; a missing frame counts as 0.",
+        Text("Neighborhood score (30 km) at 20/35/45 dBZ weighted 1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
         LazyColumn(Modifier.fillMaxWidth()) {
-            itemsIndexed(s.ranks) { i, r -> RankRow(i + 1, r, r.index == s.member, s.byCombined) { onPick(r.index) } }
+            itemsIndexed(s.ranks) { i, r -> RankRow(i + 1, r, r.index == s.member) { onPick(r.index) } }
         }
     }
 }
 
 @Composable
-private fun RankRow(place: Int, r: MemberRank, selected: Boolean, byCombined: Boolean, onClick: () -> Unit) {
+private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () -> Unit) {
     fun f(v: Double?) = if (v == null || v.isNaN()) "–" else "%.2f".format(v)
-    fun g(m: simplemodelview.MatchScore?) = if (m?.missing == true) "0 ✕" else f(if (byCombined) m?.combined else m?.fss)
+    fun g(m: simplemodelview.MatchScore?) = if (m?.missing == true) "0 ✕" else f(m?.combined)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent).padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("$place", fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp).then(Modifier))
         Text(r.name, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(r.scores.joinToString("  ") { g(it) }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
-        Text(f(r.headline), fontSize = 13.sp, fontWeight = if (byCombined) FontWeight.Normal else FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
-        Text(f(r.combined), fontSize = 13.sp, fontWeight = if (byCombined) FontWeight.SemiBold else FontWeight.Normal)
+        Text(f(r.headline), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
