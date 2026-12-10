@@ -43,7 +43,7 @@ object PageMapFeatures {
     val REFS = setOf(MapFeature.Contours, MapFeature.Highways, MapFeature.Outlook, MapFeature.Barbs, MapFeature.Globe)
     val GFS = REFS
     val NBM = REFS
-    val HOURLY = setOf(MapFeature.Contours, MapFeature.Highways, MapFeature.Outlook, MapFeature.Barbs)
+    val HOURLY = REFS
 }
 
 /**

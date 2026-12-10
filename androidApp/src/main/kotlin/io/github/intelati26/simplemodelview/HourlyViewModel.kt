@@ -48,6 +48,9 @@ data class HourlyState(
     val tapLatLon: Pair<Double, Double>? = null,
     val detail: DetailLayer? = null,             // a finer picture of the zoomed-in part, drawn after the zoom settles
     val gpuField: GpuField? = null,
+    val globe: Boolean = false,                  // the field on a globe that turns, in place of the flat map
+    val cam: simplemodelview.GlobeCamera = simplemodelview.GlobeCamera(38.0, -97.0, 380.0),
+    val focus: simplemodelview.MapFocus? = null, // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val contours: Boolean = AppContainer.prefs.getBoolean("contours", true),      // the shared contours setting, for the map layers row              // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
 ) {
     val lead: Int? get() = leads.getOrNull(index)
@@ -64,6 +67,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Pair<Product, FloatArray>? = null
     private var view: View? = null
     private var job: Job? = null
+    private val handoff = GlobeHandoff(core)
+    private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
 
     private fun HourlyRepository() = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
 
@@ -133,8 +139,55 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (sector.name == _state.value.sector.name) return
         prefs.edit().putString("hourly_sector", sector.name).apply()
         stopPlaying()
-        update { it.copy(sector = sector, crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(sector = sector, globe = false, crosshair = null, readout = null, tapLatLon = null) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }
+    }
+
+    // ---- the globe (as on the other model pages: the same driver, renderer and hand-off to and from the flat map) ----
+    fun setGlobe(on: Boolean) {
+        if (_state.value.globe == on) return
+        stopPlaying()
+        val cam = handoff.switching(on, view, map.viewport, globe.w, globe.h)
+        update { it.copy(globe = on, cam = cam ?: it.cam, crosshair = null, readout = null, tapLatLon = null, detail = null) }
+        job?.cancel(); job = viewModelScope.launch { showFrame() }
+    }
+
+    /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
+    fun showMapHere() { handoff.leaving(_state.value.cam, globe.w, globe.h)?.let { s -> if (s.name == _state.value.sector.name) { update { it.copy(globe = false) }; job?.cancel(); job = viewModelScope.launch { showFrame() } } else pickSector(s) } }
+
+    fun focusApplied() = update { it.copy(focus = null) }
+
+    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
+
+    fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
+
+    private suspend fun renderGlobeNow(stride: Int) {
+        val (product, values) = shown ?: return
+        if (globe.w == 0 || values.size < product.grid.cells) return
+        val st = _state.value
+        val run = st.run ?: return
+        val lead = st.lead ?: return
+        val valid = run.valid(lead)
+        outlook.want(valid, run.epoch)
+        val settings = PageSettings.read(prefs)
+        val bitmap = withContext(Dispatchers.Default) {
+            val alerts = outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
+            globeRenderer.render(product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, counties = settings.counties)
+        }
+        update { it.copy(map = bitmap, busy = false, status = null) }
+    }
+
+    fun onGlobeTap(px: Float, py: Float) {
+        val (product, values) = shown ?: return
+        val ll = simplemodelview.globeInverse(_state.value.cam, globe.w, globe.h, px.toDouble(), py.toDouble())
+        if (ll == null) { clearTap(); return }
+        val grid = product.grid
+        val (c, r) = core.latLonToGrid(grid, ll[0], ll[1])
+        val column = Math.round(c).toInt()
+        val row = Math.round(r).toInt()
+        val text = if (column !in 0 until grid.columns || row !in 0 until grid.rows)
+            "${simplemodelview.placeLabel(ll[0], ll[1])}   outside the ${_state.value.model.title} area" else readout(core, product, values, emptyList(), column, row)
+        update { it.copy(readout = text, tapLatLon = ll[0] to ll[1]) }
     }
 
     private var playJob: Job? = null
@@ -248,6 +301,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val product = Product(st.product.id, st.product.title, st.product.group, st.product.style, hasMembers = false, timeDimension = null, grid = field.grid)
             shown = product to field.values
             view = v
+            if (st.globe) { update { it.copy(style = product.style) }; if (globe.w > 0) renderGlobeNow(1) else update { it.copy(busy = false, status = null) }; return }
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
             val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
             // the GPU draws the field, the borders and the contours when it can; the bitmap then holds only what goes over them (the updraft helicity lines, the names).
@@ -268,7 +322,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
                     part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned())
             }
             shownLines = lines
-            update { it.copy(map = bitmap, gpuField = gf, style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null) }
+            update { it.copy(map = bitmap, gpuField = gf, style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null, focus = handoff.takeFocus(v)) }
             scheduleDetail()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             update { it.copy(busy = false, status = null, error = e.message ?: "Something went wrong") }
@@ -282,7 +336,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private val map = MapViewport(core, renderer, viewModelScope)
 
     /** The map's lines for the GPU (borders, counties, contours, the place marks); null when the GPU does not draw them. */
-    fun gpuLayers(): List<GpuLayer>? = map.layers(view, dark, PageSettings.read(prefs).counties)
+    fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, PageSettings.read(prefs).counties)
 
     /** The contours' labels, drawn by the GPU. */
     fun gpuText(): List<GpuTextLayer> = map.text(view)
@@ -308,7 +362,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
-        if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
+        if (st.gpuField != null || st.globe) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         val window = if (base == null || st.playing) null else map.detailWindowOf(base)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         val lines = shownLines
@@ -389,8 +443,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Puts the crosshair on a saved place (opening CONUS when the sector shown does not contain it). [follow]: a live fix; it only moves the crosshair. */
     fun goToPlace(place: simplemodelview.Place, follow: Boolean = false) = viewModelScope.goToPlaceOnPage(
-        core, place, follow, false, _state.value.sector, Sector.all[0],
-        turnGlobeTo = { }, openSector = { pickSector(Sector.all[0]); job?.join() }, view = { view }, tap = ::onTap,
+        core, place, follow, _state.value.globe, _state.value.sector, Sector.all[0],
+        turnGlobeTo = { update { it.copy(cam = it.cam.copy(lat = place.lat, lon = place.lon), tapLatLon = place.lat to place.lon) }; globe.request(false) }, openSector = { pickSector(Sector.all[0]); job?.join() }, view = { view }, tap = ::onTap,
     )
 
     private fun update(change: (HourlyState) -> HourlyState) { _state.value = change(_state.value) }

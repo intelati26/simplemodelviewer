@@ -65,8 +65,9 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 Text(s.error!!, color = MaterialTheme.colorScheme.error)
                 Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
             }
+            s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "HRRR and RRFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap)
             bitmap != null -> {
-                ZoomableMap(bitmap, s.crosshair, "HRRR and RRFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
+                ZoomableMap(bitmap, s.crosshair, "HRRR and RRFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
                 LoadingCover(s.product.title.takeIf { s.busy })
             }
             else -> BusySpinner(big = true)
@@ -98,7 +99,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         }
                     }
                 },
-                sector = s.sector.name, onSector = vm::pickSector,
+                sector = if (s.globe) "Globe" else s.sector.name, onSector = vm::pickSector,
+                region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null) },
                 canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
                 onReload = vm::load, status = s.status,
                 menu = {
