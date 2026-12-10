@@ -45,6 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
@@ -229,6 +232,32 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 if (info != null) Text(info, Modifier.weight(1f).clickable { infoOpen = !infoOpen }.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
             } }
+            // "check velocity": the storms over the ProbTor limit at this frame, each with the closest radar scanning now (open its velocity in wX)
+            val sitesVersion by AppContainer.radarSites.version.collectAsStateWithLifecycle()
+            val frameAt = s.file?.validTime
+            if (stormMotionState.checkAt > 0 && frameAt != null) {
+                val flagged = remember(stormMotionState.version, stormMotionState.checkAt, frameAt) { AppContainer.stormMotion.flagged(frameAt) }
+                val checks = remember(flagged, sitesVersion) { simplemodelview.velocityChecks(flagged, AppContainer.radarSites.sites, stormMotionState.checkAt, System.currentTimeMillis() / 1000) }
+                var allChecks by remember { mutableStateOf(false) }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clickable { allChecks = !allChecks }) {
+                    when {
+                        flagged.isEmpty() -> Text("Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        checks.isEmpty() -> Text("Check velocity: ${flagged.size} storm${if (flagged.size == 1) "" else "s"} at ProbTor ${stormMotionState.checkAt}%+, finding the working radars…", style = MaterialTheme.typography.labelSmall)
+                        else -> for (c in if (allChecks) checks else checks.take(3)) {
+                            val shear = c.storm.lowShear?.let { " · 0-2 km shear %.3f".format(it) }.orEmpty()
+                            val beam = c.storm.beamKm?.let { " · beam %.1f km".format(it) }.orEmpty()
+                            Text(
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color(0xFFD500F9), fontWeight = FontWeight.Bold)) { append("Open ${c.site.id}") }
+                                    append("  ${c.km.toInt()} km · ProbTor ${c.storm.probTor}%$shear$beam")
+                                },
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (!allChecks && checks.size > 3) Text("+${checks.size - 3} more (tap)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty() || s.underTemp) {
                 Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList(), marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
             } }
@@ -383,7 +412,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onLightningLink = { lightningLink = true },
         probSevere = probSevereState, onProbSevere = { on -> if (on && AppContainer.probSevere.url == null) probSevereLink = true else AppContainer.probSevere.setEnabled(on) },
         onProbSevereLink = { probSevereLink = true },
-        stormMotion = stormMotionState, onStormMotion = { AppContainer.stormMotion.setEnabled(it) },
+        stormMotion = stormMotionState, onStormMotion = { AppContainer.stormMotion.setEnabled(it) }, onCheckAt = { AppContainer.stormMotion.setCheckAt(it) },
         contours = s.settings.contours, contoursAvailable = simplemodelview.Contours.specFor(s.product.directory, s.style?.units.orEmpty()) != null,
         onContours = { vm.setSettings(s.settings.copy(contours = it)) },
         underTemp = s.underTemp, onUnderTemp = vm::setUnderTemp, underFill = s.underFill, onUnderFill = vm::setUnderFill, underBarbs = s.underBarbs, onUnderBarbs = vm::setUnderBarbs, underDew = s.underDew, onUnderDew = vm::setUnderDew, underTLines = s.underTLines, onUnderTLines = vm::setUnderTLines, underRh = s.underRh, onUnderRh = vm::setUnderRh, underHeight = s.underHeight, onUnderHeight = vm::setUnderHeight, underHeight850 = s.underHeight850, onUnderHeight850 = vm::setUnderHeight850, onSynoptic = vm::setSynoptic, rotationEcho = s.rotationEcho, onRotationEcho = vm::setRotationEcho, winter = s.winter, onWinter = vm::setWinter,

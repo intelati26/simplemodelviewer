@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,7 +90,7 @@ internal fun OverlayTreeDialog(
     outlook: OutlookState, valid: Long?, onOutlook: (OutlookType?) -> Unit,
     lightning: LightningState, onLightning: (Boolean) -> Unit, onLightningLink: () -> Unit = {},
     probSevere: ProbSevereState = ProbSevereState(), onProbSevere: (Boolean) -> Unit = {}, onProbSevereLink: () -> Unit = {},
-    stormMotion: StormMotionState = StormMotionState(), onStormMotion: (Boolean) -> Unit = {},
+    stormMotion: StormMotionState = StormMotionState(), onStormMotion: (Boolean) -> Unit = {}, onCheckAt: (Int) -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
     underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, underHeight850: Boolean = false, onUnderHeight850: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
@@ -246,7 +247,7 @@ internal fun OverlayTreeDialog(
                         Note("Unofficial copy: use the NWS warnings for decisions.")
                     }
                     // storm motion
-                    TreeNode("Storm motion", if (stormMotion.enabled) "on" else "off", "stormmotion" in open, { toggle("stormmotion") }) {
+                    TreeNode("Storm motion", listOfNotNull(if (stormMotion.enabled) "arrows" else null, stormMotion.checkAt.takeIf { it > 0 }?.let { "check ProbTor $it%+" }).joinToString(", ").ifEmpty { "off" }, "stormmotion" in open, { toggle("stormmotion") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Arrows from each storm", fontWeight = FontWeight.Bold)
@@ -260,6 +261,12 @@ internal fun OverlayTreeDialog(
                         if (stormMotion.busy) Note("Reading\u2026")
                         if (stormMotion.enabled) stormMotion.note?.let { Note(it, true) }
                         Note("A straight-line extension, not a forecast: storms turn, grow and die.")
+                        Text("Check velocity", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                        Text("Outline in magenta the storms whose ProbSevere tornado chance (ProbTor) reaches this, and list each with the closest radar that is scanning now, to open its velocity in wX.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (p in listOf(0, 5, 10, 20, 30, 50)) FilterChip(selected = stormMotion.checkAt == p, onClick = { onCheckAt(p) }, label = { Text(if (p == 0) "Off" else "$p%+") })
+                        }
                     }
                     // the surface under the radar
                     if (underTemp != null) {

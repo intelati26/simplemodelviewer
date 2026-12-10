@@ -10,8 +10,17 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 
-/** One storm object: its middle and how it moves, in meters a second toward the east and toward the north. */
-class StormTrack(val lat: Double, val lon: Double, val east: Double, val north: Double) {
+/**
+ * One storm object: its middle and how it moves, in meters a second toward the east and toward the north; ProbSevere's tornado chance ([probTor], %), its
+ * strongest 0-2 km and 98th-percentile 3-6 km MRMS azimuthal shear (s^-1), the radar beam's mean height over it (km) and its outline (lat, lon, lat, lon, ...).
+ */
+class StormTrack(
+    val lat: Double, val lon: Double, val east: Double, val north: Double,
+    val probTor: Int? = null, val lowShear: Double? = null, val midShear: Double? = null, val beamKm: Double? = null, val outline: DoubleArray = DoubleArray(0),
+) {
+    /** Fast enough for a motion arrow (a slower one would be a stub). */
+    val moving: Boolean get() = speed >= STORM_SLOWEST
+
     val speed: Double get() = hypot(east, north)
 
     /** Where it would be after [minutes] at this motion, as latitude and longitude. */
@@ -28,7 +37,7 @@ const val STORM_MINUTES = 60
 const val STORM_TICK_MINUTES = 15
 
 /** Slower than this (m/s) a storm gets no arrow: it would be a stub. */
-private const val STORM_SLOWEST = 2.0
+const val STORM_SLOWEST = 2.0
 
 /**
  * The storm objects of one of NOAA's MRMS ProbSevere JSON files: each outline's middle, with MOTION_EAST and MOTION_SOUTH (meters a second; south is
@@ -44,9 +53,11 @@ fun parseStormTracks(text: String): List<StormTrack> = try {
             val points = if (ring.size > 1 && ring.first() == ring.last()) ring.dropLast(1) else ring        // (the closing point would count twice)
             val lon = points.sumOf { (it[0] as JsonPrimitive).content.toDouble() } / points.size
             val lat = points.sumOf { (it[1] as JsonPrimitive).content.toDouble() } / points.size
-            val east = number("MOTION_EAST") ?: return@mapNotNull null
-            val south = number("MOTION_SOUTH") ?: return@mapNotNull null
-            StormTrack(lat, lon, east, -south).takeIf { it.speed >= STORM_SLOWEST && points.isNotEmpty() }
+            val east = number("MOTION_EAST") ?: 0.0
+            val south = number("MOTION_SOUTH") ?: 0.0
+            val outline = DoubleArray(points.size * 2) { i -> (points[i / 2][1 - i % 2] as JsonPrimitive).content.toDouble() }
+            // every storm is kept (a slow one can still rotate); the arrows skip the slow ones
+            StormTrack(lat, lon, east, -south, number("ProbTor")?.toInt(), number("MAXLLAZ"), number("P98MLAZ"), number("AVG_BEAM_HGT"), outline).takeIf { points.isNotEmpty() }
         } catch (_: Exception) { null }
     }
 } catch (_: Exception) { emptyList() }

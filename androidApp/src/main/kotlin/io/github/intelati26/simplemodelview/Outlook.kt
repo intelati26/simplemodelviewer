@@ -307,12 +307,17 @@ class ProbSevereModel(private val repo: simplemodelview.ProbSevereRepository, pr
 }
 
 /** Storm motion arrows (from NOAA's MRMS ProbSevere JSON): on or off; [version] changes when there is something new to draw. */
-data class StormMotionState(val enabled: Boolean = false, val version: Int = 0, val asOf: Long? = null, val note: String? = null, val busy: Boolean = false)
+data class StormMotionState(val enabled: Boolean = false, val version: Int = 0, val asOf: Long? = null, val note: String? = null, val busy: Boolean = false,
+    /** "Check velocity": storms whose ProbSevere tornado chance is this % or more are outlined and listed with the closest working radar; 0 is off. */
+    val checkAt: Int = 0) {
+    /** Storms are read for the arrows or for the check. */
+    val reading: Boolean get() = enabled || checkAt > 0
+}
 
 /** Holds the storm motion files for the process: one set of storms for each radar time looked at (the MRMS page draws them). */
 class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, private val prefs: SharedPreferences) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val _state = MutableStateFlow(StormMotionState(enabled = prefs.getBoolean("storm_motion", false)))
+    private val _state = MutableStateFlow(StormMotionState(enabled = prefs.getBoolean("storm_motion", false), checkAt = prefs.getInt("velocity_check", 0)))
     val state: StateFlow<StormMotionState> = _state
     private val lock = Mutex()
     @Volatile private var files: Map<Long, String> = emptyMap()
@@ -325,23 +330,40 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
     fun setEnabled(on: Boolean) {
         prefs.edit().putBoolean("storm_motion", on).apply()
         job?.cancel()
-        _state.value = StormMotionState(enabled = on, version = _state.value.version + 1)
+        _state.value = StormMotionState(enabled = on, version = _state.value.version + 1, checkAt = _state.value.checkAt)
     }
 
-    /** The storms for a radar frame of [at], if they have been read. */
+    /** The ProbTor % from which a storm is flagged for a look at its radar's velocity (0: off). */
+    fun setCheckAt(percent: Int) {
+        prefs.edit().putInt("velocity_check", percent).apply()
+        job?.cancel()
+        _state.value = StormMotionState(enabled = _state.value.enabled, version = _state.value.version + 1, checkAt = percent)
+        if (percent > 0) AppContainer.radarSites.want()
+    }
+
+    /** The moving storms for a radar frame of [at] (their arrows), if they have been read and the arrows are on. */
     fun tracks(at: Long): List<simplemodelview.StormTrack> =
-        if (!_state.value.enabled) emptyList() else simplemodelview.nearestStormTime(files.keys, at)?.let { sets[it] }.orEmpty()
+        if (!_state.value.enabled) emptyList() else storms(at).filter { it.moving }
+
+    /** Every storm for a radar frame of [at], if they have been read. */
+    fun storms(at: Long): List<simplemodelview.StormTrack> =
+        if (!_state.value.reading) emptyList() else simplemodelview.nearestStormTime(files.keys, at)?.let { sets[it] }.orEmpty()
+
+    /** The storms of [at] at or over the check's ProbTor (empty when the check is off). */
+    fun flagged(at: Long): List<simplemodelview.StormTrack> =
+        _state.value.checkAt.takeIf { it > 0 }?.let { limit -> storms(at).filter { (it.probTor ?: 0) >= limit } }.orEmpty()
 
     /** Reads what is missing for [at] without holding up the picture; a change of [state] says when to draw again. */
     fun want(at: Long) {
-        if (!_state.value.enabled) return
+        if (!_state.value.reading) return
         job?.cancel()
         job = scope.launch { ensure(at) }
     }
 
     /** Reads what is missing for [at] and returns when it is there (or cannot be had). */
     suspend fun ensure(at: Long) {
-        if (!_state.value.enabled) return
+        if (!_state.value.reading) return
+        if (_state.value.checkAt > 0) AppContainer.radarSites.want()
         try {
             lock.withLock {
                 val newest = files.keys.maxOrNull()
@@ -355,13 +377,14 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
                     val storms = repo.load(files.getValue(time))
                     if (sets.size >= 40) sets.clear()
                     sets[time] = storms
-                    if (_state.value.enabled) _state.value = StormMotionState(true, _state.value.version + 1, time, if (storms.isEmpty()) "No moving storms at this time" else null)
+                    if (_state.value.reading) _state.value = _state.value.copy(version = _state.value.version + 1, asOf = time, busy = false,
+                        note = if (storms.none { it.moving } && _state.value.enabled) "No moving storms at this time" else null)
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (_state.value.enabled) _state.value = _state.value.copy(busy = false, note = e.message ?: "Storm motion could not be read")
+            if (_state.value.reading) _state.value = _state.value.copy(busy = false, note = e.message ?: "Storm motion could not be read")
         }
     }
 }
@@ -405,13 +428,57 @@ private fun stormStrokes(arrows: List<StormArrow>): List<AlertDraw> = if (arrows
 
 private const val STORM_MARK_WEIGHT = 1.3f
 
+/** Magenta, heavy: the storms whose ProbTor reached the check's limit (look at their radar's velocity). */
+private const val VELOCITY_CHECK_COLOR = 0xFF00FF
+
+private fun velocityCheckStrokes(rings: List<FloatArray>): List<AlertDraw> =
+    if (rings.isEmpty()) emptyList() else listOf(AlertDraw(rings, VELOCITY_CHECK_COLOR, dashed = false, fill = false, open = false, weight = LIGHTNING_WEIGHT * 1.4f))
+
+/**
+ * The WSR-88Ds and which are scanning now (the NWS API's radar stations list), for the closest working radar of a flagged storm. Read when the check is on, again
+ * after ten minutes; [version] changes when there is a new list.
+ */
+class RadarSitesModel(private val http: simplemodelview.Http) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version
+    @Volatile var sites: List<simplemodelview.RadarSite> = emptyList(); private set
+    @Volatile private var readAt = 0L
+    private var job: Job? = null
+
+    fun want() {
+        val now = System.currentTimeMillis() / 1000
+        if (now - readAt < 600 || job?.isActive == true) return
+        job = scope.launch {
+            try {
+                val r = http.get(simplemodelview.RadarSite.URL)
+                if (r.status == 200) {
+                    val list = simplemodelview.parseRadarSites(r.body.decodeToString())
+                    if (list.isNotEmpty()) { sites = list; readAt = System.currentTimeMillis() / 1000; _version.value += 1 }
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+    }
+}
+
 private val STORM_MARKS = 0..simplemodelview.STORM_MINUTES step simplemodelview.STORM_TICK_MINUTES
 
 /** The storm motion arrows for a radar frame of [at] on the picture of [view]. */
 internal fun stormDraws(core: Core, model: StormMotionModel, view: View, at: Long): List<AlertDraw> {
     val pixels = view.scale.toFloat() / view.step
     val tick = maxOf(3f, view.cols * pixels / 90f)
-    return stormStrokes(model.tracks(at).mapNotNull { storm ->
+    val flags = model.flagged(at).map { storm ->
+        val o = storm.outline
+        val ring = FloatArray(o.size)
+        var i = 0
+        while (i + 1 < o.size) {
+            val g = core.latLonToGrid(view.grid, o[i], o[i + 1])
+            ring[i] = ((g[0] + 0.5 - view.col0) * pixels).toFloat(); ring[i + 1] = ((view.row0 + view.rows - 0.5 - g[1]) * pixels).toFloat()
+            i += 2
+        }
+        ring
+    }
+    return velocityCheckStrokes(flags) + stormStrokes(model.tracks(at).mapNotNull { storm ->
         stormLines(STORM_MARKS.map { minutes ->
             val ll = storm.after(minutes)
             val g = core.latLonToGrid(view.grid, ll[0], ll[1])
@@ -423,7 +490,12 @@ internal fun stormDraws(core: Core, model: StormMotionModel, view: View, at: Lon
 /** [stormDraws] on any picture of [width] pixels (a globe's). */
 internal fun stormDrawsOn(model: StormMotionModel, at: Long, width: Int, project: PlaceProjection): List<AlertDraw> {
     val tick = maxOf(3f, width / 90f)
-    return stormStrokes(model.tracks(at).mapNotNull { storm ->
+    val flags = model.flagged(at).mapNotNull { storm ->
+        val o = storm.outline
+        val pts = (0 until o.size / 2).mapNotNull { k -> project(o[2 * k], o[2 * k + 1]) }
+        if (pts.size < 3) null else FloatArray(pts.size * 2) { i -> pts[i / 2][i % 2].toFloat() }
+    }
+    return velocityCheckStrokes(flags) + stormStrokes(model.tracks(at).mapNotNull { storm ->
         val points = STORM_MARKS.mapNotNull { minutes -> storm.after(minutes).let { project(it[0], it[1]) } }
         if (points.size < STORM_MARKS.count()) null else stormLines(points, tick, stormStroke(width.toFloat()))
     })
