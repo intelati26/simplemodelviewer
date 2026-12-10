@@ -22,6 +22,8 @@ data class Style(
     val opacity: Double = 1.0,
     /** The globe only: draw smoothly between the cells (clamped Catmull-Rom, rounded edges; the core's SPC_CUBIC). */
     val cubic: Boolean = false,
+    /** Shown values above this are not drawn (1e30: none); the color bar's range sets it. */
+    val hideAbove: Double = 1e30,
 )
 
 /** An SPC REFS product: an array in the store plus how to show it. */

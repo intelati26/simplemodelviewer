@@ -49,6 +49,9 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     LifecycleResumeEffect(Unit) { vm.refreshIfStale(); onPauseOrDispose { } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
+    val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
+    val colorsAtStart = remember { colorsVersion }
+    LaunchedEffect(colorsVersion) { if (colorsVersion != colorsAtStart) vm.colorsChanged() }
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
     var productMenu by remember { mutableStateOf(false) }
     var runMenu by remember { mutableStateOf(false) }

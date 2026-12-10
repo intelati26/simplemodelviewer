@@ -335,6 +335,9 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
+    /** The color bar's range or colors changed: the same picture drawn again. */
+    fun colorsChanged() { if (shown != null) showFrame() }
+
     fun setDark(isDark: Boolean) {
         if (dark == isDark) return
         dark = isDark

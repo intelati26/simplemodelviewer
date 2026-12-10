@@ -114,6 +114,9 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     LifecycleResumeEffect(Unit) { vm.refreshIfStale(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); AppContainer.lightning.refreshIfStale(); AppContainer.probSevere.refreshIfStale(); vm.setLive(true); onPauseOrDispose { vm.setLive(false) } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
+    val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
+    val colorsAtStart = remember { colorsVersion }
+    LaunchedEffect(colorsVersion) { if (colorsVersion != colorsAtStart) vm.colorsChanged() }
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     // the catalog as the picker's product type (it groups, searches and stars them like the SPC page does)
@@ -259,7 +262,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
             }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty() || s.underTemp) {
-                Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList(), marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
+                Legend(st, emptyList(), floor = true, marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
             } }
             TimingsLine(s.settings.showTimings)
             // rotation as the main picture: nothing below the minimum is drawn, so the scale starts there, and the minimum is chosen here
@@ -272,7 +275,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         for (v in choices) DropdownMenuItem(text = { Text("\u2265 ${fixed(v, 0)}" + when { v <= 2.0 -> "  (everything above the noise)"; v >= 15.0 -> "  (strong)"; else -> "" }) }, onClick = { minMenu = false; vm.setRotationMin(v) })
                     }
                 }
-                Legend(st.copy(stops = st.stops.filter { it.value >= st.hideBelow }), emptyList())
+                Legend(st, emptyList(), floor = true)
             } else {
                 s.style?.let { if (it == WinterRadar.style) WinterLegend() else Legend(it, emptyList()) }
             }

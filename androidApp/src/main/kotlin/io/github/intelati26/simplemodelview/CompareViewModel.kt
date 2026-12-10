@@ -688,6 +688,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     fun setGridDiff(on: Boolean) { update { it.copy(gridDiff = on) }; if (store != null) redraw() }
     fun setOpacity(opacity: Float) = update { it.copy(opacity = opacity.coerceIn(0f, 1f)) }
 
+    /** The color bar's range or colors changed: the same picture drawn again. */
+    fun colorsChanged() { if (store != null) redraw() }
+
     fun setDark(isDark: Boolean) {
         if (dark == isDark) return
         dark = isDark

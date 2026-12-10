@@ -90,14 +90,15 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
      * A field of any grid as a GPU field in [style]: on the picture's own grid (the radar, the overlays on it), or on a grid of its own over the part [dst] of the picture
      * (picture pixels: the surface analysis under the radar). [effect] 1: edged in black with a white halo, 2: a pixel thicker (see [GpuField]); null when it cannot be drawn.
      */
-    fun fieldOn(style: Style, values: FloatArray, grid: simplemodelview.Grid, v: View, dst: android.graphics.RectF?, effect: Int, smooth: Boolean): GpuField? {
+    fun fieldOn(given: Style, values: FloatArray, grid: simplemodelview.Grid, v: View, dst: android.graphics.RectF?, effect: Int, smooth: Boolean): GpuField? {
+        val style = ColorChoices.styled(given)
         if (off || mode() != 4 || style.cubic) return null
         val stops = gpuStops(style) ?: return null
         if (values.size != grid.columns * grid.rows) return null
         val own = dst == null || grid.id == v.grid.id
         val pw = v.pixelWidth.toFloat(); val ph = v.pixelHeight.toFloat()
         return GpuField(values, grid.columns, grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(),
-            smooth || (own && v.scale > 1), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect)
+            smooth || (own && v.scale > 1), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect, style.hideAbove.coerceAtMost(3.0e38).toFloat())
     }
 
     /**
@@ -298,12 +299,13 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     }
 
     /** [values] of the grid [v] shows, as a GPU field in [style]; null when the GPU field is off or the colors are not ones the shader can walk (the page has already checked its own products). */
-    fun field(style: Style, values: FloatArray, v: View): GpuField? {
+    fun field(given: Style, values: FloatArray, v: View): GpuField? {
+        val style = ColorChoices.styled(given)
         if (off || mode() != 4) return null
         if (style.cubic) return null
         val stops = (tableCache?.takeIf { it.first == style } ?: (style to gpuStops(style)).also { tableCache = it }).second ?: return null
         if (values.size != v.grid.columns * v.grid.rows) return null
-        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(), v.scale > 1)
+        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(), v.scale > 1, hideAbove = style.hideAbove.coerceAtMost(3.0e38).toFloat())
     }
 
     /**

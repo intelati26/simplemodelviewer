@@ -68,6 +68,9 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
+    val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
+    val colorsAtStart = remember { colorsVersion }
+    LaunchedEffect(colorsVersion) { if (colorsVersion != colorsAtStart) vm.colorsChanged() }
     val background = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         Column(Modifier.fillMaxSize().background(background).statusBarsPadding().navigationBarsPadding()) {

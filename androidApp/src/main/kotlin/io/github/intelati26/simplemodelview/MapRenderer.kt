@@ -627,7 +627,11 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         return out
     }
 
-    private fun drawLegend(canvas: Canvas, style: Style, product: Product, members: List<String>, x: Float, y: Float, w: Float, h: Float, textSize: Float, marks: List<Float> = emptyList()) {
+    private fun drawLegend(canvas: Canvas, given: Style, product: Product, members: List<String>, x: Float, y: Float, w: Float, h: Float, textSize: Float, marks: List<Float> = emptyList()) {
+        // the color bar's choice, as on the screen: the safe colors put in, the bands outside the range faded
+        val choice = ColorChoices.of(given)
+        val style = simplemodelview.ColorScales.apply(given, choice?.copy(low = null, high = null))
+        val range = choiceRange(style.stops, choice)
         val paint = Paint().apply { isAntiAlias = true; this.textSize = textSize; color = Color.BLACK }
         if (style.kind == Kind.Paintball) {
             val cell = w / 10f
@@ -657,7 +661,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         }
         val cell = w / stops.size
         for ((i, stop) in stops.withIndex()) {
-            paint.color = 0xFF000000.toInt() or stop.rgb
+            paint.color = (if (hiddenBand(i, range)) 0x26000000 else 0xFF000000.toInt()) or stop.rgb
             canvas.drawRect(x + i * cell, y + h * 0.15f, x + (i + 1) * cell, y + h * 0.45f, paint)
         }
         paint.color = Color.BLACK

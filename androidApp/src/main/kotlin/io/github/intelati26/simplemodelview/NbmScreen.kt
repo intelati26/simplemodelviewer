@@ -94,6 +94,9 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     LifecycleResumeEffect(Unit) { vm.refreshIfStale(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); onPauseOrDispose { } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
+    val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
+    val colorsAtStart = remember { colorsVersion }
+    LaunchedEffect(colorsVersion) { if (colorsVersion != colorsAtStart) vm.colorsChanged() }
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     // the catalog as the picker's product type (it groups, searches and stars them like the other pages do)

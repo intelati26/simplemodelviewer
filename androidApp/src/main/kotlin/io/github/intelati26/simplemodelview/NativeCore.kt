@@ -93,11 +93,12 @@ class NativeCore : Core {
             var ceiling = 1e30
             val top = style.top
             if (top != null) { val over = style.over; if (over != null) { v += top; c += over } else ceiling = top }
-            values = v.toDoubleArray(); rgb = c.toIntArray(); hideAbove = ceiling
+            values = v.toDoubleArray(); rgb = c.toIntArray(); hideAbove = minOf(ceiling, style.hideAbove)
         }
     }
 
-    override fun render(values: FloatArray, view: View, style: Style, memberRgb: IntArray, argb: IntArray) {
+    override fun render(values: FloatArray, view: View, given: Style, memberRgb: IntArray, argb: IntArray) {
+        val style = ColorChoices.styled(given)
         val stops = CoreStops(style)
         render(
             view.grid.id, values, view.col0, view.row0, view.cols, view.rows, view.scale, view.step, style.kind.ordinal,
@@ -113,8 +114,9 @@ class NativeCore : Core {
 
     override fun renderGlobe(
         grid: Grid, values: FloatArray, width: Int, height: Int, radius: Double, centerLat: Double, centerLon: Double, stride: Int,
-        domainArgb: Int, style: Style, memberRgb: IntArray, argb: IntArray,
+        domainArgb: Int, given: Style, memberRgb: IntArray, argb: IntArray,
     ) {
+        val style = ColorChoices.styled(given)
         val stops = CoreStops(style)
         renderGlobe(
             grid.id, values, width, height, radius, centerLat, centerLon, stride, domainArgb, style.kind.ordinal or (if (style.cubic) 0x100 else 0),
@@ -130,8 +132,9 @@ class NativeCore : Core {
 
     override fun renderPolar(
         grid: Grid, values: FloatArray, width: Int, height: Int, radius: Double, centerLon: Double, edgeLat: Double, north: Boolean, stride: Int,
-        domainArgb: Int, style: Style, memberRgb: IntArray, argb: IntArray,
+        domainArgb: Int, given: Style, memberRgb: IntArray, argb: IntArray,
     ) {
+        val style = ColorChoices.styled(given)
         val stops = CoreStops(style)
         renderPolar(
             grid.id, values, width, height, radius, centerLon, edgeLat, if (north) 1 else 0, stride, domainArgb, style.kind.ordinal,

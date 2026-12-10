@@ -610,6 +610,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { placeholder(); rerender() }
     }
 
+    /** The color bar's range or colors changed: the same picture drawn again. */
+    fun colorsChanged() { if (values != null) viewModelScope.launch { rerender() } }
+
     fun setDark(isDark: Boolean) {
         if (dark == isDark) return
         dark = isDark

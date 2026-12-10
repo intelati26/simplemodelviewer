@@ -81,6 +81,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         return HourlyState(model = model, products = products, product = product, sector = sector)
     }
 
+    /** The color bar's range or colors changed: the same picture drawn again. */
+    fun colorsChanged() { if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } } }
+
     fun setDark(isDark: Boolean) { if (dark != isDark) { dark = isDark; if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } } } }
 
     /** Asks the server again which runs there are, and shows the newest run's hour 1 (what "Now" means on this page too). */

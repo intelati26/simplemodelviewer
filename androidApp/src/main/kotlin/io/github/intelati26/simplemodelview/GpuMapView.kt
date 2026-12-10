@@ -38,6 +38,8 @@ class GpuField(
     val dst: FloatArray? = null,
     /** 0 plain; 1 the shapes edged in black with a white halo around them (hail swaths, rotation tracks); 2 thickened by a pixel (single cells, thin tracks). */
     val effect: Int = 0,
+    /** Shown values above this are not drawn (the color bar's range). */
+    val hideAbove: Float = 3.0e38f,
 )
 
 /** The stops of a banded or blended style for the GPU (value, r, g, b a stop); null for a style the GPU does not draw (categorical, paintball). */
@@ -338,6 +340,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "banded"), if (f.banded) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "smoothing"), if (f.smooth) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "effect"), f.effect)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "ceiling"), f.hideAbove)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "pxUV"), 1f / maxOf(1f, x1 - x0), 1f / maxOf(1f, y1 - y0))
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "values"), 0); GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "table"), 1)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
@@ -411,6 +414,7 @@ uniform int stopCount;
 uniform int banded;
 uniform int smoothing;
 uniform int effect;      // 0 plain, 1 black edge and white halo, 2 a pixel thicker
+uniform float ceiling;   // shown values above this are not drawn
 uniform vec2 pxUV;       // one screen pixel in uv
 in vec2 uv;
 out vec4 outColor;
@@ -436,7 +440,7 @@ vec4 colorAt(vec2 q) {
     }
     if (bad(raw)) { return vec4(0.0); }
     float shown = raw * scale.x + scale.y;
-    if (shown < scale.z) { return vec4(0.0); }
+    if (shown < scale.z || shown > ceiling) { return vec4(0.0); }
     vec4 first = texelFetch(table, ivec2(0, 0), 0);
     vec3 rgb;
     if (banded == 1) {

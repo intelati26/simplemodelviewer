@@ -13,6 +13,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.collectAsState
+import simplemodelview.ColorScales
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -244,6 +246,9 @@ class MainActivity : ComponentActivity() {
                     else if (page == "mrms") MrmsScreen(mrmsViewModel, go)
                     else {
                         LaunchedEffect(dark) { viewModel.setDark(dark) }
+                        val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
+                        val colorsAtStart = remember { colorsVersion }
+                        LaunchedEffect(colorsVersion) { if (colorsVersion != colorsAtStart) viewModel.colorsChanged() }
                         RefsScreen(viewModel, go) { valid, level, color, vort, sector ->
                             // the GFS page on the same view: area, then the time (which opens 500 mb), then the level, color and vorticity switch
                             gfsViewModel.showView(valid, level, color, vort, GFS_SECTORS.firstOrNull { it.name == sector })
@@ -512,8 +517,18 @@ internal fun markedLabels(stops: List<simplemodelview.Stop>, labels: List<String
 }
 
 @Composable
-internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList()) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false) {
+    // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
+    val colorsVersion by ColorChoices.version.collectAsState()
+    val choice = remember(given, colorsVersion) { ColorChoices.of(given) }
+    val style = remember(given, choice) {
+        ColorScales.apply(given, choice?.copy(low = null, high = null)).let { s -> if (floor) s.copy(stops = s.stops.filter { it.value >= s.hideBelow }) else s }
+    }
+    val shownRange = remember(style, choice) { choiceRange(style.stops, choice) }
+    var popup by remember { mutableStateOf(false) }
+    val tappable = ColorScales.key(given) != null && style.stops.size >= 2 && style.kind != Kind.Categorical && style.kind != Kind.Paintball && !withMembers
+    if (popup && tappable) ColorBarPopup(given, style.stops) { popup = false }
+    Column(Modifier.fillMaxWidth().then(if (tappable) Modifier.clickable { popup = true } else Modifier).padding(horizontal = 12.dp, vertical = 2.dp)) {
         if (style.kind == Kind.Paintball || withMembers) {
             Row(Modifier.fillMaxWidth()) {
                 for (i in 0 until 10) Box(
@@ -552,7 +567,7 @@ internal fun Legend(style: Style, members: List<String>, withMembers: Boolean = 
                 // the range of what is drawn (the surface temperature's coldest and warmest): lines across the bar, and its numbers in the row below
                 Box(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth()) {
-                        for (stop in stops) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb)))
+                        for ((i, stop) in stops.withIndex()) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb).copy(alpha = if (hiddenBand(i, shownRange)) 0.15f else 1f)))
                     }
                     for (m in marks) Box(Modifier.fillMaxWidth(legendPosition(stops, style.top, m)).height(7.dp), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(Color.White)); Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black))

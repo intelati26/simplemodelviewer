@@ -232,7 +232,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pictureKey(st: GfsState, file: NbmFile) =
-        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}"
+        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}"
 
     private var globeFrameKey: String? = null            // the name of the globe frame shown: its contour lines are kept under it
     private var prepareJob: Job? = null
@@ -478,6 +478,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickIndex(index: Int) { update { it.copy(index = index.coerceIn(0, maxOf(0, it.frames.size - 1))) }; showFrame() }
+
+    /** The color bar's range or colors changed: the same picture drawn again. */
+    fun colorsChanged() { if (shown != null || globeShown != null) showFrame() }
 
     fun setDark(isDark: Boolean) { if (dark == isDark) return; dark = isDark; if (shown != null || globeShown != null) showFrame() }
 
