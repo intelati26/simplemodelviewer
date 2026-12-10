@@ -328,17 +328,20 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
     }
 
     /**
-     * The direction the 10 m wind blows from (degrees, true north) for a wind speed frame, for its barbs: the same GRIB file's WDIR message, or the GeoTIFF run's `winddir`
-     * file of the same hour (named as the speed's, `windspd` swapped for `winddir`). Null for any other frame, or when there is no such message or file.
+     * The direction the 10 m wind blows from (degrees, true north) for a frame of a wind field, for its barbs: the same GRIB file's WDIR message, or the GeoTIFF run's `winddir`
+     * file of the same hour (named as the field's, the field swapped for `winddir`). The wind fields are the speed, the gust, their percentiles and the speed at 30 and 80 m
+     * (whose barbs take the 10 m direction: the blend has no direction aloft). The 24 h maxima have none: a day's strongest wind has no one direction. Null for any other
+     * frame, or when there is no such message or file.
      */
     suspend fun loadWindDirection(file: NbmFile): FloatArray? {
         return try {
             if (file.grib) {
-                if (file.field != "windspd") return null
+                if (!nbmFieldHasBarbs(file.field)) return null
                 core.decodeGrib(gribMessage(file, {}, NbmGribFields.WIND_DIRECTION)).values
             } else {
-                if (!file.key.contains("/windspd/")) return null
-                val key = file.key.replace("/windspd/", "/winddir/").replace("_windspd_", "_winddir_")
+                val folder = file.key.split('/').dropLast(1).lastOrNull() ?: return null
+                if (!nbmFieldHasBarbs(folder)) return null
+                val key = file.key.replace("/$folder/", "/winddir/").replace("_${folder}_", "_winddir_")
                 core.decodeGeotiff(download(file.copy(key = key))).values
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
@@ -394,3 +397,6 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
         }
     }
 }
+
+/** Whether a blend field's frames get wind barbs (see [NbmRepository.loadWindDirection]): the wind speed, the gust, their percentiles and the speed at 30 and 80 m. */
+fun nbmFieldHasBarbs(field: String): Boolean = field in setOf("windspd", "windgust", "windspd30", "windspd80") || field.startsWith("wspdp") || field.startsWith("wgustp")

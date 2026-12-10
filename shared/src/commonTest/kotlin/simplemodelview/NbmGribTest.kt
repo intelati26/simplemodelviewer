@@ -43,6 +43,9 @@ class NbmGribTest {
         // the wind direction is read with the wind speed, never offered as a product
         assertEquals("WDIR", NbmGribFields.field(NbmGribFields.WIND_DIRECTION)?.variable)
         assertTrue(!NbmGribFields.supports(NbmGribFields.WIND_DIRECTION))
+        // barbs: every wind field but the day's maxima
+        assertTrue(listOf("windspd", "windgust", "windspd30", "windspd80", "wspdp90", "wgustp10").all(::nbmFieldHasBarbs))
+        assertTrue(listOf("wspd24maxp50", "wgust24maxp50", "temp", "winddir").none(::nbmFieldHasBarbs))
     }
 
     @Test fun runHoursAndFramesAreRead() {
