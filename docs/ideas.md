@@ -2,6 +2,8 @@
 
 A running list, so an idea survives a crash or a closed session. One or two lines each; a longer sketch gets its own file and a link.
 
+Sorted by size, open items only: [ideas-inventory](ideas-inventory.md) (2026-12-10).
+
 ## Combine pages
 
 - **MRMS + Analysis** into one "now" page. Analysis has 12 surface fields (temperature, dewpoint, humidity, wind, gust, pressure, visibility, ceiling, cloud and more), the last 6 hours every 15 minutes, and hourly history; MRMS already draws some of the same analysis under the radar (temperature fill; temperature, dewpoint and humidity lines).
