@@ -4,3 +4,6 @@ build/
 local.properties
 .kotlin/
 .cxx/
+
+# originals the owner submitted (specs, reports): kept on disk, summarized in docs/ideas.md
+docs/originals/
