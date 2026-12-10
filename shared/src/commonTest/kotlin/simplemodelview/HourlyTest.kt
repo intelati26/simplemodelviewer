@@ -82,6 +82,13 @@ class HourlyTest {
         assertEquals(19.44f, product(HourlyModel.HRRR, "gust_hourly").convert(10f), 1e-2f)
     }
 
+    @Test fun theTenMeterWindIsTheSpeedOfItsComponentsInKnots() {
+        val p = product(HourlyModel.HRRR, HourlyCatalog.WIND10)
+        assertEquals(listOf("UGRD", "VGRD"), p.wanted.map { it.variable })
+        assertEquals(9.72f, p.combine!!(listOf(floatArrayOf(3f), floatArrayOf(-4f)))[0], 1e-2f)
+        assertTrue(HourlyCatalog.hasBarbs(HourlyCatalog.WIND10) && HourlyCatalog.hasBarbs("gust_hourly") && !HourlyCatalog.hasBarbs("t2m_gfs"))
+    }
+
     @Test fun anOffHourRrfsRunHasOnlyWhatItsSubHourlyFilesHave() {
         val base = 1_796_774_400L
         val off = HourlyCatalog.products(HourlyRun(HourlyModel.RRFS, base + 17 * 3600))

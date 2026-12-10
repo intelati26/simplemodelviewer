@@ -170,6 +170,22 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return barbLayers(grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false)
     }
 
+    /**
+     * Wind barbs from u and v components in m/s along the axes of [grid] (the HRRR and RRFS 10 m wind, on the REFS Lambert grid): one set, in the map's ink. Null when the
+     * GPU is off.
+     */
+    fun componentBarbs(grid: simplemodelview.Grid, u: FloatArray, v0: FloatArray, v: View, dark: Boolean, barbDensity: Int): List<GpuLayer>? {
+        if (off || mode() != 4 || u.size != grid.cells || v0.size != grid.cells) return null
+        val set = WindAt { cell, lon, out ->
+            val gu = u[cell]; val gv = v0[cell]
+            if (gu.isNaN() || gv.isNaN()) Float.NaN else {
+                out[0] = simplemodelview.WindProducts.compassDegrees(simplemodelview.WindProducts.fromDegrees(gu, gv), lon)
+                kotlin.math.sqrt(gu * gu + gv * gv) * 1.943844f
+            }
+        }
+        return barbLayers(grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false)
+    }
+
     /** The barbs of [sets] (one color each, [inks]) laid out in tiers over [v]; see [windBarbs]. */
     private fun barbLayers(grid: simplemodelview.Grid, sets: List<WindAt>, inks: List<Int>, v: View, dark: Boolean, barbDensity: Int, stack: Boolean): List<GpuLayer> {
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()

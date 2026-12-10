@@ -106,6 +106,12 @@ object HourlyCatalog {
     private const val SINGLE = "entire atmosphere (considered as a single layer)"
     const val COMPOSITE_UH = "refc_uh_hourly"
     const val UH25 = "uh25_hourly"
+    const val WIND10 = "wind10_hourly"
+    val WIND10_U = GfsMessage("UGRD", "10 m above ground")
+    val WIND10_V = GfsMessage("VGRD", "10 m above ground")
+
+    /** The products drawn with the 10 m wind's barbs: the wind itself and the gust. */
+    fun hasBarbs(id: String) = id == WIND10 || id == "gust_hourly"
 
     fun products(model: HourlyModel): List<GfsProduct> {
         val rrfs = model == HourlyModel.RRFS
@@ -128,7 +134,10 @@ object HourlyCatalog {
         val refc = own.first { it.id == "refc_gfs" }
         // the composite reflectivity with the 2 to 5 km updraft helicity drawn over it as lines (the page loads both)
         val composite = GfsProduct(COMPOSITE_UH, "Composite Reflectivity + Updraft Helicity", GfsCatalog.SURFACE, refc.style, refc.convert, refc.message)
-        return own + gust + listOf(
+        // the 10 m wind: its speed from the u and v components (along the grid's axes; the speed does not depend on that), drawn with its barbs
+        val wind10 = GfsProduct(WIND10, "10-m Wind", GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.upperWind, hideBelow = 5.0, units = "kt", digits = 0), FloatMap { it }, null,
+            messages = listOf(WIND10_U, WIND10_V), combine = { (u, v) -> FloatArray(u.size) { i -> kotlin.math.sqrt(u[i] * u[i] + v[i] * v[i]) * GfsCatalog.MS_TO_KNOTS } })
+        return own + gust + wind10 + listOf(
             composite,
             uh(UH25, "Updraft Helicity, 2-5 km (max, last hour)", "5000-2000 m above ground"),
             uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", "3000-0 m above ground"),
@@ -198,6 +207,16 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
         for (i in values.indices) values[i] = product.convert(values[i])
         return GridField(first.grid, values)
     }
+
+    /**
+     * The 10 m wind of [run] at hour [lead] for its barbs: u and v in m/s along the grid's axes (the HRRR and RRFS files keep them grid-relative, like the REFS files;
+     * [WindProducts.compassDegrees] turns them to the compass). Null when the hour has none.
+     */
+    suspend fun loadWind10(run: HourlyRun, lead: Int): Pair<FloatArray, FloatArray>? = try {
+        val u = decode(run, message(run, lead, HourlyCatalog.WIND10_U) {}).values
+        val v = decode(run, message(run, lead, HourlyCatalog.WIND10_V) {}).values
+        if (u.size == v.size) u to v else null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
     private fun decode(run: HourlyRun, bytes: ByteArray): GridField =
         try { core.decodeGrib(bytes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw RefsException("could not decode the ${run.model.title} message: ${e.message}") }

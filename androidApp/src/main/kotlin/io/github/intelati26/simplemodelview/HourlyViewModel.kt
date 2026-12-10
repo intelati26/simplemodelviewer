@@ -255,6 +255,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val settings = PageSettings.read(prefs)
             map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, settings.contours) }
             val gf = map.field(product, product.style, field.values, v, allows = true)
+            // the 10 m wind's barbs on the wind and the gust, drawn by the GPU (the files' u and v, turned from the grid's axes to the compass)
+            map.barbs = if (HourlyCatalog.hasBarbs(st.product.id) && !map.gpu.off) repo.loadWind10(run, lead)?.let { (u, w) ->
+                withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, u, w, v, dark, settings.barbDensity) }
+            }?.let { v to it } else null
             // the SPC outlook of the day the hour falls in, as on the other model pages (the GPU draws its outlines with the field)
             val valid = run.valid(lead)
             outlook.want(valid, run.epoch)
