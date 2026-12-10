@@ -43,7 +43,9 @@ class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean
  * [dst]: the field is on a coarser grid of its own (a smooth model field needs no 1 km cells), whose whole extent covers this rectangle of the picture;
  * null: it is on the picture's grid. The globe ignores it (it places every line by latitude and longitude).
  */
-class FieldLines(val values: FloatArray, val grid: simplemodelview.Grid, val style: Style, val spec: ContourSpec, val key: String, val dst: android.graphics.RectF? = null, val name: String = "")
+class FieldLines(val values: FloatArray, val grid: simplemodelview.Grid, val style: Style, val spec: ContourSpec, val key: String, val dst: android.graphics.RectF? = null, val name: String = "",
+    /** Drawn dashed (the model's line beside the radar's solid one), and without level labels. */
+    val dashed: Boolean = false, val labeled: Boolean = true)
 
 /** How many barbs the density levels (1 to 5) put across a picture's width: 10 (sparse) to 42, about what SPC's mesoanalysis charts draw across the country; the default is 24. */
 internal fun barbsAcross(barbDensity: Int): Float = when (barbDensity) { 1 -> 10f; 2 -> 16f; 3 -> 24f; 4 -> 34f; else -> 42f }
@@ -134,7 +136,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (overPart) WindProducts.planeLevel(product.id)?.let { level ->
             if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom, windBarbs)
         }
-        if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw) }
+        if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw, f.dashed, f.labeled) }
         if (overPart && surfaceWind != null) Timings.timed("barbs") {      // laid out for what is on screen, like the wind products' barbs
             val lineWidth = (maxOf(1.2f, sw / 1300f) * barbZoom).coerceAtLeast(0.6f)
             drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), surfaceWind.grid, surfaceWind.planes, 10, dark, sw * barbZoom / barbsAcross(barbDensity), lineWidth, 2f * barbZoom, trueFrame = surfaceWind.trueFrame, keyScale = barbZoom, gusts = surfaceWind.gust)

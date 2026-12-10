@@ -40,12 +40,15 @@ import simplemodelview.nearestFile
 import simplemodelview.rankMembers
 import java.io.File
 
-enum class CompareMode { Side, Overlay, Difference, Grid }
+enum class CompareMode { Side, Overlay, Outlines, Difference, Grid }
 
 /** One pane of the grid layout: its label and its picture (null while it is being drawn). */
 class PaneImage(val label: String, val bitmap: Bitmap?)
 
 internal const val RECORD_KEY = "compare_record"
+
+/** The reflectivity of the outlines view: the radar's line and the model's, solid and dashed (40 dBZ: strong convection). */
+private const val OUTLINE_DBZ = 40.0
 
 data class CompareState(
     val busy: Boolean = true,
@@ -73,6 +76,8 @@ data class CompareState(
     val model: Bitmap? = null,
     val obs: Bitmap? = null,
     val diff: Bitmap? = null,
+    /** The radar's 40 dBZ line solid and the member's dashed, over the radar drawn light. */
+    val outlines: Bitmap? = null,
     val obsTime: Long? = null,
     val modelTime: Long? = null,
     /** The HRRR entry's run at the time shown ("HRRR 14Z F01"), when it is the one shown; null for a REFS member. */
@@ -312,6 +317,21 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         return bitmap
     }
 
+    /**
+     * The radar's 40 dBZ line (solid, dark) and the model's (dashed, magenta) on one map, over the radar drawn light: where the model's storms are against the real ones,
+     * a few cells of smoothing so single pixels do not make rings. [key] names the time and member, for the line cache.
+     */
+    private suspend fun outlinesPicture(p: Product, obs: FloatArray, model: FloatArray, v: View, dark: Boolean, key: String, background: Int? = null): Bitmap = withContext(Dispatchers.Default) {
+        val spec = { color: Int -> simplemodelview.ContourSpec(10.0, color = color, smoothing = 1, fixed = listOf(OUTLINE_DBZ)) }
+        val lines = listOf(
+            FieldLines(obs, Grid.REFS, p.style, spec(if (dark) 0xFFFFFF else 0x111111), "ol|r|$key|${run()}", labeled = false),
+            FieldLines(model, Grid.REFS, p.style, spec(0xD500F9), "ol|m|$key|${run()}", dashed = true, labeled = false),
+        )
+        renderer.render(p, p.style.copy(opacity = 0.35), obs, emptyList(), v, dark, fieldLines = lines, background = background)
+    }
+
+    private fun run() = _state.value.run?.label.orEmpty()
+
     /** Draws the shown time and member: the model, the radar and their difference (or the grid of members), all on the same cells. */
     private suspend fun showCurrent() {
         val st = _state.value
@@ -325,8 +345,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val radarMap = obs?.let { pane("R|$step|1|$dark", p, p.style, full) { it } }
         val modelMap = pane("M|$step|${st.member}|1|$dark", p, p.style, full) { modelAt(step, st.member) }
         val diffMap = obs?.let { o -> pane("D|$step|${st.member}|1|$dark", diffProduct(p), differenceStyle, full) { modelAt(step, st.member)?.let { CompareScore.difference(it, o) } } }
+        val outlineMap = if (st.mode != CompareMode.Outlines) null else obs?.let { o -> modelAt(step, st.member)?.let { m -> outlinesPicture(p, o, m, full, dark, "$step|${st.member}") } }
         val note = hourlyLabel(step, st.member)
-        update { it.copy(runNote = note, model = modelMap, obs = radarMap, diff = diffMap, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), busy = false, status = null, error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
+        update { it.copy(runNote = note, model = modelMap, obs = radarMap, diff = diffMap, outlines = outlineMap, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), busy = false, status = null, error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
     }
 
     /** The grid: the radar, then the best members in order, each as soon as it is drawn (larger layouts are drawn at half the cells to keep the memory down). */
@@ -540,7 +561,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val gm = gridMembers(st)
         val grid = st.mode == CompareMode.Grid
         val difference = st.mode == CompareMode.Difference || (grid && st.gridDiff)
-        val n = when (st.mode) { CompareMode.Side -> 2; CompareMode.Overlay, CompareMode.Difference -> 1; CompareMode.Grid -> gm.size + (if (st.gridDiff) 0 else 1) }
+        val n = when (st.mode) { CompareMode.Side -> 2; CompareMode.Overlay, CompareMode.Outlines, CompareMode.Difference -> 1; CompareMode.Grid -> gm.size + (if (st.gridDiff) 0 else 1) }
         // the area: what is on screen (a zoomed-in part), else the whole map
         val vp = viewportF
         val whole = wholeMap || (vp[2] - vp[0]) * (vp[3] - vp[1]) > 0.97f
@@ -573,6 +594,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 panes += "${memberTitle(st.members.getOrNull(st.member))} under, radar over (${(st.opacity * 100).toInt()} %)" to out
             }
+            CompareMode.Outlines -> panes += "40 dBZ: radar solid, ${memberTitle(st.members.getOrNull(st.member))} dashed" to obs?.let { o -> modelAt(step, st.member)?.let { m -> outlinesPicture(p, o, m, v, false, "share|$step|${st.member}", 0xFFFFFFFF.toInt()) } }
             CompareMode.Difference -> panes += "${memberTitle(st.members.getOrNull(st.member))} minus radar" to obs?.let { o -> modelAt(step, st.member)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o)) } }
             CompareMode.Grid -> {
                 if (!st.gridDiff) panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it) }
@@ -596,7 +618,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             c.drawRect(x + labelSize * 0.4f, y + labelSize * 0.4f, x + labelSize * 0.4f + w + labelSize * 0.6f, y + labelSize * 2.0f, box)
             c.drawText(pr.first, x + labelSize * 0.7f, y + labelSize * 1.5f, ink)
         }
-        val mode = when (st.mode) { CompareMode.Side -> "side by side"; CompareMode.Overlay -> "overlay"; CompareMode.Difference -> "difference"; CompareMode.Grid -> if (st.gridDiff) "differences, ${gm.size} members" else "radar and ${gm.size} members" }
+        val mode = when (st.mode) { CompareMode.Side -> "side by side"; CompareMode.Overlay -> "overlay"; CompareMode.Outlines -> "40 dBZ outlines"; CompareMode.Difference -> "difference"; CompareMode.Grid -> if (st.gridDiff) "differences, ${gm.size} members" else "radar and ${gm.size} members" }
         val legendStyle = if (difference) differenceStyle else p.style
         val header = buildString {
             st.run?.let { append("REFS ${it.label}") }

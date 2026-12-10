@@ -98,7 +98,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                                 }
                                 androidx.compose.material3.Switch(withScores, { withScores = it })
                             }
-                            Text("A picture on white: the layout as shown (${when (s.mode) { CompareMode.Side -> "side by side"; CompareMode.Overlay -> "overlay"; CompareMode.Difference -> "difference"; CompareMode.Grid -> "the radar and the best members" }}), at the time shown, with one color key.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("A picture on white: the layout as shown (${when (s.mode) { CompareMode.Side -> "side by side"; CompareMode.Overlay -> "overlay"; CompareMode.Outlines -> "40 dBZ outlines"; CompareMode.Difference -> "difference"; CompareMode.Grid -> "the radar and the best members" }}), at the time shown, with one color key.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
                     confirmButton = {
@@ -119,7 +119,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                 SettingsMenuButton()
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((mode, label) in listOf(CompareMode.Side to "Side by side", CompareMode.Overlay to "Overlay", CompareMode.Difference to "Difference", CompareMode.Grid to "Members"))
+                for ((mode, label) in listOf(CompareMode.Side to "Side by side", CompareMode.Overlay to "Overlay", CompareMode.Outlines to "40 dBZ", CompareMode.Difference to "Difference", CompareMode.Grid to "Members"))
                     FilterChip(selected = s.mode == mode, onClick = { vm.setMode(mode) }, label = { Text(label) })
             }
             if (s.mode == CompareMode.Grid) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -238,6 +238,10 @@ private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Floa
             mode == CompareMode.Overlay -> Box(Modifier.fillMaxSize().then(gesture).then(doubleTap).onSizeChanged { pane = it }) {
                 Layer(s.model); Layer(s.obs, Modifier.alpha(s.opacity))
                 Tag("REFS under, radar over", Modifier.align(Alignment.TopStart))
+            }
+            mode == CompareMode.Outlines -> Box(Modifier.fillMaxSize().then(gesture).then(doubleTap).onSizeChanged { pane = it }) {
+                Layer(s.outlines)
+                Tag("40 dBZ: radar solid, ${s.runNote ?: s.members.getOrNull(s.member) ?: "model"} dashed", Modifier.align(Alignment.TopStart))
             }
             else -> Box(Modifier.fillMaxSize().then(gesture).then(doubleTap).onSizeChanged { pane = it }) {
                 Layer(s.diff)
