@@ -496,9 +496,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     fun onTap(fx: Float, fy: Float) {
         val (product, values) = shown ?: return
         val v = view ?: return
-        if (fx !in 0f..1f || fy !in 0f..1f) { clearTap(); return }
-        val column = v.col0 + floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
-        val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
+        val (column, row) = map.cellAt(v, fx, fy) ?: run { clearTap(); return }
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
         update { it.copy(crosshair = fx to fy, readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.file?.valid, _state.value.file?.run)?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }

@@ -111,10 +111,4 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
         val row = v.row0 + v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         return intArrayOf(column, row)
     }
-
-    /** Where a place falls in the picture of [v], as the fractions a tap there would give (they may be outside 0 to 1). */
-    fun fractionOf(v: View, lat: Double, lon: Double): Pair<Float, Float> {
-        val (c, r) = core.latLonToGrid(v.grid, lat, lon)
-        return ((c - v.col0 + 0.5) / v.cols).toFloat() to ((v.row0 + v.rows - r - 0.5) / v.rows).toFloat()
-    }
 }
