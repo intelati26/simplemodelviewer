@@ -929,15 +929,15 @@ internal fun SettingsDialog(
                 }
                 SectionTitle("Units")
                 Column {      // (the radar page's fields follow these; the model fields have their own fixed units)
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!units.metricLength, { onUnits(units.copy(metricLength = false)) }, label = { Text("Rain: in") })
-                        FilterChip(units.metricLength, { onUnits(units.copy(metricLength = true)) }, label = { Text("mm") })
-                        FilterChip(!units.celsius, { onUnits(units.copy(celsius = false)) }, label = { Text("Temp: \u00B0F") })
-                        FilterChip(units.celsius, { onUnits(units.copy(celsius = true)) }, label = { Text("\u00B0C") })
-                        FilterChip(!units.kilometers, { onUnits(units.copy(kilometers = false)) }, label = { Text("Height: kft") })
-                        FilterChip(units.kilometers, { onUnits(units.copy(kilometers = true)) }, label = { Text("km") })
-                    }
+                    @Composable fun UnitRow(name: String, a: String, b: String, second: Boolean, pick: (Boolean) -> Unit) =
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(name, Modifier.width(72.dp))
+                            FilterChip(!second, { pick(false) }, label = { Text(a) })
+                            FilterChip(second, { pick(true) }, label = { Text(b) })
+                        }
+                    UnitRow("Rain", "in", "mm", units.metricLength) { onUnits(units.copy(metricLength = it)) }
+                    UnitRow("Temp", "\u00B0F", "\u00B0C", units.celsius) { onUnits(units.copy(celsius = it)) }
+                    UnitRow("Height", "kft", "km", units.kilometers) { onUnits(units.copy(kilometers = it)) }
                 }
                 CollapsibleSection("Map", "contours, barbs, counties, markers") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
