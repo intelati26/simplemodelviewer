@@ -112,7 +112,7 @@ internal fun formatBytes(n: Long): String = when {
     n < 0 -> "?"
     n < 1000 -> "$n B"
     n < 1_000_000 -> "${n / 1000} kB"
-    else -> String.format("%.1f MB", n / 1e6)
+    else -> String.format(java.util.Locale.US, "%.1f MB", n / 1e6)
 }
 
 /**
