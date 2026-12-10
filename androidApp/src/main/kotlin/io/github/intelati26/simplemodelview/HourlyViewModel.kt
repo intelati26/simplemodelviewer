@@ -47,6 +47,7 @@ data class HourlyState(
     val places: List<simplemodelview.Place> = emptyList(),
     val tapLatLon: Pair<Double, Double>? = null,
     val detail: DetailLayer? = null,             // a finer picture of the zoomed-in part, drawn after the zoom settles
+    val gpuField: GpuField? = null,              // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
 ) {
     val lead: Int? get() = leads.getOrNull(index)
 }
@@ -247,9 +248,17 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             view = v
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
             val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
-            val bitmap = withContext(Dispatchers.Default) { renderer.render(product, product.style, field.values, emptyList(), v, dark, fieldLines = lines) }
+            // the GPU draws the field, the borders and the contours when it can; the bitmap then holds only what goes over them (the updraft helicity lines, the names).
+            // The contours and counties follow the settings every model page shares.
+            val settings = PageSettings.read(prefs)
+            map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, settings.contours) }
+            val gf = map.field(product, product.style, field.values, v, allows = true)
+            val bitmap = withContext(Dispatchers.Default) {
+                renderer.render(product, product.style, field.values, emptyList(), v, dark, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
+                    part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned())
+            }
             shownLines = lines
-            update { it.copy(map = bitmap, style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null) }
+            update { it.copy(map = bitmap, gpuField = gf, style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null) }
             scheduleDetail()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             update { it.copy(busy = false, status = null, error = e.message ?: "Something went wrong") }
@@ -259,32 +268,51 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var shownLines: List<FieldLines> = emptyList()
-    private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
-    private val detailScheduler = DetailScheduler(viewModelScope)
+    /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
+    private val map = MapViewport(core, renderer, viewModelScope)
+
+    /** The map's lines for the GPU (borders, counties, contours, the place marks); null when the GPU does not draw them. */
+    fun gpuLayers(): List<GpuLayer>? = map.layers(view, dark, PageSettings.read(prefs).counties)
+
+    /** The contours' labels, drawn by the GPU. */
+    fun gpuText(): List<GpuTextLayer> = map.text(view)
+
+    /** The GPU could not draw: back to the whole bitmap for the rest of the run. */
+    fun gpuFailed() {
+        if (map.gpu.off) return
+        map.fail()
+        update { it.copy(gpuField = null) }
+        if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
+    }
 
     /** The zoom changed: a finer picture that no longer covers the screen goes, and a new one is drawn when the zoom rests. */
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
-        viewport = clampedViewport(left, top, right, bottom)
-        if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
+        map.setViewport(left, top, right, bottom)
+        if (_state.value.detail?.covers(map.viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
     }
 
     /** After the zoom has rested a moment, only the cells on screen are drawn again, finer, over the overview (as on the other pages). */
     private fun scheduleDetail() {
-        detailScheduler.cancel()
+        map.detail.cancel()
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
-        val (l, t, r, b) = viewport.toList()
-        val window = if (base == null || st.playing) null else detailWindow(base, l, t, r, b)
+        if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
+        val window = if (base == null || st.playing) null else map.detailWindowOf(base)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         val lines = shownLines
-        detailScheduler.schedule(250) {
+        val settings = PageSettings.read(prefs)
+        map.detail.schedule(250) {
             fun show(layer: DetailLayer) { if (view === base && shown?.second === values) update { it.copy(detail = layer) } }
-            val field = withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, fieldLines = lines, part = RenderPart.Field) }
+            val field = withContext(Dispatchers.Default) {
+                renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, contours = settings.contours && !map.contoursOwned(), part = RenderPart.Field)
+            }
             val stages = DetailStages({ _state.value.detail }, ::show)
             stages.stage(detailParts(window, 3.0, dark, field))
-            val over = withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, part = RenderPart.Over) }
+            val over = withContext(Dispatchers.Default) {
+                renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, fieldLines = lines, counties = settings.counties, part = RenderPart.Over, borders = !map.gpu.linesOwned())
+            }
             show(detailParts(window, 3.0, dark, field, listOf(over)))
         }
     }
