@@ -462,14 +462,13 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 }
                 if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
                 TextButton(onClick = vm::refresh, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
-                TextButton(onClick = { AppMode.set(!AppMode.simple) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (AppMode.simple) "Simple" else "Advanced", fontSize = 13.sp) }
                 PageMenu("today", onOpen)
                 SettingsMenuButton()
             }
             if (AppMode.undecided) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { AppMode.set(true) },
                 title = { Text("How would you like to use it?") },
-                text = { Text("Simple shows Today, the radar, the outlook, the REFS models and the extended forecast. Advanced adds the other model pages, analysis and Compare. You can change this any time from the page menu or the button at the top of Today.") },
+                text = { Text("Simple shows Today, the radar, the outlook, the REFS models and the extended forecast. Advanced adds the other model pages, analysis and Compare. You can change this any time in Settings (Layout) or from the page menu.") },
                 confirmButton = { TextButton(onClick = { AppMode.set(true) }) { Text("Simple") } },
                 dismissButton = { TextButton(onClick = { AppMode.set(false) }) { Text("Advanced") } },
             )

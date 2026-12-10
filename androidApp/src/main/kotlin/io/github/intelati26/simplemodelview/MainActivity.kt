@@ -924,10 +924,39 @@ internal fun SettingsDialog(
                     TextButton(onClick = { storage = true }) { Text("Open\u2026") }
                 }
                 if (storage) StorageDialog(settings, onChange) { storage = false }
-                SectionTitle("Display")
+                SectionTitle("Layout")
+                Column {
+                    Text("Pages")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(AppMode.simple, { AppMode.set(true) }, label = { Text("Simple") })
+                        FilterChip(!AppMode.simple, { AppMode.set(false) }, label = { Text("Advanced") })
+                    }
+                    Text(
+                        if (AppMode.simple) "Today, Radar (MRMS), Overview, REFS and Extended, with a shorter product list. Advanced adds NBM, GFS, HRRR/RRFS and Compare, " +
+                            "the second pane, loop ranges, the flip button, sounding stations and the REFS hazard overlay."
+                        else "Every page and control. Simple keeps Today, Radar (MRMS), Overview, REFS and Extended, with a shorter product list.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 SwitchRow("Minimal layout", "The map fills the screen; the product, run, loop and overlay controls open from a menu button.", settings.minimalUi) {
                     onChange(settings.copy(minimalUi = it))
                 }
+                SectionTitle("Units")
+                Column {      // (the radar page's fields follow these; the model fields have their own fixed units)
+                    Text("For the radar page, and the temperature on Today (the model pages keep their own units)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!units.metricLength, { onUnits(units.copy(metricLength = false)) }, label = { Text("Rain: in") })
+                        FilterChip(units.metricLength, { onUnits(units.copy(metricLength = true)) }, label = { Text("mm") })
+                        FilterChip(!units.celsius, { onUnits(units.copy(celsius = false)) }, label = { Text("Temp: \u00B0F") })
+                        FilterChip(units.celsius, { onUnits(units.copy(celsius = true)) }, label = { Text("\u00B0C") })
+                        FilterChip(!units.kilometers, { onUnits(units.copy(kilometers = false)) }, label = { Text("Height: kft") })
+                        FilterChip(units.kilometers, { onUnits(units.copy(kilometers = true)) }, label = { Text("km") })
+                    }
+                }
+                CollapsibleSection("Map", "contours, barbs, counties, markers") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("How every map page draws; each page's own layers (highways, the SPC outlook) are under Map layers on the page.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow("Contour lines", "Draw lines for heights, sea-level pressure and temperatures over the colors (REFS), and for the freezing level and model temperatures (MRMS).", settings.contours) {
                     onChange(settings.copy(contours = it))
                 }
@@ -952,17 +981,21 @@ internal fun SettingsDialog(
                     }
                     Text("Auto draws them when the map is zoomed to a sector.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Column {      // (the radar page's fields follow these; the model fields have their own fixed units)
-                    Text("Units (MRMS page)")
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!units.metricLength, { onUnits(units.copy(metricLength = false)) }, label = { Text("Rain: in") })
-                        FilterChip(units.metricLength, { onUnits(units.copy(metricLength = true)) }, label = { Text("mm") })
-                        FilterChip(!units.celsius, { onUnits(units.copy(celsius = false)) }, label = { Text("Temp: \u00B0F") })
-                        FilterChip(units.celsius, { onUnits(units.copy(celsius = true)) }, label = { Text("\u00B0C") })
-                        FilterChip(!units.kilometers, { onUnits(units.copy(kilometers = false)) }, label = { Text("Height: kft") })
-                        FilterChip(units.kilometers, { onUnits(units.copy(kilometers = true)) }, label = { Text("km") })
-                    }
+                // the location markers: a dot for each saved place, a dot in a circle for the GPS position (while My location is on)
+                var marks by remember { mutableStateOf(LocationMarks.master) }
+                SwitchRow("Location markers", "A dot on the map for each saved place and a dot in a circle for your position (the position only while My location is on). Reopen a page after changing it.", marks) { marks = it; LocationMarks.master = it }
+                if (marks) {
+                    var savedOn by remember { mutableStateOf(LocationMarks.saved) }
+                    var gpsOn by remember { mutableStateOf(LocationMarks.gps) }
+                    var exportOn by remember { mutableStateOf(LocationMarks.inExports) }
+                    SwitchRow("Saved places", "A dot for each place in your list.", savedOn) { savedOn = it; LocationMarks.saved = it }
+                    SwitchRow("GPS position", "A dot in a circle where you are.", gpsOn) { gpsOn = it; LocationMarks.gps = it }
+                    SwitchRow("Markers in exports", "Put them on shared pictures and loops too. Off: exports stay clean.", exportOn) { exportOn = it; LocationMarks.inExports = it }
+                }
+                SwitchRow("Use these in exports too", "Wind barb spacing and county lines in shared pictures and loops. Off: exports keep the standard look, so the screen can show more than reads well in a picture.", settings.optionsInExport) {
+                    onChange(settings.copy(optionsInExport = it))
+                }
+                }
                 }
                 CollapsibleSection("Updates", "build " + androidx.compose.ui.platform.LocalContext.current.let { Updater.installedCode(it) }) {
                 UpdateSettings()
@@ -1038,20 +1071,6 @@ internal fun SettingsDialog(
                             onChange(settings.copy(showTimings = m > 0))
                         }, label = { Text(name) })
                     }
-                }
-                // the location markers: a dot for each saved place, a dot in a circle for the GPS position (while My location is on)
-                var marks by remember { mutableStateOf(LocationMarks.master) }
-                SwitchRow("Location markers", "A dot on the map for each saved place and a dot in a circle for your position (the position only while My location is on). Reopen a page after changing it.", marks) { marks = it; LocationMarks.master = it }
-                if (marks) {
-                    var savedOn by remember { mutableStateOf(LocationMarks.saved) }
-                    var gpsOn by remember { mutableStateOf(LocationMarks.gps) }
-                    var exportOn by remember { mutableStateOf(LocationMarks.inExports) }
-                    SwitchRow("Saved places", "A dot for each place in your list.", savedOn) { savedOn = it; LocationMarks.saved = it }
-                    SwitchRow("GPS position", "A dot in a circle where you are.", gpsOn) { gpsOn = it; LocationMarks.gps = it }
-                    SwitchRow("Markers in exports", "Put them on shared pictures and loops too. Off: exports stay clean.", exportOn) { exportOn = it; LocationMarks.inExports = it }
-                }
-                SwitchRow("Use these in exports too", "Wind barb spacing and county lines in shared pictures and loops. Off: exports keep the standard look, so the screen can show more than reads well in a picture.", settings.optionsInExport) {
-                    onChange(settings.copy(optionsInExport = it))
                 }
                 var email by remember { mutableStateOf(settings.contactEmail) }
                 // follow a change from outside the field (an imported settings file) without disturbing what is being typed
