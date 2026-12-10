@@ -126,10 +126,14 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                     FilterChip(selected = s.gridCount.coerceAtMost(all) == n, onClick = { vm.setGridCount(n) }, label = { Text(if (n == all) "All $n" else "$n") })
                 FilterChip(selected = s.gridDiff, onClick = { vm.setGridDiff(!s.gridDiff) }, label = { Text("Minus radar") })
             }
-            if (s.starts.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Start at", fontSize = 12.sp)
-                for ((i, t) in s.starts.withIndex())
-                    FilterChip(selected = i == s.startIndex, onClick = { vm.pickStart(i) }, label = { Text(formatClock(t)) })
+            if (s.starts.size > 1) {
+                // the chosen start kept in sight (in the gap before a REFS run is out it is a later hour, past the row's edge)
+                val startRow = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(s.startIndex, s.starts.size) { startRow.animateScrollToItem(s.startIndex) }
+                androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), state = startRow, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    item { Text("Start at", fontSize = 12.sp) }
+                    itemsIndexed(s.starts) { i, t -> FilterChip(selected = i == s.startIndex, onClick = { vm.pickStart(i) }, label = { Text(formatClock(t)) }) }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((i, t) in s.times.withIndex())

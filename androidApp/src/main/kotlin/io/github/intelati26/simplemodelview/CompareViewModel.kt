@@ -209,10 +209,16 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         refsCount = refsMembers.size
         val members = refsMembers + hourlySources.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z (next REFS run's, early)" }
         val shown = members.indexOf("RRFS Ctl").takeIf { it >= 0 } ?: 0
+        // in the gap the comparison starts at the early runs' first hour (F01), so they are not scored 0 for hours before they began; Start at still goes earlier
+        val startIndex = if (hourlySources.isEmpty()) 0 else availableSteps.indexOfFirst { times[it] == next + 3600 }.coerceAtLeast(0)
+        if (startIndex > 0) {
+            scoredSteps = availableSteps.drop(startIndex).take(4)
+            timeSteps = (scoredSteps + nowStep).distinct().sorted()
+        }
         update {
             it.copy(run = run, times = timeSteps.map { i -> times[i] }, hours = timeSteps.map { i -> ((times[i] - start) / 3600).toInt() },
-                timeIndex = timeSteps.indexOf(nowStep), members = members, member = shown, scoredHours = early.map { i -> ((times[i] - start) / 3600).toInt() },
-                starts = availableSteps.map { i -> times[i] }, startIndex = 0)
+                timeIndex = timeSteps.indexOf(nowStep), members = members, member = shown, scoredHours = scoredSteps.map { i -> ((times[i] - start) / 3600).toInt() },
+                starts = availableSteps.map { i -> times[i] }, startIndex = startIndex)
         }
     }
 
