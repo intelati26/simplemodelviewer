@@ -81,6 +81,8 @@ data class CompareState(
     val starts: List<Long> = emptyList(),
     val startIndex: Int = 0,
     /** The rankings of the recent REFS runs (the default comparison of each), for the record across runs. */
+    /** Progress of scoring the earlier runs for the record ("06Z: hour 2 of 4"), null when not running. */
+    val backfill: String? = null,
     val record: List<simplemodelview.RunRecord> = simplemodelview.CompareRecord.parse(AppContainer.prefs.getString(RECORD_KEY, null)),
 )
 
@@ -232,6 +234,13 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val s = store ?: return null
         val times = repo.validTimes(s, product!!)
         val file = nearestFile(files, times[step], 360) ?: return null
+        val filled = radarOnRefs(file)
+        radarCache[step] = filled
+        return filled
+    }
+
+    /** An MRMS composite reflectivity file on the REFS grid: NaN outside the radar's coverage, -10 where there is no echo. */
+    private suspend fun radarOnRefs(file: simplemodelview.MrmsFile): FloatArray {
         val cover = gridCoverBox(core, Grid.REFS)
         val west = maxOf(cover[0], -130.0); val south = maxOf(cover[1], 20.0); val east = minOf(cover[2], -60.0); val north = minOf(cover[3], 55.0)
         val filled = withContext(Dispatchers.Default) {
@@ -240,7 +249,6 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             val seen = core.reproject(FloatArray(w.values.size) { 1f }, w.grid, Grid.REFS)
             FloatArray(onto.size) { i -> if (seen[i].isNaN()) Float.NaN else if (onto[i].isNaN()) -10f else onto[i] }
         }
-        radarCache[step] = filled
         return filled
     }
 
@@ -447,6 +455,63 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val scores = st.ranks.filter { it.index < refsCount && !it.headline.isNaN() }.map { it.name to it.headline }
         if (scores.isEmpty()) return
         val record = simplemodelview.CompareRecord.add(st.record, simplemodelview.RunRecord(run.label, st.scoredHours, scores))
+        AppContainer.prefs.edit().putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)).apply()
+        update { it.copy(record = record) }
+    }
+
+    private var backfillJob: Job? = null
+
+    /**
+     * Scores the earlier REFS runs still on SPC's bucket that the record does not hold yet (the same default comparison: the whole map, the run's first four
+     * hours, its members only), one run at a time, oldest first; each is kept as it finishes. Pressing it again stops.
+     */
+    fun backfill() {
+        if (backfillJob?.isActive == true) { backfillJob?.cancel(); update { it.copy(backfill = null) }; return }
+        backfillJob = viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis() / 1000
+                update { it.copy(backfill = "Finding the earlier runs…") }
+                val have = _state.value.record.map { it.run }.toSet()
+                val runs = repo.findCycles(now, wanted = 8).filter { it.label !in have && cycleStart(it) + simplemodelview.EARLY_HOURS * 3600L + 300 < now }.sortedBy { cycleStart(it) }
+                for ((n, cycle) in runs.withIndex()) {
+                    val label = "%02dZ %s (run %d of %d)".format(cycle.hour, cycle.label.substringBefore(' '), n + 1, runs.size)
+                    try { scoreEarlierRun(cycle) { h -> update { it.copy(backfill = "$label: hour $h of ${simplemodelview.EARLY_HOURS}") } } }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                }
+            } finally { update { it.copy(backfill = null) } }
+        }
+    }
+
+    /** One earlier run's default comparison, kept in the record (nothing when it lacks its first four hours or the radar for them). */
+    private suspend fun scoreEarlierRun(cycle: Cycle, progress: (Int) -> Unit) {
+        val s = repo.open(cycle)
+        val p = s.products.firstOrNull { it.id == "cref" } ?: return
+        val times = repo.validTimes(s, p)
+        val start = cycleStart(cycle)
+        val radarFiles = mrms.listFilesSince(radar, start - 600, start + (simplemodelview.EARLY_HOURS + 1) * 3600L)
+        val steps = earlyTimeIndices(start, times, radarFiles.lastOrNull()?.validTime ?: return)
+        if (steps.size < simplemodelview.EARLY_HOURS) return
+        val members = repo.members(s)
+        val scores = Array(members.size) { arrayOfNulls<MatchScore>(steps.size) }
+        val gate = Semaphore(3)
+        for ((k, step) in steps.withIndex()) {
+            progress(k + 1)
+            val obs = radarOnRefs(nearestFile(radarFiles, times[step], 360) ?: return)
+            coroutineScope {
+                members.indices.map { m ->
+                    async(Dispatchers.Default) {
+                        gate.withPermit {
+                            val values = try { repo.readFrameTimed(s, p, step, m).takeIf { it.fileTime != null }?.values } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            scores[m][k] = if (values != null) CompareScore.score(values, obs, columns, rows, null) else CompareScore.missing()
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        val ranked = rankMembers(members.indices.map { m -> MemberRank(members[m], m, scores[m].toList()) }).filter { !it.headline.isNaN() }
+        if (ranked.isEmpty()) return
+        val hours = steps.map { ((times[it] - start) / 3600).toInt() }
+        val record = simplemodelview.CompareRecord.add(_state.value.record, simplemodelview.RunRecord(cycle.label, hours, ranked.map { it.name to it.headline }))
         AppContainer.prefs.edit().putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)).apply()
         update { it.copy(record = record) }
     }

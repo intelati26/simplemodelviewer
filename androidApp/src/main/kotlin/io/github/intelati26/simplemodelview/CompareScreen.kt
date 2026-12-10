@@ -154,7 +154,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
             if (s.mode == CompareMode.Overlay) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Model", fontSize = 12.sp); Slider(s.opacity, vm::setOpacity, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)); Text("Radar", fontSize = 12.sp)
             }
-            Ranking(s, vm::pickMember)
+            Ranking(s, vm::pickMember, vm::backfill)
         }
     }
 }
@@ -249,7 +249,7 @@ private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Floa
 
 /** The members, best match first. */
 @Composable
-private fun Ranking(s: CompareState, onPick: (Int) -> Unit) {
+private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: () -> Unit) {
     val hours = s.scoredHours
     Column(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 12.dp)) {
         val area = if (s.inView) " (on screen)" else " (whole map)"
@@ -260,7 +260,7 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit) {
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { showRecord = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Record (${s.record.size})", fontSize = 12.sp) }
         }
-        if (showRecord) RecordDialog(s.record) { showRecord = false }
+        if (showRecord) RecordDialog(s.record, s.backfill, onBackfill) { showRecord = false }
         Text("Neighborhood score (30 km) at 20/35/45 dBZ weighted 1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
@@ -288,7 +288,7 @@ private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () ->
  * ranked first and in the top three. The newest 10 runs, or all.
  */
 @Composable
-private fun RecordDialog(record: List<simplemodelview.RunRecord>, onDismiss: () -> Unit) {
+private fun RecordDialog(record: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: () -> Unit, onDismiss: () -> Unit) {
     var all by remember { mutableStateOf(false) }
     val runs = if (all) record.size else minOf(10, record.size)
     val rows = simplemodelview.CompareRecord.summary(record, runs)
@@ -304,6 +304,10 @@ private fun RecordDialog(record: List<simplemodelview.RunRecord>, onDismiss: () 
                 Text(if (record.isEmpty()) "No runs yet. A run is kept when its first four hours are scored over the whole map from its first hour (open the page about four hours after a run's time)."
                     else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's first four hours (20/35/45 dBZ); 1st and top 3 count the runs it ranked there.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onBackfill, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (backfill != null) "Stop" else "Score the earlier runs") }
+                    Text(backfill ?: "the runs still on SPC's bucket (about two days)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                }
                 if (rows.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth()) {
                         Text("Member", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
