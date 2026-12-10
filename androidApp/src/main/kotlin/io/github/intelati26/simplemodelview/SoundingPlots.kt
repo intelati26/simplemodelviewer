@@ -49,6 +49,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val CAPE_ORANGE = Color(0x40FF8C00)
+private val CIN_BLUE = Color(0x402F80ED)
 internal val TEMP_RED = Color(0xFFD32F2F)
 internal val DEW_GREEN = Color(0xFF2E7D32)
 internal val WET_CYAN = Color(0xFF29B6F6)
@@ -150,6 +152,25 @@ internal fun SkewT(a: SharpAnalysis, parcel: SharpParcel?, modifier: Modifier) {
             line(VIRTUAL_BLUE, 1.2.dp.toPx()) { pr.vtmp[it] }
             line(DEW_GREEN, 2.5.dp.toPx()) { pr.dwpc[it] }
             line(TEMP_RED, 2.5.dp.toPx()) { pr.tmpc[it] }
+            // CAPE and CIN shaded between the parcel and the temperature: where the parcel is colder from its start up to the LFC (CIN, blue), and where it is warmer
+            // from the LFC up to the EL (CAPE, orange). A parcel with no LFC has neither (its CIN would run to the top of the chart).
+            parcel?.takeIf { !gone(it.lfcPres) }?.let { pc ->
+                val el = if (gone(pc.elPres)) pc.lfcPres else pc.elPres
+                for (k in 0 until pc.tracePres.size - 1) {
+                    val p1 = pc.tracePres[k]; val p2 = pc.tracePres[k + 1]
+                    if (p2 < P_TOP || p1 <= el || gone(pc.traceTemp[k]) || gone(pc.traceTemp[k + 1])) continue
+                    val e1 = pr.interpTemp(p1); val e2 = pr.interpTemp(p2)
+                    if (gone(e1) || gone(e2)) continue
+                    val warmer = (pc.traceTemp[k] - e1) + (pc.traceTemp[k + 1] - e2) > 0
+                    val below = (p1 + p2) / 2 > pc.lfcPres
+                    val color = when { below && !warmer -> CIN_BLUE; !below && warmer -> CAPE_ORANGE; else -> continue }
+                    val q = Path().apply {
+                        moveTo(x(pc.traceTemp[k], p1), y(p1)); lineTo(x(pc.traceTemp[k + 1], p2), y(p2))
+                        lineTo(x(e2, p2), y(p2)); lineTo(x(e1, p1), y(p1)); close()
+                    }
+                    drawPath(q, color)
+                }
+            }
             parcel?.let { pc ->
                 val path = Path(); var first = true
                 for (k in pc.tracePres.indices) { val p = pc.tracePres[k]; if (p < P_TOP) continue; val px = x(pc.traceTemp[k], p); val py = y(p); if (first) { path.moveTo(px, py); first = false } else path.lineTo(px, py) }
