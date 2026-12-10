@@ -23,7 +23,20 @@ class MatchScore(
     val cells: Int,
     /** True when the entry had no frame at a time the radar covers: it counts as 0 (see [CompareScore.missing]). */
     val missing: Boolean = false,
-)
+    /** The fractions skill score at each of [thresholds] (same neighborhood); NaN where too few cells of either field reach it to say. */
+    val fssAt: DoubleArray = DoubleArray(thresholds.size) { Double.NaN },
+) {
+    /**
+     * The combined score: the neighborhood scores at every threshold, weighted ([CompareScore.WEIGHTS]: the rain area, convection, the cores), over the thresholds that
+     * have enough echo to say; 0 for a missing frame, NaN when no threshold has.
+     */
+    val combined: Double get() {
+        if (missing) return 0.0
+        var sum = 0.0; var weights = 0.0
+        for (k in fssAt.indices) { val v = fssAt[k]; if (!v.isNaN()) { val w = CompareScore.WEIGHTS.getOrElse(k) { 0.0 }; sum += w * v; weights += w } }
+        return if (weights == 0.0) Double.NaN else sum / weights
+    }
+}
 
 object CompareScore {
     val THRESHOLDS = doubleArrayOf(20.0, 35.0, 45.0)
@@ -31,6 +44,10 @@ object CompareScore {
     /** 10 cells of 3 km: 30 km. */
     const val HEADLINE_RADIUS = 10
     const val ECHO_DBZ = 10.0
+    /** The weights of the combined score at [THRESHOLDS] (20, 35, 45 dBZ): convection counts most. */
+    val WEIGHTS = doubleArrayOf(0.25, 0.5, 0.25)
+    /** A threshold that fewer cells than this reach in both fields is left out of the combined score (a handful of cells would swing it). */
+    const val MIN_EVENTS = 25
 
     /** The score of an entry with no frame at a time the radar covers (a run that starts later, a member not written yet): 0, not left out, so it cannot rank higher by missing an hour. */
     fun missing(): MatchScore = MatchScore(THRESHOLDS.copyOf(), DoubleArray(THRESHOLDS.size) { Double.NaN }, DoubleArray(THRESHOLDS.size) { Double.NaN }, 0.0, Double.NaN, 0, missing = true)
@@ -49,6 +66,27 @@ object CompareScore {
         model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray? = null,
         thresholds: DoubleArray = THRESHOLDS, fssThreshold: Double = HEADLINE_DBZ, fssRadius: Int = HEADLINE_RADIUS,
     ): MatchScore {
+        val head = scoreAt(model, obs, columns, rows, region, thresholds, fssThreshold, fssRadius)
+        // the neighborhood score at every threshold, for the combined score (the headline's own when it is one of them)
+        val fssAt = DoubleArray(thresholds.size) { k ->
+            val (fss, events) = if (thresholds[k] == fssThreshold) head.fss to head.headEvents else fssOnly(model, obs, columns, rows, region, thresholds[k], fssRadius)
+            if (events < MIN_EVENTS) Double.NaN else fss
+        }
+        return MatchScore(head.score.thresholds, head.score.csi, head.score.bias, head.fss, head.score.meanAbsError, head.score.cells, fssAt = fssAt)
+    }
+
+    private class Head(val score: MatchScore, val fss: Double, val headEvents: Int)
+
+    /** The neighborhood score of [model] against [obs] at one threshold, with the larger of the two fields' event counts. */
+    private fun fssOnly(model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?, threshold: Double, radius: Int): Pair<Double, Int> {
+        val h = scoreAt(model, obs, columns, rows, region, doubleArrayOf(), threshold, radius)
+        return h.fss to h.headEvents
+    }
+
+    private fun scoreAt(
+        model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?,
+        thresholds: DoubleArray, fssThreshold: Double, fssRadius: Int,
+    ): Head {
         val c0 = region?.get(0)?.coerceIn(0, columns - 1) ?: 0
         val r0 = region?.get(1)?.coerceIn(0, rows - 1) ?: 0
         val c1 = region?.get(2)?.coerceIn(c0, columns - 1) ?: (columns - 1)
@@ -94,14 +132,16 @@ object CompareScore {
             val pm = box(mEv).toDouble() / u; val po = box(oEv).toDouble() / u
             num += (pm - po) * (pm - po); den += pm * pm + po * po
         }
-        return MatchScore(
+        // the event counts over the region: the integral images' last corner
+        val mTotal = mEv[h * stride + w]; val oTotal = oEv[h * stride + w]
+        return Head(MatchScore(
             thresholds.copyOf(),
             DoubleArray(n) { val d = hits[it] + misses[it] + falseAlarms[it]; if (d == 0) Double.NaN else hits[it].toDouble() / d },
             DoubleArray(n) { val d = hits[it] + misses[it]; if (d == 0) Double.NaN else (hits[it] + falseAlarms[it]).toDouble() / d },
             if (den == 0.0) Double.NaN else 1.0 - num / den,
             if (errCount == 0) Double.NaN else errSum / errCount,
             cells,
-        )
+        ), if (den == 0.0) Double.NaN else 1.0 - num / den, maxOf(mTotal, oTotal))
     }
 }
 
@@ -109,11 +149,17 @@ object CompareScore {
 class MemberRank(val name: String, val index: Int, val scores: List<MatchScore?>) {
     /** The headline: the mean neighborhood score over the times that have one; NaN when none do (a quiet map). */
     val headline: Double get() = scores.mapNotNull { it?.fss }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
+
+    /** The combined score (20, 35 and 45 dBZ, see [MatchScore.combined]) over the times that have one. */
+    val combined: Double get() = scores.mapNotNull { it?.combined }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
+
+    /** The mean that ranks: the combined score, or the 35 dBZ headline. */
+    fun mean(byCombined: Boolean) = if (byCombined) combined else headline
 }
 
 /** Members best first (NaN headlines last, in member order). */
-fun rankMembers(ranks: List<MemberRank>): List<MemberRank> =
-    ranks.sortedWith(compareBy<MemberRank> { it.headline.isNaN() }.thenByDescending { if (it.headline.isNaN()) 0.0 else it.headline }.thenBy { it.index })
+fun rankMembers(ranks: List<MemberRank>, byCombined: Boolean = false): List<MemberRank> =
+    ranks.sortedWith(compareBy<MemberRank> { it.mean(byCombined).isNaN() }.thenByDescending { it.mean(byCombined).let { m -> if (m.isNaN()) 0.0 else m } }.thenBy { it.index })
 
 /** Index of the time nearest [target]; -1 when there are no times. */
 fun nearestTimeIndex(times: List<Long>, target: Long): Int =

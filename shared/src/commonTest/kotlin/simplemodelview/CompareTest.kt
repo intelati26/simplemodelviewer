@@ -10,6 +10,19 @@ class CompareTest {
     /** A field of -10 dBZ with a block of [dbz] at columns [x0], rows [y0] of size 8 x 8. */
     private fun blob(x0: Int, y0: Int, dbz: Float = 50f) = FloatArray(cols * rows) { i -> val x = i % cols; val y = i / cols; if (x in x0 until x0 + 8 && y in y0 until y0 + 8) dbz else -10f }
 
+    @Test fun theCombinedScoreWeighsTheThresholdsThatHaveEnoughEcho() {
+        val n = 60; val obs = FloatArray(n * n) { 0f }; val model = FloatArray(n * n) { 0f }
+        // a 20 dBZ area both have, a 40 dBZ core only the radar has
+        for (r in 10 until 50) for (c in 10 until 50) { obs[r * n + c] = 25f; model[r * n + c] = 25f }
+        for (r in 25 until 35) for (c in 25 until 35) obs[r * n + c] = 40f
+        val s = CompareScore.score(model, obs, n, n, fssRadius = 2)
+        assertEquals(1.0, s.fssAt[0], 1e-9)
+        assertEquals(0.0, s.fssAt[1], 1e-9)
+        assertTrue(s.fssAt[2].isNaN())                       // nothing reaches 45 dBZ: left out
+        assertEquals((0.25 * 1.0 + 0.5 * 0.0) / 0.75, s.combined, 1e-9)
+        assertEquals(0.0, CompareScore.missing().combined, 1e-9)
+    }
+
     @Test fun aMissingFrameCountsAsZeroNotAsLeftOut() {
         fun at(fss: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), fss, 0.0, 1)
         val full = MemberRank("full", 0, listOf(at(0.3), at(0.5), at(0.6)))

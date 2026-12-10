@@ -78,6 +78,8 @@ data class CompareState(
     /** The hours the comparison can start at (the run's times the radar covers), and the one it starts at: the scored hours are that one and the next few. */
     val starts: List<Long> = emptyList(),
     val startIndex: Int = 0,
+    /** Rank by the combined score (20, 35 and 45 dBZ) instead of the 35 dBZ one; both are shown. */
+    val byCombined: Boolean = false,
 )
 
 /**
@@ -320,8 +322,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val notes = members.associateWith { hourlyLabel(step, it) }
         fun rankLabel(m: Int): String {
             val at = st.ranks.indexOfFirst { it.index == m }
-            val score = st.ranks.getOrNull(at)?.headline?.takeIf { !it.isNaN() }
-            return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: st.members.getOrNull(m) ?: "member") + (if (score != null) "  %.2f".format(score) else "")
+            val r = st.ranks.getOrNull(at)
+            val score = r?.mean(st.byCombined)?.takeIf { !it.isNaN() }
+            return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: st.members.getOrNull(m) ?: "member") + (if (r != null) "  " + bothMeans(r) else "")
         }
         val labels = (if (diff) emptyList() else listOf("Radar")) + members.map { if (diff) "${rankLabel(it)}  minus radar" else rankLabel(it) }
         update { it.copy(tiles = labels.map { l -> PaneImage(l, null) }, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
@@ -388,11 +391,11 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.awaitAll()
             }
-            val ranked = rankMembers(members.indices.map { m -> MemberRank(members[m], m, scores[m].toList()) })
+            val ranked = rankMembers(members.indices.map { m -> MemberRank(members[m], m, scores[m].toList()) }, _state.value.byCombined)
             update { it.copy(ranks = ranked, scored = (k + 1) to scoredSteps.size) }
         }
         // until a member is chosen by hand, the best match is the one shown
-        val best = _state.value.ranks.firstOrNull { !it.headline.isNaN() }
+        val best = _state.value.ranks.firstOrNull { !it.mean(_state.value.byCombined).isNaN() }
         if (autoMember && best != null && best.index != _state.value.member) {
             update { it.copy(member = best.index) }
             if (_state.value.mode != CompareMode.Grid) showCurrent()
@@ -422,6 +425,19 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             redraw()
             startScoring()
         }
+    }
+
+    /** Rank by the combined score or the 35 dBZ one: the same scores, sorted again. */
+    fun setRankBy(combined: Boolean) {
+        if (_state.value.byCombined == combined) return
+        update { it.copy(byCombined = combined, ranks = rankMembers(it.ranks, combined)) }
+        if (_state.value.mode == CompareMode.Grid) redraw()
+    }
+
+    /** "35 0.33 · comb. 0.41", the ranking one first. */
+    private fun bothMeans(r: MemberRank): String {
+        fun f(v: Double) = if (v.isNaN()) "–" else "%.2f".format(v)
+        return if (_state.value.byCombined) "c ${f(r.combined)} · 35 ${f(r.headline)}" else "35 ${f(r.headline)} · c ${f(r.combined)}"
     }
 
     fun pickTime(index: Int) {
@@ -463,9 +479,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             View("Export", col0, row0, cols, rws, (tileW / cols).coerceIn(1, 8), 1)
         }
         fun draw(prod: Product, style: Style, values: FloatArray) = renderer.render(prod, style, values, emptyList(), v, dark = false, background = 0xFFFFFFFF.toInt())
-        fun rank(m: Int): Pair<Int, Double?> { val at = st.ranks.indexOfFirst { it.index == m }; return at to st.ranks.getOrNull(at)?.headline?.takeIf { !it.isNaN() } }
+        fun rank(m: Int): Pair<Int, Double?> { val at = st.ranks.indexOfFirst { it.index == m }; return at to st.ranks.getOrNull(at)?.mean(st.byCombined)?.takeIf { !it.isNaN() } }
         val notes = (gm + st.member).distinct().associateWith { hourlyLabel(step, it) }
-        fun rankLabel(m: Int): String { val (at, score) = rank(m); return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: memberTitle(st.members.getOrNull(m))) + (if (score != null) "  %.2f".format(score) else "") }
+        fun rankLabel(m: Int): String { val (at, score) = rank(m); return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: memberTitle(st.members.getOrNull(m))) + (st.ranks.getOrNull(at)?.let { "  " + bothMeans(it) } ?: "") }
         val panes = ArrayList<Pair<String, Bitmap?>>()
         when (st.mode) {
             CompareMode.Side -> {
@@ -527,7 +543,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         // the notes go under the table in small print
         val noteSize = textSize * 0.62f
         val note = Paint().apply { isAntiAlias = true; color = 0xFF555555.toInt(); this.textSize = noteSize }
-        val tableWidth = nameWidth + st.scoredHours.size * cell + textSize * 0.4f + bold.measureText("mean")
+        val tableWidth = nameWidth + st.scoredHours.size * cell + textSize * 0.4f + cell + bold.measureText("comb.")
         // the notes are broken to the table's width, not run on past it
         fun wrap(text: String): List<String> {
             val lines = ArrayList<String>(); var line = ""
@@ -538,8 +554,8 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             if (line.isNotEmpty()) lines += line
             return lines
         }
-        val noteLines = wrap("Neighborhood score (fractions skill score): the share of 35 dBZ echo agreeing with the radar within 30 km, 1 is a perfect match. " +
-            "Columns: $hoursText, then the mean, which sets the order; a missing frame counts as 0. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
+        val noteLines = wrap("Neighborhood score (fractions skill score): the share of echo agreeing with the radar within 30 km, 1 is a perfect match; \"35\" at 35 dBZ, " +
+            "\"comb.\" at 20, 35 and 45 dBZ weighted 1:2:1. Columns: $hoursText (${if (st.byCombined) "combined" else "35 dBZ"}), then both means; ${if (st.byCombined) "the combined" else "the 35 dBZ"} one sets the order; a missing frame counts as 0. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
         val footer = if (scored.isEmpty()) 0 else (textSize * (1.4f + 1.15f * scored.size + 0.5f) + noteSize * (noteLines.size * 1.25f + 0.8f)).toInt()      // (as the lines are stepped below, and room under the last)
         val out = Bitmap.createBitmap(framed.width, framed.height + footer, Bitmap.Config.ARGB_8888)
         val oc = Canvas(out)
@@ -549,13 +565,15 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             var y = framed.height + textSize * 1.4f
             oc.drawText("Initial-condition match", x, y, bold)
             for ((i, h) in st.scoredHours.withIndex()) oc.drawText("f%02d".format(h), x + nameWidth + i * cell, y, bold)
-            oc.drawText("mean", x + nameWidth + st.scoredHours.size * cell + textSize * 0.4f, y, bold)
+            oc.drawText("35", x + nameWidth + st.scoredHours.size * cell + textSize * 0.4f, y, bold)
+            oc.drawText("comb.", x + nameWidth + (st.scoredHours.size + 1) * cell + textSize * 0.4f, y, bold)
             for (r in scored) {
                 y += textSize * 1.15f
                 fun f(d: Double?) = if (d == null || d.isNaN()) "-" else "%.2f".format(d)
                 oc.drawText("${st.ranks.indexOf(r) + 1}. ${r.name}", x, y, plain)
-                for ((i, sc) in r.scores.withIndex()) oc.drawText(if (sc?.missing == true) "0 ✕" else f(sc?.fss), x + nameWidth + i * cell, y, plain)
-                oc.drawText(f(r.headline), x + nameWidth + r.scores.size * cell + textSize * 0.4f, y, bold)
+                for ((i, sc) in r.scores.withIndex()) oc.drawText(if (sc?.missing == true) "0 ✕" else f(if (st.byCombined) sc?.combined else sc?.fss), x + nameWidth + i * cell, y, plain)
+                oc.drawText(f(r.headline), x + nameWidth + r.scores.size * cell + textSize * 0.4f, y, if (st.byCombined) plain else bold)
+                oc.drawText(f(r.combined), x + nameWidth + (r.scores.size + 1) * cell + textSize * 0.4f, y, if (st.byCombined) bold else plain)
             }
             y += textSize * 0.5f
             for (line in noteLines) { y += noteSize * 1.25f; oc.drawText(line, x, y, note) }
