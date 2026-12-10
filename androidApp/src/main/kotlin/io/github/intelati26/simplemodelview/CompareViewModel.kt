@@ -30,6 +30,8 @@ import simplemodelview.MrmsCatalog
 import simplemodelview.MrmsFile
 import simplemodelview.Product
 import simplemodelview.Style
+import simplemodelview.Stop
+import simplemodelview.Kind
 import simplemodelview.RefsException
 import simplemodelview.View
 import simplemodelview.cycleStart
@@ -98,6 +100,12 @@ data class CompareState(
  * grid, so the two pictures line up cell for cell and a difference is a subtraction. Every member's first hours are scored against the radar at the same
  * valid times (see [CompareScore]); the best match is shown first. "Which member has the initial conditions best."
  */
+/** Below MRMS reflectivity's -99 "no echo" code and above its -999 "no coverage" one (docs/mrms-products.md). */
+private const val COVERAGE_MISSING = -500.0
+
+/** One flat gray for "no radar here" (see CompareViewModel.shadeNoCoverage). */
+private val NO_COVERAGE_STYLE = Style(Kind.Blended, stops = listOf(Stop(0.0, 0x9AA0A6), Stop(2.0, 0x9AA0A6)))
+
 class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AppContainer.core
     private val repo = AppContainer.repo
@@ -246,15 +254,16 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         return filled
     }
 
-    /** An MRMS composite reflectivity file on the REFS grid: NaN outside the radar's coverage, -10 where there is no echo. */
+    /** An MRMS composite reflectivity file on the REFS grid: NaN outside the radars' coverage (and outside MRMS's box), -10 where there is no echo. */
     private suspend fun radarOnRefs(file: simplemodelview.MrmsFile): FloatArray {
         val cover = gridCoverBox(core, Grid.REFS)
         val west = maxOf(cover[0], -130.0); val south = maxOf(cover[1], 20.0); val east = minOf(cover[2], -60.0); val north = minOf(cover[3], 55.0)
         val filled = withContext(Dispatchers.Default) {
-            val w = mrms.loadFrame(radar, file, west, south, east, north, 3, FrameTarget.LatLon).window
+            // decoded with only -999 ("no coverage": beyond every radar's reach) as missing, so -99 ("no echo") stays a value: a model's rain where no
+            // radar can see is then left out of the score, not counted as rain the radar did not see
+            val w = mrms.loadFrame(radar.copy(missingAtOrBelow = COVERAGE_MISSING), file, west, south, east, north, 3, FrameTarget.LatLon).window
             val onto = core.reproject(w.values, w.grid, Grid.REFS)
-            val seen = core.reproject(FloatArray(w.values.size) { 1f }, w.grid, Grid.REFS)
-            FloatArray(onto.size) { i -> if (seen[i].isNaN()) Float.NaN else if (onto[i].isNaN()) -10f else onto[i] }
+            FloatArray(onto.size) { i -> val v = onto[i]; if (v.isNaN()) Float.NaN else if (v <= radar.missingAtOrBelow) -10f else v }
         }
         return filled
     }
@@ -311,12 +320,24 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private fun diffProduct(p: Product) = p.copy(id = "cref_difference", title = "Model minus radar", hasMembers = false, style = differenceStyle)
 
     /** One pane: drawn from the cache when it has been drawn before, else from [values] (null: nothing to draw). */
-    private suspend fun pane(key: String, prod: Product, style: Style, v: View, values: suspend () -> FloatArray?): Bitmap? {
+    private suspend fun pane(key: String, prod: Product, style: Style, v: View, cover: FloatArray? = null, values: suspend () -> FloatArray?): Bitmap? {
         cacheGet(key)?.let { return it }
         val data = values() ?: return null
-        val bitmap = withContext(Dispatchers.Default) { renderer.render(prod, style, data, emptyList(), v, dark) }
+        val bitmap = withContext(Dispatchers.Default) { renderer.render(prod, style, data, emptyList(), v, dark).let { if (cover == null) it else shadeNoCoverage(it, cover, prod, v) } }
         cachePut(key, bitmap)
         return bitmap
+    }
+
+    /**
+     * [picture] with a light gray over the cells no radar covers ([radar] NaN: beyond every radar's reach, or outside MRMS's box). Those cells are left
+     * out of the scores, so the gray says "not judged here" rather than "no rain".
+     */
+    private fun shadeNoCoverage(picture: Bitmap, radar: FloatArray, prod: Product, v: View): Bitmap {
+        val mask = FloatArray(radar.size) { if (radar[it].isNaN()) 1f else Float.NaN }
+        val layer = renderer.render(prod, NO_COVERAGE_STYLE, mask, emptyList(), v, dark = false, background = 0x00FFFFFF)
+        val out = if (picture.isMutable) picture else picture.copy(Bitmap.Config.ARGB_8888, true)
+        Canvas(out).drawBitmap(layer, 0f, 0f, Paint().apply { alpha = 90 })
+        return out
     }
 
     /**
@@ -344,9 +365,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val file = obs?.let { nearestFile(files, st.times.getOrNull(st.timeIndex) ?: 0L, 360) }
         if (st.mode == CompareMode.Grid) { showGrid(st, p, step, obs, file); return }
         val full = view
-        val radarMap = obs?.let { pane("R|$step|1|$dark", p, p.style, full) { it } }
+        val radarMap = obs?.let { pane("R|$step|1|$dark", p, p.style, full, cover = it) { it } }
         val modelMap = pane("M|$step|${st.member}|1|$dark", p, p.style, full) { modelAt(step, st.member) }
-        val diffMap = obs?.let { o -> pane("D|$step|${st.member}|1|$dark", diffProduct(p), differenceStyle, full) { modelAt(step, st.member)?.let { CompareScore.difference(it, o) } } }
+        val diffMap = obs?.let { o -> pane("D|$step|${st.member}|1|$dark", diffProduct(p), differenceStyle, full, cover = o) { modelAt(step, st.member)?.let { CompareScore.difference(it, o) } } }
         val outlineMap = if (st.mode != CompareMode.Outlines) null else obs?.let { o -> modelAt(step, st.member)?.let { m -> outlinesPicture(p, o, m, full, dark, "$step|${st.member}") } }
         val note = hourlyLabel(step, st.member)
         update { it.copy(runNote = note, model = modelMap, obs = radarMap, diff = diffMap, outlines = outlineMap, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), busy = false, status = null, error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
@@ -369,9 +390,9 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(tiles = labels.map { l -> PaneImage(l, null) }, obsTime = file?.validTime, modelTime = it.times.getOrNull(it.timeIndex), error = if (obs == null) "No radar frame within 6 minutes of that time." else null) }
         fun set(i: Int, bitmap: Bitmap?) = update { s -> s.copy(tiles = s.tiles.mapIndexed { k, t -> if (k == i) PaneImage(t.label, bitmap) else t }) }
         var i = 0
-        if (!diff) { set(i, obs?.let { pane("R|$step|$dec|$dark", p, p.style, v) { it } }); i += 1 }
+        if (!diff) { set(i, obs?.let { pane("R|$step|$dec|$dark", p, p.style, v, cover = it) { it } }); i += 1 }
         for (m in members) {
-            val bitmap = if (diff) obs?.let { o -> pane("D|$step|$m|$dec|$dark", diffProduct(p), differenceStyle, v) { modelAt(step, m)?.let { CompareScore.difference(it, o) } } }
+            val bitmap = if (diff) obs?.let { o -> pane("D|$step|$m|$dec|$dark", diffProduct(p), differenceStyle, v, cover = o) { modelAt(step, m)?.let { CompareScore.difference(it, o) } } }
             else pane("M|$step|$m|$dec|$dark", p, p.style, v) { modelAt(step, m) }
             set(i, bitmap); i += 1
         }
@@ -577,14 +598,15 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             val rws = (kotlin.math.ceil((1f - vp[1]) * rows).toInt() - row0).coerceIn(2, rows - row0)
             View("Export", col0, row0, cols, rws, (tileW / cols).coerceIn(1, 8), 1)
         }
-        fun draw(prod: Product, style: Style, values: FloatArray) = renderer.render(prod, style, values, emptyList(), v, dark = false, background = 0xFFFFFFFF.toInt())
+        fun draw(prod: Product, style: Style, values: FloatArray, cover: FloatArray? = null) = renderer.render(prod, style, values, emptyList(), v, dark = false, background = 0xFFFFFFFF.toInt())
+            .let { if (cover == null) it else shadeNoCoverage(it, cover, prod, v) }
         fun rank(m: Int): Pair<Int, Double?> { val at = st.ranks.indexOfFirst { it.index == m }; return at to st.ranks.getOrNull(at)?.headline?.takeIf { !it.isNaN() } }
         val notes = (gm + st.member).distinct().associateWith { hourlyLabel(step, it) }
         fun rankLabel(m: Int): String { val (at, score) = rank(m); return (if (score != null) "${at + 1}. " else "") + (notes[m] ?: memberTitle(st.members.getOrNull(m))) + (if (score != null) "  %.2f".format(score) else "") }
         val panes = ArrayList<Pair<String, Bitmap?>>()
         when (st.mode) {
             CompareMode.Side -> {
-                panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it) }
+                panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it, cover = it) }
                 panes += rankLabel(st.member) to modelAt(step, st.member)?.let { draw(p, p.style, it) }
             }
             CompareMode.Overlay -> {
@@ -593,15 +615,16 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                     // the radar over the model, on white where there is no echo: drawn on its own transparent layer so only its echoes go over
                     val layer = renderer.render(p, p.style, obs, emptyList(), v, dark = false, background = 0x00FFFFFF)
                     Canvas(out).drawBitmap(layer, 0f, 0f, Paint().apply { alpha = (st.opacity * 255).toInt() })
+                    shadeNoCoverage(out, obs, p, v)
                 }
                 panes += "${memberTitle(st.members.getOrNull(st.member))} under, radar over (${(st.opacity * 100).toInt()} %)" to out
             }
             CompareMode.Outlines -> panes += "40 dBZ: radar solid, ${memberTitle(st.members.getOrNull(st.member))} dashed" to obs?.let { o -> modelAt(step, st.member)?.let { m -> outlinesPicture(p, o, m, v, false, "share|$step|${st.member}", 0xFFFFFFFF.toInt()) } }
-            CompareMode.Difference -> panes += "${memberTitle(st.members.getOrNull(st.member))} minus radar" to obs?.let { o -> modelAt(step, st.member)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o)) } }
+            CompareMode.Difference -> panes += "${memberTitle(st.members.getOrNull(st.member))} minus radar" to obs?.let { o -> modelAt(step, st.member)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o), cover = o) } }
             CompareMode.Grid -> {
-                if (!st.gridDiff) panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it) }
+                if (!st.gridDiff) panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it, cover = it) }
                 for (m in gm) panes += (if (st.gridDiff) "${rankLabel(m)}  minus radar" else rankLabel(m)) to
-                    (if (st.gridDiff) obs?.let { o -> modelAt(step, m)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o)) } } else modelAt(step, m)?.let { draw(p, p.style, it) })
+                    (if (st.gridDiff) obs?.let { o -> modelAt(step, m)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o), cover = o) } } else modelAt(step, m)?.let { draw(p, p.style, it) })
             }
         }
         val tw = v.pixelWidth; val th = v.pixelHeight
