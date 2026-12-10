@@ -27,6 +27,15 @@ jobs:
         env:
           DEBUG_KEYSTORE: ${{ runner.temp }}/dev.jks       # (the file exists only when the secret was there: see the build file)
           ALPHA_BUILD: ${{ github.run_number }}            # the alpha app's version code is 1,000 plus this
+      # lint fails the build only on errors; its warnings are listed on the run's summary page, so a new one is seen
+      - name: Lint warnings to the summary
+        if: always()
+        run: |
+          r=androidApp/build/reports/lint-results-debug.txt
+          [ -f "$r" ] || exit 0
+          { echo "### Lint: $(tail -1 "$r")"; echo '```'
+            grep -E ": (Error|Warning): " "$r" | sed -E 's#^.*/src/main/##' | head -80
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: simplemodelview-alpha-apk
