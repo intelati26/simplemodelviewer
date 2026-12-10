@@ -61,7 +61,7 @@ internal class CarRadar(private val scope: CoroutineScope, private val onChange:
                 val repo = AppContainer.mrms
                 val files = repo.listFiles(product, System.currentTimeMillis() / 1000)
                 val file = files.lastOrNull() ?: throw IllegalStateException("No recent ${product.title} scans")
-                val step = mrmsStep(product.cellDegrees, sector.west, sector.east, 1200, dataSaver = false)
+                val step = mrmsStep(product.cellDegrees, sector.west, sector.east, 1200)
                 val margin = 0.05
                 val frame = repo.loadFrame(product, file, sector.west - margin, sector.south - margin, sector.east + margin, sector.north + margin, step, FrameTarget.Planned)
                 val grid = frame.window.grid

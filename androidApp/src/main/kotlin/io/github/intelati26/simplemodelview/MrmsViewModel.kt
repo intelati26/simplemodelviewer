@@ -377,7 +377,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (shown != null) showFrame()
     }
 
-    private val dataSaver get() = prefs.getBoolean("data_saver", false)
     private val wifiOnlyLoop get() = prefs.getBoolean("wifi_only", false)
 
     init {
@@ -1611,12 +1610,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A frame next to the shown one that takes long to put together (an analysis, or radar with analysis layers), made ready as far as it can be without drawing it:
-     * its field and the surface layers over it decoded and kept, their lines traced. Stepping to it then only has the picture to draw. Not with data saver on: it
-     * holds more in memory.
+     * its field and the surface layers over it decoded and kept, their lines traced. Stepping to it then only has the picture to draw.
      */
     private suspend fun ready(st: MrmsState, file: MrmsFile) {
         val product = st.product
-        if ((product.analysisId == null && !st.underAny) || dataSaver) return
+        if (product.analysisId == null && !st.underAny) return
         if (st.globe) {
             val grid = decode(product, file, "globe", globeBox, globeStep(product), quiet = true).window.grid
             if (st.underAny) underTemp(file, grid)
@@ -1648,11 +1646,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     // a meso sector keeps every cell of the files (1 km, rotation 500 m); the whole of CONUS is too wide for that, and gets finer cells as it is zoomed into (see scheduleDetail)
     private fun stepFor(product: MrmsProduct, sector: Sector) =
-        mrmsStep(product.cellDegrees, sector.west, sector.east, if (sector.east - sector.west > 30.0) 3500 else 3000, dataSaver)
+        mrmsStep(product.cellDegrees, sector.west, sector.east, if (sector.east - sector.west > 30.0) 3500 else 3000)
 
     // the globe shows everything the files cover (20-55 N, 130-60 W) at about 1400 cells across
     private val globeBox = doubleArrayOf(-130.0, 20.0, -60.0, 55.0)
-    private fun globeStep(product: MrmsProduct) = mrmsStep(product.cellDegrees, globeBox[0], globeBox[2], 1400, dataSaver)
+    private fun globeStep(product: MrmsProduct) = mrmsStep(product.cellDegrees, globeBox[0], globeBox[2], 1400)
 
     /** The decoded window of [file] for a box and step: cached for the shown sector and the globe, decoded on demand otherwise. */
     private suspend fun decode(
@@ -2153,7 +2151,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val w = visibleWindow(v)
         val ref = MrmsCatalog.byId("MultiSensor_QPE_72H_Pass2_00.00") ?: return null
         val coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
-        val stepOf = { p: MrmsProduct -> mrmsStep(p.cellDegrees, w.west, w.east, 3500, false) }
+        val stepOf = { p: MrmsProduct -> mrmsStep(p.cellDegrees, w.west, w.east, 3500) }
         val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(ref.cellDegrees * stepOf(ref), w.south, w.north)) ?: return null
         val r = rainTotalOf(coords, "rain-detail", stepOf, since, report = false, first = FrameTarget.Onto(crop)) ?: return null
         val box = View("Detail", 0, 0, r.grid.columns, r.grid.rows, pixelScale(r.grid, 8), 1, r.grid)
@@ -2167,13 +2165,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         // drawn over more than the screen shows (a quarter of its size more on each side), so a drag stays on the sharp picture a good way before it must be made again
         val (wide, widen) = widenedViewport(viewport)
         val w = visibleWindow(v, wide)
-        val step = mrmsStep(product.cellDegrees, w.west, w.east, 3500, false)
+        val step = mrmsStep(product.cellDegrees, w.west, w.east, 3500)
         val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(product.cellDegrees * step, w.south, w.north)) ?: return null
         val coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
         val frame = decode(product, file, "detail", coords, step, cache = false, target = FrameTarget.Onto(crop))
         val g2 = frame.window.grid
         val box = View("Detail", 0, 0, g2.columns, g2.rows, pixelScale(g2, 8), 1, g2)
-        val ov = overlayLayers(file, "detail", coords, box, cache = false) { p -> mrmsStep(p.cellDegrees, w.west, w.east, 3500, false) }
+        val ov = overlayLayers(file, "detail", coords, box, cache = false) { p -> mrmsStep(p.cellDegrees, w.west, w.east, 3500) }
         // the surface analysis is the slow part to place (most of the first step when it was in it): it waits for the second, unless its fill lies under the radar
         val early = if (_state.value.underTemp) underParts(file, box) else null
         val synthetic = synthetic(product, g2)
@@ -2280,7 +2278,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return box.takeIf { it[0] < it[2] && it[1] < it[3] }
     }
 
-    private fun globeDetailKey(st: MrmsState) = "${st.file?.key}|${st.overlays.joinToString { it.product.directory + it.thresholdIndex + "@" + it.opacity }}|${st.product.id}|${st.rotationEcho}|${winterOn(st.product)}|${st.settings.dataSaver}"
+    private fun globeDetailKey(st: MrmsState) = "${st.file?.key}|${st.overlays.joinToString { it.product.directory + it.thresholdIndex + "@" + it.opacity }}|${st.product.id}|${st.rotationEcho}|${winterOn(st.product)}"
 
     /** The finer drawing to use for this view: only while it still holds all that is on screen. */
     private fun globeDetailFor(st: MrmsState): GlobeDetail? {
@@ -2307,13 +2305,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 // height on every side (less when that would be more cells than are kept for one field), so a drag or a further zoom keeps the sharp drawing
                 val width = view[2] - view[0]; val height = view[3] - view[1]
                 val east = view[2] + width * 0.15; val west = view[0] - width * 0.15
-                val step = mrmsStep(product.cellDegrees, west, east, 3500, dataSaver)
+                val step = mrmsStep(product.cellDegrees, west, east, 3500)
                 val cell = product.cellDegrees * step
                 val margin = ((sqrt(AROUND_CELLS / (width / cell * (height / cell))) - 1.0) / 2.0).coerceIn(0.15, 1.0)
                 val box = doubleArrayOf(view[0] - width * margin, view[1] - height * margin, view[2] + width * margin, view[3] + height * margin)
                 val frame = decode(product, file, "globe-detail", box, step, cache = false)
                 // the overlays at the same cells, as the flat map's zoomed drawing has them
-                val over = globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, west, east, 3500, dataSaver) }, "globe-detail|overlay", cache = false).map { it.first }
+                val over = globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, west, east, 3500) }, "globe-detail|overlay", cache = false).map { it.first }
                 val now = _state.value
                 if (!now.globe || globeDetailKey(now) != key) return@launch
                 globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0, over)
@@ -2345,10 +2343,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings ----
     fun setSettings(settings: Settings) {
         PageSettings.save(prefs, settings)
-        val redraw = settings.dataSaver != _state.value.settings.dataSaver
         val linesChanged = settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
         update { it.copy(settings = settings) }
-        if (redraw) { decoded.clear(); around.clear(); if (shown != null) showFrame() } else if (linesChanged && shown != null) showFrame()
+        if (linesChanged && shown != null) showFrame()
     }
 
 
@@ -2463,12 +2460,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             // the visible part: a window of the shown (Lambert) grid, with the lat / lon box that surely covers it decoded and put onto it
             val g = v.grid
             val w = visibleWindow(v, x.viewport)
-            val step = mrmsStep(product.cellDegrees, w.west, w.east, 2400, false)
+            val step = mrmsStep(product.cellDegrees, w.west, w.east, 2400)
             val crop = core.planLambertCrop(g, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(product.cellDegrees * step, w.south, w.north)) ?: return null
             coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
             frame = decode(product, file, "screen", coords, step, cache = false, target = FrameTarget.Onto(crop))
             label = "screen"; viewName = "Screen area"; cache = false
-            stepOf = { p -> mrmsStep(p.cellDegrees, w.west, w.east, 2400, false) }
+            stepOf = { p -> mrmsStep(p.cellDegrees, w.west, w.east, 2400) }
         } else {
             val sector = sectorOf(area)
             coords = sectorBox(sector)

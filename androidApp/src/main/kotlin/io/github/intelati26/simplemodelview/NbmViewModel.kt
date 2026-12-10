@@ -168,7 +168,6 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun readSettings() = PageSettings.read(prefs)
 
-    private val dataSaver get() = prefs.getBoolean("data_saver", false)
     private val wifiOnlyLoop get() = prefs.getBoolean("wifi_only", false)
 
     init {
@@ -400,8 +399,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val base = sector.view(core, grid, 1)
         var scale = 3
         while (scale > 1 && base.cols.toLong() * scale * base.rows * scale > 6_000_000L) scale -= 1
-        val v = base.copy(scale = scale)
-        return if (dataSaver) v.decimated(2) else v
+        return base.copy(scale = scale)
     }
 
     /** Shows the previous product under this one (or back to one picture). */
@@ -620,7 +618,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings ----
     fun setSettings(settings: Settings) {
         PageSettings.save(prefs, settings)
-        val redraw = settings.dataSaver != _state.value.settings.dataSaver || settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
+        val redraw = settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
         update { it.copy(settings = settings) }
         if (redraw && shown != null) showFrame()
     }

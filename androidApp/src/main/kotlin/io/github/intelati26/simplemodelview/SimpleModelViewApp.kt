@@ -34,6 +34,8 @@ class SimpleModelViewApp : Application() {
         // location-based alerts were removed: drop any job a development build scheduled
         androidx.work.WorkManager.getInstance(this).cancelUniqueWork("alerts")
         AppContainer.prefs.edit().remove("rules").remove("alert_status").apply()
+        // Data saver was removed (it drew fewer cells; downloads were the same)
+        AppContainer.prefs.edit().remove("data_saver").apply()
     }
 }
 

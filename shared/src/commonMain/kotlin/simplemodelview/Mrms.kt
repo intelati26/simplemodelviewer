@@ -149,10 +149,9 @@ fun nearestFile(files: List<MrmsFile>, validTime: Long, toleranceSeconds: Long):
     files.minByOrNull { kotlin.math.abs(it.validTime - validTime) }?.takeIf { kotlin.math.abs(it.validTime - validTime) <= toleranceSeconds }
 
 /** The cells to skip so a window of [west]..[east] is about [targetColumns] cells wide (1 = every cell: the files' full resolution). */
-fun mrmsStep(cellDegrees: Double, west: Double, east: Double, targetColumns: Int, dataSaver: Boolean): Int {
+fun mrmsStep(cellDegrees: Double, west: Double, east: Double, targetColumns: Int): Int {
     val columns = (east - west) / cellDegrees
-    val step = ceil(columns / targetColumns).toInt().coerceAtLeast(1)
-    return if (dataSaver) step * 2 else step
+    return ceil(columns / targetColumns).toInt().coerceAtLeast(1)
 }
 
 private const val ANALYSIS_KEY = "analysis/"

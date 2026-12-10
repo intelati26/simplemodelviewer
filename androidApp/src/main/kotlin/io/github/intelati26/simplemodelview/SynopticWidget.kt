@@ -116,7 +116,7 @@ object SynopticWidgetRefresh {
         val product = MrmsCatalog.byId("MergedReflectivityQCComposite_00.50") ?: MrmsCatalog.default
         val sector = Sector.all.firstOrNull { it.name == AppContainer.prefs.getString("mrms_sector", null) } ?: Sector.all[0]
         val file = AppContainer.mrms.listFiles(product, now).lastOrNull() ?: error("no recent ${product.title} scans")
-        val step = mrmsStep(product.cellDegrees, sector.west, sector.east, 1200, dataSaver = false)
+        val step = mrmsStep(product.cellDegrees, sector.west, sector.east, 1200)
         val margin = 0.05
         val frame = AppContainer.mrms.loadFrame(product, file, sector.west - margin, sector.south - margin, sector.east + margin, sector.north + margin, step, FrameTarget.Planned)
         val grid = frame.window.grid

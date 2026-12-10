@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 class SettingsBackupTest {
     private val full = SettingsBackup(
-        wifiOnlyLoop = true, dataSaver = true, cacheMegabytes = 300, contactEmail = "me@example.com",
+        wifiOnlyLoop = true, cacheMegabytes = 300, contactEmail = "me@example.com",
         favorites = listOf("cref_max", "grefs-4hr/tor_prob"), places = listOf(BackupPlace("Norman, OK", 35.22, -97.44)),
         product = "uh25_04h_max_overlap_max", sector = "South Central",
     )
@@ -29,8 +29,8 @@ class SettingsBackupTest {
     }
 
     @Test fun unknownKeysAreIgnoredAndMissingOnesDefault() {
-        val b = assertNotNull(SettingsBackup.decode("{\"app\":\"simplemodelview\",\"format\":1,\"future\":true,\"dataSaver\":true}"))
-        assertEquals(true, b.dataSaver)
+        val b = assertNotNull(SettingsBackup.decode("{\"app\":\"simplemodelview\",\"format\":1,\"future\":true,\"dataSaver\":true,\"wifiOnlyLoop\":true}"))      // (dataSaver: a setting since removed)
+        assertEquals(true, b.wifiOnlyLoop)
         assertEquals(150, b.cacheMegabytes)
     }
 

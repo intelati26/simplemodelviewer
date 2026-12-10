@@ -98,10 +98,9 @@ class MrmsTest {
     }
 
     @Test fun stepKeepsAWindowAboutTheTargetWidth() {
-        assertEquals(3, mrmsStep(0.01, -125.0, -66.5, 2000, false))      // CONUS: 5850 cells -> 1950 wide
-        assertEquals(1, mrmsStep(0.01, -98.1, -84.9, 2000, false))       // a meso sector keeps every 1 km cell
-        assertEquals(6, mrmsStep(0.005, -125.0, -66.5, 2000, false))     // the 500 m rotation grid
-        assertEquals(6, mrmsStep(0.01, -125.0, -66.5, 2000, true))       // data saver halves the width again
+        assertEquals(3, mrmsStep(0.01, -125.0, -66.5, 2000))      // CONUS: 5850 cells -> 1950 wide
+        assertEquals(1, mrmsStep(0.01, -98.1, -84.9, 2000))       // a meso sector keeps every 1 km cell
+        assertEquals(6, mrmsStep(0.005, -125.0, -66.5, 2000))     // the 500 m rotation grid
     }
 
     @Test fun catalogIsConsistent() {

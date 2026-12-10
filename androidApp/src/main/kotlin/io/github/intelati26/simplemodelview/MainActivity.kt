@@ -914,9 +914,6 @@ internal fun SettingsDialog(
                 SwitchRow("Download loops on Wi-Fi only", "Play will not start a loop on a metered connection (a loop is about 15 MB).", settings.wifiOnlyLoop) {
                     onChange(settings.copy(wifiOnlyLoop = it))
                 }
-                SwitchRow("Data saver", "Draw the whole-US map at half resolution: about 4x less memory. Downloads are the same size.", settings.dataSaver) {
-                    onChange(settings.copy(dataSaver = it))
-                }
                 var storage by remember { mutableStateOf(false) }
                 Column {
                     Text("Storage and cache")

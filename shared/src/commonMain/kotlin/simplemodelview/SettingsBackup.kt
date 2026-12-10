@@ -99,7 +99,6 @@ data class SettingsBackup(
     val app: String = APP,
     val format: Int = FORMAT,
     val wifiOnlyLoop: Boolean = false,
-    val dataSaver: Boolean = false,
     val cacheMegabytes: Int = 150,
     val contactEmail: String = "",
     @JsonNames("favourites")        // (files written before the spelling change)

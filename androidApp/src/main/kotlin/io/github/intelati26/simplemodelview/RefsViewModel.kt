@@ -56,7 +56,7 @@ sealed class ShareArea {
     data class Meso(val sector: Sector) : ShareArea()
 }
 
-data class Settings(val wifiOnlyLoop: Boolean = false, val dataSaver: Boolean = false, val cacheMegabytes: Int = 150, val contactEmail: String = "", val contours: Boolean = true, val minimalUi: Boolean = false,
+data class Settings(val wifiOnlyLoop: Boolean = false, val cacheMegabytes: Int = 150, val contactEmail: String = "", val contours: Boolean = true, val minimalUi: Boolean = false,
     val barbDensity: Int = DEFAULT_BARB_DENSITY, val counties: Int = 0, val optionsInExport: Boolean = false, val gfsCrop: Boolean = true, val showTimings: Boolean = false, val streamlines: Boolean = false, val refsVorticity: Boolean = false) {
     /** What an export is drawn with: the screen's wind barb spacing and county lines only when [optionsInExport] is on, else the defaults. */
     fun forExport(): Settings = if (optionsInExport) this else copy(barbDensity = DEFAULT_BARB_DENSITY, counties = 0, streamlines = false, refsVorticity = false)
@@ -214,7 +214,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             favorites = simplemodelview.RefsHazard.foldIds(migrateWindFavorites(prefs.getStringSet("favorites", emptySet()).orEmpty())),
             overlay = simplemodelview.RefsGuidance.of(prefs.getString("refs_overlay", null)),
-            settings = Settings(prefs.getBoolean("wifi_only", false), prefs.getBoolean("data_saver", false), prefs.getInt("cache_mb", 150), prefs.getString("contact_email", "").orEmpty(), prefs.getBoolean("contours", true), prefs.getBoolean("minimal_ui", false)).withDisplayPrefs(prefs),
+            settings = Settings(prefs.getBoolean("wifi_only", false), prefs.getInt("cache_mb", 150), prefs.getString("contact_email", "").orEmpty(), prefs.getBoolean("contours", true), prefs.getBoolean("minimal_ui", false)).withDisplayPrefs(prefs),
             places = decodePlaces(prefs.getString("places", "").orEmpty()),
             sector = Sector.all.firstOrNull { it.name == prefs.getString("sector", null) } ?: Sector.all[0],
             loopLength = prefs.getInt("loop_frames", 0),
@@ -691,7 +691,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         var windFields: List<GpuField>? = null
         val (bitmap, style, v, gf) = withContext(Dispatchers.Default) {
             val g = product.grid
-            val v = if (sector.name == "CONUS") View.whole(g).decimated(if (_state.value.settings.dataSaver && g == Grid.REFS) 2 else 1) else sector.view(core, g)
+            val v = if (sector.name == "CONUS") View.whole(g) else sector.view(core, g)
             val style = withAutoStops(product.style, data)
             map.contours = map.traceContours(product, style, data, v, dark, _state.value.settings.contours)
             windFields = gpuWindFieldsFor(product, style, data, v)
@@ -784,7 +784,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings ----
     fun setSettings(settings: Settings) {
         PageSettings.save(prefs, settings)
-        val redraw = settings.dataSaver != _state.value.settings.dataSaver || settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
+        val redraw = settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
         update { it.copy(settings = settings) }
         if (redraw && values != null) viewModelScope.launch { rerender() }
     }
