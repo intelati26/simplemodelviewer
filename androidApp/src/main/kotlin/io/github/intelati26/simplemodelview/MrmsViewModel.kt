@@ -228,12 +228,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
     private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
     private var forward = true
-    private var detailJob: Job? = null
     private var playJob: Job? = null
     private var shown: Pair<Product, FloatArray>? = null     // what the picture shows, for the read-out
     private var shownGrid: Grid? = null                      // the grid of what the (flat or globe) picture shows
     private var view: View? = null
-    private val gpu = GpuMapEngine(core, renderer)
+    /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
+    private val map = MapViewport(core, renderer, viewModelScope)
+    private val gpu: GpuMapEngine get() = map.gpu
+    private val viewport: FloatArray get() = map.viewport
 
     /** The scan as a GPU field (preference "gpu_lines_test" = 4), for a plain picture the GPU can draw as the core would: banded or blended colors, no halo, no contours or barbs of the field's own. */
     private fun gpuFieldFor(synthetic: Product, values: FloatArray, v: View, product: MrmsProduct): GpuField? {
@@ -283,7 +285,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The GPU could not draw (no surface, a driver that fails): the page goes back to the bitmap, field and lines in it, for good. */
     fun gpuFailed() {
         if (gpu.off) return
-        gpu.fail()
+        map.fail()
         update { it.copy(gpuField = null, gpuFields = emptyList(), gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
         if (shown != null) showFrame()
     }
@@ -293,12 +295,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * same layers, colors and weights as [MapLines.draw]; which show is decided by the zoom (counties under about 1500 km across, highways under [ROADS_MAX_KM]).
      * Null when off.
      */
-    fun gpuLayers(): List<GpuLayer>? {
-        val v = view ?: return null
-        if (_state.value.globe) return null
-        return gpu.layers(v, dark, AppContainer.extras.state.value.roads, _state.value.settings.counties)?.let { it + gpu.markLayers(LocationMarks.current(), v, dark) }
-    }
-    private var viewport = floatArrayOf(0f, 0f, 1f, 1f)      // visible part of the flat picture: left, top, right, bottom fractions
+    fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, _state.value.settings.counties, roads = AppContainer.extras.state.value.roads)
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
     private val globeW get() = globe.w
     private val globeH get() = globe.h
@@ -961,7 +958,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * and the page's busy state is cleared by that load; the retries of [load] cover a network that is not ready.
      */
     private fun hardRefresh() {
-        detailJob?.cancel()
+        map.detail.cancel()
         keepTime = null; pickTime = null
         load()
     }
@@ -2083,7 +2080,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun clearTap() = update { it.copy(crosshair = null, readout = null, nearReports = emptyList(), tapLatLon = null, alertHits = emptyList()) }
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
-        viewport = clampedViewport(left, top, right, bottom)
+        map.setViewport(left, top, right, bottom)
         if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
         scheduleText()
@@ -2095,7 +2092,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * every cell, so this is mostly CONUS.
      */
     private fun scheduleDetail() {
-        detailJob?.cancel()
+        map.detail.cancel()
         val st = _state.value
         val v = view
         val file = st.file
@@ -2113,8 +2110,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val product = st.product
         val sector = st.sector
-        detailJob = viewModelScope.launch {
-            delay(DETAIL_WAIT_MS)
+        map.detail.schedule(DETAIL_WAIT_MS) {
             // shown only while it is still the picture that was asked for
             fun show(layer: DetailLayer?) {
                 val now = _state.value
