@@ -129,6 +129,8 @@ data class OverviewState(
     val severe: Map<Int, OutlookData?> = emptyMap(),   // SPC's severe chance of each day; null: not read
     val rainDays: Map<Int, OutlookData?> = emptyMap(), // WPC's excessive rain, Days 4 and 5
     val day: Int = 4,                                  // the day on the large map
+    val shading: Shading = Shading.Gusts,              // what the day maps are shaded with under the outlines
+    val under: GustField? = null,                      // that shading for the day shown (null: none, or it could not be read)
 )
 
 /** What the map of a day from 1 to 5 shows: SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone. */
@@ -138,8 +140,45 @@ internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Day
 
 private const val EXTENDED = 4
 
-/** The model's highest gust of a convective day, the underlay of the forecast maps: a product, its values on its grid. */
-class GustField(val product: Product, val values: FloatArray)
+/** What a day map is shaded with under the outlook outlines: REFS's storm gusts (Days 1 to 3, the default), NBM's chance of 1 in of rain or of 34 kt gusts in the day, or nothing. */
+enum class Shading(val label: String) { Gusts("REFS storm gusts"), Rain("NBM: 1 in of rain"), Wind("NBM: gusts of 34 kt"), None("None") }
+
+/** The shading under a day map: a product on the REFS grid, its values, the style it is drawn in, its key and the line that says what it is. */
+class GustField(val product: Product, val values: FloatArray, val style: Style = GustUnderlay.styleOf(product), val legend: List<Pair<String, Int>> = GustUnderlay.legend,
+    val line: String = "Under the outlines: the model's highest storm gusts of the day (SPC REFS ensemble maximum, shaded from about 40 mph).")
+
+/**
+ * The National Blend's chance of 1 in or more of rain in a day's 24 hours, or of a 34 kt gust in them, for the shading of the day maps: the newest run that has the 24 hours
+ * ending at the end of the convective day (12Z), put onto the REFS grid the outlooks are drawn on.
+ */
+internal object NbmUnderlay {
+    private val rainStops = listOf(10 to 0xB3E5FC, 30 to 0x4FC3F7, 50 to 0x0288D1, 70 to 0x01579B)
+    private val windStops = listOf(10 to 0xE1BEE7, 30 to 0xBA68C8, 50 to 0x8E24AA, 70 to 0x4A148C)
+
+    suspend fun at(shading: Shading, dayEnd: Long, now: Long): GustField? {
+        val (field, name, stops) = when (shading) {
+            Shading.Rain -> Triple("probqpf24gt100", "1 in of rain", rainStops)
+            Shading.Wind -> Triple("probwgust24maxgt34", "a 34 kt gust", windStops)
+            else -> return null
+        }
+        val repo = AppContainer.nbm
+        val cycles = try { repo.listCycles(now) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        // the 24-hour chances are in the 00Z and 12Z runs only (checked on the bucket 2026-12-10): the newest of those whose 24 hours end at the day's end
+        for (c in cycles.filter { it.hour % 12 == 0 }.take(4)) {
+            val frames = try { repo.listFrames(field, c) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            // the rain chance has 24 hours ending at 12Z; the gust chance's 24 hours end at 06Z (checked on the bucket 2026-12-10): the nearest, up to 6 hours off
+            val file = frames.minByOrNull { Math.abs(it.valid - dayEnd) }?.takeIf { Math.abs(it.valid - dayEnd) <= 6 * 3600L } ?: continue
+            val loaded = try { repo.loadFrame(file) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val values = AppContainer.core.reproject(loaded.values, loaded.grid, Grid.REFS)
+            val style = Style(Kind.Banded, stops.map { (p, rgb) -> Stop(p.toDouble(), rgb) }, hideBelow = 10.0, units = "%", digits = 0, opacity = 0.6)
+            val legend = stops.mapIndexed { i, (p, rgb) -> (if (i == 0) "Chance of $name " else "") + (stops.getOrNull(i + 1)?.let { "$p-${it.first}%" } ?: "$p%+") to rgb }
+            return GustField(Product("nbm_$field", name, "", style, false, null, Grid.REFS), values, style, legend,
+                "Under the outlines: the National Blend's chance of $name in the 24 hours to %02dZ %s (its %02dZ run), shaded from 10%%.".format((file.valid % 86400 / 3600).toInt(),
+                    java.time.Instant.ofEpochSecond(file.valid).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("EEE d")), c.hour))
+        }
+        return null
+    }
+}
 
 /**
  * The model's gusts under SPC's outlook: SPC REFS's 24-hour maximum 10-m wind where there is radar echo (the ensemble maximum: storm winds, what SPC's wind outlook is about), one
@@ -196,6 +235,55 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private var kind: OutlookType? = OutlookType.Categorical      // the convective outlook shown (null: everything together, the All chip)
     private var mode = MapMode.entries.firstOrNull { it.name == AppContainer.prefs.getString("overview_map", null) } ?: MapMode.Both
 
+    private var shading = Shading.entries.firstOrNull { it.name == AppContainer.prefs.getString("overview_under", null) } ?: Shading.Gusts
+    private val unders = java.util.concurrent.ConcurrentHashMap<Pair<Shading, Int>, Pair<GustField?, Long>>()   // (shading, day) -> the field and when it was read
+
+    /** The shading of [day]'s map (1 to 8) with the shading chosen, read once and kept for 15 minutes. */
+    private suspend fun underlay(day: Int, now: Long): GustField? {
+        val key = shading to day
+        unders[key]?.takeIf { now - it.second < 900 }?.let { return it.first }
+        val dayEnd = convectiveDayStart(now) + day * 86400L
+        val field = tryRead { if (shading == Shading.Gusts) GustUnderlay.at(dayEnd, now) else NbmUnderlay.at(shading, dayEnd, now) }
+        unders[key] = field to now
+        return field
+    }
+
+    /** The day maps' shading: REFS storm gusts, an NBM chance, or none. The maps are drawn again. */
+    fun pickShading(choice: Shading) {
+        if (choice == shading) return
+        shading = choice; AppContainer.prefs.edit().putString("overview_under", choice.name).apply()
+        cache.clear()
+        refresh()
+    }
+
+    /** The line that says what the shading is, or why there is none. */
+    private fun shadingLine(under: GustField?, day: Int): OverviewLine? = when {
+        under != null -> OverviewLine(under.line, -1)
+        shading == Shading.None -> null
+        shading == Shading.Gusts && day > 3 -> OverviewLine("The REFS gust map does not reach Day $day: pick an NBM chance under Shading.", -1)
+        else -> OverviewLine("The ${shading.label} map is not available for Day $day.", -1)
+    }
+
+    private var prefetchJob: Job? = null
+
+    /**
+     * The tabs either side of [tab] read in the background (their outlooks and shading), so stepping to the day before or after is instant: kept as the tabs are, for three
+     * minutes. On the Days 4-8 tab, the shading of the days either side of the large map's.
+     */
+    private fun prefetch(tab: Int) {
+        prefetchJob?.cancel()
+        val sector = _state.value.sector
+        prefetchJob = viewModelScope.launch {
+            val now = System.currentTimeMillis() / 1000
+            for (t in listOf(tab + 1, tab - 1).filter { it in 1..EXTENDED }) {
+                if (cache[t]?.readAt?.let { now - it < 180 } == true) continue
+                val loaded = tryRead { (if (t == EXTENDED) loadExtended(now) else loadForecast(t, now)).copy(sector = sector) } ?: continue
+                if (_state.value.sector.name == sector.name) cache[t] = loaded
+            }
+            if (tab == EXTENDED) { val d = _state.value.day; for (x in listOf(d + 1, d - 1).filter { it in 4..8 }) underlay(x, now) }
+        }
+    }
+
     /** Days 1 to 5: convective, rainfall or both on the map. */
     fun pickMode(m: MapMode) {
         mode = m; AppContainer.prefs.edit().putString("overview_map", m.name).apply()
@@ -244,10 +332,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the severe chance carries WPC's excessive rain of the day (Days 4 and 5) as dotted blue outlines
         val rainShown = if (kind == OutlookType.Probability && mode == MapMode.Both) st.rainDays[day]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
-        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
+        val under = underlay(day, now)
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         return st.copy(day = day, kind = kind, mode = mode, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
-            lines = listOfNotNull(note?.let { OverviewLine(it) }), crosshair = null, tapped = null,
-            legend = data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
+            lines = listOfNotNull(note?.let { OverviewLine(it) }, shadingLine(under, day)), crosshair = null, tapped = null, shading = shading, under = under,
+            legend = under?.legend.orEmpty() + data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private suspend fun loadExtended(now: Long): OverviewState {
@@ -293,8 +382,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null)
         if (wanted == null) return base.copy(map = st.allMap, legend = st.allLegend, areas = st.allAreas)
         val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
-        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
-        val legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty() +
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), st.under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
+        val legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty() + st.under?.legend.orEmpty() +
             rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty()
         return base.copy(map = bitmap, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
@@ -340,6 +429,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         AppContainer.prefs.edit().putString("overview_sector", sector.name).apply()
         view = viewOf(sector)
         cache.clear()
+        prefetchJob?.cancel()
         update { it.copy(sector = sector, map = null) }
         refresh()
     }
@@ -351,9 +441,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             job?.cancel(); textJob?.cancel()
             _state.value = cached.copy(busy = false)
             if (tab == EXTENDED) { pickDay(extendedDay ?: cached.day); loadText(tab) } else if (tab != 0) { pickKind(kind); loadText(tab) }
+            prefetch(tab)
             return
         }
-        update { OverviewState(tab = tab, sector = it.sector, hazardAreas = it.hazardAreas) }
+        prefetchJob?.cancel()
+        update { OverviewState(tab = tab, sector = it.sector, hazardAreas = it.hazardAreas, shading = shading) }
         refresh()
     }
 
@@ -389,6 +481,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
                 cache[tab] = loaded
                 val result = when (tab) { 0 -> loaded; EXTENDED -> presentExtended(loaded); else -> present(loaded, kind) }
                 if (_state.value.tab == tab) _state.value = result.copy(text = _state.value.text, textNote = _state.value.textNote)
+                prefetch(tab)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(busy = false, note = e.message ?: "The overview could not be read.") }
             }
@@ -469,7 +562,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
                     })
                 }
             }
-            val gust = async { tryRead { GustUnderlay.at(end, now) } }
+            val gust = async { underlay(day, now) }
             // Day 1 also has what is in force now and bears on it: the emergency and tagged warnings, and the discussions
             val warnings = async { if (day != 1) null else tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
             val disc = async { if (day != 1) null else tryRead { AlertsRepository(http).discussions(now) } }
@@ -505,8 +598,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val names = f.shapes.sortedByDescending { s -> if (s.title.contains("dry")) s.rank - 5 else s.rank }.map { s -> s.title }
             lines += OverviewLine(if (names.isEmpty()) "SPC fire weather outlook: no area." else "SPC fire weather outlook: " + names.joinToString(", "), if (f.shapes.any { s -> s.rank >= 8 && !s.title.contains("dry") }) 2 else 0)
         }
-        if (gust != null) lines += OverviewLine("Under the outlines: the model's highest storm gusts of the day (SPC REFS ensemble maximum, shaded from about 40 mph).", -1)
-        else if (day <= 2) lines += OverviewLine("The model's gust map is not available for this day yet.", -1)
+        shadingLine(gust, day)?.let { lines += it }
         val topGust = inDay.mapNotNull { it.gustMph }.maxOrNull()
         if (api != null) {
             if (topGust != null) lines += OverviewLine("Highest forecast gust in NWS products: $topGust mph", if (topGust >= 58) 2 else if (topGust >= 50) 1 else 0)
@@ -526,7 +618,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Flooding", inDay.filter { it.event.contains("Flood") }),
             group("Fog", inDay.filter { it.event.contains("Fog") }),
         ).filter { it.alerts.isNotEmpty() }.let(::ranked)
-        val legend = legendOf(listOfNotNull(cat, ero, fire), shapes) + (if (gust != null) GustUnderlay.legend else emptyList())
+        val legend = legendOf(listOfNotNull(cat, ero, fire), shapes) + gust?.legend.orEmpty()
         val areas = areasOf(listOfNotNull(cat, ero, fire))
         val outlooks = buildMap {
             cat?.let { put(OutlookType.Categorical, it) }
@@ -534,7 +626,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             for ((t, d) in hazardMaps) d?.let { put(t, it) }
         }
         return OverviewState(day, false, null, bitmap, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
-            outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed)
+            outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust)
     }
 
     private fun withRings(list: List<DangerAlert>, shapes: List<AlertShape>) = list.map { a ->
@@ -622,7 +714,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         }
         val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project) + extra
         // the model's gusts are the picture itself (the outlines go over it); without them the picture is the empty map
-        return if (gust != null) renderer.render(gust.product, GustUnderlay.styleOf(gust.product), gust.values, emptyList(), view, dark, alerts = draws, counties = 2)
+        return if (gust != null) renderer.render(gust.product, gust.style, gust.values, emptyList(), view, dark, alerts = draws, counties = 2)
         else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2)
     }
 }
@@ -688,10 +780,14 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             }
             if (s.tab == EXTENDED) {
                 ExtendedDays(s) { vm.pickDay(it) }
-                if (s.day <= 5) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) { MapModeMenu(s.mode, vm::pickMode) }
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (s.day <= 5) MapModeMenu(s.mode, vm::pickMode)
+                    ShadingMenu(s.shading, vm::pickShading)
+                }
             }
             if (s.tab != 0 && s.tab != EXTENDED) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MapModeMenu(s.mode, vm::pickMode)
+                ShadingMenu(s.shading, vm::pickShading)
                 FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
                 if (s.mode != MapMode.Rain || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
             }
@@ -811,6 +907,18 @@ private fun MapModeMenu(mode: MapMode, onPick: (MapMode) -> Unit) {
         androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${mode.label} ▾", fontSize = 13.sp) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (m in MapMode.entries) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
+        }
+    }
+}
+
+/** What the day maps are shaded with under the outlines: REFS storm gusts (the default, Days 1 to 3), the National Blend's chance of 1 in of rain or of 34 kt gusts, or nothing. */
+@Composable
+private fun ShadingMenu(shading: Shading, onPick: (Shading) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Shading: ${shading.label}") }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (m in Shading.entries) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
         }
     }
 }
