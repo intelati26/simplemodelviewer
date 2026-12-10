@@ -126,6 +126,11 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                     FilterChip(selected = s.gridCount.coerceAtMost(all) == n, onClick = { vm.setGridCount(n) }, label = { Text(if (n == all) "All $n" else "$n") })
                 FilterChip(selected = s.gridDiff, onClick = { vm.setGridDiff(!s.gridDiff) }, label = { Text("Minus radar") })
             }
+            if (s.starts.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Start at", fontSize = 12.sp)
+                for ((i, t) in s.starts.withIndex())
+                    FilterChip(selected = i == s.startIndex, onClick = { vm.pickStart(i) }, label = { Text(formatClock(t)) })
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((i, t) in s.times.withIndex())
                     FilterChip(selected = i == s.timeIndex, onClick = { vm.pickTime(i) }, label = { Text("f%02d · %s".format(s.hours.getOrElse(i) { 0 }, formatClock(t))) })
@@ -242,8 +247,8 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 12.dp)) {
         val area = if (s.inView) " (on screen)" else " (whole map)"
         val progress = s.scored?.let { (done, of) -> if (done < of) "  scoring $done of $of hours…" else "" } ?: if (s.members.isEmpty()) "" else "  scoring…"
-        Text("Initial conditions$area, best match first$progress", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text("Neighborhood score at 35 dBZ (30 km), f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text((if (s.startIndex == 0) "Initial conditions" else "From ${s.starts.getOrNull(s.startIndex)?.let { formatClock(it) }.orEmpty()}") + "$area, best match first$progress", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("Neighborhood score at 35 dBZ (30 km), f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
         LazyColumn(Modifier.fillMaxWidth()) {
             itemsIndexed(s.ranks) { i, r -> RankRow(i + 1, r, r.index == s.member) { onPick(r.index) } }
@@ -254,11 +259,12 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit) {
 @Composable
 private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () -> Unit) {
     fun f(v: Double?) = if (v == null || v.isNaN()) "–" else "%.2f".format(v)
+    fun g(m: simplemodelview.MatchScore?) = if (m?.missing == true) "0 ✕" else f(m?.fss)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent).padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("$place", fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp).then(Modifier))
         Text(r.name, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(r.scores.joinToString("  ") { f(it?.fss) }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
+        Text(r.scores.joinToString("  ") { g(it) }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
         Text(f(r.headline), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }

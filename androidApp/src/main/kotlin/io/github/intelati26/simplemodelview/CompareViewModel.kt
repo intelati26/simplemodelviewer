@@ -75,6 +75,9 @@ data class CompareState(
     val modelTime: Long? = null,
     /** The HRRR entry's run at the time shown ("HRRR 14Z F01"), when it is the one shown; null for a REFS member. */
     val runNote: String? = null,
+    /** The hours the comparison can start at (the run's times the radar covers), and the one it starts at: the scored hours are that one and the next few. */
+    val starts: List<Long> = emptyList(),
+    val startIndex: Int = 0,
 )
 
 /**
@@ -111,15 +114,17 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private var viewportF = floatArrayOf(0f, 0f, 1f, 1f)  // the part of the picture on screen, as fractions (left, top, right, bottom)
 
     /**
-     * The HRRR beside the REFS members, as its newest run gives it: at each time scored, the run that started an hour before (F01), the freshest start the hourly runs
-     * give. REFS already holds HRRR runs as members (its own cycle's, and the time-lagged ones 6 and 12 hours older: "HRRR TL06", "HRRR TL12"), so a time whose F01 run
-     * is one of those is left out (not scored twice). It comes after the members in the list ([refsCount] on); the run is named with each picture ("HRRR 14Z F01").
+     * The HRRR and RRFS runs of the next REFS cycle, ahead of REFS. SPC writes a REFS run a couple of hours after its cycle time, while NOAA's HRRR and RRFS of that
+     * time (the run's "HRRR" and "RRFS" members to be) are out already: during that gap the page compares the cycle before, and these two are scored beside its
+     * members at their own forecast hours (F01, F02, ...). Before their run starts they have no frame, which counts as 0 (choose a later start). Once the REFS run is
+     * out they are its members, and these entries are not added (no run is scored twice).
      */
-    private class HourlySource(val model: simplemodelview.HourlyModel, val runs: List<simplemodelview.HourlyRun>)
+    private class HourlySource(val model: simplemodelview.HourlyModel, val run: simplemodelview.HourlyRun, val leads: Set<Int>)
     private val hourly = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
     private var hourlySources: List<HourlySource> = emptyList()
-    private val hourlyLeads = java.util.concurrent.ConcurrentHashMap<Long, Set<Int>>()      // run (model hash and epoch) -> the hours it has written
     private var refsCount = 0
+    private var availableSteps: List<Int> = emptyList()   // every time step of the run the radar covers: where a comparison can start
+    private var nowStep = 0
 
     // drawn panes by what they show, so another mode, another member or a re-order of the grid needs no new drawing; kept to about 100 MB
     private val tileCache = LinkedHashMap<String, Bitmap>(32, 0.75f, true)
@@ -183,21 +188,31 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val early = earlyTimeIndices(start, times, latest)
         if (early.isEmpty()) throw RefsException("The radar does not cover any time step of the ${run.label} run yet.")
         val nowStep = times.indices.lastOrNull { times[it] in start..(latest + 300) } ?: early.last()
+        availableSteps = times.indices.filter { times[it] >= start && times[it] <= latest + 300 }
+        this.nowStep = nowStep
         scoredSteps = early
         timeSteps = (early + nowStep).distinct().sorted()
         val refsMembers = repo.members(s)
         update { it.copy(status = "Looking for the HRRR and RRFS runs…") }
-        hourlySources = coroutineScope {
-            listOf(simplemodelview.HourlyModel.HRRR).map { m ->
-                async { try { HourlySource(m, hourly.listRuns(m, now, count = 10, lookBackHours = 16)).takeIf { it.runs.isNotEmpty() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+        // the REFS cycle after this one, when it is due (its HRRR and RRFS have their first hour) but not out: the gap the hourly runs fill
+        val next = start + (start - cycleStart(run.previous()))
+        hourlySources = if (next + 3600 > now) emptyList() else coroutineScope {
+            simplemodelview.HourlyModel.entries.map { m ->
+                async {
+                    try {
+                        val r = simplemodelview.HourlyRun(m, next)
+                        hourly.leads(r).toSet().takeIf { 1 in it }?.let { HourlySource(m, r, it) }
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                }
             }.awaitAll().filterNotNull()
         }
         refsCount = refsMembers.size
-        val members = refsMembers + hourlySources.map { "${it.model.title} F01 (newest run)" }
+        val members = refsMembers + hourlySources.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z (next REFS run's, early)" }
         val shown = members.indexOf("RRFS Ctl").takeIf { it >= 0 } ?: 0
         update {
             it.copy(run = run, times = timeSteps.map { i -> times[i] }, hours = timeSteps.map { i -> ((times[i] - start) / 3600).toInt() },
-                timeIndex = timeSteps.indexOf(nowStep), members = members, member = shown, scoredHours = early.map { i -> ((times[i] - start) / 3600).toInt() })
+                timeIndex = timeSteps.indexOf(nowStep), members = members, member = shown, scoredHours = early.map { i -> ((times[i] - start) / 3600).toInt() },
+                starts = availableSteps.map { i -> times[i] }, startIndex = 0)
         }
     }
 
@@ -222,48 +237,31 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun modelAt(step: Int, member: Int): FloatArray? =
         if (member < refsCount) repo.readFrameTimed(store!!, product!!, step, member).values else hourlyAt(step, hourlySources.getOrNull(member - refsCount))
 
-    /**
-     * The run of [source] that has the valid time [valid] at F01, with that hour; null when it is not there yet, or when it is the REFS run's own cycle (REFS has that
-     * run as a member already).
-     */
-    private suspend fun hourlyRunAt(source: HourlySource, valid: Long): Pair<simplemodelview.HourlyRun, Int>? {
-        val run = source.runs.firstOrNull { it.epoch == valid - 3600 } ?: return null
-        if (run.epoch in inRefs(source.model)) return null
-        val key = run.epoch * 31 + source.model.ordinal
-        val leads = hourlyLeads[key] ?: hourly.leads(run).toSet().also { hourlyLeads[key] = it }
-        return if (1 in leads) run to 1 else null
+    /** The forecast hour of [source]'s run at [valid]; null before the run starts, or an hour it has not written. */
+    private fun hourlyLead(source: HourlySource, valid: Long): Int? {
+        val offset = valid - source.run.epoch
+        if (offset < 3600 || offset % 3600 != 0L) return null
+        return (offset / 3600).toInt().takeIf { it in source.leads }
     }
 
-    /** The runs of [model] that the REFS run holds as members: its own cycle's ("HRRR"), and 6 and 12 hours older ("HRRR TL06", "HRRR TL12"), as the member list names them. */
-    private fun inRefs(model: simplemodelview.HourlyModel): Set<Long> {
-        val start = _state.value.run?.let { cycleStart(it) } ?: return emptySet()
-        val names = _state.value.members.take(refsCount).toSet()
-        return buildSet {
-            if (model.title in names) add(start)
-            for (h in listOf(6, 12, 18, 24)) if ("${model.title} TL%02d".format(h) in names) add(start - h * 3600L)
-        }
-    }
-
-    /** "HRRR 14Z F01" for the HRRR entry at a time step, the reason it is blank otherwise; null for a REFS member. */
+    /** "HRRR 12Z F03" for an hourly entry at a time step ("HRRR 12Z: not started" before its run); null for a REFS member. */
     private suspend fun hourlyLabel(step: Int, member: Int): String? {
-        val source = hourlySources.getOrNull(member - refsCount) ?: return null
         if (member < refsCount) return null
+        val source = hourlySources.getOrNull(member - refsCount) ?: return null
         val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
-        val run = source.runs.firstOrNull { it.epoch == valid - 3600 }
-        return when {
-            run != null && run.epoch in inRefs(source.model) -> "${source.model.title} ${"%02d".format(run.hour)}Z F01: a REFS member already"
-            else -> hourlyRunAt(source, valid)?.let { (r, _) -> "${source.model.title} ${"%02d".format(r.hour)}Z F01" } ?: "${source.model.title} F01: not there yet"
-        }
+        val name = "${source.model.title} ${"%02d".format(source.run.hour)}Z"
+        return hourlyLead(source, valid)?.let { "$name F%02d".format(it) } ?: if (valid <= source.run.epoch) "$name: not started (0)" else "$name: no frame yet (0)"
     }
 
     /**
-     * An hourly model's composite reflectivity at a time step of the REFS run, from its newest run that has it, on the REFS grid: the same 3 km Lambert grid (the corners
-     * are checked; another grid is reprojected). Null when no recent run has that time.
+     * An hourly model's composite reflectivity at a time step of the REFS run, on the REFS grid: the same 3 km Lambert grid (the corners are checked; another grid is
+     * reprojected). Null when its run has no frame at that time.
      */
     private suspend fun hourlyAt(step: Int, source: HourlySource?): FloatArray? {
         source ?: return null
         val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
-        val (run, lead) = hourlyRunAt(source, valid) ?: return null
+        val run = source.run
+        val lead = hourlyLead(source, valid) ?: return null
         val refc = simplemodelview.HourlyCatalog.products(run).firstOrNull { it.id == "refc_gfs" } ?: return null
         val field = hourly.loadProduct(run, lead, refc)
         return withContext(Dispatchers.Default) {
@@ -385,7 +383,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                             val values = try {
                                 if (m < refsCount) repo.readFrameTimed(s, p, step, m).takeIf { it.fileTime != null }?.values else hourlyAt(step, hourlySources.getOrNull(m - refsCount))
                             } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                            if (values != null) scores[m][k] = CompareScore.score(values, obs, columns, rows, area)
+                            scores[m][k] = if (values != null) CompareScore.score(values, obs, columns, rows, area) else CompareScore.missing()
                         }
                     }
                 }.awaitAll()
@@ -400,6 +398,30 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             if (_state.value.mode != CompareMode.Grid) showCurrent()
         }
         if (_state.value.mode == CompareMode.Grid) redraw()       // the grid shows the best members: in the new order
+    }
+
+    /**
+     * The comparison starts at [index] of [CompareState.starts]: the scored hours are that one and the next three the radar covers (the REFS members at whatever forecast
+     * hour that is, the hourly entries at F01), and the members are scored again.
+     */
+    fun pickStart(index: Int) {
+        if (index !in availableSteps.indices || index == _state.value.startIndex) return
+        val s = store ?: return
+        val p = product ?: return
+        viewModelScope.launch {
+            val times = repo.validTimes(s, p)
+            val runStart = _state.value.run?.let { cycleStart(it) } ?: return@launch
+            scoredSteps = availableSteps.drop(index).take(4)
+            timeSteps = (scoredSteps + nowStep).distinct().sorted()
+            val first = timeSteps.indexOf(scoredSteps.first())
+            update {
+                it.copy(startIndex = index, times = timeSteps.map { i -> times[i] }, hours = timeSteps.map { i -> ((times[i] - runStart) / 3600).toInt() }, timeIndex = first,
+                    scoredHours = scoredSteps.map { i -> ((times[i] - runStart) / 3600).toInt() }, ranks = emptyList(), scored = null)
+            }
+            autoMember = true
+            redraw()
+            startScoring()
+        }
     }
 
     fun pickTime(index: Int) {
@@ -517,7 +539,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             return lines
         }
         val noteLines = wrap("Neighborhood score (fractions skill score): the share of 35 dBZ echo agreeing with the radar within 30 km, 1 is a perfect match. " +
-            "Columns: $hoursText, then the mean, which sets the order. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
+            "Columns: $hoursText, then the mean, which sets the order; a missing frame counts as 0. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
         val footer = if (scored.isEmpty()) 0 else (textSize * (1.4f + 1.15f * scored.size + 0.5f) + noteSize * (noteLines.size * 1.25f + 0.8f)).toInt()      // (as the lines are stepped below, and room under the last)
         val out = Bitmap.createBitmap(framed.width, framed.height + footer, Bitmap.Config.ARGB_8888)
         val oc = Canvas(out)
@@ -532,7 +554,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 y += textSize * 1.15f
                 fun f(d: Double?) = if (d == null || d.isNaN()) "-" else "%.2f".format(d)
                 oc.drawText("${st.ranks.indexOf(r) + 1}. ${r.name}", x, y, plain)
-                for ((i, sc) in r.scores.withIndex()) oc.drawText(f(sc?.fss), x + nameWidth + i * cell, y, plain)
+                for ((i, sc) in r.scores.withIndex()) oc.drawText(if (sc?.missing == true) "0 ✕" else f(sc?.fss), x + nameWidth + i * cell, y, plain)
                 oc.drawText(f(r.headline), x + nameWidth + r.scores.size * cell + textSize * 0.4f, y, bold)
             }
             y += textSize * 0.5f

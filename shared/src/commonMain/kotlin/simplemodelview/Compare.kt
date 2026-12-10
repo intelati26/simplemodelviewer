@@ -21,6 +21,8 @@ class MatchScore(
     /** Mean absolute dBZ difference over the cells where either field is at least [CompareScore.ECHO_DBZ]; NaN when there are none. */
     val meanAbsError: Double,
     val cells: Int,
+    /** True when the entry had no frame at a time the radar covers: it counts as 0 (see [CompareScore.missing]). */
+    val missing: Boolean = false,
 )
 
 object CompareScore {
@@ -29,6 +31,9 @@ object CompareScore {
     /** 10 cells of 3 km: 30 km. */
     const val HEADLINE_RADIUS = 10
     const val ECHO_DBZ = 10.0
+
+    /** The score of an entry with no frame at a time the radar covers (a run that starts later, a member not written yet): 0, not left out, so it cannot rank higher by missing an hour. */
+    fun missing(): MatchScore = MatchScore(THRESHOLDS.copyOf(), DoubleArray(THRESHOLDS.size) { Double.NaN }, DoubleArray(THRESHOLDS.size) { Double.NaN }, 0.0, Double.NaN, 0, missing = true)
 
     /** Model minus radar where either is an echo (at least [minDbz]) and both are usable; NaN elsewhere. */
     fun difference(model: FloatArray, obs: FloatArray, minDbz: Double = ECHO_DBZ): FloatArray = FloatArray(model.size) {

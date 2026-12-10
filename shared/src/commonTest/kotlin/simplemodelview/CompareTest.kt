@@ -10,6 +10,14 @@ class CompareTest {
     /** A field of -10 dBZ with a block of [dbz] at columns [x0], rows [y0] of size 8 x 8. */
     private fun blob(x0: Int, y0: Int, dbz: Float = 50f) = FloatArray(cols * rows) { i -> val x = i % cols; val y = i / cols; if (x in x0 until x0 + 8 && y in y0 until y0 + 8) dbz else -10f }
 
+    @Test fun aMissingFrameCountsAsZeroNotAsLeftOut() {
+        fun at(fss: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), fss, 0.0, 1)
+        val full = MemberRank("full", 0, listOf(at(0.3), at(0.5), at(0.6)))
+        val late = MemberRank("late", 1, listOf(CompareScore.missing(), at(0.5), at(0.6)))
+        assertEquals(0.3667, late.headline, 1e-3)
+        assertEquals("full", rankMembers(listOf(late, full)).first().name)
+    }
+
     @Test fun aPerfectMatchScoresOne() {
         val s = CompareScore.score(blob(20, 10), blob(20, 10), cols, rows)
         assertEquals(1.0, s.csi[1], 1e-9); assertEquals(1.0, s.bias[1], 1e-9); assertEquals(1.0, s.fss, 1e-9); assertEquals(0.0, s.meanAbsError, 1e-9)
