@@ -47,7 +47,8 @@ data class HourlyState(
     val places: List<simplemodelview.Place> = emptyList(),
     val tapLatLon: Pair<Double, Double>? = null,
     val detail: DetailLayer? = null,             // a finer picture of the zoomed-in part, drawn after the zoom settles
-    val gpuField: GpuField? = null,              // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
+    val gpuField: GpuField? = null,
+    val contours: Boolean = AppContainer.prefs.getBoolean("contours", true),      // the shared contours setting, for the map layers row              // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
 ) {
     val lead: Int? get() = leads.getOrNull(index)
 }
@@ -188,7 +189,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val field = repo.loadProduct(run, lead, product)
             val shown = Product(product.id, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = field.grid)
             val lines = if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
-            PaneField(field.grid, field.values, shown, extras = { RenderExtras(fieldLines = lines) })
+            outlook.ensure(run.valid(lead), run.epoch)
+            PaneField(field.grid, field.values, shown, extras = { box -> RenderExtras(fieldLines = lines, alerts = outlookDraws(core, outlook, box, run.valid(lead), run.epoch)) })
         }
         return ExportJob(
             leads.map { lead -> ExportFrame({ "${st.model.title} ${run.label}  +$lead h  valid ${simplemodelview.formatUtc(run.valid(lead))}" }) },
@@ -253,8 +255,12 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val settings = PageSettings.read(prefs)
             map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, settings.contours) }
             val gf = map.field(product, product.style, field.values, v, allows = true)
+            // the SPC outlook of the day the hour falls in, as on the other model pages (the GPU draws its outlines with the field)
+            val valid = run.valid(lead)
+            outlook.want(valid, run.epoch)
+            val alerts = map.outlines(v, gf, outlookDraws(core, outlook, v, valid, run.epoch))
             val bitmap = withContext(Dispatchers.Default) {
-                renderer.render(product, product.style, field.values, emptyList(), v, dark, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
+                renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), alerts = alerts, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
                     part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned())
             }
             shownLines = lines
@@ -303,6 +309,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         val lines = shownLines
         val settings = PageSettings.read(prefs)
+        val run = st.run?.epoch
+        val valid = st.lead?.let { st.run?.valid(it) }
         map.detail.schedule(250) {
             fun show(layer: DetailLayer) { if (view === base && shown?.second === values) update { it.copy(detail = layer) } }
             val field = withContext(Dispatchers.Default) {
@@ -311,7 +319,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val stages = DetailStages({ _state.value.detail }, ::show)
             stages.stage(detailParts(window, 3.0, dark, field))
             val over = withContext(Dispatchers.Default) {
-                renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, fieldLines = lines, counties = settings.counties, part = RenderPart.Over, borders = !map.gpu.linesOwned())
+                renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, extras = map.bitmapExtras(), alerts = outlookDraws(core, outlook, window.view, valid, run), fieldLines = lines, counties = settings.counties, part = RenderPart.Over, borders = !map.gpu.linesOwned())
             }
             show(detailParts(window, 3.0, dark, field, listOf(over)))
         }
@@ -337,7 +345,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val v = view ?: return
         val (column, row) = map.cellAt(v, fx, fy) ?: run { clearTap(); return }
         val at = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(readout = readout(core, product, values, emptyList(), column, row), crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
+        val st = _state.value
+        val valid = st.lead?.let { st.run?.valid(it) }
+        val said = outlook.readoutAt(at[0], at[1], valid, st.run?.epoch)?.let { t -> "   \u00B7 $t" } ?: ""
+        update { it.copy(readout = readout(core, product, values, emptyList(), column, row) + said, crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
     }
 
     fun clearTap() = update { it.copy(readout = null, crosshair = null, tapLatLon = null) }
@@ -351,7 +362,20 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private var lastLoad = 0L
 
     // the saved places are one list for every page: this page's copy follows it
-    init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
+    private val outlook = AppContainer.outlook
+
+    init {
+        viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } }
+        // a newly read (or changed) SPC outlook, or the highways turned on or off, is drawn at once
+        viewModelScope.launch { overlayChanges(lightning = false).collect { if (shown != null && !_state.value.playing) { job?.cancel(); job = viewModelScope.launch { showFrame() } } } }
+    }
+
+    /** The contours on or off (the setting every model page shares), and the picture drawn again with it. */
+    fun setContours(on: Boolean) {
+        PageSettings.save(prefs, PageSettings.read(prefs).copy(contours = on))
+        update { it.copy(contours = on) }
+        if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
+    }
 
     /** What the field reads at a position, for the places list. */
     fun readAt(lat: Double, lon: Double): String {

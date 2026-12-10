@@ -113,6 +113,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            MapLayersRow(PageMapFeatures.HOURLY, s.lead?.let { s.run?.valid(it) }, s.contours, vm::setContours)
             ModelFooterControls(s.style, s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex, HOURLY_DISCLAIMER)
         }
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
