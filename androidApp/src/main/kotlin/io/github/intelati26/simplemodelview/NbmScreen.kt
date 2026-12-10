@@ -87,8 +87,6 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     var settings by remember { mutableStateOf(false) }
     var savingPlace by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
-    val outlookState by AppContainer.outlook.state.collectAsStateWithLifecycle()
-    var outlookDialog by remember { mutableStateOf(false) }
     var restartAsk by remember { mutableStateOf(false) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { if (vm.importSettings(context.contentResolver, uri)) restartAsk = true }
@@ -169,7 +167,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            OutlookRow(outlookState, s.file?.valid, onClick = { outlookDialog = true })
+            MapLayersRow(PageMapFeatures.NBM, s.file?.valid, s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
@@ -210,7 +208,6 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
         onPick = { picked -> picker = false; vm.usePane(intoPane); NbmCatalog.byPickerId(picked.id)?.let(vm::pickProduct) }, onDismiss = { picker = false },
         groups = NbmCatalog.groups, topItem = paneRow,
     )
-    if (outlookDialog) OutlookDialog(outlookState.type, onPick = { outlookDialog = false; AppContainer.outlook.setType(it) }, onDismiss = { outlookDialog = false })
     if (cyclePicker) {
         LaunchedEffect(Unit) { vm.loadLeads() }
         CycleDialog(s.cycles, s.cycle, s.following, s.leads, onPick = { cyclePicker = false; vm.pickCycle(it) }, onDismiss = { cyclePicker = false })

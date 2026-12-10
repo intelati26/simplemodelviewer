@@ -40,10 +40,11 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
     var barbs: Pair<View, List<GpuLayer>>? = null
 
     /**
-     * Every GPU line layer for [v], in the one order every page uses: borders (and counties, and with [roads] the highways), the contours, the outlines, the wind barbs,
-     * [extra] (a page's own), then the place marks on top. Null when the GPU does not draw lines (it then draws nothing: the bitmap has it all).
+     * Every GPU line layer for [v], in the one order every page uses: borders (and counties, and the highways when they are on: one choice for every page), the
+     * contours, the outlines, the wind barbs, [extra] (a page's own), then the place marks on top. Null when the GPU does not draw lines (it then draws nothing: the
+     * bitmap has it all, see [bitmapExtras]).
      */
-    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = false, extra: List<GpuLayer> = emptyList()): List<GpuLayer>? {
+    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList()): List<GpuLayer>? {
         if (v == null) return null
         val lines = gpu.layers(v, dark, roads, counties) ?: return null
         val c = contours?.takeIf { it.view === v }?.layers ?: emptyList()
@@ -51,6 +52,9 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
         val b = barbs?.takeIf { it.first === v }?.second ?: emptyList()
         return lines + c + o + b + extra + gpu.markLayers(LocationMarks.current(), v, dark)
     }
+
+    /** What the bitmap draws of the shared map extras: the highways, when they are on and the GPU does not draw the lines. */
+    fun bitmapExtras(): MapExtras? = if (AppContainer.extras.state.value.roads && !gpu.linesOwned()) MapExtras(roads = true) else null
 
     /** The names the GPU draws for [v]: the contours' labels. */
     fun text(v: View?): List<GpuTextLayer> = contours?.takeIf { !gpu.off && v != null && it.view === v }?.labels?.let { listOf(it) } ?: emptyList()

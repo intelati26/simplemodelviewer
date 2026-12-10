@@ -805,7 +805,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         map.barbs = if (windFields != null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
         val vortBitmap = if (windFields != null) null else vort
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+            renderer.render(product, product.style, values, emptyList(), view, dark, extras = map.bitmapExtras(), overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
         }
         // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
         // whole region) several times too large until the finer redraw arrives.
@@ -862,7 +862,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!windOver) first(detailParts(window, 25.0, dark, field))
         val text = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
         }
         return detailParts(window, 25.0, dark, field, listOf(text), !windOver)
     }

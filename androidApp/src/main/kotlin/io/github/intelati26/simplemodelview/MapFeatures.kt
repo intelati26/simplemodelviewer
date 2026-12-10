@@ -1,0 +1,105 @@
+package io.github.intelati26.simplemodelview
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+/**
+ * What a model page's map can show besides its field. Each page declares the ones its data supports ([MapFeature.Barbs] needs wind directions, [MapFeature.Globe] a
+ * globe renderer), and the shared "Map layers" control offers exactly those, in the same place on every page. The choices themselves are shared: turning on the
+ * outlook or the highways on one page turns them on for all of them.
+ */
+enum class MapFeature(val label: String) {
+    Contours("Contours"),
+    Highways("Highways"),
+    Outlook("SPC outlook"),
+    Barbs("Wind barbs"),
+    Globe("Globe"),
+}
+
+/** The features of each model page (MRMS offers its highways and outlook in its own overlay list, with its radar overlays). */
+object PageMapFeatures {
+    val REFS = setOf(MapFeature.Contours, MapFeature.Highways, MapFeature.Outlook, MapFeature.Barbs, MapFeature.Globe)
+    val GFS = REFS
+    val NBM = REFS
+    val HOURLY = setOf(MapFeature.Contours, MapFeature.Highways, MapFeature.Outlook)
+}
+
+/**
+ * The map layers row of a page's footer: what is on ("Map layers: contours, highways"), then the outlook's own row (kind, day, valid times, color key) when the page
+ * has the outlook. Either opens [MapLayersDialog].
+ */
+@Composable
+internal fun MapLayersRow(features: Set<MapFeature>, valid: Long?, contours: Boolean, onContours: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val extras by AppContainer.extras.state.collectAsStateWithLifecycle()
+    val outlook by AppContainer.outlook.state.collectAsStateWithLifecycle()
+    val on = listOfNotNull(
+        "contours".takeIf { MapFeature.Contours in features && contours },
+        "highways".takeIf { MapFeature.Highways in features && extras.roads },
+    )
+    Column(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text("Map layers: " + on.ifEmpty { listOf("none") }.joinToString(", "), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true })
+    }
+    if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false })
+}
+
+/** The page's map layers: switches for the lines it can draw, and the outlook kinds when it has the outlook. Every choice applies to every page. */
+@Composable
+internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    val extras by AppContainer.extras.state.collectAsStateWithLifecycle()
+    val outlook by AppContainer.outlook.state.collectAsStateWithLifecycle()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("Map layers") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                @Composable fun switch(label: String, note: String?, on: Boolean, set: (Boolean) -> Unit) {
+                    Row(Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label)
+                            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                        Switch(on, set)
+                    }
+                }
+                if (MapFeature.Contours in features) switch("Contours", "The product's lines and their values", contours, onContours)
+                if (MapFeature.Highways in features) switch("Highways", "Interstates and major highways, once zoomed in", extras.roads) { AppContainer.extras.setRoads(it) }
+                if (MapFeature.Barbs in features) Text(
+                    "Wind barbs are drawn on the wind products; their spacing is in Settings.",
+                    Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (MapFeature.Outlook in features) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("SPC outlook", style = MaterialTheme.typography.titleSmall)
+                    OutlookChoices(outlook.type) { AppContainer.outlook.setType(it) }
+                }
+            }
+        },
+    )
+}

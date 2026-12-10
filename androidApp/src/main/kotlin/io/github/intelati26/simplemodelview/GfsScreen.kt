@@ -70,8 +70,6 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
-    val outlookState by AppContainer.outlook.state.collectAsStateWithLifecycle()
-    var outlookDialog by remember { mutableStateOf(false) }
     var pickSince by remember { mutableStateOf(false) }
     var intoPane by remember { mutableStateOf(0) }          // the product menu's 1 / 2 (set when it opens)
     var places by remember { mutableStateOf(false) }
@@ -222,7 +220,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            OutlookRow(outlookState, s.file?.valid, onClick = { outlookDialog = true })
+            MapLayersRow(PageMapFeatures.GFS, s.file?.valid, s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
@@ -303,7 +301,6 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
         provider = "NOAA", server = "NOAA's servers",
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
     )
-    if (outlookDialog) OutlookDialog(outlookState.type, onPick = { outlookDialog = false; AppContainer.outlook.setType(it) }, onDismiss = { outlookDialog = false })
     if (restartAsk) RestartDialog(onLater = { restartAsk = false })
     if (settings) AppSettingsDialog(onDismiss = { settings = false }, onChange = vm::setSettings)
     if (about) AboutDialog("About the GFS page", { about = false },

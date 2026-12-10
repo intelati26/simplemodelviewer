@@ -83,28 +83,30 @@ internal fun OutlookDialog(current: OutlookType?, onPick: (OutlookType?) -> Unit
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         title = { Text("SPC outlook") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                @Composable fun row(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
-                    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
-                        Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 16.sp)
-                        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    HorizontalDivider()
-                }
-                row("No outlook", null, current == null) { onPick(null) }
-                row("Categorical risk", "Days 1-3; later days show the chance of severe weather", current == OutlookType.Categorical) { onPick(OutlookType.Categorical) }
-                row("Tornado chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Tornado) { onPick(OutlookType.Tornado) }
-                row("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Wind) { onPick(OutlookType.Wind) }
-                row("Hail chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Hail) { onPick(OutlookType.Hail) }
-                row("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", current == OutlookType.Rainfall) { onPick(OutlookType.Rainfall) }
-                Text(
-                    "The Storm Prediction Center's outlook areas for the day the frame on screen falls in (Day 1 is the convective day, 12Z to 12Z, that contains now, up to " +
-                        "Day 8). In a loop the areas change as the frames move from day to day. Drawn on every page, in exports too. Unofficial copy: use spc.noaa.gov for the real outlooks.",
-                    Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { OutlookChoices(current, onPick) } },
+    )
+}
+
+/** The outlook kinds as a list to pick from (the selected one bold), with a note on what they are: the body of [OutlookDialog] and of the map layers dialog. */
+@Composable
+internal fun OutlookChoices(current: OutlookType?, onPick: (OutlookType?) -> Unit) {
+    @Composable fun row(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+        Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
+            Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 16.sp)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider()
+    }
+    row("No outlook", null, current == null) { onPick(null) }
+    row("Categorical risk", "Days 1-3; later days show the chance of severe weather", current == OutlookType.Categorical) { onPick(OutlookType.Categorical) }
+    row("Tornado chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Tornado) { onPick(OutlookType.Tornado) }
+    row("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Wind) { onPick(OutlookType.Wind) }
+    row("Hail chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Hail) { onPick(OutlookType.Hail) }
+    row("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", current == OutlookType.Rainfall) { onPick(OutlookType.Rainfall) }
+    Text(
+        "The Storm Prediction Center's outlook areas for the day the frame on screen falls in (Day 1 is the convective day, 12Z to 12Z, that contains now, up to " +
+            "Day 8). In a loop the areas change as the frames move from day to day. Drawn on every page, in exports too. Unofficial copy: use spc.noaa.gov for the real outlooks.",
+        Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

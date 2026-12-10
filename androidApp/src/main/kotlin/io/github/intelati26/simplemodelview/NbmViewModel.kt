@@ -479,7 +479,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         }
         val gf = map.field(product, product.style, field.values, v, allows = !st.compare && !st.globe)
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlines(v, gf, outlookDraws(core, outlook, v, file.valid, file.run)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, file.valid, file.run)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
         view = v
         shown = product to field.values
@@ -579,7 +579,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 stages.stage(detailParts(window, 2.5, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, product.style, values, emptyList(), window.view, dark, symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
+                    renderer.render(product, product.style, values, emptyList(), window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned())
                 }
                 show(detailParts(window, 2.5, dark, field, listOf(text)))
             }

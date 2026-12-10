@@ -694,7 +694,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             windFields = gpuWindFieldsFor(product, style, data, v)
             map.barbs = if (windFields != null && !windStreamlines(product)) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
             val gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
-            val picture = renderer.render(product, style, data, members, v, dark, alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+            val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
             Four(picture, style, v, gf)
         }
         view = v
@@ -1037,13 +1037,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val stages = DetailStages({ _state.value.detail }, ::show)
                 if (!windOver) stages.stage(detailParts(window, 3.0, dark, field))
                 val text = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+                    renderer.render(product, style, data, st.members, window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlines(window.view, null, outlookDraws(core, outlook, window.view, valid)), contours = settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
                 }
                 stages.stage(detailParts(window, 3.0, dark, field, listOf(text), !windOver))
                 // the guidance lines last, as they take a fetch of their own
                 val guide = overlayLines(valid, product.grid) ?: return@run show(detailParts(window, 3.0, dark, field, listOf(text), !windOver))
                 val lines = withContext(Dispatchers.Default) {
-                    renderer.render(product, style, data, st.members, window.view, dark, symbolWiden = window.widen, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
+                    renderer.render(product, style, data, st.members, window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, fieldLines = listOf(guide.lines), part = RenderPart.Over, borders = false)
                 }
                 show(detailParts(window, 3.0, dark, field, listOf(lines, text), !windOver))
             }

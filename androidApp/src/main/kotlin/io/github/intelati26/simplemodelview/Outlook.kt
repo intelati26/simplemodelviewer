@@ -478,7 +478,7 @@ internal fun lightningDraws(core: Core, state: LightningState, view: View, at: L
  */
 internal fun overlayChanges(lightning: Boolean = true): kotlinx.coroutines.flow.Flow<List<Any?>> =
     kotlinx.coroutines.flow.combine(AppContainer.outlook.state, AppContainer.lightning.state, AppContainer.probSevere.state, AppContainer.stormMotion.state, AppContainer.extras.state) { o, l, ps, sm, x ->
-        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf, sm.enabled, sm.version, x) else listOf(o.type, o.version)
+        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf, sm.enabled, sm.version, x) else listOf(o.type, o.version, x.roads)
     }
         .distinctUntilChanged().drop(1)
 
