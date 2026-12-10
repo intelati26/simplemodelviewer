@@ -37,6 +37,9 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
         .addNetworkInterceptor(Interceptor { chain ->
             val response = chain.proceed(chain.request())
             val url = response.request.url.toString()
+            // the file's path, not the whole address: a bucket listing's query asks for the files after a file name, so its address ends in ".grib2.gz" as well,
+            // and a listing changes (it was once kept for a day: the Compare page saw no radar after the hour it first asked)
+            val path = response.request.url.encodedPath
             // an MRMS scan file never changes either (its name carries the scan time)
             // model data and scans never change, and are kept for 24 hours after they were downloaded (then fetched again if wanted); the disk cache's size is the Settings choice
             // the day cache keeps the finished days (RainDayStore): the midnight 24 h multi-sensor file is read once for that, and not kept here as well
@@ -46,11 +49,18 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
             // a run's consolidated metadata says how many hours it has so far, and changes while the run is being written: the server's own headers stay,
             // which ask it every time whether the file changed (a short "not modified" answer when it did not)
             if (".zarr/" in url && url.endsWith("/.zmetadata")) return@Interceptor response
-            if (response.isSuccessful && (".zarr/" in url && !url.endsWith("/.zgroup") || "noaa-mrms-pds" in url && url.endsWith(".grib2.gz") || url.endsWith(".tif"))) {
+            if (response.isSuccessful && (".zarr/" in url && !url.endsWith("/.zgroup") || "noaa-mrms-pds" in url && path.endsWith(".grib2.gz") || path.endsWith(".tif"))) {
                 response.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=86400").build()
             } else response
         })
         .build().also { it.dispatcher.maxRequestsPerHost = 4 }
+
+    init {
+        // bucket listings kept by the old rule (a day) are dropped, so a stale one is not served after an update
+        Thread {
+            try { client.cache?.urls()?.let { urls -> while (urls.hasNext()) if ("list-type=" in urls.next()) urls.remove() } } catch (_: Exception) { }
+        }.apply { isDaemon = true }.start()
+    }
 
     /** One request, listed in [DownloadMonitor] while it runs: the body is read in pieces so the list can show its progress. */
     private fun call(url: String, range: String?): HttpResult {
