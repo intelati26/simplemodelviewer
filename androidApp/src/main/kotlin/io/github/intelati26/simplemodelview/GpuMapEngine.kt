@@ -141,10 +141,37 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val grid = product.grid; val cells = grid.cells
         if (!simplemodelview.WindProducts.hasPlanes(values, cells)) return null
         val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)
-        val sets = if (stack) simplemodelview.WindProducts.stackLevels.indices.map { k -> simplemodelview.WindProducts.stackU(k) to simplemodelview.WindProducts.stackV(k) } else listOf(simplemodelview.WindProducts.U to simplemodelview.WindProducts.V)
+        val planes = if (stack) simplemodelview.WindProducts.stackLevels.indices.map { k -> simplemodelview.WindProducts.stackU(k) to simplemodelview.WindProducts.stackV(k) } else listOf(simplemodelview.WindProducts.U to simplemodelview.WindProducts.V)
         val inks = if (stack) {
             if (dark) listOf(0xFF5EDC8A.toInt(), 0xFF6CB4FF.toInt(), 0xFFFF7A7A.toInt()) else listOf(0xFF157A3A.toInt(), 0xFF1F5FBF.toInt(), 0xFFC62828.toInt())
         } else listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt())
+        // the planes hold u and v in the grid's own axes: the speed, and the compass direction it blows from at the cell's longitude
+        val sets = planes.map { (u, v0) -> WindAt { cell, lon, from ->
+            val gu = values[cells * u + cell]; val gv = values[cells * v0 + cell]
+            val speed = simplemodelview.WindProducts.speed(gu, gv)
+            if (speed.isNaN()) Float.NaN else { from[0] = simplemodelview.WindProducts.compassDegrees(simplemodelview.WindProducts.fromDegrees(gu, gv), lon); speed }
+        } }
+        return barbLayers(grid, sets, inks, v, dark, barbDensity, stack)
+    }
+
+    /** The wind at a cell of the grid (row * columns + column) for a barb: its speed in knots (NaN: none), with the compass direction it blows from put in from[0]. */
+    private fun interface WindAt { fun speed(cell: Int, lon: Double, from: DoubleArray): Float }
+
+    /**
+     * Wind barbs from a speed and a direction on the grid of [grid] (the NBM's wind speed with its WDIR message): one set, in the map's ink. [fromDegrees] is the direction the
+     * wind blows from, from true north. Null when the GPU is off.
+     */
+    fun directionBarbs(grid: simplemodelview.Grid, speedKnots: FloatArray, fromDegrees: FloatArray, v: View, dark: Boolean, barbDensity: Int): List<GpuLayer>? {
+        if (off || mode() != 4 || speedKnots.size != grid.cells || fromDegrees.size != grid.cells) return null
+        val set = WindAt { cell, _, out ->
+            val speed = speedKnots[cell]; val from = fromDegrees[cell]
+            if (speed.isNaN() || from.isNaN()) Float.NaN else { out[0] = from.toDouble(); speed }
+        }
+        return barbLayers(grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false)
+    }
+
+    /** The barbs of [sets] (one color each, [inks]) laid out in tiers over [v]; see [windBarbs]. */
+    private fun barbLayers(grid: simplemodelview.Grid, sets: List<WindAt>, inks: List<Int>, v: View, dark: Boolean, barbDensity: Int, stack: Boolean): List<GpuLayer> {
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
         val dens = android.content.res.Resources.getSystem().displayMetrics.density
         val across = barbsAcross(barbDensity) * if (stack) STACK_DENSITY else 1f
@@ -155,6 +182,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val step0 = pw / across
         val out = ArrayList<GpuLayer>()
         var total = 0
+        val from = DoubleArray(1)
         for (k in 0 until 3) {
             val step = step0 / (1 shl k)
             val segs = sets.map { ArrayList<Float>() }
@@ -176,12 +204,10 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 if (len < 1e-6f) continue
                 ux /= len; uy /= len
                 val ex = -uy; val ey = ux
-                for ((n, uv) in sets.withIndex()) {
-                    val gu = values[cells * uv.first + row * grid.columns + col]
-                    val gv = values[cells * uv.second + row * grid.columns + col]
-                    val speed = simplemodelview.WindProducts.speed(gu, gv)
+                for ((n, wind) in sets.withIndex()) {
+                    val speed = wind.speed(row * grid.columns + col, lon, from)
                     if (speed.isNaN() || speed < 2.5f) continue
-                    val bearing = Math.toRadians(simplemodelview.WindProducts.compassDegrees(simplemodelview.WindProducts.fromDegrees(gu, gv), lon))
+                    val bearing = Math.toRadians(from[0])
                     val eu = (-speed * Math.sin(bearing)).toFloat(); val nv = (-speed * Math.cos(bearing)).toFloat()
                     val glyph = simplemodelview.WindBarbs.glyph(0f, 0f, eu * ex + nv * ux, -(eu * ey + nv * uy), speed, length)
                     val ax = x / pw; val ay = y / ph

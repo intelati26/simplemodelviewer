@@ -29,6 +29,8 @@ class GribField(
 )
 
 object NbmGribFields {
+    const val WIND_DIRECTION = "winddir"
+
     private fun kelvinToF(k: Float) = (k - 273.15f) * 1.8f + 32f
     private fun metersPerSecondToKnots(v: Float) = v * 1.9438445f
     private fun millimetersToInches(v: Float) = v / 25.4f
@@ -65,6 +67,12 @@ object NbmGribFields {
     )
 
     fun supports(id: String) = id in byId
+
+    /** Messages read alongside a product, not products themselves: the direction the 10 m wind blows from (degrees, true north), for the wind speed's barbs. */
+    private val companions: Map<String, GribField> = mapOf(WIND_DIRECTION to GribField("WDIR", "10 m above ground"))
+
+    /** A product's message, or a companion's. */
+    fun field(id: String): GribField? = byId[id] ?: companions[id]
 }
 
 /** One message of a `.idx` file: its first byte, and the variable, level, time text ("12 hour fcst") and anything after it ("10% level", "ens std dev"). */

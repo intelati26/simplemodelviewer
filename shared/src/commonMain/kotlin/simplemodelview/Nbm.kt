@@ -327,8 +327,25 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
         }
     }
 
+    /**
+     * The direction the 10 m wind blows from (degrees, true north) for a wind speed frame, for its barbs: the same GRIB file's WDIR message, or the GeoTIFF run's `winddir`
+     * file of the same hour (named as the speed's, `windspd` swapped for `winddir`). Null for any other frame, or when there is no such message or file.
+     */
+    suspend fun loadWindDirection(file: NbmFile): FloatArray? {
+        return try {
+            if (file.grib) {
+                if (file.field != "windspd") return null
+                core.decodeGrib(gribMessage(file, {}, NbmGribFields.WIND_DIRECTION)).values
+            } else {
+                if (!file.key.contains("/windspd/")) return null
+                val key = file.key.replace("/windspd/", "/winddir/").replace("_windspd_", "_winddir_")
+                core.decodeGeotiff(download(file.copy(key = key))).values
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+    }
+
     /** Downloads a file without decoding it, so the HTTP cache has it for a loop. */
-    suspend fun prefetch(file: NbmFile) { if (file.grib) gribMessage(file) { } else download(file) }
+    suspend fun prefetch(file: NbmFile) { if (file.grib) gribMessage(file, {}) else download(file) }
 
     /** A GRIB frame: the file's index says where the field's message is, only that byte range is downloaded, decoded and put into the GeoTIFFs' units. */
     private suspend fun loadGribFrame(file: NbmFile, status: (String) -> Unit): GridField {
@@ -349,9 +366,9 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
     private val indexes = LinkedHashMap<String, List<GribIndexEntry>>(16, 0.75f, true)
 
     /** The bytes of the file's message: from the cache, or its index and then just its byte range. [status] says which step is running. */
-    private suspend fun gribMessage(file: NbmFile, status: (String) -> Unit): ByteArray {
-        store.get(file.url, file.field)?.let { return it }
-        val field = NbmGribFields.byId[file.field] ?: throw RefsException("that field is not in NOAA's GRIB files")
+    private suspend fun gribMessage(file: NbmFile, status: (String) -> Unit, fieldId: String = file.field): ByteArray {
+        store.get(file.url, fieldId)?.let { return it }
+        val field = NbmGribFields.field(fieldId) ?: throw RefsException("that field is not in NOAA's GRIB files")
         val index = indexes[file.url] ?: run {
             status("Reading the GRIB index\u2026")
             val result = http.get(file.url + ".idx")
@@ -363,7 +380,7 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
         status("Downloading ${field.variable} (${(end - first + 1) / 1000} kB)\u2026")
         val part = http.getRange(file.url, first, end)
         if (part.status != 200 && part.status != 206 || part.body.isEmpty()) throw RefsException("the GRIB message could not be downloaded (HTTP ${part.status})")
-        store.put(file.url, file.field, part.body)
+        store.put(file.url, fieldId, part.body)
         return part.body
     }
 

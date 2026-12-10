@@ -40,6 +40,9 @@ class NbmGribTest {
         assertEquals(10.0f, NbmGribFields.byId.getValue("ceil").convert(304.8f), 1e-4f)
         // every GRIB-backed field is a product of the catalog
         assertTrue(NbmGribFields.byId.keys.all { NbmCatalog.byId(it) != null })
+        // the wind direction is read with the wind speed, never offered as a product
+        assertEquals("WDIR", NbmGribFields.field(NbmGribFields.WIND_DIRECTION)?.variable)
+        assertTrue(!NbmGribFields.supports(NbmGribFields.WIND_DIRECTION))
     }
 
     @Test fun runHoursAndFramesAreRead() {
