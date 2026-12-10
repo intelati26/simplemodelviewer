@@ -43,6 +43,23 @@ object Underlay {
         return out
     }
 
+    /** Wind planes (the wind products' layout, knots) from a speed in knots and the direction it blows from, in degrees from true north (the NBM's speed and WDIR). */
+    fun windPlanesKnots(fromDegrees: FloatArray, knots: FloatArray): FloatArray {
+        val cells = minOf(fromDegrees.size, knots.size)
+        return windPlanes(fromDegrees, FloatArray(cells) { knots[it] / 1.9438445f })
+    }
+
+    /** Wind planes (the wind products' layout, knots) from u and v in m/s, in whatever frame they come in (the hourly models': the grid's axes). */
+    fun componentPlanes(u: FloatArray, v: FloatArray): FloatArray {
+        val cells = minOf(u.size, v.size)
+        val out = FloatArray(cells * WindProducts.PLANES) { Float.NaN }
+        for (i in 0 until cells) {
+            out[cells * WindProducts.U + i] = u[i] * 1.9438445f
+            out[cells * WindProducts.V + i] = v[i] * 1.9438445f
+        }
+        return out
+    }
+
     /** The dewpoint lines: every 10 F (5 C), the 60 F (15 C) line heavier (the moisture that matters for storms), in green. */
     fun dewpointSpec(celsius: Boolean) =
         if (celsius) ContourSpec(5.0, boldEvery = 1000.0, boldBase = 15.0, color = 0x0E6B2A, smoothing = 4) else ContourSpec(10.0, boldEvery = 1000.0, boldBase = 60.0, color = 0x0E6B2A, smoothing = 4)

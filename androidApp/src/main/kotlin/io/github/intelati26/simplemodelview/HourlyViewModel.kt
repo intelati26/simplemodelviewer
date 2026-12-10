@@ -172,7 +172,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val settings = PageSettings.read(prefs)
         val bitmap = withContext(Dispatchers.Default) {
             val alerts = outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
-            globeRenderer.render(product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, counties = settings.counties)
+            globeRenderer.render(product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = settings.counties)
         }
         update { it.copy(map = bitmap, busy = false, status = null) }
     }
@@ -243,7 +243,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val shown = Product(product.id, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = field.grid)
             val lines = if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
             outlook.ensure(run.valid(lead), run.epoch)
-            PaneField(field.grid, field.values, shown, extras = { box -> RenderExtras(fieldLines = lines, alerts = outlookDraws(core, outlook, box, run.valid(lead), run.epoch)) })
+            val wind = if (HourlyCatalog.hasBarbs(product.id)) repo.loadWind10(run, lead)?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) } else null
+            PaneField(field.grid, field.values, shown, extras = { box -> RenderExtras(fieldLines = lines, alerts = outlookDraws(core, outlook, box, run.valid(lead), run.epoch), surfaceWind = wind) })
         }
         return ExportJob(
             leads.map { lead -> ExportFrame({ "${st.model.title} ${run.label}  +$lead h  valid ${simplemodelview.formatUtc(run.valid(lead))}" }) },
@@ -301,6 +302,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val product = Product(st.product.id, st.product.title, st.product.group, st.product.style, hasMembers = false, timeDimension = null, grid = field.grid)
             shown = product to field.values
             view = v
+            // the 10 m wind on the wind and the gust: barbs drawn by the GPU, or by the bitmap (the globe, Share, and the map when the GPU does not draw them)
+            val uv = if (HourlyCatalog.hasBarbs(st.product.id)) repo.loadWind10(run, lead) else null
+            shownWind = uv?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) }
             if (st.globe) { update { it.copy(style = product.style) }; if (globe.w > 0) renderGlobeNow(1) else update { it.copy(busy = false, status = null) }; return }
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
             val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
@@ -310,15 +314,14 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, settings.contours) }
             val gf = map.field(product, product.style, field.values, v, allows = true)
             // the 10 m wind's barbs on the wind and the gust, drawn by the GPU (the files' u and v, turned from the grid's axes to the compass)
-            map.barbs = if (HourlyCatalog.hasBarbs(st.product.id) && !map.gpu.off) repo.loadWind10(run, lead)?.let { (u, w) ->
-                withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, u, w, v, dark, settings.barbDensity) }
-            }?.let { v to it } else null
+            map.barbs = if (uv != null && !map.gpu.off) withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, uv.first, uv.second, v, dark, settings.barbDensity) }?.let { v to it } else null
+            val bitmapWind = shownWind.takeIf { map.barbs == null }
             // the SPC outlook of the day the hour falls in, as on the other model pages (the GPU draws its outlines with the field)
             val valid = run.valid(lead)
             outlook.want(valid, run.epoch)
             val alerts = map.outlines(v, gf, outlookDraws(core, outlook, v, valid, run.epoch))
             val bitmap = withContext(Dispatchers.Default) {
-                renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), alerts = alerts, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
+                renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), surfaceWind = bitmapWind, alerts = alerts, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
                     part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned())
             }
             shownLines = lines
@@ -332,6 +335,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var shownLines: List<FieldLines> = emptyList()
+    private var shownWind: SurfaceWind? = null       // the 10 m wind of the hour shown, for the bitmap's barbs
     /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
     private val map = MapViewport(core, renderer, viewModelScope)
 

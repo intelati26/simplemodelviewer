@@ -123,6 +123,11 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     /** The names the GPU draws on the map: the contours' labels. */
     fun gpuText(): List<GpuTextLayer> = map.text(view)
 
+    /** The wind speed's barbs for the bitmap pictures (the globe, Share, and the map when the GPU does not draw them): the field with the run's wind direction. */
+    private var shownWind: SurfaceWind? = null
+    private suspend fun surfaceWindFor(file: NbmFile, grid: simplemodelview.Grid, knots: FloatArray): SurfaceWind? =
+        repo.loadWindDirection(file)?.let { SurfaceWind(grid, simplemodelview.Underlay.windPlanesKnots(it, knots)) }
+
     private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> = map.outlines(v, gf, draws)
     private fun gpuContoursOn(): Boolean = map.contoursOwned()
 
@@ -466,6 +471,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val grid = field.grid
         if (st.globe) {
             shown = synthetic(st.product, grid) to field.values
+            shownWind = if (st.compare) null else surfaceWindFor(file, grid, field.values)
             if (globeW > 0) renderGlobeNow(1) else update { it.copy(busy = false) }
             preload()
             return
@@ -474,12 +480,15 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val v = viewFor(st.sector, grid)
         val product = synthetic(st.product, grid)
         map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, _state.value.settings.contours) }
-        map.barbs = if (st.compare || gpu.off) null else withContext(Dispatchers.Default) {
-            repo.loadWindDirection(file)?.let { from -> gpu.directionBarbs(grid, field.values, from, v, dark, _state.value.settings.barbDensity) }?.let { v to it }
+        val from = if (st.compare) null else repo.loadWindDirection(file)
+        shownWind = from?.let { SurfaceWind(grid, simplemodelview.Underlay.windPlanesKnots(it, field.values)) }
+        map.barbs = if (from == null || gpu.off) null else withContext(Dispatchers.Default) {
+            gpu.directionBarbs(grid, field.values, from, v, dark, _state.value.settings.barbDensity)?.let { v to it }
         }
+        val bitmapWind = shownWind.takeIf { map.barbs == null }      // (the bitmap draws the barbs when the GPU does not)
         val gf = map.field(product, product.style, field.values, v, allows = !st.compare && !st.globe)
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, file.valid, file.run)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
+            renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), surfaceWind = bitmapWind, alerts = outlines(v, gf, outlookDraws(core, outlook, v, file.valid, file.run)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
         view = v
         shown = product to field.values
@@ -545,7 +554,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         outlook.want(valid, run)
         val bitmap = withContext(Dispatchers.Default) {
             val alerts = outlookDrawsOn(outlook, valid, run) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
-            globeRenderer.render(product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties)
+            globeRenderer.render(product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = st.settings.counties)
         }
         update { it.copy(map = bitmap, busy = false) }
     }
@@ -723,7 +732,8 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun field(product: NbmProduct, file: NbmFile): PaneField {
             val f = decode(file, cache = false)
             outlook.ensure(file.valid, file.run)
-            return PaneField(f.grid, f.values, synthetic(product, f.grid), extras = { box -> RenderExtras(alerts = outlookDraws(core, outlook, box, file.valid, file.run)) })
+            val wind = surfaceWindFor(file, f.grid, f.values)
+            return PaneField(f.grid, f.values, synthetic(product, f.grid), extras = { box -> RenderExtras(alerts = outlookDraws(core, outlook, box, file.valid, file.run), surfaceWind = wind) })
         }
         val other = st.other?.takeIf { st.compare && area != ShareArea.Globe }
         val cycle = st.cycle
@@ -743,6 +753,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                 globeRenderer.render(
                     pf.grid, pf.values, pf.style, emptyList(), cam, side, side, 1, dark = false, product = pf.product, contours = st.settings.contours, barbDensity = settings.barbDensity,
                     alerts = outlookDrawsOn(outlook, file.valid, file.run) { la, lo -> globeForward(cam, side, side, la, lo) }, counties = settings.counties,
+                    surfaceWind = pf.extras(View.CONUS).surfaceWind,
                 )
             }
             bitmap to pf
