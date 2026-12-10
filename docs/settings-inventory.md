@@ -85,6 +85,8 @@ One home per choice, three homes in all:
 3. **Data saver**: investigated (below), then **removed** at the owner's word: anything that saves real data (no read-ahead, shorter loops) costs usability, and caching (Storage → cache size) and Wi-Fi-only loops already cover the rest. Every page now always draws at full resolution; the old preference is cleared at start and an old backup's `dataSaver` is ignored.
 4. **MRMS overlay tree**: the owner's "??": the question is explained below.
 
+Groups built (owner: "the groupings can be made"): Layout (pages, minimal layout), Units (the chips only), Map (folder), Data and storage (Wi-Fi-only loops, storage, NOMADS cropping, email), Widgets (background use, forecast graph colors), Updates, Backup, Developer (folder: GPU redraws, timings) in place of "Advanced".
+
 Also fixed: "Units (MRMS page)" now says what reads the units (the radar page and Today's temperature).
 
 ### What Simple mode hides
