@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -241,24 +242,41 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             if (stormMotionState.checkAt > 0 && frameAt != null) {
                 val flagged = remember(stormMotionState.version, stormMotionState.checkAt, frameAt) { AppContainer.stormMotion.flagged(frameAt) }
                 val checks = remember(flagged, sitesVersion) { simplemodelview.velocityChecks(flagged, AppContainer.radarSites.sites, stormMotionState.checkAt, System.currentTimeMillis() / 1000) }
-                var allChecks by remember { mutableStateOf(false) }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clickable { allChecks = !allChecks }) {
+                // one row a radar (what to open is the radar): shut, a single line naming them; open, a row each, in a box that scrolls past a few rows, so an outbreak
+                // with dozens of flagged storms never pushes the map off the screen
+                val groups = remember(checks) { simplemodelview.radarGroups(checks) }
+                var open by remember { mutableStateOf(false) }
+                val magenta = SpanStyle(color = Color(0xFFD500F9), fontWeight = FontWeight.Bold)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clickable(enabled = groups.isNotEmpty()) { open = !open }) {
                     when {
                         flagged.isEmpty() -> Text("Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        checks.isEmpty() -> Text("Check velocity: ${flagged.size} storm${if (flagged.size == 1) "" else "s"} at ProbTor ${stormMotionState.checkAt}%+, finding the working radars…", style = MaterialTheme.typography.labelSmall)
-                        else -> for (c in if (allChecks) checks else checks.take(3)) {
-                            val shear = c.storm.lowShear?.let { " · 0-2 km shear %.3f".format(it) }.orEmpty()
-                            val beam = c.storm.beamKm?.let { " · beam %.1f km".format(it) }.orEmpty()
-                            Text(
-                                buildAnnotatedString {
-                                    withStyle(SpanStyle(color = Color(0xFFD500F9), fontWeight = FontWeight.Bold)) { append("Open ${c.site.id}") }
-                                    append("  ${c.km.toInt()} km · ProbTor ${c.storm.probTor}%$shear$beam")
-                                },
-                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                        groups.isEmpty() -> Text("Check velocity: ${flagged.size} storm${if (flagged.size == 1) "" else "s"} at ProbTor ${stormMotionState.checkAt}%+, finding the working radars…", style = MaterialTheme.typography.labelSmall)
+                        !open -> Text(
+                            buildAnnotatedString {
+                                append(if (groups.size > 1) "▸ " else "")
+                                groups.forEachIndexed { i, g ->
+                                    if (i > 0) append(" · ")
+                                    withStyle(magenta) { append((if (i == 0) "Open " else "") + g.site.id) }
+                                    append(" ${g.topProbTor}%" + if (g.checks.size > 1) " (${g.checks.size})" else "")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        else -> Column(Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState())) {
+                            for (g in groups) {
+                                val top = g.checks.first()
+                                val shear = top.storm.lowShear?.let { " · shear %.3f".format(it) }.orEmpty()
+                                val beam = top.storm.beamKm?.let { " · beam %.1f km".format(it) }.orEmpty()
+                                Text(
+                                    buildAnnotatedString {
+                                        withStyle(magenta) { append("Open ${g.site.id}") }
+                                        append("  ProbTor " + g.checks.joinToString(", ") { "${it.storm.probTor}" } + "% · ${top.km.toInt()} km$shear$beam")
+                                    },
+                                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                    if (!allChecks && checks.size > 3) Text("+${checks.size - 3} more (tap)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty() || s.underTemp) {

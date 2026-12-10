@@ -36,4 +36,13 @@ class RadarSitesTest {
     @Test fun distancesAreGreatCircleKilometers() {
         assertEquals(111.19, distanceKm(35.0, -97.0, 36.0, -97.0), 0.05)
     }
+
+    @Test fun oneRowARadar() {
+        val sites = parseRadarSites(text)
+        val storms = listOf(StormTrack(36.0, -95.6, 1.0, 1.0, probTor = 20), StormTrack(35.3, -94.4, 1.0, 1.0, probTor = 40), StormTrack(36.3, -95.5, 1.0, 1.0, probTor = 35))
+        val groups = radarGroups(velocityChecks(storms, sites, 10, now))
+        assertEquals(listOf("KSRX", "KINX"), groups.map { it.site.id })        // KSRX's 40% first
+        assertEquals(listOf(35, 20), groups[1].checks.map { it.storm.probTor })
+        assertEquals(35, groups[1].topProbTor)
+    }
 }

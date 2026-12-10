@@ -63,3 +63,12 @@ fun velocityChecks(storms: List<StormTrack>, sites: List<RadarSite>, minProbTor:
         working.minByOrNull { distanceKm(s.lat, s.lon, it.lat, it.lon) }?.let { VelocityCheck(s, it, distanceKm(s.lat, s.lon, it.lat, it.lon)) }
     }
 }
+
+/** The flagged storms one radar covers: what to open is the radar, so the list is one row a radar, however many storms it has. */
+class RadarGroup(val site: RadarSite, val checks: List<VelocityCheck>) {
+    val topProbTor: Int get() = checks.maxOf { it.storm.probTor ?: 0 }
+}
+
+/** [checks] by their radar, the radar with the highest ProbTor first, each radar's storms highest first. */
+fun radarGroups(checks: List<VelocityCheck>): List<RadarGroup> =
+    checks.groupBy { it.site.id }.values.map { RadarGroup(it.first().site, it.sortedByDescending { c -> c.storm.probTor ?: 0 }) }.sortedByDescending { it.topProbTor }
