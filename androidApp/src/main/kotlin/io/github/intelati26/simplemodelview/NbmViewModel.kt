@@ -112,63 +112,27 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private var playJob: Job? = null
     private var shown: Pair<Product, FloatArray>? = null      // what the picture shows, for the read-out
     private var view: View? = null
-    private val gpu = GpuMapEngine(core, renderer)
+    /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
+    private val map = MapViewport(core, renderer, viewModelScope)
+    private val gpu: GpuMapEngine get() = map.gpu
+    private val viewport: FloatArray get() = map.viewport
 
-    /** The line layers for the GPU map (test preference "gpu_lines_test"), from the shared engine; null when off. */
-    fun gpuLayers(): List<GpuLayer>? {
-        val v = view ?: return null
-        val lines = gpu.layers(v, dark, false, _state.value.settings.counties) ?: return null
-        val c = contourLayers
-        val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        val b = windBarbLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        return (if (c != null && c.view === v) lines + c.layers else lines) + o + b + gpu.markLayers(LocationMarks.current(), v, dark)
-    }
-
-    /** The product's contour lines as GPU layers for the view they were traced on (test preference 1 or 2); made off the main thread when the picture is. */
-    private class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
-    private var contourLayers: GpuContours? = null
-    private var outlineLayers: Pair<View, List<GpuLayer>>? = null
-    /** The wind speed's barbs (from the same file's wind direction), drawn by the GPU for the view they were laid out on. */
-    private var windBarbLayers: Pair<View, List<GpuLayer>>? = null
-    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
-        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
-        return if (outlineLayers != null) emptyList() else draws
-    }
-    private fun traceContourLayers(product: Product, values: FloatArray, v: View): GpuContours? {
-        if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !_state.value.settings.contours) return null
-        val spec = Contours.specFor(product.id, product.style.units) ?: return null
-        val lines = Contours.lines(values, product.grid, v, product.style, spec, every = if (v.cols > 1200) 3 else 1)
-        return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
-    }
-
-    /**
-     * True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on): the flag every layer's step 2
-     * needs. A failing GPU turns it off for good ([gpuFailed]), and the bitmap brings its contours back.
-     */
-    private fun gpuContoursOn(): Boolean = contourLayers != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", true)
+    /** The line layers for the GPU map; null when the GPU does not draw them. */
+    fun gpuLayers(): List<GpuLayer>? = map.layers(view, dark, _state.value.settings.counties)
 
     /** The names the GPU draws on the map: the contours' labels. */
-    fun gpuText(): List<GpuTextLayer> = contourLayers?.takeIf { !gpu.off && it.view === view }?.labels?.let { listOf(it) } ?: emptyList()
+    fun gpuText(): List<GpuTextLayer> = map.text(view)
 
-    /**
-     * The field as a GPU field, when the GPU draws this picture whole: the GPU contours and lines are on (so the bitmap's Over part loses nothing), no comparison, no globe,
-     * no wind planes (their barbs are drawn with the field), and a style the shader can walk.
-     */
-    private fun gpuFieldFor(product: Product, values: FloatArray, v: View, st: NbmState): GpuField? {
-        if (!gpuContoursOn() || st.compare || st.globe || simplemodelview.WindProducts.planeLevel(product.id) != null) return null
-        return gpu.field(product.style, values, v)
-    }
+    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> = map.outlines(v, gf, draws)
+    private fun gpuContoursOn(): Boolean = map.contoursOwned()
 
     /** The GPU could not draw: back to the bitmap, contours included, for the rest of the run. */
     fun gpuFailed() {
         if (gpu.off) return
-        gpu.fail()
-        contourLayers = null
-        windBarbLayers = null
+        map.fail()
         update { it.copy(gpuField = null) }
         if (shown != null && !_state.value.globe) showFrame()
     }
-    private var viewport = floatArrayOf(0f, 0f, 1f, 1f)       // visible part of the picture: left, top, right, bottom fractions
     private var lastLoad = 0L
     private var pickedCycle: NbmCycle? = null                 // a run chosen by hand, kept across fields
 
@@ -509,11 +473,11 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         outlook.want(file.valid, file.run)
         val v = viewFor(st.sector, grid)
         val product = synthetic(st.product, grid)
-        contourLayers = withContext(Dispatchers.Default) { traceContourLayers(product, field.values, v) }
-        windBarbLayers = if (st.compare || gpu.off) null else withContext(Dispatchers.Default) {
+        map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, _state.value.settings.contours) }
+        map.barbs = if (st.compare || gpu.off) null else withContext(Dispatchers.Default) {
             repo.loadWindDirection(file)?.let { from -> gpu.directionBarbs(grid, field.values, from, v, dark, _state.value.settings.barbDensity) }?.let { v to it }
         }
-        val gf = gpuFieldFor(product, field.values, v, st)
+        val gf = map.field(product, product.style, field.values, v, allows = !st.compare && !st.globe)
         val bitmap = withContext(Dispatchers.Default) {
             renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlines(v, gf, outlookDraws(core, outlook, v, file.valid, file.run)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
@@ -589,16 +553,15 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
-        viewport = clampedViewport(left, top, right, bottom)
+        map.setViewport(left, top, right, bottom)
         if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
     }
 
-    private val detailScheduler = DetailScheduler(viewModelScope)
 
     /** After the zoom has rested a moment, only the cells on screen are drawn again, finer, over the overview. */
     private fun scheduleDetail() {
-        detailScheduler.cancel()
+        map.detail.cancel()
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
@@ -606,7 +569,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         if (st.gpuField != null) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         val window = if (base == null || st.globe || st.playing) null else detailWindow(base, l, t, r, b)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
-        detailScheduler.schedule(250) {
+        map.detail.schedule(250) {
             run {
                 val valid = st.file?.valid
                 val run = st.file?.run
