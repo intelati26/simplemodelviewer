@@ -155,7 +155,7 @@ internal fun MeteogramGraph(data: MeteogramData, hours: Int, modifier: Modifier 
 }
 
 /** The graph on any canvas (the card's, or the widget's bitmap): the whole size is used, the day labels in a band along the bottom. [title] replaces the "clouds" label. */
-/** The height of the band of daily highs and lows over the graph (a one-row strip has none: it marks the period's own high and low on the curve). */
+/** The height of the band of daily highs and lows over the graph (a one-row strip has none: it marks each day's high and low on the curve). */
 internal val METEOGRAM_HILO_BAND = 16.dp
 
 /**
@@ -177,6 +177,26 @@ internal fun dailyHighLows(points: List<simplemodelview.MeteoPoint>, zone: ZoneI
         out += Triple(a + (b - a) * 3 / 4, second.first.tempF!!.roundToInt(), second.second)
     }
     return out
+}
+
+/**
+ * Each local day's highest and lowest point on the curve in [t0, t1] (true: the high), for the one-row strip's marks: a day the graph shows for under three hours,
+ * or whose high and low are within 3 °F, has none, and an extreme within 90 minutes of the day's edge is left out.
+ */
+internal fun dailyExtremes(points: List<simplemodelview.MeteoPoint>, zone: ZoneId, t0: Long, t1: Long): List<Pair<simplemodelview.MeteoPoint, Boolean>> {
+    val byDay = points.filter { it.t in t0..t1 && it.tempF != null }.groupBy { Instant.ofEpochSecond(it.t).atZone(zone).toLocalDate() }
+    val out = ArrayList<Pair<simplemodelview.MeteoPoint, Boolean>>()
+    for ((date, day) in byDay.toSortedMap()) {
+        val a = maxOf(t0, date.atStartOfDay(zone).toEpochSecond()); val b = minOf(t1, date.plusDays(1).atStartOfDay(zone).toEpochSecond())
+        if (day.size < 2 || b - a < 3 * 3600L) continue
+        val hi = day.maxByOrNull { it.tempF!! }!!; val lo = day.minByOrNull { it.tempF!! }!!
+        if (hi.tempF!! - lo.tempF!! < 3f) continue
+        // an extreme at the day's edge is the curve still rising or falling across midnight (the real one is in the next day): not marked
+        val edge = 90 * 60L
+        if (hi.t - a >= edge && b - hi.t >= edge) out += hi to true
+        if (lo.t - a >= edge && b - lo.t >= edge) out += lo to false
+    }
+    return out.sortedBy { it.first.t }
 }
 
 internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
@@ -413,19 +433,25 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
             if (!compact) line(shown.mapNotNull { p -> p.dewF?.let { p.t to it } }, if (classic) Color(0xFF8888FF) else pal.dew, true, ::yt)
             line(warm.map { it.t to it.tempF!! }, if (classic) Color(0xFFA5C8FF) else ink, false, ::yt)
             if (!compact) label("temperature", Offset(3.dp.toPx(), top2 + 2.dp.toPx()), mutedLow)
-            // a one-row strip: the period's high and low are marked on the curve itself (a dot and the value beside it), so you can see which day the high is, not only how high it is
+            // a one-row strip has no band of daily highs and lows over it: each day's high and low are marked on the curve itself (a dot and the value, warm over a high,
+            // cool under a low), so you can see when in the day they come; a label that would cover another is left out (the dot stays)
             if (compact && warm.size >= 2) {
-                val hiP = warm.maxByOrNull { it.tempF!! }!!; val loP = warm.minByOrNull { it.tempF!! }!!
-                if (hiP.tempF!! - loP.tempF!! >= 3f) for ((pt, above) in listOf(hiP to true, loP to false)) {
+                val onLight = (if (classic) lowInk else ink).luminance() < 0.5f
+                val hiInk = if (onLight) Color(0xFFD84315) else Color(0xFFFF9E64); val loInk = if (onLight) Color(0xFF1565C0) else Color(0xFF8AB4FF)
+                val labels = ArrayList<Rect>()
+                for ((pt, above) in dailyExtremes(warm, data.zone, t0, t1)) {
                     val cx = x(pt.t); val cy = yt(pt.tempF!!)
-                    drawCircle(if (classic) lowPanel else Color.Black.copy(alpha = 0.6f), 4.dp.toPx(), Offset(cx, cy))
-                    drawCircle(Color.White, 2.5f.dp.toPx(), Offset(cx, cy))
-                    val tl = measurer.measure("${pt.tempF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
+                    drawCircle(if (classic) lowPanel else Color.Black.copy(alpha = 0.6f), 3.5f.dp.toPx(), Offset(cx, cy))
+                    drawCircle(Color.White, 2.dp.toPx(), Offset(cx, cy))
+                    val tl = measurer.measure("${pt.tempF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (above) hiInk else loInk, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
                     val tx = (cx - tl.size.width / 2f).coerceIn(1f, w - tl.size.width - 1f)
-                    var ty = (if (above) cy - tl.size.height - 4.dp.toPx() else cy + 4.dp.toPx()).coerceIn(0f, size.height - axisBand - tl.size.height)
-                    if (tx < titleEnd.x && ty < titleEnd.y) ty = (cy + 4.dp.toPx()).coerceAtLeast(titleEnd.y).coerceAtMost(size.height - axisBand - tl.size.height)      // (under the dot, not over the title)
+                    var ty = (if (above) cy - tl.size.height - 3.dp.toPx() else cy + 3.dp.toPx()).coerceIn(0f, size.height - axisBand - tl.size.height)
+                    if (tx < titleEnd.x && ty < titleEnd.y) ty = (cy + 3.dp.toPx()).coerceAtLeast(titleEnd.y).coerceAtMost(size.height - axisBand - tl.size.height)      // (under the dot, not over the title)
+                    val box = rect(tl, Offset(tx, ty))
+                    taken += Rect(Offset(cx, cy), 3.5f.dp.toPx())
+                    if (labels.any { it.overlaps(box) }) continue
                     outlined(tl, Offset(tx, ty), tempHalo)
-                    taken += rect(tl, Offset(tx, ty)); taken += Rect(Offset(cx, cy), 4.dp.toPx())
+                    labels += box; taken += box
                 }
             }
             // the temperature's range at any size: the highest, the middle and the lowest value on the curve, on small pills at the right edge (a short strip has no axis numbers of its own)
