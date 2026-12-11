@@ -60,6 +60,7 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 
 - On hold: the GPU fuzz test; a Days 4-8 card with no local risk; Protomaps 404 (needs a screen from the owner).
 - Parked: GLM total lightning; mPING (waiting on a key); [NOMADS SPC products](nomads-spc-post.md); a [stable release channel](update-channels.md); Level II velocity in the app (wX does it; the link to wX declined for now).
+- Parked: sparse barbs over the moving particles (owner, 2026-12-11: particles show only on wind-speed maps, so the fill already gives the speed).
 - Declined: location-based alerts (standing owner decision); more "bulging" work before the GPU engine.
 
 # History and details
