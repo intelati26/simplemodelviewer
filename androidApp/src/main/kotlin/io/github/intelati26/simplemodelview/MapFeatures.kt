@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -60,9 +61,10 @@ internal fun MapLayersRow(features: Set<MapFeature>, valid: Long?, contours: Boo
         "highways".takeIf { MapFeature.Highways in features && extras.roads },
     )
     Column(Modifier.fillMaxWidth()) {
-        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        // (a text row, not a 48 dp touch target: the MRMS footer's rows are as short)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text("Map layers: " + on.ifEmpty { listOf("none") }.joinToString(", "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        } }
         if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true })
     }
     if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false })

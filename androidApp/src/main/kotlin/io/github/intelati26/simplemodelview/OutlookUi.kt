@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,7 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit) 
     val choice = type?.let { outlookChoiceFor(it, valid ?: now, now) }
     val loaded = choice?.let { state.loaded[it.id] }
     Column(Modifier.fillMaxWidth()) {
-        TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = onClick, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(
                 when {
                     type == null -> "SPC outlook: off"
@@ -58,7 +59,7 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit) 
                 },
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        }
+        } }
         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }
         if (shapes.isNotEmpty()) {
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
