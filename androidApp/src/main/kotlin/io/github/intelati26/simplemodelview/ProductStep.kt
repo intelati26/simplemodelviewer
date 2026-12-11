@@ -28,6 +28,8 @@ internal fun ProductStepButton(next: Boolean, enabled: Boolean, onClick: () -> U
 /** A line under the timeline: back (‹), Play / Pause and forward (›) one time step, with the place in the list ("12 / 48"). Used by the model pages and MRMS. */
 @Composable
 internal fun TimeStepRow(index: Int, count: Int, playing: Boolean, onToggle: () -> Unit, onPick: (Int) -> Unit, loopToggle: Boolean = false,
+    /** The page's one Loop menu (length, start, range bar), at the end of the line; in place of the bare range-bar toggle. */
+    loop: (@Composable () -> Unit)? = null,
     /** The frames the arrows go to (null: every one), and the control that chooses the step. */
     kept: List<Int>? = null, step: (@Composable () -> Unit)? = null,
 ) {
@@ -51,7 +53,7 @@ internal fun TimeStepRow(index: Int, count: Int, playing: Boolean, onToggle: () 
         ) { Text("\u203A", fontSize = 24.sp) }
         Text("${index + 1} / $count", Modifier.padding(start = 8.dp), style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
         step?.invoke()
-        if (loopToggle && count >= 3) LoopToggle()
+        if (loop != null) loop() else if (loopToggle && count >= 3) LoopToggle()
     }
 }
 

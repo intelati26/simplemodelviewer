@@ -197,12 +197,11 @@ internal fun ModelTimeControls(
 ) {
     val valids = frames.map { it.valid }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        NbmLoopMenu(spanHours, frames, onSpan)
         TimeMenu(valids, index, { i -> simplemodelview.nbmFrameLabel(frames[i]) }, onPick, note = note)
         CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(frames.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp))
     }
     LoopRangeBar(valids, loopWindow, index, loopTimes, onLoopTimes) { onSpan(0) }
-    TimeStepRow(index, frames.size, playing, onTogglePlay, onPick, loopToggle = true, kept = TimeStep.frames(valids, upperAir)) { TimeStepMenu(upperAir, valids, onRestart) }
+    TimeStepRow(index, frames.size, playing, onTogglePlay, onPick, loop = { NbmLoopMenu(spanHours, frames, onSpan) }, kept = TimeStep.frames(valids, upperAir)) { TimeStepMenu(upperAir, valids, onRestart) }
 }
 
 /** The bottom of a model page: the tap read-out with its Clear, the legend, the time slider with Play and the steps, and the page's disclaimer. */

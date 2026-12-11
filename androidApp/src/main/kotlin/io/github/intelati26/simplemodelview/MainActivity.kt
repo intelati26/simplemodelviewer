@@ -370,7 +370,6 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, s.members) }
             if (s.times.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!AppMode.simple) LoopLengthMenu(s.loopLength, s.times.size, vm::setLoopLength)
                     TextButton(onClick = vm::goToNow, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Now") }
                     TimeMenu(s.times, s.timeIndex, { i -> s.cycle?.let { c -> "${formatUtc(s.times[i])}  (f${((s.times[i] - c.epochSeconds) / 3600).toString().padStart(2, '0')})" } ?: formatUtc(s.times[i]) }, vm::pickTime)
                     CompactSlider(
@@ -379,7 +378,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                     )
                 }
                 if (!AppMode.simple) LoopRangeBar(s.times, { vm.loopWindowFor(s) }, s.timeIndex, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
-                TimeStepRow(s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loopToggle = !AppMode.simple, kept = TimeStep.frames(s.times, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop) }
+                TimeStepRow(s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loop = if (AppMode.simple) null else ({ LoopLengthMenu(s.loopLength, s.times.size, vm::setLoopLength) }), kept = TimeStep.frames(s.times, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop) }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }

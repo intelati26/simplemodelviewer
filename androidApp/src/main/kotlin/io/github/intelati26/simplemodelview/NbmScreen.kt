@@ -291,8 +291,8 @@ internal fun NbmLoopMenu(spanHours: Int, frames: List<NbmFile>, onPick: (Int) ->
     val spans = nbmLoopSpans(total)
     val fromShown by AppContainer.loopFromShown.collectAsStateWithLifecycle()
     Box {
-        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text("Loop: " + (if (spanHours < 0) "${-spanHours} steps" else spans.firstOrNull { it.hours == spanHours && spanHours > 0 }?.label ?: "all"))
+        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+            Text("Loop" + (if (spanHours < 0) " ${-spanHours} steps" else spans.firstOrNull { it.hours == spanHours && spanHours > 0 }?.label?.let { " $it" } ?: "") + " \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (n in simplemodelview.NBM_LOOP_STEPS) DropdownMenuItem(text = { Text(if (fromShown) "$n steps from the frame shown" else "First $n steps") }, onClick = { open = false; onPick(-n) })
@@ -302,6 +302,7 @@ internal fun NbmLoopMenu(spanHours: Int, frames: List<NbmFile>, onPick: (Int) ->
             )
             HorizontalDivider()
             LoopStartItem { open = false }
+            LoopBarItem { open = false }
         }
     }
 }

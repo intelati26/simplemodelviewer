@@ -40,12 +40,13 @@ internal fun LoopLengthMenu(length: Int, total: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text(if (length <= 0 || length >= total) "Loop: all" else "Loop: $length")
+            Text((if (length <= 0 || length >= total) "Loop" else "Loop $length") + " \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (n in loopLengthOptions(total)) DropdownMenuItem(text = { Text(if (n == 0) "All $total frames" else "$n frames") }, onClick = { open = false; onPick(n) })
+            for (n in loopLengthOptions(total)) DropdownMenuItem(text = { Text((if (n == length || n == 0 && length >= total) "\u2713 " else "") + if (n == 0) "All $total frames" else "$n frames") }, onClick = { open = false; onPick(n) })
             HorizontalDivider()
             LoopStartItem { open = false }
+            LoopBarItem { open = false }
         }
     }
 }
@@ -66,6 +67,12 @@ internal fun LoopButton(length: Int, total: Int, onPick: (Int) -> Unit, more: (@
             more?.invoke { open = false }
         }
     }
+}
+
+/** The loop menus' row that shows or hides the range bar (two handles over the frames). */
+@Composable
+internal fun LoopBarItem(onDone: () -> Unit) {
+    DropdownMenuItem(text = { Text(if (LoopBar.open) "Hide the range bar" else "Pick a range (bar)") }, onClick = { LoopBar.toggle(); onDone() })
 }
 
 /** A checkbox row of every loop menu: the loop starts at the frame on screen (and covers the chosen number of steps after it) instead of the page's usual start. */
