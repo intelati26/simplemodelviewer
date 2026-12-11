@@ -83,3 +83,40 @@ fun globeInverse(cam: GlobeCamera, width: Int, height: Int, px: Double, py: Doub
 /** Angular size of the sphere's visible cap from a camera [radius]: how many degrees the view spans edge to edge across [width]. */
 fun globeSpanDegrees(radius: Double, width: Int): Double =
     if (width / 2.0 >= radius) 180.0 else 2 * acos(sqrt(1 - (width / 2.0 / radius).let { it * it })) * 180.0 / PI
+
+/**
+ * The footprint of a regional model's grid on the globe, so the globe can be kept on the data: [edge] is its outline as latitude, longitude pairs, [unitWidth] its width
+ * on a unit sphere seen from its middle (0 to 2).
+ */
+class GlobeDomain(val unitWidth: Double, val edge: DoubleArray) {
+    /** The smallest camera radius at which the grid's whole width still fills a screen [width] pixels across (farther out would show blank sides). */
+    fun minRadius(width: Int) = width / unitWidth
+}
+
+/**
+ * This camera kept on the data: at least as close as fits the grid's width to the screen; and moved so that, along each side, the grid covers the screen when it is
+ * larger than the screen, and sits in the middle of it when it is smaller (a portrait phone shows landscape CONUS with an empty band above and below, equal).
+ */
+fun GlobeCamera.limitedTo(domain: GlobeDomain, width: Int, height: Int, top: Int = 0, bottom: Int = height): GlobeCamera {
+    var cam = if (radius < domain.minRadius(width)) copy(radius = domain.minRadius(width)) else this
+    // [top] and [bottom]: the part of the screen not under the page's controls (the globe is drawn full screen, the controls float over it)
+    fun shift(lo: Double, hi: Double, from: Int, to: Int): Double = when {
+        hi - lo >= to - from -> if (lo > from) from - lo else if (hi < to) to - hi else 0.0
+        else -> (from + to) / 2.0 - (lo + hi) / 2.0
+    }
+    repeat(8) {
+        var x0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var y0 = Double.MAX_VALUE; var y1 = -Double.MAX_VALUE
+        var i = 0
+        while (i + 1 < domain.edge.size) {
+            globeForward(cam, width, height, domain.edge[i], domain.edge[i + 1])?.let { p ->
+                if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]
+            }
+            i += 2
+        }
+        if (x0 > x1) return cam
+        val dx = shift(x0, x1, 0, width); val dy = shift(y0, y1, top, bottom)
+        if (kotlin.math.abs(dx) < 0.5 && kotlin.math.abs(dy) < 0.5) return cam
+        cam = cam.dragged(dx, dy)
+    }
+    return cam
+}

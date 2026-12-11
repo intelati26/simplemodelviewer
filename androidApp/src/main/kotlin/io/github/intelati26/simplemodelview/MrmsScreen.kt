@@ -314,7 +314,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         }
         val spacingChip: (@Composable () -> Unit)? = if (s.history == null && s.rainSince == null && simplemodelview.canSpaceFrames(s.product)) ({ FrameSpacingChip(s.frames15, vm::setFrames15) }) else null
         ModelLayout(
-            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
+            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
                 MinimalChrome(
             s.file?.let { "${if (spacingChip != null) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",

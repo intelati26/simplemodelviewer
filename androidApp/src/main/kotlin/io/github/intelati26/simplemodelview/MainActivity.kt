@@ -387,7 +387,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         LaunchedEffect(wide) { if (wide) { topPx = 0; bottomPx = 0 } }
         mapArea(Modifier.fillMaxSize().padding(start = if (wide && !MinimalUi.on) 380.dp else 0.dp))
         ModelLayout(
-            wide = wide, head = head, foot = foot, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
+            wide = wide, head = head, foot = foot, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
             MinimalChrome(
                 listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),

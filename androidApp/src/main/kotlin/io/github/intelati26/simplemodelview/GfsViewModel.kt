@@ -162,7 +162,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Triple<Product, FloatArray, View>? = null
     private var globeShown: Pair<Product, FloatArray>? = null           // what the globe shows: the product and its values on GFS's own grid
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     // whole-globe frames are big (4 or 8 planes of a million cells): only a few are kept

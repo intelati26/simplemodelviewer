@@ -155,7 +155,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private val lines = AppContainer.lines
     private val renderer = MapRenderer(core, lines)
     private val globeRenderer = GlobeRenderer(core, lines)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, _state.value.product?.grid) })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
 
@@ -728,7 +728,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun setGlobe(on: Boolean) {
         if (_state.value.globe == on) return
         val cam = handoff.switching(on, view, viewport, globeW, globeH)
-        update { it.copy(globe = on, cam = cam ?: it.cam, crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(globe = on, cam = cam?.let(globe::fitted) ?: it.cam, crosshair = null, readout = null, tapLatLon = null) }
         if (values != null) viewModelScope.launch { rerender() }
     }
 
@@ -743,7 +743,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun focusApplied() = update { it.copy(focus = null) }
 
     /** The globe's drawing area in pixels; the first call also fits the globe to the screen. */
-    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))) } }, after = { handoff.enter = null }, ready = { _state.value.globe && values != null })
+    fun setGlobeInsets(top: Int, bottom: Int) = globe.setInsets(top, bottom)
+    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))).let(globe::fitted)) } }, after = { handoff.enter = null }, ready = { _state.value.globe && values != null })
 
     fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
 

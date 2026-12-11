@@ -70,7 +70,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private val handoff = GlobeHandoff(core)
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shown?.first?.grid) })
 
     private fun HourlyRepository() = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
 
@@ -152,7 +152,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.globe == on) return
         stopPlaying()
         val cam = handoff.switching(on, view, map.viewport, globe.w, globe.h)
-        update { it.copy(globe = on, cam = cam ?: it.cam, crosshair = null, readout = null, tapLatLon = null, detail = null) }
+        update { it.copy(globe = on, cam = cam?.let(globe::fitted) ?: it.cam, crosshair = null, readout = null, tapLatLon = null, detail = null) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }
     }
 
@@ -161,7 +161,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun focusApplied() = update { it.copy(focus = null) }
 
-    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
+    fun setGlobeInsets(top: Int, bottom: Int) = globe.setInsets(top, bottom)
+    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))).let(globe::fitted)) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
 
     fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
 

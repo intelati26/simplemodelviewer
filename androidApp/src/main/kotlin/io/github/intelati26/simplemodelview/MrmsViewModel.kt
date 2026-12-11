@@ -299,7 +299,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * Null when off.
      */
     fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, _state.value.settings.counties, roads = AppContainer.extras.state.value.roads)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }) { turn -> update { it.copy(cam = turn(it.cam)) } }
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     private var lastLoad = 0L
@@ -2252,7 +2252,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.globe == on) return
         stopPlaying()
         val cam = handoff.switching(on, view, viewport, globeW, globeH)
-        update { it.copy(globe = on, cam = cam ?: it.cam, crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(globe = on, cam = cam?.let(globe::fitted) ?: it.cam, crosshair = null, readout = null, tapLatLon = null) }
         showFrame()
     }
 
@@ -2261,7 +2261,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun focusApplied() = update { it.copy(focus = null) }
 
-    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
+    fun setGlobeInsets(top: Int, bottom: Int) = globe.setInsets(top, bottom)
+    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: it.cam.copy(radius = 0.49 * minOf(w, h))).let(globe::fitted)) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
 
     fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
 

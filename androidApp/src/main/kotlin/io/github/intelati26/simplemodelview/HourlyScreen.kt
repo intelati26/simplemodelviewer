@@ -121,9 +121,10 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             MapLayersRow(PageMapFeatures.HOURLY, s.lead?.let { s.run?.valid(it) }, s.contours, vm::setContours)
             ModelFooterControls(s.style, s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex, HOURLY_DISCLAIMER)
         }
+        var topPx by remember { mutableStateOf(0) }; var bottomPx by remember { mutableStateOf(0) }       // the controls over the map: the globe centers its data between them
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
         ModelLayout(
-            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { }, onBottomHeight = { },
+            wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
                 MinimalChrome(
                     if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  ${s.index + 1}/${s.leads.size}" else "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() },
