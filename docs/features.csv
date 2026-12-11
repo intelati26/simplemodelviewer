@@ -26,7 +26,7 @@ Map (all map pages),"Highways, cities, storm reports","Interstates once zoomed i
 Map (all map pages),County lines,Auto / always / never,Released (0.6.2),Settings > Map,MapLines.kt,,
 Map (all map pages),Contours,Each product's own lines and values,Released (0.6.2),Map layers; Settings > Map,MapRenderer.kt; MapPainters.kt; Contour.kt (shared),,Same switch appears in 3 places
 Map (all map pages),Wind barbs,"Barbs on wind products, spacing chosen in Settings",Released (0.6.2),Settings > Map > Wind barb spacing,MapPainters.kt; GpuMapEngine.kt,,
-Map (all map pages),500 mb streamlines,Lines with arrowheads following the 500 mb wind instead of barbs,Released (0.6.2),Settings > Map > Wind drawn as: Streamlines,MapPainters.kt,,
+Map (all map pages),500 mb streamlines,Lines with arrowheads following the 500 mb wind instead of barbs,Released (0.6.2),Settings > Map > Wind drawn as: Streamlines,MapPainters.kt,,"Owner 2026-12-11: becomes the fallback where particles cannot run, and a Share option; no longer its own map setting (not built yet)"
 Map (all map pages),Moving wind particles,Animated particles carried by the wind (webgl-wind port) on wind-speed maps; barbs elsewhere,Alpha (after 0.6.2),Settings > Map > Wind drawn as: Moving,GpuMapView.kt; WindParticles.kt (shared); RefsViewModel.kt; GfsViewModel.kt,,"REFS, GFS (incl. globe/polar), RTMA; not timed on the Pixel yet"
 Map (all map pages),Particle density / trail / size,"Three sliders for the moving particles, middle step = tuned default",Alpha (after 0.6.2),Settings > Map (when Moving),MainActivity.kt; WindParticles.kt (shared),,
 Map (all map pages),Loops,"Play through frames; one Loop menu: length or span, start at frame shown, range bar",Alpha (after 0.6.2),Arrows line: ▶ and 'Loop ▾',LoopMenu.kt; ProductStep.kt; ModelChrome.kt,,Merged into one menu after 0.6.2
@@ -38,14 +38,14 @@ Map (all map pages),Video combiner,"Puts finished loop videos together: Stack (t
 Map (all map pages),Compare (two panes),Second product as a second pane on the same page; swap panes,Released (0.6.2),⋮ > Compare / pane numbers,CompareMemory.kt; PageNavigation.kt,,Advanced mode
 Map (all map pages),Globe and polar maps,Spinning globe and north/south polar maps for GFS and REFS,Released (0.6.2),Area menu > Globe / Poles,GlobeRenderer.kt; GlobeDriver.kt; GlobeHandoff.kt,,Particles on GFS globe/polar are alpha
 Map (all map pages),Loading cover,Dims the old picture with a spinner and what is loading,Partial,Automatic,PaneLoading.kt,,Not yet on MRMS and Analysis (ideas.md)
-Today,Place header and day tabs,Place picker; Today / Tomorrow / Day 3 risk buttons,Released (0.6.2),Today page,TodayScreen.kt,,
+Today,Place header and day tabs,Place picker; Today / Tomorrow / Day 3 risk buttons,Released (0.6.2),Today page,TodayScreen.kt,,"Owner 2026-12-11: Today is for a spot, Overview for ""what else is happening"": the overlap is intended"
 Today,Now card,"Warnings, lightning and thunder at the place right now",Released (0.6.2),Top card,TodayNow.kt,,
 Today,SPC outlook card,"What SPC says for the place, with the risk bars and hazards",Released (0.6.2),Card,TodayScreen.kt,,
 Today,Days 4–8 card,Severe chance maps for days 4 to 8 when an area exists,Released (0.6.2),Card,TodayScreen.kt,,
 Today,Forecast graph,"Rain, cloud, wind/gust, temperature and its change; 24 h to 10 days; classic colors",Released (0.6.2),Card,TodayMeteogram.kt; MeteogramColors.kt,,Colors in Settings > Widgets
 Today,Thunder card,Hourly thunder chance (REFS) with severe types and the earlier run,Released (0.6.2),Card,TodayThunder.kt,,
 Today,Wind card,Gust forecast (NWS grid first) with a chosen gust line,Released (0.6.2),Card,TodayWind.kt,,
-Today,Rain and snow card,Hourly precipitation from the nearest NBM station: when it starts and stops,Released (0.6.2),Card,TodayPrecip.kt,,
+Today,Rain and snow card,Hourly precipitation from the nearest NBM station: when it starts and stops,Released (0.6.2),Card,TodayPrecip.kt,,"Owner 2026-12-11: forgotten, but kept: a quick check for the place"
 Today,Forecast card,NBM daily forecast at the nearest station; opens Extended,Released (0.6.2),Card,TodayPoint.kt,,
 Today,Mesoscale discussions card,"SPC discussions covering the place, opened when one does",Released (0.6.2),Card,TodayScreen.kt,,
 Today,Forecasters' words card,SPC outlook discussion headline and text,Released (0.6.2),Card,TodayScreen.kt,,
