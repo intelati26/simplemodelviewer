@@ -1,4 +1,4 @@
-﻿Page,Feature,What it does,Stands,Where in the app,Source files,Keep?,Notes
+﻿Page,Feature,What it does,Stands,Where in the app,Source files,Investigate?,Notes
 App,Page menu,"Moves between Today, REFS, MRMS, NBM, GFS, HRRR/RRFS, Overview, Compare, Extended",Released (0.6.2),Page name at the top / ⋮,PageMenu.kt; PageNavigation.kt,,
 App,Simple / Advanced mode,"Simple shows fewer pages, shorter product lists and no compare or loop extras",Released (0.6.2),Settings > Layout > Pages; page menu 'Show all pages',PageSettings.kt; PageMenu.kt; MainActivity.kt,,List of what Simple hides is in docs/settings-inventory.md
 App,Minimal layout,Map fills the screen; a small menu and one status line over it,Released (0.6.2),Settings > Layout,MinimalChrome.kt; PageSettings.kt,,Map pages only
