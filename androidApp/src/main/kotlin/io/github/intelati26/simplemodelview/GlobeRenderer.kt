@@ -110,13 +110,17 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         extras: MapExtras? = null,
         /** Off where moving particles show the wind instead. */
         windBarbs: Boolean = true,
+        /** The GPU draws the field: the picture then holds only what goes over it (transparent elsewhere), and the sphere and its graticule are left in [splitUnder] to go under the GPU's field. */
+        gpuField: Boolean = false,
+        /** The GPU draws the state borders (on the screen only: a shared picture has them). */
+        gpuStates: Boolean = false,
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
         val pictureStart = System.nanoTime()
         val bitmap = createBitmap(width, height)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(if (dark) 0xFF070B14.toInt() else 0xFFE8EDF3.toInt())
+        if (!gpuField) canvas.drawColor(if (dark) 0xFF070B14.toInt() else 0xFFE8EDF3.toInt())
         val cx = width / 2f
         val cy = height / 2f
         val r = (polar?.radius ?: cam.radius).toFloat()
@@ -124,8 +128,15 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         // what does not depend on the frame (the sphere and its graticule below the data, the map lines over it) is drawn once per view and kept: a loop at one zoom
         // only draws its data. Not while the view is being dragged (every picture is another view), and not for a big export picture.
         val keep = stride == 1 && width.toLong() * height <= 4_000_000L
-        val layerKey = LayerKey(cam, polar, width, height, dark, counties)
-        if (keep) {
+        val layerKey = LayerKey(cam, polar, width, height, dark, counties, gpuStates)
+        if (gpuField) {
+            if (splitKey != layerKey || split == null) {
+                split?.recycle()
+                split = createBitmap(width, height).also { val c = Canvas(it); c.drawColor(if (dark) 0xFF070B14.toInt() else 0xFFE8EDF3.toInt()); drawUnder(c, cam, polar, width, height, dark, cx, cy, r) }
+                splitKey = layerKey
+            }
+            splitUnder = split
+        } else if (keep) {
             if (underKey != layerKey || under == null) {
                 under?.recycle()
                 under = createBitmap(width, height).also { drawUnder(Canvas(it), cam, polar, width, height, dark, cx, cy, r) }
@@ -143,24 +154,24 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         val domain = if (dark) 0x66FFFFFF else 0x99FFFFFF.toInt()
         val baseDomain = if (baseHalo || underlay != null) 0 else domain          // an edged swath is only the shapes, not the whole domain; a field underneath shows instead
         if (underlay != null) Timings.timed("underlay") { drawOverlay(canvas, underlay, cam, polar, width, height, stride) }
-        Timings.timed("raster") {
+        if (!gpuField) Timings.timed("raster") {
             if (polar != null) core.renderPolar(grid, values, width, height, polar.radius, polar.lon, polar.edgeLat, polar.north, stride, baseDomain, rasterStyle, memberRgb, buffer)
             else core.renderGlobe(grid, values, width, height, cam.radius, cam.lat, cam.lon, stride, baseDomain, rasterStyle, memberRgb, buffer)
         }
-        if (baseHalo) alertPainter.haloPixels(buffer, width, height)
+        if (baseHalo && !gpuField) alertPainter.haloPixels(buffer, width, height)
         if (paintLines) Timings.timed("contours") { drawPaintball(canvas, grid, values, members.size, cam, polar, width, height, dark) }
-        canvas.drawBitmap(buffer, 0, width, 0, 0, width, height, true, if (paintLines) Paint().apply { alpha = 0x90 } else null)
+        if (!gpuField) canvas.drawBitmap(buffer, 0, width, 0, 0, width, height, true, if (paintLines) Paint().apply { alpha = 0x90 } else null)
         for (overlay in overlays) Timings.timed("overlay") { drawOverlay(canvas, overlay, cam, polar, width, height, stride) }
 
         Timings.timed("lines") {
             if (keep) {
                 if (overKey != layerKey || over == null) {
                     over?.recycle()
-                    over = createBitmap(width, height).also { drawLines(Canvas(it), cam, polar, width, height, dark, stride, counties) }
+                    over = createBitmap(width, height).also { drawLines(Canvas(it), cam, polar, width, height, dark, stride, counties, gpuStates) }
                     overKey = layerKey
                 }
                 canvas.drawBitmap(over!!, 0f, 0f, null)
-            } else drawLines(canvas, cam, polar, width, height, dark, stride, counties)
+            } else drawLines(canvas, cam, polar, width, height, dark, stride, counties, gpuStates)
         }
         if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs)
         for (f in fieldLines) Timings.timed("contours") {
@@ -344,9 +355,13 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         for (lon in -180 until 180 step 30) polyline(sequenceOf((sign * 89.9) to lon.toDouble(), (sign * cam.edgeLat) to lon.toDouble()))
     }
 
-    private data class LayerKey(val cam: GlobeCamera, val polar: PolarCamera?, val width: Int, val height: Int, val dark: Boolean, val counties: Int)
+    private data class LayerKey(val cam: GlobeCamera, val polar: PolarCamera?, val width: Int, val height: Int, val dark: Boolean, val counties: Int, val gpuStates: Boolean = false)
     private var underKey: LayerKey? = null
     private var under: Bitmap? = null            // the sphere and the graticule
+    private var splitKey: LayerKey? = null
+    private var split: Bitmap? = null            // the same on the ocean color, for under a GPU field
+    /** The sphere and graticule of the last [render] with `gpuField`, to go under the GPU's field (read straight after the call). */
+    @Volatile var splitUnder: Bitmap? = null; private set
     private var overKey: LayerKey? = null
     private var over: Bitmap? = null             // the map lines (clear where there are none)
 
@@ -361,9 +376,9 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         if (polar != null) drawPolarGraticule(canvas, polar, width, height, dark) else drawGraticule(canvas, cam, width, height, dark)
     }
 
-    private fun drawLines(canvas: Canvas, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean, stride: Int, counties: Int) {
+    private fun drawLines(canvas: Canvas, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean, stride: Int, counties: Int, gpuStates: Boolean = false) {
         if (polar != null) lines.drawPolar(canvas, polar, width, height, dark, detailed = stride == 1, countyMode = counties)
-        else lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, countyMode = counties)
+        else lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, countyMode = counties, skipStates = gpuStates)
     }
 
     /** One overlay field over the data: rastered like the base field into its own buffer (clear where it has nothing), then edged or drawn as crosses where it asks. */

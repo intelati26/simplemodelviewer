@@ -86,6 +86,8 @@ data class GfsState(
     val gpuFields: List<GpuField> = emptyList(),   // wind products: the color plane, then the vorticity layer, drawn by the GPU
     val gpuParticles: GpuParticles? = null,        // the moving wind particles (Settings > Map > Wind drawn as: Moving)
     val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
+    val globeField: GpuField? = null,          // the globe's field drawn by the GPU (Settings > Developer > GPU globe): with [globeUnder], the sphere below it
+    val globeUnder: Bitmap? = null,
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
@@ -163,7 +165,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun globeGpuLines(st: GfsState): List<GpuLayer> {
         val mode = AppContainer.prefs.getInt("gpu_globe_lines", 0)
-        if (mode == 0 || !st.globe || st.polar != null || globeW == 0) return emptyList()
+        if (mode == 0 || !st.globe || st.polar != null || globeW == 0) return emptyList()      // (1 and 2 test the borders alone; 3 the borders and the field)
         val side = minOf(globeW, globeH)
         val scale = maxOf(1f, side / 1100f)
         val zoomedIn = st.cam.radius > globeW * 1.4f
@@ -259,7 +261,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pictureKey(st: GfsState, file: NbmFile) =
-        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}|${movingOnGlobe(st)}"
+        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${AppContainer.prefs.getInt("gpu_globe_lines", 0).coerceAtLeast(1) / 2}|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}|${movingOnGlobe(st)}"
 
     /** The globe and polar map show the moving wind (and no 500 mb barbs) when it is on, except while a loop plays: its stored pictures keep their barbs. */
     private fun movingOnGlobe(st: GfsState) = WindDraw.particles && !st.playing
@@ -705,15 +707,32 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         { lat, lon -> st.polar?.project(width, height, lat, lon) ?: if (st.polar == null) globeForward(st.cam, width, height, lat, lon) else null }
 
     /** One picture of a frame's globe or polar map at the view [st] has (GFS's winds are east and north already: no map axes to turn from). */
-    private fun renderGlobeBitmap(st: GfsState, product: Product, values: FloatArray, file: NbmFile?, frameKey: String?, stride: Int): Bitmap {
+    private fun renderGlobeBitmap(st: GfsState, product: Product, values: FloatArray, file: NbmFile?, frameKey: String?, stride: Int, gpuField: Boolean = false): Bitmap {
         val valid = file?.valid
         val run = file?.run
         outlook.want(valid, run)
         return globeRenderer.render(
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
             polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
-            windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)),
+            windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField,
+            gpuStates = st.polar == null && AppContainer.prefs.getInt("gpu_globe_lines", 0) >= 2,
         )
+    }
+
+    private var globeFieldCache: Triple<FloatArray, Style, GpuField>? = null
+
+    /** The field of the globe's frame for the GPU (test preference 3): the whole grid as a texture, each pixel finding its cell; null when the style, the grid or the view is one the shader does not draw (a loop, the polar map). */
+    private fun globeGpuField(st: GfsState, product: Product, values: FloatArray): GpuField? {
+        if (AppContainer.prefs.getInt("gpu_globe_lines", 0) != 3 || st.polar != null || st.playing || gpu.off) return null
+        globeFieldCache?.let { if (it.first === values && it.second == product.style) return it.third }
+        val grid = product.grid
+        val plane = if (values.size == grid.cells) values else values.copyOfRange(0, grid.cells)
+        val o = core.gridToLatLon(grid, 0.0, 0.0); val x = core.gridToLatLon(grid, 1.0, 0.0); val y = core.gridToLatLon(grid, 0.0, 1.0)
+        if (kotlin.math.abs(x[0] - o[0]) > 1e-6 || kotlin.math.abs(y[1] - o[1]) > 1e-6) return null       // (not a plain latitude / longitude grid)
+        val v = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
+        val f = gpu.fieldOn(product.style, plane, grid, v, null, 0, true)?.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat())) ?: return null
+        globeFieldCache = Triple(values, product.style, f)
+        return f
     }
 
     private suspend fun renderGlobeNow(stride: Int) {
@@ -722,8 +741,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val file = st.file
         val frameKey = globeFrameKey
-        val bitmap = withContext(Dispatchers.Default) { renderGlobeBitmap(st, product, values, file, frameKey, stride) }
-        if (stride == 1 && file != null && frameKey != null) {
+        val gf = globeGpuField(st, product, values)
+        var under: Bitmap? = null
+        val bitmap = withContext(Dispatchers.Default) { renderGlobeBitmap(st, product, values, file, frameKey, stride, gpuField = gf != null).also { if (gf != null) under = globeRenderer.splitUnder } }
+        if (stride == 1 && file != null && frameKey != null && gf == null) {
             val key = pictureKey(st, file)
             val title = st.title
             // written beside the screen (the picture is only read): the next pass of a loop, or a turn back to this frame, reads it instead of drawing it
@@ -731,7 +752,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the moving wind once the picture has settled (a turn or a zoom draws coarse pictures first, without it)
         val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
-        update { it.copy(map = bitmap, busy = false, gpuParticles = particles) }
+        update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under) }
     }
 
     /** The globe's or the polar map's wind (true east / north) as moving particles, laid out on the picture's pixels; null as on the flat maps (not Moving, not the wind-speed color). */

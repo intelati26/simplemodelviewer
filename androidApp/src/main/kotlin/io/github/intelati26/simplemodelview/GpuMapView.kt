@@ -53,7 +53,12 @@ class GpuField(
     val effect: Int = 0,
     /** Shown values above this are not drawn (the color bar's range). */
     val hideAbove: Float = 3.0e38f,
-)
+    /** A latitude / longitude grid drawn on the globe by the GPU (see [GpuGlobe]): latitude and longitude of cell (0, 0), then the degrees a row and a column step; the grid's picture rectangle is then not used. */
+    val sphere: FloatArray? = null,
+) {
+    /** The same field laid on the globe. */
+    fun onSphere(geo: FloatArray) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo)
+}
 
 /** The stops of a banded or blended style for the GPU (value, r, g, b a stop); null for a style the GPU does not draw (categorical, paintball). */
 internal fun gpuStops(style: simplemodelview.Style): FloatArray? {
@@ -145,6 +150,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var program = 0
     private var globeProgram = 0
+    private var globeFieldProgram = 0
+    private var curGlobe: GpuGlobe? = null
     private var vao = IntArray(0)
     private var vbo = IntArray(0)
     private var counts = IntArray(0)
@@ -196,8 +203,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (eglSurface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("cannot use the surface")
         program = link(VERTEX, FRAGMENT)
         if (program == 0) return fail("shader did not build")
-        globeProgram = link(GLOBE_VERTEX, FRAGMENT)
+        globeProgram = link(GLOBE_VERTEX, GLOBE_FRAGMENT)
         if (globeProgram == 0) return fail("globe shader did not build")
+        globeFieldProgram = link(FIELD_VERTEX, GLOBE_FIELD_FRAGMENT)
+        if (globeFieldProgram == 0) return fail("globe field shader did not build")
         fieldProgram = link(FIELD_VERTEX, FIELD_FRAGMENT)
         if (fieldProgram == 0) return fail("field shader did not build")
         val v = IntArray(1); GLES30.glGenVertexArrays(1, v, 0); quadVao = v[0]
@@ -292,6 +301,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
         GLES30.glScissor(Math.round(left), Math.round(height - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        curGlobe = sc.globe
         for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
         sc.particles?.let { drawParticles(it, t) }        // (over the field, under the lines)
         GLES30.glUseProgram(program)
@@ -548,15 +558,26 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
             fieldUploaded[i] = f
         }
-        val px0 = t.viewW / 2f + t.offX - t.fitW * t.scale / 2f; val py0 = t.viewH / 2f + t.offY - t.fitH * t.scale / 2f
-        val pw = t.fitW * t.scale; val ph = t.fitH * t.scale
-        val d = f.dst
+        val geo = f.sphere
+        val px0 = if (geo != null) 0f else t.viewW / 2f + t.offX - t.fitW * t.scale / 2f; val py0 = if (geo != null) 0f else t.viewH / 2f + t.offY - t.fitH * t.scale / 2f
+        val pw = if (geo != null) width.toFloat() else t.fitW * t.scale; val ph = if (geo != null) height.toFloat() else t.fitH * t.scale
+        val d = if (geo != null) null else f.dst
         val x0 = if (d != null) px0 + d[0] * pw else px0; val x1 = if (d != null) px0 + d[2] * pw else px0 + pw
         val y0 = if (d != null) py0 + d[1] * ph else py0; val y1 = if (d != null) py0 + d[3] * ph else py0 + ph
-        val p = fieldProgram
+        val g = curGlobe
+        if (geo != null && g == null) return
+        val p = if (geo != null) globeFieldProgram else fieldProgram
         GLES30.glUseProgram(p)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), width.toFloat(), height.toFloat())
         GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "rect"), x0, y0, x1, y1)
+        if (geo != null && g != null) {
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ex"), g.east[0], g.east[1], g.east[2])
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ny"), g.north[0], g.north[1], g.north[2])
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "fz"), g.toward[0], g.toward[1], g.toward[2])
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "radius"), g.radius)
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "geo"), geo[0], geo[1], geo[2], geo[3])
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "wrapX"), if (Math.abs(geo[3] * f.gridCols) >= 359f) 1 else 0)
+        }
         // a grid of its own over part of the picture shows all its cells; the picture's own grid shows the cells of the view
         if (d != null) GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "cells"), 0f, 0f, f.gridCols.toFloat(), f.gridRows.toFloat())
         else GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "cells"), f.col0.toFloat(), f.row0.toFloat(), f.cols.toFloat(), f.rows.toFloat())
@@ -809,6 +830,30 @@ void main() {
     }
     outColor = c;
 }"""
+        /** The field's shader for the globe: the same colors, but each pixel finds its place on the sphere (the camera's axes, orthographic) and from it the grid cell of a latitude / longitude grid. */
+        val GLOBE_FIELD_FRAGMENT: String = run {
+            fun swap(s: String, a: String, b: String): String { check(s.contains(a)) { "globe field shader: ${a.take(40)}" }; return s.replace(a, b) }
+            var s = FIELD_FRAGMENT
+            s = swap(s, "uniform vec2 pxUV;       // one screen pixel in uv", "uniform vec2 pxUV;\nuniform vec2 viewSize;\nuniform vec3 ex;\nuniform vec3 ny;\nuniform vec3 fz;\nuniform float radius;\nuniform vec4 geo;   // lat and lon of cell (0, 0), degrees a row and a column\nuniform int wrapX;")
+            s = swap(s, "float at(int c, int r) { return texelFetch(values, ivec2(clamp(c, 0, gridSize.x - 1), clamp(r, 0, gridSize.y - 1)), 0).r; }",
+                "float at(int c, int r) { int cc = wrapX == 1 ? ((c % gridSize.x) + gridSize.x) % gridSize.x : clamp(c, 0, gridSize.x - 1); return texelFetch(values, ivec2(cc, clamp(r, 0, gridSize.y - 1)), 0).r; }")
+            s = swap(s, "    float column = cells.x + q.x * cells.z - 0.5;\n    float row = cells.y + cells.w - q.y * cells.w - 0.5;\n    if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { return vec4(0.0); }",
+                """    vec2 sp = q * viewSize;
+    float sx = (sp.x - viewSize.x * 0.5) / radius;
+    float sy = (viewSize.y * 0.5 - sp.y) / radius;
+    float rho2 = sx * sx + sy * sy;
+    if (rho2 > 1.0) { return vec4(0.0); }
+    vec3 P = sx * ex + sy * ny + sqrt(1.0 - rho2) * fz;
+    float lat = degrees(asin(clamp(P.z, -1.0, 1.0)));
+    float lon = degrees(atan(P.y, P.x));
+    float column = mod(lon - geo.y, 360.0) / geo.w;
+    float row = (lat - geo.x) / geo.z;
+    if (wrapX == 0 && (column < 0.0 || column > float(gridSize.x - 1))) { return vec4(0.0); }
+    if (row < 0.0 || row > float(gridSize.y - 1)) { return vec4(0.0); }""")
+            s = swap(s, "float cc = clamp(column, 0.0, float(gridSize.x) - 1.0), rr = clamp(row, 0.0, float(gridSize.y) - 1.0);\n        int c0 = min(int(cc), gridSize.x - 2), r0 = min(int(rr), gridSize.y - 2);",
+                "float cc = wrapX == 1 ? column : clamp(column, 0.0, float(gridSize.x) - 1.0), rr = clamp(row, 0.0, float(gridSize.y) - 1.0);\n        int c0 = wrapX == 1 ? int(floor(cc)) : min(int(cc), gridSize.x - 2), r0 = min(int(rr), gridSize.y - 2);")
+            s
+        }
         const val TEXT_VERTEX = """#version 300 es
 precision highp float;
 layout(location = 0) in vec4 anchorOffset;   // anchor (picture fractions), offset of the quad's corner (pixels)
@@ -849,8 +894,9 @@ uniform vec3 ex;
 uniform vec3 ny;
 uniform vec3 fz;
 uniform float halfWidth;
+out float across;
 void main() {
-    if (dot(pa, fz) <= 0.0 || dot(pb, fz) <= 0.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    if (dot(pa, fz) <= 0.0 || dot(pb, fz) <= 0.0) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     vec2 a = center + radius * vec2(dot(pa, ex), -dot(pa, ny));
     vec2 b = center + radius * vec2(dot(pb, ex), -dot(pb, ny));
     vec2 d = b - a;
@@ -859,9 +905,19 @@ void main() {
     vec2 n = vec2(-dir.y, dir.x);
     bool atA = gl_VertexID < 2;
     float side = (gl_VertexID % 2 == 0) ? -1.0 : 1.0;
-    vec2 p = (atA ? a : b) + n * side * halfWidth + dir * (atA ? -halfWidth : halfWidth);
+    float reach = halfWidth + 0.5;                  // (half a pixel more: the edge is smoothed over it)
+    across = side * reach;
+    vec2 p = (atA ? a : b) + n * side * reach + dir * (atA ? -reach : reach);
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
 }"""
+        // the globe's lines: the same color, the edges smoothed (a thin line at a shallow angle broke into dashes without it)
+        const val GLOBE_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec4 color;
+uniform float halfWidth;
+in float across;
+out vec4 outColor;
+void main() { outColor = color * clamp(halfWidth + 0.5 - abs(across), 0.0, 1.0); }"""
         const val FILL_VERTEX = """#version 300 es
 layout(location = 0) in vec2 pos;
 uniform vec2 viewSize;

@@ -320,6 +320,9 @@ internal fun GlobeSurface(
     particles: GpuParticles? = null,
     /** Line layers the GPU draws on the globe (see [GpuLayer.sphere]) with the live camera. */
     gpuLines: List<GpuLayer> = emptyList(),
+    /** The field drawn by the GPU on the globe (with [under], the sphere below it, and the bitmap then only what goes over it). */
+    gpuFields: List<GpuField> = emptyList(),
+    under: android.graphics.Bitmap? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -329,16 +332,12 @@ internal fun GlobeSurface(
             .pointerInput(Unit) { detectDragGesturesAfterLongPress(onDragStart = { p -> onScrub(p.x, p.y) }, onDrag = { change, _ -> change.consume(); onScrub(change.position.x, change.position.y) }) }
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
     ) {
+        val gpuHere = (particles != null || gpuLines.isNotEmpty() || gpuFields.isNotEmpty()) && size.width > 0
+        val gpuUnder = gpuFields.isNotEmpty() && under != null
+        if (gpuUnder) Image(under!!.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size)
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-        if ((particles != null || gpuLines.isNotEmpty()) && size.width > 0) {
-            var failed by remember { mutableStateOf(false) }
-            if (!failed) androidx.compose.ui.viewinterop.AndroidView(
-                factory = { GpuMapView(it) { failed = true } },
-                modifier = Modifier.fillMaxSize(),
-                update = { val w = size.width.toFloat(); val h = size.height.toFloat(); it.set(gpuLines, emptyList(), emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (gpuLines.isEmpty() || polar != null) null else GpuGlobe.of(cam)) },
-                onRelease = { it.release() },
-            )
-        }
+        if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size)
         tapLatLon?.let { (lat, lon) ->
             val p = if (polar != null) polar.project(size.width, size.height, lat, lon) else globeForward(cam, size.width, size.height, lat, lon)
             if (p != null) Canvas(Modifier.fillMaxSize()) {
@@ -348,4 +347,20 @@ internal fun GlobeSurface(
             }
         }
     }
+}
+
+/** The GPU's part of a globe: line layers, fields and the moving wind, with the globe's camera. */
+@Composable
+private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize) {
+    var failed by remember { mutableStateOf(false) }
+    if (!failed) androidx.compose.ui.viewinterop.AndroidView(
+        factory = { GpuMapView(it) { failed = true } },
+        modifier = Modifier.fillMaxSize(),
+        update = {
+            val w = size.width.toFloat(); val h = size.height.toFloat()
+            val onSphere = lines.isNotEmpty() || fields.any { f -> f.sphere != null }
+            it.set(lines, fields, emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere || polar != null) null else GpuGlobe.of(cam))
+        },
+        onRelease = { it.release() },
+    )
 }

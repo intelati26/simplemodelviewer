@@ -196,7 +196,7 @@ class MapLines(private val context: Context, private val core: Core) {
 
     /** Draws the lines on an orthographic globe (see simplemodelview.GlobeCamera). Only segments with both ends on the near side are drawn. */
     /** [countyMode]: 0 counties when zoomed in, 1 always, 2 never (as on the flat map). */
-    fun drawGlobe(canvas: Canvas, cam: simplemodelview.GlobeCamera, width: Int, height: Int, dark: Boolean, detailed: Boolean, countyMode: Int = 0, roadsOnly: Boolean = false) {
+    fun drawGlobe(canvas: Canvas, cam: simplemodelview.GlobeCamera, width: Int, height: Int, dark: Boolean, detailed: Boolean, countyMode: Int = 0, roadsOnly: Boolean = false, skipStates: Boolean = false) {
         val phi0 = Math.toRadians(cam.lat)
         val sin0 = Math.sin(phi0).toFloat(); val cos0 = Math.cos(phi0).toFloat()
         val lam0 = Math.toRadians(cam.lon)
@@ -213,9 +213,8 @@ class MapLines(private val context: Context, private val core: Core) {
         // the part of the sphere that can show: a cap around the camera's point, out to the horizon or, zoomed in, to the screen's far corner
         val cap = Math.min(Math.PI / 2, Math.asin(Math.min(1.0, Math.hypot(cx.toDouble(), cy.toDouble()) / r))) + 0.03
         val camX = (cos0 * cosL0).toDouble(); val camY = (cos0 * sinL0).toDouble(); val camZ = sin0.toDouble()
-        val gpuStates = AppContainer.prefs.getInt("gpu_globe_lines", 0) == 2       // (the GPU draws the state borders: not here)
         for ((name, color, width1) in plan) {
-            if (gpuStates && name == "statev2") continue
+            if (skipStates && name == "statev2") continue       // (the GPU draws the state borders on the screen)
             val layer = layer(name)
             val trig = layer.trig
             val alive = BooleanArray(layer.chunks)
