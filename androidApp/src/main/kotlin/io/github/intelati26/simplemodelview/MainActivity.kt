@@ -955,7 +955,7 @@ internal fun SettingsDialog(
                         FilterChip(settings.windParticles, { onChange(settings.copy(streamlines = false, windParticles = true)) }, label = { Text("Moving") })
                     }
                     Text(when {
-                        settings.windParticles -> "Particles carried by the wind, leaving short trails (REFS Heights and winds, on the GPU; the stack shows the 500 mb flow). Barbs elsewhere."
+                        settings.windParticles -> "Particles carried by the wind, leaving short trails (REFS Heights and winds colored by wind speed; the stack shows the 500 mb flow). Barbs on the dewpoint and other colors, the severe view, and the widgets."
                         settings.streamlines -> "Lines that follow the 500 mb wind, with arrowheads (Heights and winds at 500 mb, and the stack). Barbs elsewhere."
                         else -> "Wind barbs on every wind product."
                     }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

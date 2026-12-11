@@ -721,7 +721,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val style = withAutoStops(product.style, data)
             map.contours = map.traceContours(product, style, data, v, dark, _state.value.settings.contours)
             windFields = gpuWindFieldsFor(product, style, data, v)
-            particles = if (windFields != null && WindDraw.particles) particlesFor(product, data, v) else null
+            particles = if (windFields != null && WindDraw.particles && !simplemodelview.WindProducts.hasColorField(product.id)) particlesFor(product, data, v) else null      // (the wind-speed color only: a dewpoint or temperature picture keeps its barbs)
             map.barbs = if (windFields != null && !windStreamlines(product) && particles == null) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
             val gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
             val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
