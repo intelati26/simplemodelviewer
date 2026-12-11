@@ -84,6 +84,7 @@ data class GfsState(
     val loopSpanHours: Int = 0,
     val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the length / span below)
     val gpuFields: List<GpuField> = emptyList(),   // wind products: the color plane, then the vorticity layer, drawn by the GPU
+    val gpuParticles: GpuParticles? = null,        // the moving wind particles (Settings > Map > Wind drawn as: Moving)
     val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
@@ -145,7 +146,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuFailed() {
         if (gpu.off) return
         map.fail()
-        update { it.copy(gpuField = null, gpuFields = emptyList()) }
+        update { it.copy(gpuField = null, gpuFields = emptyList(), gpuParticles = null) }
         if (shown != null && !_state.value.globe) showFrame()
     }
     private val prefs = AppContainer.prefs
@@ -807,10 +808,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, values, view, dark, st.settings.contours) }
         val gf = map.field(product, product.style, values, view, allows = !st.compare && !st.globe && vort == null) ?: windFields?.firstOrNull()
         val wl = simplemodelview.WindProducts.planeLevel(product.id)
-        map.barbs = if (windFields != null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
+        val particles = if (windFields != null) GpuParticles.forGridWind(product, values, view, dark, st.settings) else null
+        map.barbs = if (windFields != null && particles == null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
         val vortBitmap = if (windFields != null) null else vort
         val bitmap = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), view, dark, extras = map.bitmapExtras(), overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+            renderer.render(product, product.style, values, emptyList(), view, dark, extras = map.bitmapExtras(), overlays = listOfNotNull(vortBitmap), alerts = outlines(view, gf, outlookDraws(core, outlook, view, file.valid, file.run)), contours = st.settings.contours && !gpuContoursOn(), counties = st.settings.counties, barbDensity = st.settings.barbDensity, barbZoom = barbZoom, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
         }
         // zoomed in: the part on screen is drawn for this frame before the picture changes. The whole picture alone, magnified, shows its barbs (laid out for the
         // whole region) several times too large until the finer redraw arrives.
@@ -821,7 +823,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         map.detail.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
         mapRegion = st.sector.name
-        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
+        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
         computePaneB(product, values, view, file, target)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         preload()
@@ -867,7 +869,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!windOver) first(detailParts(window, 25.0, dark, field))
         val text = withContext(Dispatchers.Default) {
-            renderer.render(product, product.style, values, emptyList(), window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null)
+            renderer.render(product, product.style, values, emptyList(), window.view, dark, extras = map.bitmapExtras(), symbolWiden = window.widen, alerts = outlookDraws(core, outlook, window.view, valid, run), contours = windOver && settings.contours && !gpuContoursOn(), barbDensity = settings.barbDensity, counties = settings.counties, part = RenderPart.Over, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && _state.value.gpuParticles == null)
         }
         return detailParts(window, 25.0, dark, field, listOf(text), !windOver)
     }

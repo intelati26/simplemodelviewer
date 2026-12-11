@@ -198,21 +198,6 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         return listOf(base, vort)
     }
 
-    /**
-     * The wind of a REFS wind product for the moving particles: its u and v planes where they lie in the frame (the stack's 500 mb pair), on the view's cells.
-     * The GPU draws them over the field.
-     */
-    private fun particlesFor(product: Product, values: FloatArray, v: View): GpuParticles? {
-        val level = simplemodelview.WindProducts.planeLevel(product.id) ?: return null
-        val g = product.grid; val cells = g.cells
-        val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)
-        val k = simplemodelview.WindProducts.stackLevels.indexOf(500)
-        val (up, vp) = if (stack) simplemodelview.WindProducts.stackU(k) to simplemodelview.WindProducts.stackV(k) else simplemodelview.WindProducts.U to simplemodelview.WindProducts.V
-        if (values.size < cells * (maxOf(up, vp) + 1)) return null
-        val wind = simplemodelview.ParticleWind(values, values, g.columns, g.rows, v.col0, v.row0, v.cols, v.rows, uAt = cells * up, vAt = cells * vp)
-        val s = _state.value.settings
-        return GpuParticles(wind, if (dark) 0xB3FFFFFF.toInt() else 0x8C202020.toInt(), density = s.particleDensity, trail = s.particleTrail, size = s.particleSize)      // (white trails on the dark map, dark ones on the light)
-    }
 
     /** True when the wind product is drawn with streamlines (the 500 mb level and the stack), which the bitmap keeps. */
     private fun windStreamlines(product: Product): Boolean {
@@ -721,7 +706,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val style = withAutoStops(product.style, data)
             map.contours = map.traceContours(product, style, data, v, dark, _state.value.settings.contours)
             windFields = gpuWindFieldsFor(product, style, data, v)
-            particles = if (windFields != null && WindDraw.particles && !simplemodelview.WindProducts.hasColorField(product.id)) particlesFor(product, data, v) else null      // (the wind-speed color only: a dewpoint or temperature picture keeps its barbs)
+            particles = if (windFields != null) GpuParticles.forGridWind(product, data, v, dark, _state.value.settings) else null
             map.barbs = if (windFields != null && !windStreamlines(product) && particles == null) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
             val gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
             val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
