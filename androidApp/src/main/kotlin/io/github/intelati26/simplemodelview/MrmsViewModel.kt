@@ -51,6 +51,7 @@ import simplemodelview.formatClock
 import simplemodelview.loopWindowEndingAt
 import simplemodelview.loopWindowFromShown
 import simplemodelview.AlertKind
+import kotlinx.coroutines.flow.drop
 import simplemodelview.AlertTypes
 import simplemodelview.AlertShape
 import simplemodelview.OverlayLayer
@@ -383,6 +384,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         update { it.copy(overlays = layersFrom(decodeOverlays(prefs.getString("mrms_overlays", null))), alertKinds = savedAlertKinds()) }
+        // a change of the warning types shown draws the picture again (the first value is the one read above)
+        viewModelScope.launch { AppContainer.hiddenWarnings.drop(1).collect { if (AlertKind.Warning in _state.value.alertKinds && shown != null) showFrame() } }
         load(); promptForContact()
         // a newly read (or changed) SPC outlook is drawn at once
         viewModelScope.launch { overlayChanges().collect { if (shown != null && !_state.value.playing) { if (_state.value.globe) requestGlobe(coarse = false) else showFrame() } } }
@@ -737,9 +740,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val kinds = st.alertKinds
         if (kinds.isEmpty()) return emptyList()
-        if (isNewest(file)) return st.alertShapes.filter { it.kind in kinds }
+        val hidden = AppContainer.hiddenWarnings.value
+        if (isNewest(file)) return st.alertShapes.filter { it.kind in kinds && AlertTypes.shown(it, hidden) }
         val past = kinds - AlertKind.Discussion
-        return archivedAlerts[archiveKey(file, past)]?.filter { it.kind in past && (it.issued ?: 0L) <= file.validTime && (it.expires ?: Long.MAX_VALUE) > file.validTime } ?: emptyList()
+        return archivedAlerts[archiveKey(file, past)]?.filter { it.kind in past && AlertTypes.shown(it, hidden) && (it.issued ?: 0L) <= file.validTime && (it.expires ?: Long.MAX_VALUE) > file.validTime } ?: emptyList()
     }
 
     /** [alertShapesNow], reading the archive first when this frame has no reading yet (a loop that is playing keeps to what has been read, so it does not stall). */

@@ -52,6 +52,13 @@ object AppContainer {
     /** Loops start at the frame shown (and run the chosen number of steps after it) instead of at the page's usual start. One choice for every page. */
     val loopFromShown by lazy { kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("loop_from_shown", false)) }
     fun setLoopFromShown(on: Boolean) { prefs.edit { putBoolean("loop_from_shown", on) }; loopFromShown.value = on }
+
+    /** The warning types left out of the maps and the Overview's Alerts list (MRMS > Alerts > Warnings); none by default. One choice for every page. */
+    val hiddenWarnings by lazy { kotlinx.coroutines.flow.MutableStateFlow(prefs.getString("hidden_warnings", null).orEmpty().split('|').filter { it.isNotEmpty() }.toSet()) }
+    fun setWarningShown(type: String, shown: Boolean) {
+        val now = if (shown) hiddenWarnings.value - type else hiddenWarnings.value + type
+        prefs.edit { putString("hidden_warnings", now.sorted().joinToString("|")) }; hiddenWarnings.value = now
+    }
     val core by lazy { NativeCore() }
 
     /** The size chosen for videos and compare pictures: one choice for every page. */

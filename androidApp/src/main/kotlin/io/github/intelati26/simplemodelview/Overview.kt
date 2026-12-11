@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import simplemodelview.AlertKind
 import simplemodelview.AlertShape
+import kotlinx.coroutines.flow.drop
 import simplemodelview.AlertTypes
 import simplemodelview.AlertsRepository
 import simplemodelview.Danger
@@ -296,6 +297,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private val pictures = java.util.concurrent.ConcurrentHashMap<String, AlertShape>()      // a discussion's title to its outline and graphic
 
     init { view = viewOf(_state.value.sector); refresh() }
+    // the warning types chosen on the MRMS page apply here too: a change reads the page again
+    init { viewModelScope.launch { AppContainer.hiddenWarnings.drop(1).collect { refresh() } } }
 
     private var extendedDay: Int? = null       // the day and kind last looked at on the Days 4-8 tab
 
@@ -517,12 +520,13 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         for (d in discussions.orEmpty()) pictures[d.title] = d
         // the alerts: the API's (flags and text), or the map service's warnings and watches as plain ones
         val alerts = nws ?: service.orEmpty().filter { it.title != Danger.STATEMENT }.map { DangerAlert(it.title, "", it.issued, it.expires, 0, "", it.title, "", it.rings) }.distinctBy { listOf(it.event, it.issued, it.expires) }
-        val warnings = alerts.filter { it.isWarning && it.rings.isNotEmpty() }.map {
+        val hidden = AppContainer.hiddenWarnings.value
+        val warnings = alerts.filter { it.isWarning && it.rings.isNotEmpty() && AlertTypes.shown(it.event, hidden) }.map {
             AlertShape(AlertKind.Warning, it.event, if (it.tier >= 3) 0xFF00FF else AlertTypes.colorOf(it.event), it.rings, it.issued, it.expires, it.note, tag = simplemodelview.SvrTag.of(it))
         }
         val watches = service.orEmpty().filter { it.kind == AlertKind.Watch }
         // special weather statements: outlined in their own color beside the warnings (listed below, not counted as warnings)
-        val notices = statements.orEmpty().filter { it.rings.isNotEmpty() }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
+        val notices = statements.orEmpty().filter { it.rings.isNotEmpty() && AlertTypes.shown(it.event, hidden) }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
         val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), discussions.orEmpty() + notices + watches + warnings) }
         val lines = ArrayList<OverviewLine>()
         spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
@@ -535,9 +539,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         )
         if (nws == null) lines += OverviewLine("The NWS alerts API could not be read: warnings and watches come from the map service, without emergency or damage-threat flags.", -1)
         // watches come by county with no outline: the map service's, matched by the alert's id, give them a region and a radar button
-        val items = withRings(alerts, service.orEmpty()).map { simplemodelview.AlertGroups.Item(it) } +
+        val items = withRings(alerts, service.orEmpty()).filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it) } +
             discussions.orEmpty().map { d -> simplemodelview.AlertGroups.Item(DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings), simplemodelview.AlertGroups.Kind.Discussion) } +
-            statements.orEmpty().map { simplemodelview.AlertGroups.Item(it, simplemodelview.AlertGroups.Kind.Statement) }
+            statements.orEmpty().filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it, simplemodelview.AlertGroups.Kind.Statement) }
         return OverviewState(0, false, null, bitmap, lines, emptyList(), legendOf(listOfNotNull(spc, ero), watches + warnings + notices + discussions.orEmpty()), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)), items = items)
     }
 

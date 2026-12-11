@@ -64,6 +64,19 @@ object AlertTypes {
     const val SPC_DISCUSSION = 0x00A850
     const val WPC_DISCUSSION = 0x1E90FF
 
+    /** Short names of the warning types for the filter (MRMS > Alerts > Warnings), in the order of [warnings]. */
+    val shortNames = mapOf(
+        "Tornado Warning" to "Tornado", "Severe Thunderstorm Warning" to "Severe thunderstorm", "Flash Flood Warning" to "Flash flood",
+        "Extreme Wind Warning" to "Extreme wind", "Special Marine Warning" to "Special marine", "Snow Squall Warning" to "Snow squall",
+        "Special Weather Statement" to "Special weather statement",
+    )
+
+    /** Whether an outline is drawn with the warning types in [hidden] left out (watches and discussions always are). */
+    fun shown(shape: AlertShape, hidden: Set<String>): Boolean = shape.title !in hidden || shape.kind == AlertKind.Discussion
+
+    /** Whether a listed alert (by its event name) is kept with the types in [hidden] left out. */
+    fun shown(event: String, hidden: Set<String>): Boolean = event !in hidden
+
     fun kindOf(productType: String): AlertKind? = when (productType) { in warnings -> AlertKind.Warning; in watches -> AlertKind.Watch; else -> null }
     /** Lowest priority first: a special weather statement is drawn under the warnings, so a warning in the same place stays on top. */
     fun drawOrder(shapes: List<AlertShape>): List<AlertShape> = shapes.sortedBy { if (it.title == "Special Weather Statement") 0 else 1 }

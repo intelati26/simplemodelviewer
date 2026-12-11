@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.FilterChip
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -178,6 +179,17 @@ internal fun OverlayTreeDialog(
                                     Text(detail.getValue(kind), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Switch(checked = kind in alertKinds, onCheckedChange = { on -> onAlertKinds(if (on) alertKinds + kind else alertKinds - kind) })
+                            }
+                            // which warning types: one choice for the maps and the Overview's Alerts list
+                            if (kind == AlertKind.Warning && kind in alertKinds) {
+                                val hidden by AppContainer.hiddenWarnings.collectAsStateWithLifecycle()
+                                FlowRow(Modifier.padding(top = 2.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    for ((type, name) in simplemodelview.AlertTypes.shortNames) FilterChip(
+                                        selected = type !in hidden, onClick = { AppContainer.setWarningShown(type, type in hidden) },
+                                        label = { Text(name, style = MaterialTheme.typography.labelMedium) },
+                                    )
+                                }
+                                if (hidden.isNotEmpty()) Note("Left out here and in the Overview's Alerts list: " + hidden.mapNotNull { simplemodelview.AlertTypes.shortNames[it] }.joinToString(", ").lowercase() + ".")
                             }
                         }
                         if (alertKinds.isNotEmpty()) {
