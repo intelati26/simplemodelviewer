@@ -42,30 +42,37 @@ import simplemodelview.formatClock
  * kind is drawn on every page; tapping the map adds what the outlook says at that point to the read-out.
  */
 @Composable
-internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit) {
+internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
+    /** The map layers' summary the row starts with ("Map layers: contours"): one row for both, as both open the same dialog; the valid times go to the key line. */
+    layers: String? = null,
+) {
     val now = System.currentTimeMillis() / 1000
     val type = state.type
     val choice = type?.let { outlookChoiceFor(it, valid ?: now, now) }
     val loaded = choice?.let { state.loaded[it.id] }
     Column(Modifier.fillMaxWidth()) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = onClick, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            val validText = loaded?.data?.valid?.let { v -> "valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "") }
+            val head = if (layers != null) "$layers \u00B7 SPC " else "SPC outlook: "
             Text(
                 when {
-                    type == null -> "SPC outlook: off"
-                    choice == null -> "SPC outlook: ${type.label} \u00B7 none covers this time"
-                    else -> "SPC outlook: ${choice.label}" +
-                        (loaded?.data?.valid?.let { v -> " \u00B7 valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "") } ?: "") +
+                    type == null -> head + "off"
+                    choice == null -> head + "${type.label} \u00B7 none covers this time"
+                    else -> head + choice.label +
+                        (validText?.takeIf { layers == null }?.let { " \u00B7 $it" } ?: "") +
                         if (choice.id in state.reading) " \u00B7 reading\u2026" else ""
                 },
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         } }
         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }
-        if (shapes.isNotEmpty()) {
+        val keyValid = if (layers != null && choice != null) loaded?.data?.valid?.let { v -> "Valid ${formatClock(v, now)}" + (loaded.data.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "") } else null
+        if (shapes.isNotEmpty() || keyValid != null) {
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             androidx.compose.foundation.layout.FlowRow(
                 Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                keyValid?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 for (shape in shapes) Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
                     Text(" " + shape.title, style = MaterialTheme.typography.labelSmall)

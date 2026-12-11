@@ -61,11 +61,12 @@ internal fun MapLayersRow(features: Set<MapFeature>, valid: Long?, contours: Boo
         "highways".takeIf { MapFeature.Highways in features && extras.roads },
     )
     Column(Modifier.fillMaxWidth()) {
-        // (a text row, not a 48 dp touch target: the MRMS footer's rows are as short)
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Text("Map layers: " + on.ifEmpty { listOf("none") }.joinToString(", "), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val summary = "Map layers: " + on.ifEmpty { listOf("none") }.joinToString(", ")
+        // one row for the layers and the outlook (both open the same dialog); a text row, not a 48 dp touch target, as the MRMS footer's
+        if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true }, layers = summary)
+        else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } }
-        if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true })
     }
     if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false })
 }
