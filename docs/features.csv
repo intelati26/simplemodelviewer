@@ -1,0 +1,98 @@
+﻿Page,Feature,What it does,Stands,Where in the app,Source files,Keep?,Notes
+App,Page menu,"Moves between Today, REFS, MRMS, NBM, GFS, HRRR/RRFS, Overview, Compare, Extended",Released (0.6.2),Page name at the top / ⋮,PageMenu.kt; PageNavigation.kt,,
+App,Simple / Advanced mode,"Simple shows fewer pages, shorter product lists and no compare or loop extras",Released (0.6.2),Settings > Layout > Pages; page menu 'Show all pages',PageSettings.kt; PageMenu.kt; MainActivity.kt,,List of what Simple hides is in docs/settings-inventory.md
+App,Minimal layout,Map fills the screen; a small menu and one status line over it,Released (0.6.2),Settings > Layout,MinimalChrome.kt; PageSettings.kt,,Map pages only
+App,Saved places,One list of places for every page; open a page at a place,Released (0.6.2),⋮ > Places,PlacesStore.kt; SectorPicker.kt; SearchHttp.kt,,Place search sends only the app's generic name
+App,My location / location markers,Dot for saved places and a GPS dot with accuracy circle on the maps; optional in exports,Released (0.6.2),Settings > Map > Location markers,LiveLocation.kt; LocationMarks.kt,,No location alerts (owner decision)
+App,Contact email in User-Agent,Optional email sent to data servers so they can reach you,Released (0.6.2),Settings > Data and storage; asked at first start,OkHttpHttp.kt; SettingsMenu.kt,,
+App,Updater,Checks GitHub releases (beta line or rolling alpha) and offers the new APK,Released (0.6.2),Settings > Updates,Updater.kt,,Beta and alpha are separate installed apps
+App,About,"Version, build and package (tells beta from alpha)",Released (0.6.2),⋮ > About,AboutDialog.kt,,
+App,Settings backup,"Export / import settings as a file, optionally with rain history",Released (0.6.2),Settings > Backup,SettingsTransfer.kt; SettingsBackup.kt (shared); RainHistory.kt,,
+App,Storage and cache,"Shows what is kept on the device, sizes, clear each part, cache size",Released (0.6.2),Settings > Data and storage > Storage,StorageDialog.kt; DiskGribStore.kt; RainDayStore.kt,,
+App,Downloads indicator,"Icon showing downloads in progress; tap for every request (URL, range, size, time)",Released (0.6.2),Downloads icon on the map pages,Downloads.kt,,
+App,Timings read-out,"How long data, raster, lines, contours, barbs took for the last picture",Hidden / developer,Settings > Developer > Timings,Timings.kt,,Also to Logcat
+App,Wi-Fi-only loops,Loops do not download on metered connections,Released (0.6.2),Settings > Data and storage,PageSettings.kt,,
+App,Units,"Rain, temperature, height units for the radar page and Today",Released (0.6.2),Settings > Units,PageSettings.kt,,Model pages keep fixed units
+App,Color bar choices,"Tap a color bar: range shown, color-vision-safe colors per scale",Released (0.6.2),Tap any color bar,ColorChoices.kt,,
+App,Lint check on pushes,CI posts lint warnings to the run summary,Released (0.6.2),(GitHub Actions),.github/workflows/android.yml,,Developer
+Map (all map pages),GPU map,"Borders, counties, roads, names, fields and particles drawn on the GPU; pans and zooms without redrawing",Released (0.6.2),Settings > Developer > Faster map redraws,GpuMapView.kt; GpuMapEngine.kt; GpuLines.kt; GpuText.kt,,Falls back to the CPU picture if the GPU fails
+Map (all map pages),Zoomed redraw,"After a zoom, the part on screen is drawn again finer",Released (0.6.2),Automatic,DetailRender.kt; MapViewport.kt,,
+Map (all map pages),Pan lock,One-finger drag moves the crosshair (read-out follows) instead of panning,Released (0.6.2),Lock icon in the header,ZoomableMap.kt; LockIcon.kt,,
+Map (all map pages),Tap read-out,Tap the map for the value(s) at that point; Save the place,Released (0.6.2),Tap the map,PageNavigation.kt; ModelChrome.kt,,
+Map (all map pages),Regions / area chooser,CONUS and regional sectors; region dots,Released (0.6.2),Area name in the header,SectorPicker.kt,,
+Map (all map pages),Map layers row,"Contours, highways and the SPC outlook in one footer row and dialog",Alpha (after 0.6.2),'Map layers: …' under the map,MapFeatures.kt; OutlookUi.kt,,Rows merged and shortened after 0.6.2
+Map (all map pages),SPC outlook on maps,"Day's categorical / tornado / wind / hail / WPC rain outlook drawn over any map, by the frame's day",Released (0.6.2),Map layers dialog,Outlook.kt; OutlookParts.kt; OutlookUi.kt,,
+Map (all map pages),"Highways, cities, storm reports","Interstates once zoomed in, city names, SPC storm reports",Released (0.6.2),Map layers / MRMS overlays,MapExtras.kt; MapLines.kt,,
+Map (all map pages),County lines,Auto / always / never,Released (0.6.2),Settings > Map,MapLines.kt,,
+Map (all map pages),Contours,Each product's own lines and values,Released (0.6.2),Map layers; Settings > Map,MapRenderer.kt; MapPainters.kt; Contour.kt (shared),,Same switch appears in 3 places
+Map (all map pages),Wind barbs,"Barbs on wind products, spacing chosen in Settings",Released (0.6.2),Settings > Map > Wind barb spacing,MapPainters.kt; GpuMapEngine.kt,,
+Map (all map pages),500 mb streamlines,Lines with arrowheads following the 500 mb wind instead of barbs,Released (0.6.2),Settings > Map > Wind drawn as: Streamlines,MapPainters.kt,,
+Map (all map pages),Moving wind particles,Animated particles carried by the wind (webgl-wind port) on wind-speed maps; barbs elsewhere,Alpha (after 0.6.2),Settings > Map > Wind drawn as: Moving,GpuMapView.kt; WindParticles.kt (shared); RefsViewModel.kt; GfsViewModel.kt,,"REFS, GFS (incl. globe/polar), RTMA; not timed on the Pixel yet"
+Map (all map pages),Particle density / trail / size,"Three sliders for the moving particles, middle step = tuned default",Alpha (after 0.6.2),Settings > Map (when Moving),MainActivity.kt; WindParticles.kt (shared),,
+Map (all map pages),Loops,"Play through frames; one Loop menu: length or span, start at frame shown, range bar",Alpha (after 0.6.2),Arrows line: ▶ and 'Loop ▾',LoopMenu.kt; ProductStep.kt; ModelChrome.kt,,Merged into one menu after 0.6.2
+Map (all map pages),Time step,Arrows and Play go every frame or every N hours (upper air has its own),Released (0.6.2),'Every frame ▾' on the arrows line,LoopMenu.kt (TimeStep),,
+Map (all map pages),Time list,Jump to any valid time of the run,Released (0.6.2),'Time ▾',TimeMenu.kt,,
+Map (all map pages),Share / export,"Picture or loop video of the screen or region, chosen size, Save to Photos",Released (0.6.2),Share,Exporter.kt; ExportSupport.kt; LoopExporter.kt,,"Exports show barbs, not particles"
+Map (all map pages),Renders manager,"Loop videos being made, waiting and finished; share again or delete",Released (0.6.2),"⋮ > Renders (n), shown when there are any; also in Share",RenderManager.kt; RendersDialog.kt,,
+Map (all map pages),Video combiner,"Puts finished loop videos together: Stack (two, one above the other) or Join (one after another)",Released (0.6.2),Renders > pick videos > Stack / Join,VideoCombiner.kt; RendersDialog.kt,,
+Map (all map pages),Compare (two panes),Second product as a second pane on the same page; swap panes,Released (0.6.2),⋮ > Compare / pane numbers,CompareMemory.kt; PageNavigation.kt,,Advanced mode
+Map (all map pages),Globe and polar maps,Spinning globe and north/south polar maps for GFS and REFS,Released (0.6.2),Area menu > Globe / Poles,GlobeRenderer.kt; GlobeDriver.kt; GlobeHandoff.kt,,Particles on GFS globe/polar are alpha
+Map (all map pages),Loading cover,Dims the old picture with a spinner and what is loading,Partial,Automatic,PaneLoading.kt,,Not yet on MRMS and Analysis (ideas.md)
+Today,Place header and day tabs,Place picker; Today / Tomorrow / Day 3 risk buttons,Released (0.6.2),Today page,TodayScreen.kt,,
+Today,Now card,"Warnings, lightning and thunder at the place right now",Released (0.6.2),Top card,TodayNow.kt,,
+Today,SPC outlook card,"What SPC says for the place, with the risk bars and hazards",Released (0.6.2),Card,TodayScreen.kt,,
+Today,Days 4–8 card,Severe chance maps for days 4 to 8 when an area exists,Released (0.6.2),Card,TodayScreen.kt,,
+Today,Forecast graph,"Rain, cloud, wind/gust, temperature and its change; 24 h to 10 days; classic colors",Released (0.6.2),Card,TodayMeteogram.kt; MeteogramColors.kt,,Colors in Settings > Widgets
+Today,Thunder card,Hourly thunder chance (REFS) with severe types and the earlier run,Released (0.6.2),Card,TodayThunder.kt,,
+Today,Wind card,Gust forecast (NWS grid first) with a chosen gust line,Released (0.6.2),Card,TodayWind.kt,,
+Today,Rain and snow card,Hourly precipitation from the nearest NBM station: when it starts and stops,Released (0.6.2),Card,TodayPrecip.kt,,
+Today,Forecast card,NBM daily forecast at the nearest station; opens Extended,Released (0.6.2),Card,TodayPoint.kt,,
+Today,Mesoscale discussions card,"SPC discussions covering the place, opened when one does",Released (0.6.2),Card,TodayScreen.kt,,
+Today,Forecasters' words card,SPC outlook discussion headline and text,Released (0.6.2),Card,TodayScreen.kt,,
+Overview,Alerts tab,"Warnings, watches, discussions and statements in force, grouped by Hazard or Region",Released (0.6.2),Overview > Alerts,Overview.kt; AlertGroups.kt (shared),,
+Overview,Day tabs,"Today / Tomorrow / Day 3 / Days 4–8: SPC, WPC rain, fire weather, NWS hazards, highest chances",Released (0.6.2),Overview tabs,Overview.kt,,Replaced the old Outlook page
+Overview,Shading under the map,Gusts / rain / wind / none under the outlook,Released (0.6.2),Overview map menu,Overview.kt,,
+Overview,Forecasters' and WPC rain text,SPC discussion and WPC excessive rainfall section for the day,Released (0.6.2),Foot of each day tab,Overview.kt,,
+Overview,Tap a risk area / alert to zoom,Zooms the map to the area; Radar button opens MRMS there,Released (0.6.2),Tap,Overview.kt,,
+Overview,Spec items not built,"One time bar, radar fading into outlooks, NBM probabilities, 4-page menu",Partial,—,docs/ideas.md,,From the owner's merge spec
+MRMS radar,Radar products,"Composite / base reflectivity, rotation tracks, 24 h QPE and variants",Released (0.6.2),Product chip,MrmsScreen.kt; MrmsViewModel.kt; Mrms.kt (shared); core mrms_decode.cpp,,
+MRMS radar,Time picker and loops,"2-minute frames, steps of minutes to days, past times",Released (0.6.2),Time / slider,MrmsTimePicker.kt; DateRangeDialog.kt,,
+MRMS radar,Flip to previous product,⇄ toggles between the last two products,Released (0.6.2),Header ⇄,MrmsScreen.kt,,Advanced mode
+MRMS radar,Overlays: radar fields,"A second radar field over the first, with a threshold",Released (0.6.2),Overlays > Radar fields,OverlayTree.kt,,
+MRMS radar,Overlays: alerts,"Warnings, watches, discussions outlines; tap for text",Released (0.6.2),Overlays > Alerts,OverlayTree.kt; Alerts.kt (shared),,Archived warnings on past frames
+MRMS radar,Warning type filter,Chips for each warning type; same choice for the Overview map and list,Alpha (after 0.6.2),Overlays > Alerts > Warnings,OverlayTree.kt; Alerts.kt (shared); SimpleModelViewApp.kt,,
+MRMS radar,Dust and flood warnings,Dust storm and flood warnings/advisories drawn; floods off until chosen,Alpha (after 0.6.2),Overlays > Alerts > Warnings chips,Alerts.kt (shared),,
+MRMS radar,LightningCast,NOAA's lightning probability,Released (0.6.2),Overlays > LightningCast,OverlayTree.kt,,
+MRMS radar,ProbSevere,Storm objects with severe probabilities,Released (0.6.2),Overlays > ProbSevere,OverlayTree.kt,,
+MRMS radar,Storm motion / check velocity,Storm tracks and a pointer to storms worth checking velocity for,Released (0.6.2),Overlays > Storm motion,OverlayTree.kt,,
+MRMS radar,Surface analysis (RTMA),"Temperature fill and lines, dewpoint, RH, 500/850 mb heights under the radar",Released (0.6.2),Overlays > Surface,OverlayTree.kt; Underlay.kt (shared),,
+MRMS radar,Surface wind,"RTMA wind as barbs, gust barbs, or Moving particles",Alpha (after 0.6.2),Overlays > Surface > Barbs,MrmsViewModel.kt; WindParticles.kt (shared),,Moving is alpha; barbs released
+MRMS radar,Freezing line,32 F drawn heavier among the temperature lines,Alpha (after 0.6.2),Overlays > Surface > T lines,Underlay.kt (shared),,32 F was never drawn before (bug fixed)
+MRMS radar,REFS guidance,REFS lines over the radar for the hour,Released (0.6.2),Overlays > REFS guidance,RefsOverlay.kt,,
+MRMS radar,Stations,Surface station plots; tap for the report and a day's chart,Released (0.6.2),Overlays > Stations,StationPlots.kt; StationDialog.kt,,
+MRMS radar,Winter radar,Precipitation type coloring of reflectivity,Released (0.6.2),Product / overlays,MrmsViewModel.kt,,See docs/precip-type.md
+MRMS radar,Rain history,Finished rain days kept on the device; can go in the backup,Released (0.6.2),Storage; Backup,RainDayStore.kt; RainHistory.kt,,
+REFS,Products and hazards,"SPC REFS ensemble products: hazards, members, paintball, probabilities",Released (0.6.2),Product chip; hazard row,MainActivity.kt; RefsViewModel.kt,,See docs/refs-products.md
+REFS,Heights and winds,"500/700/850 mb heights and winds and the stack, colored by a field of your choice",Released (0.6.2),Product 'Heights and Winds',RefsViewModel.kt; Wind.kt (shared),,
+REFS,Severe: jets + Td,Stack of 850/700/500 winds over the 2 m dewpoint,Released (0.6.2),'Severe: jets + Td' chip,RefsViewModel.kt,,
+REFS,Vorticity,Absolute vorticity layer on heights and winds,Released (0.6.2),'Vorticity' chip,RefsViewModel.kt,,
+REFS,GFS same time,Jumps to the GFS page at the same valid time,Released (0.6.2),"'GFS, same time' chip",RefsViewModel.kt,,
+REFS,Overlay,A second REFS field as lines over the first,Released (0.6.2),'Overlay ▾' chip,MainActivity.kt,,Advanced mode
+REFS,Delay / run timing line,When the file came and how long after the hour,Released (0.6.2),Under the header,MainActivity.kt,,
+GFS,GFS page,"Global model to 16 days, upper air first; NOMADS cropping",Released (0.6.2),GFS page,GfsScreen.kt; GfsViewModel.kt; Gfs.kt (shared),,
+GFS,Polar and globe views,North/south polar maps and globe,Released (0.6.2),Area menu > Poles / Globe,GfsViewModel.kt; GlobeRenderer.kt,,Moving particles there are alpha
+GFS,REFS same time,Jumps to REFS at the same time,Released (0.6.2),"'REFS, same time' chip",GfsViewModel.kt,,
+NBM,NBM page,"National Blend of Models fields to 11 days, percentiles",Released (0.6.2),NBM page,NbmScreen.kt; NbmViewModel.kt; NbmCatalog.kt (shared),,See docs/nbm-products.md
+HRRR/RRFS,Hourly models page,"HRRR or RRFS newest runs, hours 1–18, surface products and 10 m wind",Released (0.6.2),HRRR/RRFS page,HourlyScreen.kt; HourlyViewModel.kt,,Upper air for off-hour RRFS hidden for now
+Extended,Extended point view,NBM bulletins at a station to 11 days as a table and graphs; open a map at a time,Released (0.6.2),Extended page,PointScreen.kt; PointViewModel.kt; PointCharts.kt,,
+Compare,Compare page,"Model reflectivity against the radar: side by side, overlaid, difference; members ranked",Released (0.6.2),Compare page,CompareScreen.kt; CompareViewModel.kt,,
+Compare,No-coverage shading,"Gray where the radar has no coverage, left out of the scores",Released (0.6.2),Compare page,CompareViewModel.kt,,
+Compare,Early HRRR/RRFS start,"Before a REFS run is out, starts at the early HRRR and RRFS hours",Released (0.6.2),Compare page,CompareViewModel.kt,,
+Sounding,Skew-T from BUFKIT,"RRFS/GFS BUFKIT soundings at stations: skew-T, hodograph, tables",Released (0.6.2),⋮ > Sounding stations near the crosshair,SoundingScreen.kt; SoundingPlots.kt; SoundingTables.kt; SoundingStations.kt,,Tap-to-lift parcel not built (ideas.md)
+Widgets,Forecast graph widget,"The Today forecast graph for a saved place, chosen length",Released (0.6.2),Home screen,MeteogramWidget.kt,,
+Widgets,Jet + dew widget,"500 mb height and 850/700/500 barbs over 2 m dewpoint; REFS, GFS or mixed; slides",Released (0.6.2),Home screen,SevereWidget.kt; SevereWidgetConfig.kt,,
+Widgets,Jet + dew streamlines choice,Widget's own 500 mb wind: barbs or streamlines (850/700 barbs kept),Alpha (after 0.6.2),Widget setup > 500 mb wind,SevereWidget.kt; SevereWidgetConfig.kt; MapRenderer.kt,,
+Widgets,Radar widget,"Newest MRMS over the surface temperature with 500/850 mb heights, SLP",Released (0.6.2),Home screen,SynopticWidget.kt,,
+Widgets,Radar widget temperature lines,"Only 32 (heavier), 50 and 90 F, smoother and thicker",Alpha (after 0.6.2),Radar widget,SynopticWidget.kt; Underlay.kt (shared),,Thickness not yet seen on screen
+Widgets,REFS widget,Newest picture of the last REFS product and area,Released (0.6.2),Home screen,Widget.kt,,
+Android Auto,Car radar,Newest MRMS scan of a product and sector on the car screen,Partial,Android Auto,WeatherCarService.kt; RadarCarScreen.kt; CarRadar.kt,,Weather category is in beta (Play testing tracks only)
