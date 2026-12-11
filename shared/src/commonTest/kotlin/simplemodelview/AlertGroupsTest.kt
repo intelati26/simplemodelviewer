@@ -2,6 +2,7 @@ package simplemodelview
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class AlertGroupsTest {
     private fun item(event: String, tier: Int = 0, kind: AlertGroups.Kind = AlertGroups.Kind.Alert, note: String = "", area: String = "") =
@@ -47,5 +48,18 @@ class AlertGroupsTest {
         val groups = AlertGroups.group(listOf(item("Tornado Watch", area = "a"), item("Flood Warning", area = "b"), item("Flood Warning")), AlertGroups.By.Region) { it.area.ifEmpty { null } }
         assertEquals(setOf("a", "b", AlertGroups.NO_AREA), groups.map { it.title }.toSet())
         assertEquals("a", groups.last().title)          // a watch stands below warnings
+    }
+
+    @Test
+    fun dustAndFloodAreDrawnAndFiltered() {
+        assertEquals(AlertKind.Warning, AlertTypes.kindOf("Dust Storm Warning"))
+        assertEquals(AlertKind.Warning, AlertTypes.kindOf("Flood Advisory"))
+        // every chip stands for drawn types, and the floods start left out
+        for ((_, types) in AlertTypes.filterChips) for (t in types) assertTrue(t in AlertTypes.warnings, t)
+        assertTrue(AlertTypes.warnings.keys.all { t -> AlertTypes.filterChips.any { t in it.second } })
+        assertEquals(setOf("Flood Warning", "Flood Advisory"), AlertTypes.hiddenByDefault)
+        // floods and dust advisories go under the storm warnings
+        val shape = { t: String -> AlertShape(AlertKind.Warning, t, 0, emptyList(), null, null, "") }
+        assertEquals(listOf("Flood Warning", "Tornado Warning"), AlertTypes.drawOrder(listOf(shape("Tornado Warning"), shape("Flood Warning"))).map { it.title })
     }
 }

@@ -93,10 +93,11 @@ class AlertArchiveTest {
             ${warning("TO.W", "2025-05-20T21:40:00Z", "2025-05-20T22:30:00Z")},
             ${warning("SV.W", "2025-05-20T20:00:00Z", "2025-05-20T21:45:00Z")},
             ${warning("TO.W", "2025-05-20T22:05:00Z", "2025-05-20T22:45:00Z")},
-            ${warning("FA.Y", "2025-05-20T21:00:00Z", "2025-05-20T23:00:00Z")}]}"""
+            ${warning("FA.Y", "2025-05-20T21:00:00Z", "2025-05-20T23:00:00Z")},
+            ${warning("WS.W", "2025-05-20T21:00:00Z", "2025-05-20T23:00:00Z")}]}"""
         val shapes = AlertArchive.parseWarnings(text, valid)
-        assertEquals(listOf("Tornado Warning"), shapes.map { it.title })             // the second expired, the third was issued later, the advisory is not drawn
-        val w = shapes.single()
+        assertEquals(listOf("Tornado Warning", "Flood Advisory"), shapes.map { it.title })     // the second expired, the third was issued later; a winter storm warning is not drawn
+        val w = shapes.first()
         assertEquals(AlertKind.Warning, w.kind); assertEquals(0xFF0000, w.color)
         assertEquals("https://mesonet.agron.iastate.edu/api/1/nwstext/202505202140-KOUN-WFUS54-TORFWD", w.detailUrl)
         assertEquals(1, w.rings.size)

@@ -54,9 +54,9 @@ object AppContainer {
     fun setLoopFromShown(on: Boolean) { prefs.edit { putBoolean("loop_from_shown", on) }; loopFromShown.value = on }
 
     /** The warning types left out of the maps and the Overview's Alerts list (MRMS > Alerts > Warnings); none by default. One choice for every page. */
-    val hiddenWarnings by lazy { kotlinx.coroutines.flow.MutableStateFlow(prefs.getString("hidden_warnings", null).orEmpty().split('|').filter { it.isNotEmpty() }.toSet()) }
-    fun setWarningShown(type: String, shown: Boolean) {
-        val now = if (shown) hiddenWarnings.value - type else hiddenWarnings.value + type
+    val hiddenWarnings by lazy { kotlinx.coroutines.flow.MutableStateFlow(prefs.getString("hidden_warnings", null)?.split('|')?.filter { it.isNotEmpty() }?.toSet() ?: simplemodelview.AlertTypes.hiddenByDefault) }
+    fun setWarningShown(types: List<String>, shown: Boolean) {
+        val now = if (shown) hiddenWarnings.value - types.toSet() else hiddenWarnings.value + types
         prefs.edit { putString("hidden_warnings", now.sorted().joinToString("|")) }; hiddenWarnings.value = now
     }
     val core by lazy { NativeCore() }

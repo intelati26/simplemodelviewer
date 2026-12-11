@@ -184,12 +184,13 @@ internal fun OverlayTreeDialog(
                             if (kind == AlertKind.Warning && kind in alertKinds) {
                                 val hidden by AppContainer.hiddenWarnings.collectAsStateWithLifecycle()
                                 FlowRow(Modifier.padding(top = 2.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    for ((type, name) in simplemodelview.AlertTypes.shortNames) FilterChip(
-                                        selected = type !in hidden, onClick = { AppContainer.setWarningShown(type, type in hidden) },
+                                    for ((name, types) in simplemodelview.AlertTypes.filterChips) FilterChip(
+                                        selected = types.none { it in hidden }, onClick = { AppContainer.setWarningShown(types, types.any { it in hidden }) },
                                         label = { Text(name, style = MaterialTheme.typography.labelMedium) },
                                     )
                                 }
-                                if (hidden.isNotEmpty()) Note("Left out here and in the Overview's Alerts list: " + hidden.mapNotNull { simplemodelview.AlertTypes.shortNames[it] }.joinToString(", ").lowercase() + ".")
+                                val off = simplemodelview.AlertTypes.filterChips.filter { (_, types) -> types.any { it in hidden } }.map { it.first.lowercase() }
+                                if (off.isNotEmpty()) Note("Left out on the radar and in the Overview's Alerts list: " + off.joinToString(", ") + ".")
                             }
                         }
                         if (alertKinds.isNotEmpty()) {

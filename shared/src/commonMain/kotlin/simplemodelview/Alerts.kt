@@ -59,17 +59,24 @@ object AlertTypes {
         "Tornado Warning" to 0xFF0000, "Severe Thunderstorm Warning" to 0xFFA500, "Flash Flood Warning" to 0x8B0000,
         "Extreme Wind Warning" to 0xFF8C00, "Special Marine Warning" to 0xFFA500, "Snow Squall Warning" to 0xC71585,
         "Special Weather Statement" to 0xC8A000,      // the lowest priority: listed (and drawn) under the real warnings
+        // dust (storm based, the desert Southwest) and floods (areal and river: they last hours to days), in the NWS map's colors
+        "Dust Storm Warning" to 0xFFE4C4, "Blowing Dust Advisory" to 0xBDB76B, "Dust Advisory" to 0xBDB76B,
+        "Flood Warning" to 0x00FF00, "Flood Advisory" to 0x00FF7F,
     )
     val watches = mapOf("Tornado Watch" to 0xE02020, "Severe Thunderstorm Watch" to 0xFFD000, "Flash Flood Watch" to 0x2E8B57)   // red / yellow, as RadarScope draws them
     const val SPC_DISCUSSION = 0x00A850
     const val WPC_DISCUSSION = 0x1E90FF
 
-    /** Short names of the warning types for the filter (MRMS > Alerts > Warnings), in the order of [warnings]. */
-    val shortNames = mapOf(
-        "Tornado Warning" to "Tornado", "Severe Thunderstorm Warning" to "Severe thunderstorm", "Flash Flood Warning" to "Flash flood",
-        "Extreme Wind Warning" to "Extreme wind", "Special Marine Warning" to "Special marine", "Snow Squall Warning" to "Snow squall",
-        "Special Weather Statement" to "Special weather statement",
+    /** The filter's chips (MRMS > Alerts > Warnings): a short name and the types it stands for. */
+    val filterChips: List<Pair<String, List<String>>> = listOf(
+        "Tornado" to listOf("Tornado Warning"), "Severe thunderstorm" to listOf("Severe Thunderstorm Warning"), "Flash flood" to listOf("Flash Flood Warning"),
+        "Extreme wind" to listOf("Extreme Wind Warning"), "Snow squall" to listOf("Snow Squall Warning"),
+        "Dust" to listOf("Dust Storm Warning", "Blowing Dust Advisory", "Dust Advisory"), "Flood" to listOf("Flood Warning", "Flood Advisory"),
+        "Special marine" to listOf("Special Marine Warning"), "Special weather statement" to listOf("Special Weather Statement"),
     )
+
+    /** Left out until chosen: flood warnings and advisories last for days and cover much of a map after heavy rain. */
+    val hiddenByDefault: Set<String> = setOf("Flood Warning", "Flood Advisory")
 
     /** Whether an outline is drawn with the warning types in [hidden] left out (watches and discussions always are). */
     fun shown(shape: AlertShape, hidden: Set<String>): Boolean = shape.title !in hidden || shape.kind == AlertKind.Discussion
@@ -79,7 +86,8 @@ object AlertTypes {
 
     fun kindOf(productType: String): AlertKind? = when (productType) { in warnings -> AlertKind.Warning; in watches -> AlertKind.Watch; else -> null }
     /** Lowest priority first: a special weather statement is drawn under the warnings, so a warning in the same place stays on top. */
-    fun drawOrder(shapes: List<AlertShape>): List<AlertShape> = shapes.sortedBy { if (it.title == "Special Weather Statement") 0 else 1 }
+    fun drawOrder(shapes: List<AlertShape>): List<AlertShape> = shapes.sortedBy { if (it.title in underneath) 0 else 1 }
+    private val underneath = setOf("Special Weather Statement", "Flood Warning", "Flood Advisory", "Blowing Dust Advisory", "Dust Advisory")
     fun colorOf(productType: String): Int = warnings[productType] ?: watches[productType] ?: 0x808080
 }
 
@@ -312,6 +320,7 @@ object AlertArchive {
     private val warningTitles = mapOf(
         "TO.W" to "Tornado Warning", "SV.W" to "Severe Thunderstorm Warning", "FF.W" to "Flash Flood Warning",
         "EW.W" to "Extreme Wind Warning", "MA.W" to "Special Marine Warning", "SQ.W" to "Snow Squall Warning",
+        "DS.W" to "Dust Storm Warning", "DU.Y" to "Blowing Dust Advisory", "FA.W" to "Flood Warning", "FL.W" to "Flood Warning", "FA.Y" to "Flood Advisory",
     )
 
     private fun iso(epoch: Long): String {
