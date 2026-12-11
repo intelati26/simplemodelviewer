@@ -212,6 +212,8 @@ internal fun drawStreamlines(canvas: Canvas, grid: Grid, values: FloatArray, uv:
 internal fun drawWindBarbs(
     canvas: Canvas, core: Core, proj: MapProjector, grid: Grid, values: FloatArray, level: Int, dark: Boolean,
     spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean, keyScale: Float = 1f, glyphs: Boolean = true, gusts: FloatArray? = null,
+    /** A stack's set (0 = 850 mb …) not to draw: the widget draws the 500 mb one as streamlines. */
+    skipSet: Int = -1,
 ) {
     val cells = grid.cells
     val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
@@ -251,6 +253,7 @@ internal fun drawWindBarbs(
                         nx /= len; ny /= len
                         val ex = -ny; val ey = nx           // east: north turned a quarter clockwise
                         for ((k, uv) in sets.withIndex()) {
+                            if (k == skipSet) continue
                             val gu = values[cells * uv.first + row * grid.columns + col]
                             val gv = values[cells * uv.second + row * grid.columns + col]
                             val speed = WindProducts.speed(gu, gv)

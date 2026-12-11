@@ -63,6 +63,13 @@ class SevereWidgetConfigActivity : ComponentActivity() {
                             androidx.compose.material3.FilterChip(selected = step == 0, onClick = { step = 0; SevereWidgetPlan.set(id, slides, step) }, label = { Text("Default spacing") })
                             for (h in SevereWidgetPlan.STEPS) androidx.compose.material3.FilterChip(selected = step == h, onClick = { step = h; SevereWidgetPlan.set(id, slides, step) }, label = { Text("+$h h apart") })
                         }
+                        var lines500 by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.streamlines(id)) }
+                        Text("500 mb wind", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Barbs, or streamlines along the 500 mb jet. The 850 and 700 mb barbs are drawn either way. This widget only; the map keeps its own setting.", Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.FilterChip(selected = !lines500, onClick = { lines500 = false; SevereWidgetPlan.setStreamlines(id, false) }, label = { Text("Barbs") })
+                            androidx.compose.material3.FilterChip(selected = lines500, onClick = { lines500 = true; SevereWidgetPlan.setStreamlines(id, true) }, label = { Text("Streamlines") })
+                        }
                         Text("Jet + dew: which area?", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("The whole area is always shown. The widget keeps this area until you reconfigure it.", Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         for (sector in Sector.all) {

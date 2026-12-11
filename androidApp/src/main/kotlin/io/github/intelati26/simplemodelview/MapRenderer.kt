@@ -88,6 +88,8 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                background: Int? = null, part: RenderPart = RenderPart.All, surfaceWind: SurfaceWind? = null,
                /** Off for a layer that only adds to a picture that already has its borders. */
                borders: Boolean = true, stationGrowth: Float = 1f,
+               /** The 500 mb wind as streamlines (true) or barbs (false), whatever the map's setting; null: the setting ([WindDraw.streamlines]). A stack keeps its 850 / 700 mb barbs when this is true. */
+               streamlines500: Boolean? = null,
                /** Highways (under the borders and everything after them), city names and storm reports. */
                extras: MapExtras? = null,
                /** A picture drawn over more than what is on screen (a margin for the drag): symbols are sized as if it were this many times narrower. */
@@ -137,7 +139,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         if (overPart && borders) Timings.timed("lines") { lines.draw(canvas, view, dark, counties) }
         if (fieldPart && contours) Contours.specFor(product.id, style.units)?.let { spec -> Timings.timed("contours") { drawContourLines(canvas, Contours.lines(values, product.grid, view, style, spec, every = every(view.cols)), spec.color, dark, sw) } }
         if (overPart) WindProducts.planeLevel(product.id)?.let { level ->
-            if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom, windBarbs)
+            if (WindProducts.hasPlanes(values, product.grid.cells)) drawWind(canvas, product, values, level, view, dark, sw, contours, barbDensity, barbZoom, windBarbs, streamlines500)
         }
         if (overPart) for (f in fieldLines) Timings.timed("contours") { drawContourLines(canvas, fieldLinesFor(f, view), f.spec.color, dark, sw, f.dashed, f.labeled) }
         if (overPart && surfaceWind != null) Timings.timed("barbs") {      // laid out for what is on screen, like the wind products' barbs
@@ -235,7 +237,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** A wind product's height contours (from its height plane) and barbs (from its u / v planes), over the speed colors. */
-    private fun drawWind(canvas: Canvas, product: Product, values: FloatArray, level: Int, view: View, dark: Boolean, pictureWidth: Int, contours: Boolean, barbDensity: Int, barbZoom: Float = 1f, barbs: Boolean = true) {
+    private fun drawWind(canvas: Canvas, product: Product, values: FloatArray, level: Int, view: View, dark: Boolean, pictureWidth: Int, contours: Boolean, barbDensity: Int, barbZoom: Float = 1f, barbs: Boolean = true, streamlines500: Boolean? = null) {
         val cells = product.grid.cells
         val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
         if (contours) Contours.specFor("z${if (level == WindProducts.STACK) 500 else level}", "m")?.let { spec ->
@@ -251,7 +253,14 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val across = barbsAcross(barbDensity) * if (stack) STACK_DENSITY else 1f
         val spacing = pictureWidth * barbZoom / across
         val lineWidth = (maxOf(1.2f, pictureWidth / 1300f) * barbZoom).coerceAtLeast(0.6f)      // SPC's mesoanalysis barbs are drawn with thin lines
-        if (WindDraw.streamlines && (level == 500 || level == WindProducts.STACK) && WindProducts.hasPlanes(values, cells)) {
+        if (streamlines500 == true && stack) {
+            // the widget's choice: the 500 mb jet as streamlines, the 850 / 700 mb barbs kept (the low-level jet stays readable)
+            val k = WindProducts.stackLevels.indexOf(500)
+            Timings.timed("streamlines") { drawStreamlines(canvas, product.grid, values, WindProducts.stackU(k) to WindProducts.stackV(k), view, dark, pictureWidth * barbZoom / barbsAcross(barbDensity), (maxOf(1.4f, pictureWidth / 1000f) * barbZoom).coerceAtLeast(0.8f), barbZoom) }
+            Timings.timed("barbs") { drawWindBarbs(canvas, core, FlatProjector(core, view, view.pixelWidth, view.pixelHeight), product.grid, values, level, dark, spacing, lineWidth, 2f * barbZoom, trueFrame = false, keyScale = barbZoom, glyphs = barbs, skipSet = k) }
+            return
+        }
+        if ((streamlines500 ?: WindDraw.streamlines) && (level == 500 || level == WindProducts.STACK) && WindProducts.hasPlanes(values, cells)) {
             // streamlines of the 500 mb wind in place of the barbs (the stack's 500 mb set is its third)
             val uv = if (stack) WindProducts.stackU(WindProducts.stackLevels.lastIndex) to WindProducts.stackV(WindProducts.stackLevels.lastIndex) else WindProducts.U to WindProducts.V
             Timings.timed("streamlines") { drawStreamlines(canvas, product.grid, values, uv, view, dark, pictureWidth * barbZoom / barbsAcross(barbDensity), (maxOf(1.4f, pictureWidth / 1000f) * barbZoom).coerceAtLeast(0.8f), barbZoom) }

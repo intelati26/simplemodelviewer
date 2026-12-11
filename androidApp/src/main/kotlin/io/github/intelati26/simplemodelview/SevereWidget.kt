@@ -125,7 +125,12 @@ object SevereWidgetPlan {
     fun slides(id: Int): Int = AppContainer.prefs.getInt(slidesKey(id), 0)       // 0: not chosen
     fun step(id: Int): Int = AppContainer.prefs.getInt(stepKey(id), 0)
     fun set(id: Int, slides: Int, step: Int) { AppContainer.prefs.edit { putInt(slidesKey(id), slides).putInt(stepKey(id), step) } }
-    fun forget(id: Int) { AppContainer.prefs.edit { remove(slidesKey(id)).remove(stepKey(id)).remove("severe_span_$id") } }
+    fun forget(id: Int) { AppContainer.prefs.edit { remove(slidesKey(id)).remove(stepKey(id)).remove("severe_span_$id").remove(streamlinesKey(id)) } }
+
+    /** The widget's own way of drawing the 500 mb wind: barbs (the default) or streamlines, whatever the map's setting. */
+    fun streamlinesKey(id: Int) = "severe_streamlines_$id"
+    fun streamlines(id: Int): Boolean = AppContainer.prefs.getBoolean(streamlinesKey(id), false)
+    fun setStreamlines(id: Int, on: Boolean) { AppContainer.prefs.edit { putBoolean(streamlinesKey(id), on) } }
 
     /** The hours after now of all the widget's pictures, the first being 0. */
     fun all(id: Int): List<Int> {
@@ -306,7 +311,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val values = gfs.loadWind(file, WindProducts.STACK, "td2m", grid, {}, region, true)
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
-                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty(), contours = true, barbDensity = 4)
+                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty(), contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id))
                     val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name}${outlook?.caption ?: ""} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
@@ -375,7 +380,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val view = if (sector.name == "CONUS") View.whole(product.grid) else sector.view(core, product.grid)
                     val alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty()
                     // a glance, not a chart: dense small barbs, no legend or title block
-                    val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4)
+                    val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id))
                     if (storms != null) thunder.draw(map, storms, product.grid, view)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
                     val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${outlook?.caption ?: ""}${if (storms != null) " · \u26A1 to 12Z" else ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
