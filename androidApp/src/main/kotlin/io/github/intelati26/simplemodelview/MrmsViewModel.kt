@@ -1250,7 +1250,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val v = View(sector.name, 0, 0, g.columns, g.rows, pixelScale(g), 1, g)
-        val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), v, dark, contours = false, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity) } }
+        // the warnings, outlook, lightning and storm arrows over the total, as the globe's total has them (the newest scan's time)
+        val over = st.file?.let { f -> alertDraws(v, alertShapesFor(f)) + outlookDraws(core, outlook, v, f.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, f.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, f.validTime) + stormDraws(core, AppContainer.stormMotion, v, f.validTime) } ?: emptyList()
+        val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), v, dark, alerts = over, contours = false, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity) } }
         view = v
         shownGrid = g
         shown = product to values
