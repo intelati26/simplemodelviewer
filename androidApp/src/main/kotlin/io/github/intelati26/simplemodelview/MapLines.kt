@@ -191,7 +191,8 @@ class MapLines(private val context: Context, private val core: Core) {
         val gray = if (dark) 0xFF9AA4B0.toInt() else 0xFF4A5560.toInt()
         val plan = if (roadsOnly) listOf(Triple("roads", ROADS_COLOR, 0.9f)) else listOf(Triple("mx", gray, 0.8f), Triple("ca", gray, 0.8f)) +
             (if (detailed && when (countyMode) { 1 -> true; 2 -> false; else -> zoomedIn }) listOf(Triple("county", if (dark) 0x50AAAAAA else 0x50606060, 0.45f)) else emptyList()) +
-            listOf(Triple("statev2", if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.1f))
+            // (a casing in the opposite tone and a heavier line: a hairline state border was lost over pale colors, the barbs and the contours)
+            listOf(Triple("statev2", if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f), Triple("statev2", if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f))
         val paint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = detailed }
         // the part of the sphere that can show: a cap around the camera's point, out to the horizon or, zoomed in, to the screen's far corner
         val cap = Math.min(Math.PI / 2, Math.asin(Math.min(1.0, Math.hypot(cx.toDouble(), cy.toDouble()) / r))) + 0.03
@@ -262,7 +263,8 @@ class MapLines(private val context: Context, private val core: Core) {
         val gray = if (dark) 0xFF9AA4B0.toInt() else 0xFF4A5560.toInt()
         val plan = listOf(Triple("mx", gray, 0.8f), Triple("ca", gray, 0.8f)) +
             (if (detailed && when (countyMode) { 1 -> true; 2 -> false; else -> zoomedIn }) listOf(Triple("county", if (dark) 0x50AAAAAA else 0x50606060, 0.45f)) else emptyList()) +
-            listOf(Triple("statev2", if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.1f))
+            // (a casing in the opposite tone and a heavier line: a hairline state border was lost over pale colors, the barbs and the contours)
+            listOf(Triple("statev2", if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f), Triple("statev2", if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f))
         val paint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = detailed }
         for ((name, color, width1) in plan) {
             val trig = layers.getValue(name).trig
