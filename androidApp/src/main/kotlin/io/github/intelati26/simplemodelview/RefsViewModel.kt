@@ -63,19 +63,20 @@ data class Settings(val wifiOnlyLoop: Boolean = false, val cacheMegabytes: Int =
     /** The wind drawn as moving particles (the REFS page, on the GPU; first pass). */
     val windParticles: Boolean = false,
     /** The moving particles' density and trail length, 1 to 5 (3: the defaults). */
-    val particleDensity: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL, val particleTrail: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL) {
+    val particleDensity: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL, val particleTrail: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL,
+    val particleSize: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL) {
     /** What an export is drawn with: the screen's wind barb spacing and county lines only when [optionsInExport] is on, else the defaults. */
     fun forExport(): Settings = if (optionsInExport) this else copy(barbDensity = DEFAULT_BARB_DENSITY, counties = 0, streamlines = false, refsVorticity = false, windParticles = false)
-    fun displayDiffers(o: Settings) = barbDensity != o.barbDensity || counties != o.counties || streamlines != o.streamlines || refsVorticity != o.refsVorticity || windParticles != o.windParticles || particleDensity != o.particleDensity || particleTrail != o.particleTrail
+    fun displayDiffers(o: Settings) = barbDensity != o.barbDensity || counties != o.counties || streamlines != o.streamlines || refsVorticity != o.refsVorticity || windParticles != o.windParticles || particleDensity != o.particleDensity || particleTrail != o.particleTrail || particleSize != o.particleSize
 }
 
 const val DEFAULT_BARB_DENSITY = 3
 
 fun Settings.withDisplayPrefs(prefs: android.content.SharedPreferences) =
-    copy(barbDensity = prefs.getInt("barb_density", DEFAULT_BARB_DENSITY).coerceIn(1, 5), counties = prefs.getInt("counties", 0).coerceIn(0, 2), optionsInExport = prefs.getBoolean("options_in_export", false), gfsCrop = prefs.getBoolean("gfs_crop", true), showTimings = prefs.getBoolean("show_timings", false), streamlines = prefs.getBoolean("wind_streamlines", false).also { WindDraw.streamlines = it }, refsVorticity = prefs.getBoolean("refs_vorticity", false).also { WindDraw.vorticity = it }, windParticles = prefs.getBoolean("wind_particles", false).also { WindDraw.particles = it }, particleDensity = prefs.getInt("wind_particle_density", simplemodelview.WindParticleSettings.DEFAULT_LEVEL).coerceIn(1, simplemodelview.WindParticleSettings.LEVELS), particleTrail = prefs.getInt("wind_particle_trail", simplemodelview.WindParticleSettings.DEFAULT_LEVEL).coerceIn(1, simplemodelview.WindParticleSettings.LEVELS))
+    copy(barbDensity = prefs.getInt("barb_density", DEFAULT_BARB_DENSITY).coerceIn(1, 5), counties = prefs.getInt("counties", 0).coerceIn(0, 2), optionsInExport = prefs.getBoolean("options_in_export", false), gfsCrop = prefs.getBoolean("gfs_crop", true), showTimings = prefs.getBoolean("show_timings", false), streamlines = prefs.getBoolean("wind_streamlines", false).also { WindDraw.streamlines = it }, refsVorticity = prefs.getBoolean("refs_vorticity", false).also { WindDraw.vorticity = it }, windParticles = prefs.getBoolean("wind_particles", false).also { WindDraw.particles = it }, particleDensity = prefs.getInt("wind_particle_density", simplemodelview.WindParticleSettings.DEFAULT_LEVEL).coerceIn(1, simplemodelview.WindParticleSettings.LEVELS), particleTrail = prefs.getInt("wind_particle_trail", simplemodelview.WindParticleSettings.DEFAULT_LEVEL).coerceIn(1, simplemodelview.WindParticleSettings.LEVELS), particleSize = prefs.getInt("wind_particle_size", simplemodelview.WindParticleSettings.DEFAULT_LEVEL).coerceIn(1, simplemodelview.WindParticleSettings.LEVELS))
 
 fun android.content.SharedPreferences.Editor.putDisplay(s: Settings): android.content.SharedPreferences.Editor =
-    putInt("barb_density", s.barbDensity).putInt("counties", s.counties).putBoolean("options_in_export", s.optionsInExport).putBoolean("gfs_crop", s.gfsCrop).putBoolean("show_timings", s.showTimings).putBoolean("wind_streamlines", s.streamlines).putBoolean("refs_vorticity", s.refsVorticity).putBoolean("wind_particles", s.windParticles).putInt("wind_particle_density", s.particleDensity).putInt("wind_particle_trail", s.particleTrail).also { WindDraw.streamlines = s.streamlines; WindDraw.vorticity = s.refsVorticity; WindDraw.particles = s.windParticles }
+    putInt("barb_density", s.barbDensity).putInt("counties", s.counties).putBoolean("options_in_export", s.optionsInExport).putBoolean("gfs_crop", s.gfsCrop).putBoolean("show_timings", s.showTimings).putBoolean("wind_streamlines", s.streamlines).putBoolean("refs_vorticity", s.refsVorticity).putBoolean("wind_particles", s.windParticles).putInt("wind_particle_density", s.particleDensity).putInt("wind_particle_trail", s.particleTrail).putInt("wind_particle_size", s.particleSize).also { WindDraw.streamlines = s.streamlines; WindDraw.vorticity = s.refsVorticity; WindDraw.particles = s.windParticles }
 
 data class UiState(
     val gpuFields: List<GpuField> = emptyList(),
@@ -210,7 +211,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         if (values.size < cells * (maxOf(up, vp) + 1)) return null
         val wind = simplemodelview.ParticleWind(values, values, g.columns, g.rows, v.col0, v.row0, v.cols, v.rows, uAt = cells * up, vAt = cells * vp)
         val s = _state.value.settings
-        return GpuParticles(wind, if (dark) 0xB3FFFFFF.toInt() else 0x8C202020.toInt(), density = s.particleDensity, trail = s.particleTrail)      // (white trails on the dark map, dark ones on the light)
+        return GpuParticles(wind, if (dark) 0xB3FFFFFF.toInt() else 0x8C202020.toInt(), density = s.particleDensity, trail = s.particleTrail, size = s.particleSize)      // (white trails on the dark map, dark ones on the light)
     }
 
     /** True when the wind product is drawn with streamlines (the 500 mb level and the stack), which the bitmap keeps. */

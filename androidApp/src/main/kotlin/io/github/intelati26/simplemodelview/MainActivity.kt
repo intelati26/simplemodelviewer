@@ -968,9 +968,10 @@ internal fun SettingsDialog(
                     }
                     LevelRow("Particles", "Fewer", "More", settings.particleDensity) { onChange(settings.copy(particleDensity = it)) }
                     LevelRow("Trail length", "Shorter", "Longer", settings.particleTrail) { onChange(settings.copy(particleTrail = it)) }
+                    LevelRow("Particle size", "Smaller", "Bigger", settings.particleSize) { onChange(settings.copy(particleSize = it)) }
                     val d = simplemodelview.WindParticleSettings.DEFAULT_LEVEL
-                    if (settings.particleDensity != d || settings.particleTrail != d)
-                        TextButton(onClick = { onChange(settings.copy(particleDensity = d, particleTrail = d)) }) { Text("Default") }
+                    if (settings.particleDensity != d || settings.particleTrail != d || settings.particleSize != d)
+                        TextButton(onClick = { onChange(settings.copy(particleDensity = d, particleTrail = d, particleSize = d)) }) { Text("Default") }
                 }
                 Column {
                     Text("Wind barb spacing")

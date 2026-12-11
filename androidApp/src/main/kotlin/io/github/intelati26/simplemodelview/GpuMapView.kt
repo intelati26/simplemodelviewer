@@ -59,6 +59,7 @@ class GpuParticles(
     val wind: simplemodelview.ParticleWind, val argb: Int, val pxPerUnit: Float = 2.2f, val maxSpeed: Float = 100f,
     /** The owner's density and trail-length levels (1 to 5; Settings > Map). */
     val density: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL, val trail: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL,
+    val size: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL,
 )
 
 /** Where the picture sits on the screen: the zoom, the pan, and the size the picture has at zoom 1 (as [ZoomableMap] lays it out). */
@@ -335,7 +336,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val left = t.viewW / 2f + t.offX - pictW / 2f; val top = t.viewH / 2f + t.offY - pictH / 2f
         val vl = ((0f - left) / pictW).coerceIn(0f, 1f); val vt = ((0f - top) / pictH).coerceIn(0f, 1f)
         val vr = ((width - left) / pictW).coerceIn(0f, 1f); val vb = ((height - top) / pictH).coerceIn(0f, 1f)
-        val count = simplemodelview.WindParticleSettings.countFor((vr - vl) * pictW, (vb - vt) * pictH, pt.density)
+        val count = simplemodelview.WindParticleSettings.countFor((vr - vl) * pictW, (vb - vt) * pictH, pt.density, pt.size)
         GLES30.glBindVertexArray(quadVao)
         // (2 first) the last frame's trails, a little fainter, into the other picture
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -346,8 +347,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform1f(GLES30.glGetUniformLocation(pScreenProg, "opacity"), simplemodelview.WindParticleSettings.fade(pt.trail))
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         // the frame's move in small steps, each (1) moving the particles and (3) drawing them, so a fast one leaves a line
-        val pointSize = maxOf(1.5f, resources.displayMetrics.density * 0.75f)
-        val steps = Math.ceil((pt.maxSpeed * pt.pxPerUnit * dt / simplemodelview.WindParticleSettings.STEP_PX).toDouble()).toInt().coerceIn(1, simplemodelview.WindParticleSettings.MAX_STEPS)
+        val pointSize = maxOf(1.5f, resources.displayMetrics.density * simplemodelview.WindParticleSettings.sizeDp(pt.size))
+        val stepPx = maxOf(simplemodelview.WindParticleSettings.STEP_PX, pointSize * 0.75f)
+        val steps = Math.ceil((pt.maxSpeed * pt.pxPerUnit * dt / stepPx).toDouble()).toInt().coerceIn(1, simplemodelview.WindParticleSettings.MAX_STEPS)
         val h = dt / steps
         val a = (pt.argb ushr 24) / 255f / steps      // (a particle adds the same ink a frame however many steps it is cut into: a slow one is not drawn darker)
         repeat(steps) {

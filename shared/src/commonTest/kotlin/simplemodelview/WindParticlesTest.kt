@@ -40,7 +40,8 @@ class WindParticlesTest {
     @Test fun countFollowsTheScreen() {
         assertEquals(WindParticleSettings.SIDE * WindParticleSettings.SIDE, WindParticleSettings.countFor(3000f, 3000f))
         assertEquals(WindParticleSettings.MIN, WindParticleSettings.countFor(100f, 100f))
-        assertEquals((1080f * 700f / WindParticleSettings.PIXELS_PER_PARTICLE).toInt(), WindParticleSettings.countFor(1080f, 700f))
+        assertEquals((1080f * 700f / WindParticleSettings.PIXELS_PER_PARTICLE).toInt(), WindParticleSettings.countFor(1080f, 700f, size = 1))
+        assertTrue(WindParticleSettings.countFor(1080f, 700f, size = 5) < WindParticleSettings.countFor(1080f, 700f, size = 1))
     }
 
     @Test fun theDefaultsAreTheFirstTunedValues() {
@@ -49,6 +50,8 @@ class WindParticlesTest {
         // more density, more particles; longer trails, slower fading; out-of-range levels are held to the ends
         assertTrue(WindParticleSettings.countFor(1080f, 700f, 5) > WindParticleSettings.countFor(1080f, 700f, 1))
         assertTrue(WindParticleSettings.fade(5) > WindParticleSettings.fade(1))
+        assertTrue(WindParticleSettings.sizeDp(5) > WindParticleSettings.sizeDp(1))
+        assertTrue(WindParticleSettings.sizeDp(WindParticleSettings.DEFAULT_LEVEL) > 0.75f)
         assertEquals(WindParticleSettings.fade(1), WindParticleSettings.fade(-3))
     }
 }

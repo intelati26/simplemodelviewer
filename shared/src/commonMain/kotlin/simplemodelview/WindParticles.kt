@@ -56,10 +56,12 @@ object WindParticleSettings {
     /** How many to draw for this many screen pixels of map: one per [PIXELS_PER_PARTICLE], at least [MIN], at most SIDE * SIDE. */
     const val PIXELS_PER_PARTICLE = 40f
     const val MIN = 1024
-    fun countFor(widthPx: Float, heightPx: Float, density: Int = DEFAULT_LEVEL): Int =
-        (widthPx * heightPx / PIXELS_PER_PARTICLE * densityFactor(density)).toInt().coerceIn(MIN, SIDE * SIDE)
+    /** Bigger particles come fewer (by the width, [FIRST_SIZE_DP] / [sizeDp]), so a bigger size does not bury the map in ink. */
+    fun countFor(widthPx: Float, heightPx: Float, density: Int = DEFAULT_LEVEL, size: Int = DEFAULT_LEVEL): Int =
+        (widthPx * heightPx / PIXELS_PER_PARTICLE * densityFactor(density) * minOf(1f, FIRST_SIZE_DP / sizeDp(size))).toInt().coerceIn(MIN, SIDE * SIDE)
+    const val FIRST_SIZE_DP = 0.75f
 
-    /** The owner's two choices (Settings > Map), each 1 to [LEVELS], [DEFAULT_LEVEL] the values first tuned: how many particles, and how long their trails last. */
+    /** The owner's choices (Settings > Map), each 1 to [LEVELS], [DEFAULT_LEVEL] the default: how many particles, how long their trails last, and how big they are. */
     const val LEVELS = 5
     const val DEFAULT_LEVEL = 3
     private val DENSITY = floatArrayOf(0.35f, 0.6f, 1f, 1.6f, 2.5f)
@@ -67,11 +69,14 @@ object WindParticleSettings {
     fun densityFactor(level: Int): Float = DENSITY[level.coerceIn(1, LEVELS) - 1]
     /** The trails' fading a frame for a trail-length level (the middle one is [FADE]). */
     fun fade(level: Int): Float = FADES[level.coerceIn(1, LEVELS) - 1]
+    /** A particle's width in dp for a size level (the first tuning was 0.75 dp, about 2 px on a phone: too small to see there). */
+    private val SIZES = floatArrayOf(FIRST_SIZE_DP, 1f, 1.4f, 1.9f, 2.5f)
+    fun sizeDp(level: Int): Float = SIZES[level.coerceIn(1, LEVELS) - 1]
 
     /** The trails' fading a frame (at 30 frames a second, about 1.2 s to fade to a tenth). */
     const val FADE = 0.94f
 
-    /** A frame's move is cut into steps of at most this many pixels, each drawn, so a fast particle leaves a line, not dots; at most [MAX_STEPS] a frame. */
+    /** A frame's move is cut into steps of at most this many pixels (or 3/4 of a particle's width, if that is more), each drawn, so a fast particle leaves a line, not dots; at most [MAX_STEPS] a frame. */
     const val STEP_PX = 1.5f
     const val MAX_STEPS = 6
 
