@@ -271,7 +271,7 @@ internal fun OverlayTreeDialog(
                     }
                     // the surface under the radar
                     if (underTemp != null) {
-                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, "$underBarbs barbs".takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }, "850 mb".takeIf { underHeight850 }).joinToString(" + ").ifEmpty { "off" }
+                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, (if (underBarbs == "moving") "moving wind" else "$underBarbs barbs").takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }, "850 mb".takeIf { underHeight850 }).joinToString(" + ").ifEmpty { "off" }
                         TreeNode("Surface", summary, "surface" in open, { toggle("surface") }) {
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

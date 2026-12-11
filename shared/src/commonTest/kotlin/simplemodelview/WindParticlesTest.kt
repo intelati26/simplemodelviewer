@@ -54,4 +54,20 @@ class WindParticlesTest {
         assertTrue(WindParticleSettings.sizeDp(WindParticleSettings.DEFAULT_LEVEL) > 0.75f)
         assertEquals(WindParticleSettings.fade(1), WindParticleSettings.fade(-3))
     }
+
+    @Test
+    fun earthWindTurnsIntoTheViewsAxes() {
+        // a view grid turned a quarter: its columns run north and its rows run west (near the equator, so a degree is a degree either way)
+        val viewGrid = Grid(901, 10, 10); val source = Grid(902, 1, 1)
+        val core = object : Core by StubCore {
+            override fun gridToLatLon(grid: Grid, column: Double, row: Double) = doubleArrayOf(column * 0.01, -row * 0.01)
+            override fun latLonToGrid(grid: Grid, lat: Double, lon: Double) = if (grid == source) doubleArrayOf(0.0, 0.0) else doubleArrayOf(lat / 0.01, -lon / 0.01)
+        }
+        // 10 kt from the west (toward the east): on this view that is toward lower rows
+        val w = earthWindOn(core, source, floatArrayOf(10f), floatArrayOf(0f), 0, 0, View("t", 0, 0, 10, 10, 1, 1, viewGrid), across = 4)
+        val out = FloatArray(2)
+        assertTrue(w.at(0.5f, 0.5f, out))
+        assertEquals(0f, out[0], 0.05f)
+        assertEquals(-10f, out[1], 0.05f)
+    }
 }

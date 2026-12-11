@@ -21,7 +21,7 @@ object Underlay {
     const val LOOKBACK_SECONDS = 3600L
 
     /** What the barbs over the radar show: nothing, the 10 m wind, or the wind with a red barb under each for how much the gust exceeds it. */
-    val BARBS = listOf("off" to "Off", "wind" to "Wind", "gust" to "Gust")
+    val BARBS = listOf("off" to "Off", "wind" to "Wind", "gust" to "Gust", "moving" to "Moving")
 
     /** The analysis fields the fill can be: every one of the analysis page ([AnalysisCatalog]), the temperature first. */
     const val DEFAULT_FILL = "t2m_anl"

@@ -84,3 +84,38 @@ object WindParticleSettings {
     const val DROP = 0.004f
     const val DROP_BUMP = 0.01f
 }
+
+/**
+ * An earth-relative wind ([u] toward true east, [v] toward true north, on [source], cells starting at [uAt] / [vAt]) carried onto the picture [view] shows, for the
+ * moving particles: a grid of at most [across] cells over the view's part, each wind looked up at its place and turned into the view grid's own axes (on a
+ * Lambert or a latitude-longitude picture true north is not straight up everywhere), its speed kept. The RTMA's wind on the MRMS page comes this way.
+ */
+fun earthWindOn(core: Core, source: Grid, u: FloatArray, v: FloatArray, uAt: Int, vAt: Int, view: View, across: Int = 192): ParticleWind {
+    val n = minOf(across, view.cols).coerceAtLeast(2)
+    val m = (n.toLong() * view.rows / view.cols).toInt().coerceAtLeast(2)
+    val outU = FloatArray(n * m) { Float.NaN }; val outV = FloatArray(n * m) { Float.NaN }
+    for (j in 0 until m) for (i in 0 until n) {
+        val column = view.col0 + (i + 0.5) * view.cols / n - 0.5
+        val row = view.row0 + (j + 0.5) * view.rows / m - 0.5
+        val ll = core.gridToLatLon(view.grid, column, row)
+        val lat = ll[0]; val lon = ll[1]
+        val rc = core.latLonToGrid(source, lat, lon)
+        val c = kotlin.math.round(rc[0]).toInt(); val r = kotlin.math.round(rc[1]).toInt()
+        if (c !in 0 until source.columns || r !in 0 until source.rows) continue
+        val eu = u.getOrElse(uAt + r * source.columns + c) { Float.NaN }; val nv = v.getOrElse(vAt + r * source.columns + c) { Float.NaN }
+        if (eu.isNaN() || nv.isNaN()) continue
+        val k = j * n + i
+        val speed = kotlin.math.hypot(eu, nv)
+        if (speed < 1e-3f) { outU[k] = 0f; outV[k] = 0f; continue }
+        // a short step along the wind, in degrees, and where it lands on the view's grid: that is the wind's way on the picture
+        val d = 0.05
+        val lat2 = lat + d * nv / speed
+        val lon2 = lon + d * eu / speed / kotlin.math.cos(lat * kotlin.math.PI / 180.0).coerceAtLeast(0.05)
+        val a = core.latLonToGrid(view.grid, lat, lon); val b = core.latLonToGrid(view.grid, lat2, lon2)
+        val dx = (b[0] - a[0]).toFloat(); val dy = (b[1] - a[1]).toFloat()
+        val len = kotlin.math.hypot(dx, dy)
+        if (len < 1e-9f || len.isNaN()) continue
+        outU[k] = speed * dx / len; outV[k] = speed * dy / len
+    }
+    return ParticleWind(outU, outV, n, m, 0, 0, n, m)
+}

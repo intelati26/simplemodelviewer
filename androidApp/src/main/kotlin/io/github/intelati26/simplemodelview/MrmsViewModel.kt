@@ -124,6 +124,7 @@ data class MrmsState(
     val gpuMarks: List<GpuLayer> = emptyList(),       // the station wind barbs drawn by the GPU
     val gpuField: GpuField? = null,       // the scan drawn by the GPU (then [map] holds only what goes over it)
     val gpuFields: List<GpuField> = emptyList(),   // all the fields the GPU draws, in order: under the radar, the radar, its overlays
+    val gpuParticles: GpuParticles? = null,        // the surface analysis' wind as moving particles (Surface > Barbs: Moving)
     val detail: DetailLayer? = null,
     val style: Style? = null,
     val crosshair: Pair<Float, Float>? = null,   // fractions (0..1) of the picture
@@ -159,7 +160,7 @@ data class MrmsState(
     val overlayInfo: String? = null,                  // which overlay files are on the picture, or why one is missing
     val underTemp: Boolean = false,                   // a surface analysis field drawn under the radar (a translucent fill): [underFill] says which
     val underFill: String = Underlay.DEFAULT_FILL,    // the analysis field of that fill (an id of the analysis page's products)
-    val underBarbs: String = "off",                   // barbs of the analysis over the picture: "off", "wind" or "gust"
+    val underBarbs: String = "off",                   // barbs of the analysis over the picture: "off", "wind" or "gust"; or "moving": its wind as moving particles
     val underDew: Boolean = false,                    // surface dewpoint lines over the picture
     val underTLines: Boolean = false,                 // surface temperature lines over the picture
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
@@ -287,7 +288,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuFailed() {
         if (gpu.off) return
         map.fail()
-        update { it.copy(gpuField = null, gpuFields = emptyList(), gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
+        update { it.copy(gpuField = null, gpuFields = emptyList(), gpuParticles = null, gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList()) }
         if (shown != null) showFrame()
     }
 
@@ -1417,6 +1418,21 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return wind
     }
 
+    private val movingWinds = LinkedHashMap<Pair<SurfaceWind, View>, simplemodelview.ParticleWind>(4, 0.75f, true)
+
+    /**
+     * The analysis' wind as moving particles over [v]: its winds are true east / north on the analysis' own grid, so each is looked up and turned into the
+     * picture's axes ([simplemodelview.earthWindOn]); kept for the last few pictures.
+     */
+    private suspend fun movingWind(wind: SurfaceWind, v: View): GpuParticles {
+        val key = wind to v
+        val pw = synchronized(movingWinds) { movingWinds[key] } ?: withContext(Dispatchers.Default) {
+            val cells = wind.grid.cells
+            simplemodelview.earthWindOn(core, wind.grid, wind.planes, wind.planes, cells * WindProducts.U, cells * WindProducts.V, v)
+        }.also { pw -> synchronized(movingWinds) { movingWinds[key] = pw; while (movingWinds.size > 3) movingWinds.remove(movingWinds.keys.first()) } }
+        return GpuParticles.of(pw, dark, _state.value.settings)
+    }
+
     private fun fillShown(t: UnderTemp, f: UnderFill) =
         ShownOverlay(f.title, Product("surface_fill", "Surface ${f.title}", MrmsCatalog.MODEL, f.style, hasMembers = false, timeDimension = null, grid = t.grid)) { f.values }
 
@@ -1877,6 +1893,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var marks: List<Float> = emptyList()
         var fillStyle: Style = tempStyle()
         var wind: SurfaceWind? = null
+        var moving: GpuParticles? = null
         var lines: List<FieldLines> = emptyList()
         var plots: List<StationPlot> = emptyList()
         val under = ArrayList<ShownOverlay>()
@@ -1896,11 +1913,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val over = gf != null || (cmp == null && gpu.linesOwned())
                 val alertGpu = (if (gf != null) ov.flatMap { it.marks ?: emptyList() } else emptyList()) + (if (over) gpu.alertLayers(allAlerts, v) else emptyList<GpuLayer>())
                 val alertsRest = if (over) emptyList() else allAlerts
+                // the analysis' wind as moving particles when the GPU draws the picture; else (the bitmap alone, a compare) its barbs
+                val particles = if (gf != null) moving else null
+                val wind = wind.takeIf { particles == null }
                 val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (over) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (over) MapExtras(false, emptyList(), emptyList()) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !over) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
-                update { it.copy(map = bitmap, gpuField = gf, gpuFields = fieldsAll, gpuOver = over, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, gpuField = gf, gpuFields = fieldsAll, gpuParticles = particles, gpuOver = over, gpuAlerts = alertGpu, detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
@@ -1933,7 +1953,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (st.underBarbs != "off" && t != null) {
             wind = stage { underWind(st, t) }
-            if (wind == null) underInfo += "no ${st.underBarbs} barbs"
+            if (wind == null) underInfo += if (st.underBarbs == "moving") "no surface wind" else "no ${st.underBarbs} barbs"
+            else if (st.underBarbs == "moving" && cmp == null) moving = movingWind(wind, v)
             dirty = true
         }
         if (st.refsGuidance != null) {
@@ -2198,7 +2219,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         first(layer(field, listOf(text)))
         val under = early ?: underParts(file, box)
         val analysis = withMemory { withContext(Dispatchers.Default) {
-            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads && !gpuDetail), symbolWiden = widen)
+            renderer.render(synthetic, synthetic.style, frame.window.values, emptyList(), box, dark, surfaceWind = under.wind.takeIf { _state.value.gpuParticles == null }, fieldLines = under.lines, part = RenderPart.Over, borders = false, extras = MapExtras(roads = extras.roads && !gpuDetail), symbolWiden = widen)
         } }
         return layer(field, listOf(analysis, text), background)       // (the stations stay over the analysis' lines)
     }
@@ -2600,7 +2621,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun header(file: MrmsFile, st: MrmsState = _state.value, barbs: Boolean = true): String {
         val name = overlayName(st.overlays)
         val surface = listOfNotNull(
-            "wind barbs (kt)".takeIf { barbs && st.underBarbs == "wind" }, "wind barbs, red = gust over wind (kt)".takeIf { barbs && st.underBarbs == "gust" },      // (the globe draws none)
+            "wind barbs (kt)".takeIf { barbs && (st.underBarbs == "wind" || st.underBarbs == "moving") }, "wind barbs, red = gust over wind (kt)".takeIf { barbs && st.underBarbs == "gust" },      // (the globe draws none)
         ).joinToString(", ")
         val radar = st.product.analysisId == null || st.overlays.any { it.product.analysisId == null }
         val analysis = st.product.analysisId != null || st.overlays.any { it.product.analysisId != null } || st.underAny
