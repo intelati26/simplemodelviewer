@@ -150,6 +150,8 @@ class MapLines(private val context: Context, private val core: Core) {
             Triple("mx", if (dark) 0xFF8A8A8A.toInt() else 0xFF5A5A5A.toInt(), 1.0f * widthUnit),
             Triple("ca", if (dark) 0xFF8A8A8A.toInt() else 0xFF5A5A5A.toInt(), 1.0f * widthUnit),
         ) + (if (counties) listOf(Triple("county", if (dark) 0x50AAAAAA else 0x50606060, 0.5f * widthUnit)) else emptyList()) +
+            // (on the dark theme the state lines are light: a dark casing keeps them visible over a pale field, the dry dewpoints)
+            (if (dark) listOf(Triple("statev2", 0x99000000.toInt(), 2.7f * widthUnit)) else emptyList()) +
             listOf(Triple("statev2", if (dark) 0xFFD0D0D0.toInt() else 0xFF323232.toInt(), 1.3f * widthUnit))
         val paint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = true }
         val w = view.pixelWidth.toFloat()
