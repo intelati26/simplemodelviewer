@@ -51,6 +51,7 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 - Range lines for dewpoint and humidity on the MRMS temperature bar.
 - The MRMS page's one-line time bar on the model pages.
 - Forecast graph: the card and the widget set up separately ([sketch](forecast-graph-settings.md)).
+- Globe locked to the model's domain (owner, 2026-12-11; the globe is far more useful on the Pixel, and SPC's web viewer, whose gray and empty ocean margins waste the screen, is the example to avoid): on REFS, NBM and HRRR/RRFS (not the global GFS) a drag or zoom out stops where the screen would show past the grid's edge, so the data always fills the screen. No setting; not built.
 - Globe / regional parity leftovers: globe compare, warnings over a rainfall total on the regional map.
 - Zoomed radar drawn wider than the screen, so a pan does not redraw.
 - Android's own cloud backup (`allowBackup`): decide whether it should back up the settings too.
