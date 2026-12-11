@@ -108,6 +108,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         /** A field under the data (the MRMS temperature) and lines of another field over everything but the alerts (the dewpoint). */
         underlay: GlobeOverlay? = null, fieldLines: List<FieldLines> = emptyList(),
         extras: MapExtras? = null,
+        /** Off where moving particles show the wind instead. */
+        windBarbs: Boolean = true,
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
@@ -160,7 +162,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(over!!, 0f, 0f, null)
             } else drawLines(canvas, cam, polar, width, height, dark, stride, counties)
         }
-        if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey)
+        if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs)
         for (f in fieldLines) Timings.timed("contours") {
             val key = "field|${f.key}|${f.grid.id}"
             val geo = cachedGeo(key) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(key, it) }
@@ -190,7 +192,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     /** The contour lines and the barbs of [product] on the sphere, drawn by the code the flat map uses. */
     private fun decorate(
         canvas: Canvas, grid: Grid, values: FloatArray, style: Style, product: Product, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean,
-        contours: Boolean, barbDensity: Int, trueFrame: Boolean, frameKey: String? = null,
+        contours: Boolean, barbDensity: Int, trueFrame: Boolean, frameKey: String? = null, barbs: Boolean = true,
     ) {
         val cells = grid.cells
         val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, cells) }
@@ -209,7 +211,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                 drawContourLines(canvas, projectedContours(lines, cam, polar, width, height), spec.color, dark, width)
             }
         }
-        if (windLevel != null) {
+        if (windLevel != null && barbs) {
             // the barbs of the flat map: as long and as far apart on screen at the same density setting
             val across = barbsAcross(barbDensity) * if (level(windLevel, values, cells)) STACK_DENSITY else 1f
             Timings.timed("barbs") { drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame) }

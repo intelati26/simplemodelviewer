@@ -119,3 +119,38 @@ fun earthWindOn(core: Core, source: Grid, u: FloatArray, v: FloatArray, uAt: Int
     }
     return ParticleWind(outU, outV, n, m, 0, 0, n, m)
 }
+
+/**
+ * As [earthWindOn], for a picture drawn by a projection rather than a grid (the globe, the polar map): a grid of at most [across] cells over the [width] x
+ * [height] pixel picture, row 0 at the bottom; [inverse] gives a pixel's latitude and longitude (null off the earth: no wind there), [forward] a place's pixel.
+ */
+fun earthWindOnPicture(
+    core: Core, source: Grid, u: FloatArray, v: FloatArray, uAt: Int, vAt: Int, width: Int, height: Int,
+    inverse: (Double, Double) -> DoubleArray?, forward: (Double, Double) -> DoubleArray?, across: Int = 192,
+): ParticleWind {
+    val n = minOf(across, width).coerceAtLeast(2)
+    val m = (n.toLong() * height / width).toInt().coerceAtLeast(2)
+    val outU = FloatArray(n * m) { Float.NaN }; val outV = FloatArray(n * m) { Float.NaN }
+    for (j in 0 until m) for (i in 0 until n) {
+        val px = (i + 0.5) * width / n; val py = height - (j + 0.5) * height / m
+        val ll = inverse(px, py) ?: continue
+        val lat = ll[0]; val lon = ll[1]
+        val rc = core.latLonToGrid(source, lat, lon)
+        val c = kotlin.math.round(rc[0]).toInt(); val r = kotlin.math.round(rc[1]).toInt()
+        if (c !in 0 until source.columns || r !in 0 until source.rows) continue
+        val eu = u.getOrElse(uAt + r * source.columns + c) { Float.NaN }; val nv = v.getOrElse(vAt + r * source.columns + c) { Float.NaN }
+        if (eu.isNaN() || nv.isNaN()) continue
+        val k = j * n + i
+        val speed = kotlin.math.hypot(eu, nv)
+        if (speed < 1e-3f) { outU[k] = 0f; outV[k] = 0f; continue }
+        val d = 0.05
+        val lat2 = (lat + d * nv / speed).coerceIn(-89.999, 89.999)
+        val lon2 = lon + d * eu / speed / kotlin.math.cos(lat * kotlin.math.PI / 180.0).coerceAtLeast(0.02)
+        val a = forward(lat, lon) ?: continue; val b = forward(lat2, lon2) ?: continue
+        val dx = (b[0] - a[0]).toFloat(); val dy = -(b[1] - a[1]).toFloat()       // (pixels run down; the wind's rows run up)
+        val len = kotlin.math.hypot(dx, dy)
+        if (len < 1e-9f || len.isNaN()) continue
+        outU[k] = speed * dx / len; outV[k] = speed * dy / len
+    }
+    return ParticleWind(outU, outV, n, m, 0, 0, n, m)
+}

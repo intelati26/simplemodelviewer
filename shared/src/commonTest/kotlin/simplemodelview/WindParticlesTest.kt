@@ -70,4 +70,21 @@ class WindParticlesTest {
         assertEquals(0f, out[0], 0.05f)
         assertEquals(-10f, out[1], 0.05f)
     }
+
+    @Test
+    fun earthWindOnAPictureFollowsItsProjection() {
+        // a picture with north to the right and east down (pixels: x = lat * 100, y = lon * 100 near 0, 0)
+        val source = Grid(903, 1, 1)
+        val core = object : Core by StubCore { override fun latLonToGrid(grid: Grid, lat: Double, lon: Double) = doubleArrayOf(0.0, 0.0) }
+        val w = earthWindOnPicture(core, source, floatArrayOf(0f), floatArrayOf(10f), 0, 0, 100, 100,
+            inverse = { x, y -> doubleArrayOf(x / 1000.0, y / 1000.0) }, forward = { lat, lon -> doubleArrayOf(lat * 1000.0, lon * 1000.0) }, across = 4)
+        val out = FloatArray(2)
+        // 10 kt toward the north: toward the right on this picture
+        assertTrue(w.at(0.5f, 0.5f, out))
+        assertEquals(10f, out[0], 0.05f)
+        assertEquals(0f, out[1], 0.05f)
+        // off the earth: no wind
+        val none = earthWindOnPicture(core, source, floatArrayOf(0f), floatArrayOf(10f), 0, 0, 100, 100, inverse = { _, _ -> null }, forward = { _, _ -> null }, across = 4)
+        assertFalse(none.at(0.5f, 0.5f, out))
+    }
 }

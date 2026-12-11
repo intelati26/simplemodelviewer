@@ -316,6 +316,8 @@ internal fun GlobeSurface(
     /** Touch and hold, then drag: the read-out follows the finger, as on the flat maps. */
     onScrub: (Float, Float) -> Unit = onTap,
     polar: simplemodelview.PolarCamera? = null, onPolarGesture: ((Float, Float, Float, Float, Float) -> Unit)? = null,
+    /** The moving wind over the picture (its wind laid out on the picture's pixels), drawn by a GPU layer over it. */
+    particles: GpuParticles? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -326,6 +328,15 @@ internal fun GlobeSurface(
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
     ) {
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+        if (particles != null && size.width > 0) {
+            var failed by remember { mutableStateOf(false) }
+            if (!failed) androidx.compose.ui.viewinterop.AndroidView(
+                factory = { GpuMapView(it) { failed = true } },
+                modifier = Modifier.fillMaxSize(),
+                update = { val w = size.width.toFloat(); val h = size.height.toFloat(); it.set(emptyList(), emptyList(), emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles) },
+                onRelease = { it.release() },
+            )
+        }
         tapLatLon?.let { (lat, lon) ->
             val p = if (polar != null) polar.project(size.width, size.height, lat, lon) else globeForward(cam, size.width, size.height, lat, lon)
             if (p != null) Canvas(Modifier.fillMaxSize()) {

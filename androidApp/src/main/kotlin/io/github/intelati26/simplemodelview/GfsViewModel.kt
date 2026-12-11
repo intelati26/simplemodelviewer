@@ -235,7 +235,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pictureKey(st: GfsState, file: NbmFile) =
-        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}"
+        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}|${movingOnGlobe(st)}"
+
+    /** The globe and polar map show the moving wind (and no 500 mb barbs) when it is on, except while a loop plays: its stored pictures keep their barbs. */
+    private fun movingOnGlobe(st: GfsState) = WindDraw.particles && !st.playing
 
     private var globeFrameKey: String? = null            // the name of the globe frame shown: its contour lines are kept under it
     private var prepareJob: Job? = null
@@ -603,7 +606,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             if (bitmap != null) {
                 globeShown = null
                 globeFrameKey = frameKeyOf(st, file)
-                update { it.copy(map = bitmap, style = c.product.style, title = c.title, busy = false, loadStatus = null) }
+                update { it.copy(map = bitmap, style = c.product.style, title = c.title, busy = false, loadStatus = null, gpuParticles = null) }
                 return
             }
         }
@@ -685,6 +688,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         return globeRenderer.render(
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
             polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
+            windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)),
         )
     }
 
@@ -701,7 +705,25 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             // written beside the screen (the picture is only read): the next pass of a loop, or a turn back to this frame, reads it instead of drawing it
             viewModelScope.launch(Dispatchers.IO) { if (cacheGet(key) == null) cachePut(key, bitmap, product, title, evict = !st.playing) }
         }
-        update { it.copy(map = bitmap, busy = false) }
+        // the moving wind once the picture has settled (a turn or a zoom draws coarse pictures first, without it)
+        val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
+        update { it.copy(map = bitmap, busy = false, gpuParticles = particles) }
+    }
+
+    /** The globe's or the polar map's wind (true east / north) as moving particles, laid out on the picture's pixels; null as on the flat maps (not Moving, not the wind-speed color). */
+    private fun globeParticles(st: GfsState, product: Product, values: FloatArray): GpuParticles? {
+        if (!movingOnGlobe(st) || simplemodelview.WindProducts.hasColorField(product.id) || globeW <= 0 || globeH <= 0) return null
+        val level = simplemodelview.WindProducts.planeLevel(product.id) ?: return null
+        val cells = product.grid.cells
+        val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)
+        val k = simplemodelview.WindProducts.stackLevels.indexOf(500)
+        val (up, vp) = if (stack) simplemodelview.WindProducts.stackU(k) to simplemodelview.WindProducts.stackV(k) else simplemodelview.WindProducts.U to simplemodelview.WindProducts.V
+        if (values.size < cells * (maxOf(up, vp) + 1)) return null
+        val w = globeW; val h = globeH
+        val polar = st.polar
+        val pw = if (polar != null) simplemodelview.earthWindOnPicture(core, product.grid, values, values, cells * up, cells * vp, w, h, { x, y -> polar.inverse(w, h, x, y) }, { la, lo -> polar.project(w, h, la, lo) })
+        else simplemodelview.earthWindOnPicture(core, product.grid, values, values, cells * up, cells * vp, w, h, { x, y -> globeInverse(st.cam, w, h, x, y) }, { la, lo -> globeForward(st.cam, w, h, la, lo) })
+        return GpuParticles.of(pw, dark, st.settings)
     }
 
     private var shownPick: GfsPick? = null
