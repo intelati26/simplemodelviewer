@@ -25,7 +25,20 @@ class GpuLayer(
     val fillRings: List<FloatArray>? = null,
     /** Fill: 1 keeps the filled area as a clip for the next layers; line layer: 2 is clipped to that area, 3 is clipped and ends it. 0: none. */
     val clip: Int = 0,
+    /** Segments on the globe: six numbers each, the unit vectors (x, y, z) of both ends; drawn by the globe's camera ([GpuGlobe]) instead of the picture's transform. */
+    val sphere: Boolean = false,
 )
+
+/** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
+class GpuGlobe(val east: FloatArray, val north: FloatArray, val toward: FloatArray, val radius: Float) {
+    companion object {
+        fun of(cam: simplemodelview.GlobeCamera): GpuGlobe {
+            val p = Math.toRadians(cam.lat); val l = Math.toRadians(cam.lon)
+            val sp = Math.sin(p).toFloat(); val cp = Math.cos(p).toFloat(); val sl = Math.sin(l).toFloat(); val cl = Math.cos(l).toFloat()
+            return GpuGlobe(floatArrayOf(-sl, cl, 0f), floatArrayOf(-sp * cl, -sp * sl, cp), floatArrayOf(cp * cl, cp * sl, sp), cam.radius.toFloat())
+        }
+    }
+}
 
 /**
  * A field for the GPU: the grid's values as they are (32-bit floats, nothing rounded), the part of the grid the picture shows ([col0], [row0], [cols] x [rows] cells),
@@ -96,7 +109,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private val thread = HandlerThread("gpu-map").apply { start() }
     private val handler = Handler(thread.looper)
     /** What a frame draws, published as one piece: the GL thread reads it once, so a frame never mixes the layers of one picture with the field or the transform of another (the bands that flickered on a change of region). */
-    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform, val particles: GpuParticles?)
+    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform, val particles: GpuParticles?, val globe: GpuGlobe? = null)
     @Volatile private var scene: Scene? = null
     @Volatile private var uploaded: List<GpuLayer>? = null
     private val fieldUploaded = ArrayList<GpuField?>()
@@ -131,6 +144,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var program = 0
+    private var globeProgram = 0
     private var vao = IntArray(0)
     private var vbo = IntArray(0)
     private var counts = IntArray(0)
@@ -139,8 +153,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     init { surfaceTextureListener = this; isOpaque = false }
 
-    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform, particles: GpuParticles? = null) {
-        scene = Scene(newLayers, newFields, newText, t, particles)
+    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform, particles: GpuParticles? = null, globe: GpuGlobe? = null) {
+        scene = Scene(newLayers, newFields, newText, t, particles, globe)
         render()
     }
 
@@ -182,6 +196,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (eglSurface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("cannot use the surface")
         program = link(VERTEX, FRAGMENT)
         if (program == 0) return fail("shader did not build")
+        globeProgram = link(GLOBE_VERTEX, FRAGMENT)
+        if (globeProgram == 0) return fail("globe shader did not build")
         fieldProgram = link(FIELD_VERTEX, FIELD_FRAGMENT)
         if (fieldProgram == 0) return fail("field shader did not build")
         val v = IntArray(1); GLES30.glGenVertexArrays(1, v, 0); quadVao = v[0]
@@ -240,6 +256,12 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val buf = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
             GLES30.glBindVertexArray(vao[i]); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i])
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, buf, GLES30.GL_STATIC_DRAW)
+            if (l.sphere) {
+                GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, 0); GLES30.glVertexAttribDivisor(0, 1)
+                GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, 12); GLES30.glVertexAttribDivisor(1, 1)
+                counts[i] = l.segments.size / 6
+                continue
+            }
             val stride = if (l.anchored) 32 else 16
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, stride, 0); GLES30.glVertexAttribDivisor(0, 1)
             if (l.anchored) { GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, stride, 16); GLES30.glVertexAttribDivisor(1, 1) }
@@ -278,6 +300,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
         val colorAt = GLES30.glGetUniformLocation(program, "color"); val widthAt = GLES30.glGetUniformLocation(program, "halfWidth")
         for ((i, l) in now.withIndex()) {
+            if (l.sphere) continue                    // (the globe's own pass, below)
             if (t.scale < l.showFromScale) continue   // (a layer that belongs to a closer view only: counties, highways)
             if (l.fillRings != null) { drawFill(i, l, t); GLES30.glUseProgram(program); continue }
             if (l.clip >= 2) { GLES30.glEnable(GLES30.GL_STENCIL_TEST); GLES30.glStencilFunc(GLES30.GL_NOTEQUAL, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_KEEP) }
@@ -290,12 +313,34 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (l.clip == 3) endClip()
         }
         GLES30.glBindVertexArray(0)
+        sc.globe?.let { drawSphere(now, it) }
         val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
         EGL14.eglSwapBuffers(display, eglSurface)
         if (sc.particles == null) Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
         else if (!ticking && shown) { ticking = true; handler.postDelayed(tick, FRAME_MS) }      // (the next particle frame; the loop ends with the particles or the surface)
+    }
+
+    /** The globe's line layers: every vertex is a unit vector, put on the screen by the camera's three axes (orthographic: x east, y north, the near side has z above 0); a segment with an end on the far side is left out, as on the CPU globe. */
+    private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe) {
+        GLES30.glUseProgram(globeProgram)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(globeProgram, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(globeProgram, "center"), width / 2f, height / 2f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(globeProgram, "radius"), g.radius)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(globeProgram, "ex"), g.east[0], g.east[1], g.east[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(globeProgram, "ny"), g.north[0], g.north[1], g.north[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(globeProgram, "fz"), g.toward[0], g.toward[1], g.toward[2])
+        val colorAt = GLES30.glGetUniformLocation(globeProgram, "color"); val widthAt = GLES30.glGetUniformLocation(globeProgram, "halfWidth")
+        for ((i, l) in now.withIndex()) {
+            if (!l.sphere) continue
+            val a = (l.argb ushr 24) / 255f
+            GLES30.glUniform4f(colorAt, ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
+            GLES30.glUniform1f(widthAt, l.widthPx / 2f)
+            GLES30.glBindVertexArray(vao[i])
+            GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
+        }
+        GLES30.glBindVertexArray(0)
     }
 
     /**
@@ -792,6 +837,31 @@ void main() {
     outColor = ink * t.r + halo * t.g * (1.0 - t.r);
 }"""
         // a filled area: points in picture fractions (the covering quad is 0..1)
+        // a globe segment: two unit vectors, put on the screen by the camera's axes
+        const val GLOBE_VERTEX = """#version 300 es
+precision highp float;
+layout(location = 0) in vec3 pa;
+layout(location = 1) in vec3 pb;
+uniform vec2 viewSize;
+uniform vec2 center;
+uniform float radius;
+uniform vec3 ex;
+uniform vec3 ny;
+uniform vec3 fz;
+uniform float halfWidth;
+void main() {
+    if (dot(pa, fz) <= 0.0 || dot(pb, fz) <= 0.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    vec2 a = center + radius * vec2(dot(pa, ex), -dot(pa, ny));
+    vec2 b = center + radius * vec2(dot(pb, ex), -dot(pb, ny));
+    vec2 d = b - a;
+    float len = length(d);
+    vec2 dir = len > 0.0001 ? d / len : vec2(1.0, 0.0);
+    vec2 n = vec2(-dir.y, dir.x);
+    bool atA = gl_VertexID < 2;
+    float side = (gl_VertexID % 2 == 0) ? -1.0 : 1.0;
+    vec2 p = (atA ? a : b) + n * side * halfWidth + dir * (atA ? -halfWidth : halfWidth);
+    gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
         const val FILL_VERTEX = """#version 300 es
 layout(location = 0) in vec2 pos;
 uniform vec2 viewSize;

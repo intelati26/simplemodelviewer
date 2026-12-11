@@ -1089,6 +1089,13 @@ internal fun SettingsDialog(
                         AppContainer.prefs.edit { putInt("gpu_lines_test", if (it) 4 else 0).putBoolean("gpu_contours_only", it) }
                     }
                 }
+                run {
+                    var globeGpu by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_globe_lines", 0) == 2) }
+                    SwitchRow("GPU globe borders (test)", "The GFS globe's state borders drawn by the GPU with the live camera, so they turn at once and stay sharp when you zoom; the rest of the globe is still the old picture. Reopen the globe after changing it.", globeGpu) {
+                        globeGpu = it
+                        AppContainer.prefs.edit { putInt("gpu_globe_lines", if (it) 2 else 0) }
+                    }
+                }
                 var logTimings by remember { mutableStateOf(AppContainer.prefs.getBoolean("log_timings", false)) }
                 Column {
                     Text("Timings")

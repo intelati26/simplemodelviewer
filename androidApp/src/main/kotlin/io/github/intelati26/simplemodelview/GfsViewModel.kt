@@ -153,6 +153,30 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AppContainer.gfs
     private val renderer = MapRenderer(core, AppContainer.lines)
     private var dark = false
+
+    private var gpuGlobeKey: String? = null
+    private var gpuGlobeLayers: List<GpuLayer> = emptyList()
+
+    /**
+     * The state borders the GPU draws on the globe (test preference `gpu_globe_lines`: 1 over the bitmap's own lines in red, to see whether they line up; 2 instead of them),
+     * with the live camera, so a turn moves them at once. Sizes follow the CPU globe's. Empty: not on, or the polar map.
+     */
+    fun globeGpuLines(st: GfsState): List<GpuLayer> {
+        val mode = AppContainer.prefs.getInt("gpu_globe_lines", 0)
+        if (mode == 0 || !st.globe || st.polar != null || globeW == 0) return emptyList()
+        val side = minOf(globeW, globeH)
+        val scale = maxOf(1f, side / 1100f)
+        val zoomedIn = st.cam.radius > globeW * 1.4f
+        val key = "$mode|$dark|$scale|$zoomedIn"
+        if (key != gpuGlobeKey) {
+            gpuGlobeKey = key
+            val seg = AppContainer.lines.unitSegments("statev2")
+            val boost = if (zoomedIn) 1.5f else 1f
+            gpuGlobeLayers = if (mode == 1) listOf(GpuLayer(seg, 0xFFFF0000.toInt(), 1.5f, sphere = true))
+                else listOf(GpuLayer(seg, if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f * boost * scale, sphere = true), GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true))
+        }
+        return gpuGlobeLayers
+    }
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
     private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of

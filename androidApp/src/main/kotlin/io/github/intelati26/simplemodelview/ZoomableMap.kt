@@ -318,6 +318,8 @@ internal fun GlobeSurface(
     polar: simplemodelview.PolarCamera? = null, onPolarGesture: ((Float, Float, Float, Float, Float) -> Unit)? = null,
     /** The moving wind over the picture (its wind laid out on the picture's pixels), drawn by a GPU layer over it. */
     particles: GpuParticles? = null,
+    /** Line layers the GPU draws on the globe (see [GpuLayer.sphere]) with the live camera. */
+    gpuLines: List<GpuLayer> = emptyList(),
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -328,12 +330,12 @@ internal fun GlobeSurface(
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
     ) {
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-        if (particles != null && size.width > 0) {
+        if ((particles != null || gpuLines.isNotEmpty()) && size.width > 0) {
             var failed by remember { mutableStateOf(false) }
             if (!failed) androidx.compose.ui.viewinterop.AndroidView(
                 factory = { GpuMapView(it) { failed = true } },
                 modifier = Modifier.fillMaxSize(),
-                update = { val w = size.width.toFloat(); val h = size.height.toFloat(); it.set(emptyList(), emptyList(), emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles) },
+                update = { val w = size.width.toFloat(); val h = size.height.toFloat(); it.set(gpuLines, emptyList(), emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (gpuLines.isEmpty() || polar != null) null else GpuGlobe.of(cam)) },
                 onRelease = { it.release() },
             )
         }

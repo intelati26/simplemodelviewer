@@ -51,6 +51,22 @@ class MapLines(private val context: Context, private val core: Core) {
         }
     }
 
+    private val unitCache = HashMap<String, FloatArray>()
+
+    /** A line layer's segments as unit vectors on the sphere, six numbers a segment (x, y, z of each end; x toward 0 N 0 E, y toward 0 N 90 E, z north): what the GPU globe draws. Built once. */
+    fun unitSegments(name: String): FloatArray = synchronized(unitCache) {
+        unitCache.getOrPut(name) {
+            val t = layer(name).trig
+            val n = t.size / 8
+            val out = FloatArray(n * 6)
+            for (s in 0 until n) for (v in 0..1) {
+                val i = s * 8 + v * 4; val o = s * 6 + v * 3
+                out[o] = t[i + 1] * t[i + 3]; out[o + 1] = t[i + 1] * t[i + 2]; out[o + 2] = t[i]
+            }
+            out
+        }
+    }
+
     private val layers: Map<String, Layer> = listOf("statev2", "county", "ca", "mx").associateWith { load(it) }
     private val roads: Layer by lazy { load("roads") }
     private fun layer(name: String) = if (name == "roads") roads else layers.getValue(name)
@@ -197,7 +213,9 @@ class MapLines(private val context: Context, private val core: Core) {
         // the part of the sphere that can show: a cap around the camera's point, out to the horizon or, zoomed in, to the screen's far corner
         val cap = Math.min(Math.PI / 2, Math.asin(Math.min(1.0, Math.hypot(cx.toDouble(), cy.toDouble()) / r))) + 0.03
         val camX = (cos0 * cosL0).toDouble(); val camY = (cos0 * sinL0).toDouble(); val camZ = sin0.toDouble()
+        val gpuStates = AppContainer.prefs.getInt("gpu_globe_lines", 0) == 2       // (the GPU draws the state borders: not here)
         for ((name, color, width1) in plan) {
+            if (gpuStates && name == "statev2") continue
             val layer = layer(name)
             val trig = layer.trig
             val alive = BooleanArray(layer.chunks)
