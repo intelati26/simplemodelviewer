@@ -141,11 +141,11 @@ object SynopticWidgetRefresh {
             if (lo != null && hi != null) range = " · ${Math.round(lo * 9f / 5f + 32f)}–${Math.round(hi * 9f / 5f + 32f)} F"
             surface = pick.label
         }
-        // the temperature lines (every 10 F, the freezing line heavier, in red) from the same analysis
+        // the temperature lines (freezing, heavier, then 50 and 90 F, in red) from the same analysis
         var lines = emptyList<FieldLines>()
         if (pick != null && temp != null) {
             val tStyle = MrmsCatalog.byId(Underlay.TEMP_STYLE)?.styleIn(Units()) ?: Style()
-            lines = lines + FieldLines(temp, grid, tStyle, Underlay.temperatureSpec(false), "tl|${pick.url}|${grid.id}")
+            lines = lines + FieldLines(temp, grid, tStyle, Underlay.widgetTemperatureSpec(), "tlw|${pick.url}|${grid.id}", widthScale = 1.6f)
         }
         // the 500 mb height of the hour of that analysis, on the same grid
         var upper = ""

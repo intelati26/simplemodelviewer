@@ -66,7 +66,17 @@ object Underlay {
 
     /** The temperature lines: every 10 F (5 C), the freezing line heavier, in red. */
     fun temperatureSpec(celsius: Boolean) =
-        if (celsius) ContourSpec(5.0, boldEvery = 1000.0, boldBase = 0.0, color = 0xB3261E, smoothing = 4) else ContourSpec(10.0, boldEvery = 1000.0, boldBase = 32.0, color = 0xB3261E, smoothing = 4)
+        if (celsius) ContourSpec(5.0, boldEvery = 1000.0, boldBase = 0.0, color = 0xB3261E, smoothing = 4)
+        else ContourSpec(10.0, boldEvery = 1000.0, boldBase = 32.0, color = 0xB3261E, smoothing = 4, fixed = FAHRENHEIT_LEVELS)
+
+    /** Every 10 F and the freezing line (32 F is not a multiple of 10, so the plain interval never drew it). */
+    val FAHRENHEIT_LEVELS: List<Double> = ((-60..130 step 10).map { it.toDouble() } + 32.0).sorted()
+
+    /**
+     * The radar widget's temperature lines: only freezing (heavier), 50 F and 90 F, smoothed more, so a glance at a small picture is not a field of little rings
+     * where the analysis wanders about one level (owner, 2026-12-11).
+     */
+    fun widgetTemperatureSpec() = ContourSpec(10.0, boldEvery = 1000.0, boldBase = 32.0, color = 0xB3261E, smoothing = 12, fixed = listOf(32.0, 50.0, 90.0))
 
     /** The relative humidity lines: every 10 %, the 50 % and 100 % lines heavier, in blue. */
     fun humiditySpec() = ContourSpec(10.0, boldEvery = 50.0, boldBase = 0.0, color = 0x1F5FBF, smoothing = 6)   // humidity is rough: smoothed more, so the lines read as areas

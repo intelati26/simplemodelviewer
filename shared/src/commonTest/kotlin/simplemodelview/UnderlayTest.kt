@@ -80,4 +80,14 @@ class UnderlayTest {
         assertEquals(600f, repo.temperature(pick).values[0], 0.01f, "the plain TMP, not its spread")
         assertEquals(500f, repo.dewpoint(pick).values[0], 0.01f)
     }
+
+    @Test
+    fun freezingLineIsDrawn() {
+        // every 10 F never reached 32 F, so the heavier freezing line was never drawn
+        assertTrue(32.0 in Underlay.temperatureSpec(false).fixed!!)
+        assertTrue(30.0 in Underlay.temperatureSpec(false).fixed!!)
+        assertTrue(Underlay.temperatureSpec(false).isBold(32.0))
+        assertEquals(listOf(32.0, 50.0, 90.0), Underlay.widgetTemperatureSpec().fixed)
+        assertTrue(Underlay.widgetTemperatureSpec().isBold(32.0))
+    }
 }

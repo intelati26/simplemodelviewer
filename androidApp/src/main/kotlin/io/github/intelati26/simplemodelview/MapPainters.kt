@@ -81,8 +81,8 @@ internal class PolarProjector(private val cam: simplemodelview.PolarCamera, over
 }
 
 /** Contour lines over the data and the map lines: a halo under each line so it reads on any color, heavier for the bold levels, one label per level. */
-internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color: Int, dark: Boolean, pictureWidth: Int, dashed: Boolean = false, labeled: Boolean = true) {
-    val width = maxOf(1.5f, pictureWidth / 900f)
+internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color: Int, dark: Boolean, pictureWidth: Int, dashed: Boolean = false, labeled: Boolean = true, widthScale: Float = 1f) {
+    val width = maxOf(1.5f, pictureWidth / 900f) * widthScale
     val ink = contourInk(color, dark)
     val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
