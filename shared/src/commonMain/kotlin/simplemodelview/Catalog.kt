@@ -109,6 +109,7 @@ object Catalog {
                 else banded.copy(stops = Palettes.updraftHelicity, hideBelow = 25.0, units = "m2/s2", digits = 0,
                     factor = if ("uh25min" in id) -1.0 else 1.0)   // negative (anticyclonic) helicity shown as a magnitude
             "inch" -> when {
+                id.startsWith("snow") && (id.endsWith("_mean") || id.endsWith("_pmmean")) -> banded.copy(stops = Palettes.snowMean, hideBelow = 0.1, units = "in", digits = 2)
                 id.startsWith("snow") -> banded.copy(stops = Palettes.snow, hideBelow = 0.1, units = "in", digits = 2)
                 id.startsWith("frzr_fram") -> banded.copy(stops = Palettes.iceAccretion, hideBelow = 0.01, units = "in", digits = 2)
                 id.startsWith("frzr") -> banded.copy(stops = Palettes.freezingRain, hideBelow = 0.01, units = "in", digits = 2)

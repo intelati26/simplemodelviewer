@@ -18,6 +18,9 @@ internal object Palettes {
             0xffaafa, 0xff83f9, 0xff57f7, 0xe619f9, 0x9400cc))
     val snow = bands(listOf(0.1, 0.5, 1, 2, 3, 4, 6, 8, 12, 18, 24),
         listOf(0xc6dbef, 0x9ecae1, 0x6baed6, 0x4292c6, 0x2171b5, 0x08519c, 0x08306b, 0x6a51a3, 0x54278f, 0x3f007d))
+    /** The REFS viewer's snowfall means (ensemble and PM mean): fine steps from 0.1 in to 4 in (read from its color bar), grays below an inch, blues to 2, then pinks and purples. */
+    val snowMean = bands(listOf(0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4),
+        listOf(0xcccccc, 0xaaaaaa, 0x888888, 0x666666, 0x87b4f7, 0x648fea, 0x3f60cd, 0x2039b6, 0xff99ff, 0xdc7edc, 0xb350b3, 0x8c2c8c, 0x4a1060))
     val freezingRain = bands(listOf(0.01, 0.05, 0.1, 0.2, 0.3), listOf(0xea3729, 0xb92c1f, 0x892214, 0x581b08))
     val iceAccretion = bands(
         listOf(0.01, 0.02, 0.03, 0.04, 0.05, 0.09, 0.13, 0.17, 0.21, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0),
