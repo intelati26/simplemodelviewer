@@ -112,12 +112,12 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
      */
     fun plan(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, dark: Boolean,
-        contoursOn: Boolean, barbDensity: Int, surfaceWind: SurfaceWind?, trueFrame: Boolean = false,
+        contoursOn: Boolean, barbDensity: Int, surfaceWind: SurfaceWind?, trueFrame: Boolean = false, frameKey: String? = null, barbsOn: Boolean = true,
     ): Plan? {
         if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
         val gf = field(grid, style, values) ?: return null
-        val contours = if (contoursOn && product != null) contours(grid, values, style, product, null, w, dark) else emptyList()
-        val barbs = if (product != null) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame) else emptyList()
+        val contours = if (contoursOn && product != null) contours(grid, values, style, product, frameKey, w, dark) else emptyList()
+        val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame) else emptyList()
         return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity))
     }
 

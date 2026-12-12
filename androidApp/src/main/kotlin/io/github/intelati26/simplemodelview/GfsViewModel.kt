@@ -159,32 +159,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private val renderer = MapRenderer(core, AppContainer.lines)
     private var dark = false
 
-    private var gpuGlobeKey: String? = null
-    private var gpuGlobeLayers: List<GpuLayer> = emptyList()
+    /** The state borders the GPU draws on the globe, with the live camera, so a turn moves them at once (empty: not on, or the polar map). */
+    fun globeGpuLines(st: GfsState): List<GpuLayer> = if (!st.globe || st.polar != null) emptyList() else globeKit.borders(globeW, globeH, st.cam.radius, dark)
 
-    /**
-     * The state borders the GPU draws on the globe (test preference `gpu_globe_lines`: 1 over the bitmap's own lines in red, to see whether they line up; 2 instead of them),
-     * with the live camera, so a turn moves them at once. Sizes follow the CPU globe's. Empty: not on, or the polar map.
-     */
-    /** How much of the globe the GPU draws (preference `gpu_globe_lines`; on unless the developer switch turned it off): 0 none, 2 the borders, 3 the borders and the field, the contours and the barbs; none where the GPU is off. */
-    private fun globeGpuMode(): Int = if (gpu.off) 0 else AppContainer.prefs.getInt("gpu_globe_lines", 3)
-
-    fun globeGpuLines(st: GfsState): List<GpuLayer> {
-        val mode = globeGpuMode()
-        if (mode == 0 || !st.globe || st.polar != null || globeW == 0) return emptyList()      // (1 and 2 test the borders alone; 3 the borders and the field)
-        val side = minOf(globeW, globeH)
-        val scale = maxOf(1f, side / 1100f)
-        val zoomedIn = st.cam.radius > globeW * 1.4f
-        val key = "$mode|$dark|$scale|$zoomedIn"
-        if (key != gpuGlobeKey) {
-            gpuGlobeKey = key
-            val seg = AppContainer.lines.unitSegments("statev2")
-            val boost = if (zoomedIn) 1.5f else 1f
-            gpuGlobeLayers = if (mode == 1) listOf(GpuLayer(seg, 0xFFFF0000.toInt(), 1.5f, sphere = true))
-                else listOf(GpuLayer(seg, if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f * boost * scale, sphere = true), GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true))
-        }
-        return gpuGlobeLayers
-    }
+    /** How much of the globe the GPU draws (preference `gpu_globe_lines`): 0 none, 2 the borders, 3 the borders, the field, the contours and the barbs. */
+    private fun globeGpuMode(): Int = globeKit.mode()
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
     private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
@@ -194,6 +173,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Triple<Product, FloatArray, View>? = null
     private var globeShown: Pair<Product, FloatArray>? = null           // what the globe shows: the product and its values on GFS's own grid
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
+    private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
     // the cropped globe is kept on its data (locked to the box that was downloaded); the worldwide one turns freely
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { if (globeRegion(_state.value) != null) GlobeDomains.of(core, globeShown?.first?.grid) else null })
     private val globeW get() = globe.w
@@ -780,37 +760,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The contour lines of the globe's frame for the GPU: a halo under each line, ordinary levels then the bold ones, sized and colored as the picture's own. */
-    private fun globeContourLayers(product: Product, values: FloatArray, frameKey: String?, width: Int = globeW, dark: Boolean = this.dark): List<GpuLayer> {
-        val c = globeRenderer.contourSegments(product.grid, values, product.style, product, frameKey) ?: return emptyList()
-        val w = maxOf(1.5f, width / 900f)
-        val ink = contourInk(c.color, dark)
-        val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
-        val out = ArrayList<GpuLayer>()
-        if (c.normal.isNotEmpty()) out += GpuLayer(c.normal, (halo and 0x00FFFFFF) or 0x90000000.toInt(), w * 1.3f + 2f, sphere = true)
-        if (c.bold.isNotEmpty()) out += GpuLayer(c.bold, halo, w * 2.3f + 2f, sphere = true)
-        if (c.normal.isNotEmpty()) out += GpuLayer(c.normal, (ink and 0x00FFFFFF) or 0xE0000000.toInt(), w * 1.3f, sphere = true)
-        if (c.bold.isNotEmpty()) out += GpuLayer(c.bold, ink, w * 2.3f, sphere = true)
-        return out
-    }
-
     /** Whether the globe's picture has barbs at all now (not where moving particles show the wind instead). */
     private fun windBarbsOnGlobe(st: GfsState, product: Product) = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id))
-
-    private var globeFieldCache: Triple<FloatArray, Style, GpuField>? = null
-
-    /** The field of the globe's frame for the GPU (test preference 3): the whole grid as a texture, each pixel finding its cell; null when the style, the grid or the view is one the shader does not draw (a loop, the polar map). */
-    private fun globeGpuField(st: GfsState, product: Product, values: FloatArray): GpuField? {
-        if (globeGpuMode() != 3 || st.polar != null || st.playing || gpu.off) return null
-        globeFieldCache?.let { if (it.first === values && it.second == product.style) return it.third }
-        val grid = product.grid
-        val plane = if (values.size == grid.cells) values else values.copyOfRange(0, grid.cells)
-        val o = core.gridToLatLon(grid, 0.0, 0.0); val x = core.gridToLatLon(grid, 1.0, 0.0); val y = core.gridToLatLon(grid, 0.0, 1.0)
-        if (kotlin.math.abs(x[0] - o[0]) > 1e-6 || kotlin.math.abs(y[1] - o[1]) > 1e-6) return null       // (not a plain latitude / longitude grid)
-        val v = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
-        val f = gpu.fieldOn(product.style, plane, grid, v, null, 0, true)?.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat())) ?: return null
-        globeFieldCache = Triple(values, product.style, f)
-        return f
-    }
 
     private suspend fun renderGlobeNow(stride: Int) {
         val (product, values) = globeShown ?: return
@@ -818,10 +769,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val file = st.file
         val frameKey = globeFrameKey
-        val gf = globeGpuField(st, product, values)
         var under: Bitmap? = null
-        val contours = if (gf != null && st.settings.contours) withContext(Dispatchers.Default) { globeContourLayers(product, values, frameKey) } else emptyList()
-        val barbs = if (gf != null && windBarbsOnGlobe(st, product)) withContext(Dispatchers.Default) { globeRenderer.barbLayers(product.grid, values, product, st.cam, globeW, globeH, dark, st.settings.barbDensity) } else emptyList()
+        // (a loop and the polar map stay on the picture)
+        val plan = if (st.polar != null || st.playing) null else withContext(Dispatchers.Default) {
+            globeKit.plan(product.grid, values, product.style, product, st.cam, globeW, globeH, dark, st.settings.contours, st.settings.barbDensity, null, frameKey = frameKey, barbsOn = windBarbsOnGlobe(st, product))
+        }
+        val gf = plan?.field
+        val contours = plan?.contours ?: emptyList()
+        val barbs = plan?.barbs ?: emptyList()
         val bitmap = withContext(Dispatchers.Default) { renderGlobeBitmap(st, product, values, file, frameKey, stride, gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty()).also { if (gf != null) under = globeRenderer.splitUnder } }
         if (stride == 1 && file != null && frameKey != null && gf == null) {
             val key = pictureKey(st, file)
@@ -1218,21 +1173,15 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             val frameKey = frameKeyOf(fst, file)
             val alerts = outlookDrawsOn(outlook, file.valid, file.run, globeProjection(scaled, side, side))
             // the same renderer as the screen: the GPU draws the field, contours, barbs and borders (a picture off screen), the picture holds the sphere under and the rest over
-            val gf = if (polar == null && !gpu.off && globeGpuMode() >= 3) globeGpuField(fst.copy(playing = false), product, data.values) else null
-            val gpuBitmap = if (gf == null) null else {
-                val contours = if (settings.contours) withContext(Dispatchers.Default) { globeContourLayers(product, data.values, frameKey, side, dark = false) } else emptyList()
-                val barbs = withContext(Dispatchers.Default) { globeRenderer.barbLayers(product.grid, data.values, product, cam, side, side, false, settings.barbDensity) }
-                val seg = AppContainer.lines.unitSegments("statev2")
-                val boost = if (cam.radius > side * 1.4f) 1.5f else 1f
-                val scale = maxOf(1f, side / 1100f)
-                val borders = listOf(GpuLayer(seg, 0xB0FFFFFF.toInt(), 3.2f * boost * scale, sphere = true), GpuLayer(seg, 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true))
+            val plan = if (polar == null) withContext(Dispatchers.Default) { globeKit.plan(product.grid, data.values, product.style, product, cam, side, side, false, settings.contours, settings.barbDensity, null, frameKey = frameKey) } else null
+            val gpuBitmap = if (plan == null) null else {
                 val over = withContext(Dispatchers.Default) {
                     globeRenderer.render(
                         data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, settings.contours, settings.barbDensity, windInTrueFrame = true,
-                        polar = null, counties = settings.counties, frameKey = frameKey, alerts = alerts, gpuField = true, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty(), gpuStates = true,
+                        polar = null, counties = settings.counties, frameKey = frameKey, alerts = alerts, gpuField = true, gpuContours = plan.flags.contours, gpuBarbs = plan.flags.barbs, gpuStates = true,
                     )
                 }
-                GpuExport.composite(side, globeRenderer.splitUnder, over, borders + contours + barbs, listOf(gf), cam)
+                GpuExport.composite(side, globeRenderer.splitUnder, over, globeKit.borders(side, side, cam.radius, false) + plan.contours + plan.barbs, listOf(plan.field), cam)
             }
             val bitmap = gpuBitmap ?: withContext(Dispatchers.Default) {
                 globeRenderer.render(
