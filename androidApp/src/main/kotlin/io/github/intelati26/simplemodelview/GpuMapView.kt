@@ -27,6 +27,12 @@ class GpuLayer(
     val clip: Int = 0,
     /** Segments on the globe: six numbers each, the unit vectors (x, y, z) of both ends; drawn by the globe's camera ([GpuGlobe]) instead of the picture's transform. */
     val sphere: Boolean = false,
+    /**
+     * With [sphere]: wind barbs. 1: line segments, 2: filled flags (pennants). Eleven numbers an instance: the unit vector of the barb's place (3), the glyph's points as
+     * pixels from that place in a frame where the staff points along +x (a segment: two points, then 0 0; a flag: three points) and the wind (east, north). The shader turns
+     * the glyph the way the wind lies on the screen at that place, so a turn of the globe moves and turns every barb.
+     */
+    val barb: Int = 0,
 )
 
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
@@ -150,6 +156,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var program = 0
     private var globeProgram = 0
+    private var barbProgram = 0
+    private var barbFlagProgram = 0
     private var globeFieldProgram = 0
     private var curGlobe: GpuGlobe? = null
     private var vao = IntArray(0)
@@ -265,6 +273,13 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val buf = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
             GLES30.glBindVertexArray(vao[i]); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i])
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, buf, GLES30.GL_STATIC_DRAW)
+            if (l.sphere && l.barb != 0) {
+                GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 44, 0); GLES30.glVertexAttribDivisor(0, 1)
+                GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, 44, 12); GLES30.glVertexAttribDivisor(1, 1)
+                GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 44, 28); GLES30.glVertexAttribDivisor(2, 1)
+                counts[i] = l.segments.size / 11
+                continue
+            }
             if (l.sphere) {
                 GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, 0); GLES30.glVertexAttribDivisor(0, 1)
                 GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, 12); GLES30.glVertexAttribDivisor(1, 1)
@@ -333,22 +348,31 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
     /** The globe's line layers: every vertex is a unit vector, put on the screen by the camera's three axes (orthographic: x east, y north, the near side has z above 0); a segment with an end on the far side is left out, as on the CPU globe. */
+    private fun globeUniforms(prog: Int, g: GpuGlobe) {
+        GLES30.glUseProgram(prog)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog, "center"), width / 2f, height / 2f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "radius"), g.radius)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "ex"), g.east[0], g.east[1], g.east[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "ny"), g.north[0], g.north[1], g.north[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "fz"), g.toward[0], g.toward[1], g.toward[2])
+    }
+
     private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe) {
-        GLES30.glUseProgram(globeProgram)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(globeProgram, "viewSize"), width.toFloat(), height.toFloat())
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(globeProgram, "center"), width / 2f, height / 2f)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(globeProgram, "radius"), g.radius)
-        GLES30.glUniform3f(GLES30.glGetUniformLocation(globeProgram, "ex"), g.east[0], g.east[1], g.east[2])
-        GLES30.glUniform3f(GLES30.glGetUniformLocation(globeProgram, "ny"), g.north[0], g.north[1], g.north[2])
-        GLES30.glUniform3f(GLES30.glGetUniformLocation(globeProgram, "fz"), g.toward[0], g.toward[1], g.toward[2])
-        val colorAt = GLES30.glGetUniformLocation(globeProgram, "color"); val widthAt = GLES30.glGetUniformLocation(globeProgram, "halfWidth")
+        if (barbProgram == 0 && now.any { it.sphere && it.barb != 0 }) {
+            barbProgram = link(BARB_VERTEX, GLOBE_FRAGMENT); barbFlagProgram = link(BARB_FLAG_VERTEX, GLOBE_FRAGMENT)
+            if (barbProgram == 0 || barbFlagProgram == 0) return fail("barb shaders did not build")
+        }
+        var current = -1
         for ((i, l) in now.withIndex()) {
             if (!l.sphere) continue
+            val prog = when (l.barb) { 1 -> barbProgram; 2 -> barbFlagProgram; else -> globeProgram }
+            if (prog != current) { globeUniforms(prog, g); current = prog }
             val a = (l.argb ushr 24) / 255f
-            GLES30.glUniform4f(colorAt, ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
-            GLES30.glUniform1f(widthAt, l.widthPx / 2f)
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "color"), ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "halfWidth"), if (l.barb == 2) 1f else l.widthPx / 2f)
             GLES30.glBindVertexArray(vao[i])
-            GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
+            if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
         GLES30.glBindVertexArray(0)
     }
@@ -909,6 +933,60 @@ void main() {
     across = side * reach;
     vec2 p = (atA ? a : b) + n * side * reach + dir * (atA ? -reach : reach);
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
+        // a barb's glyph on the globe: the place's unit vector, the glyph's points in pixels in a frame where the staff points along +x, and the wind there; the glyph is turned to
+        // where the wind lies on the screen (north on the screen at that place, from the camera's axes; the flat map's rule)
+        const val BARB_COMMON = """
+layout(location = 0) in vec3 place;
+layout(location = 1) in vec4 rel;
+layout(location = 2) in vec4 extra;
+uniform vec2 viewSize;
+uniform vec2 center;
+uniform float radius;
+uniform vec3 ex;
+uniform vec3 ny;
+uniform vec3 fz;
+uniform float halfWidth;
+out float across;
+vec2 putOn(vec2 r) {
+    vec3 east = cross(vec3(0.0, 0.0, 1.0), place);
+    float el = length(east);
+    east = el > 1e-4 ? east / el : vec3(0.0, 1.0, 0.0);
+    vec3 north = cross(place, east);
+    vec2 ns = vec2(dot(north, ex), -dot(north, ny));
+    float nl = length(ns);
+    ns = nl > 1e-5 ? ns / nl : vec2(0.0, -1.0);
+    vec2 es = vec2(-ns.y, ns.x);
+    float sx = extra.z * es.x + extra.w * ns.x;
+    float sy = -(extra.z * es.y + extra.w * ns.y);
+    vec2 t = normalize(vec2(-sx, sy));
+    vec2 a = center + radius * vec2(dot(place, ex), -dot(place, ny));
+    return a + vec2(t.x * r.x - t.y * r.y, t.y * r.x + t.x * r.y);
+}
+vec4 toClip(vec2 p) { return vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0); }"""
+        const val BARB_VERTEX = """#version 300 es
+precision highp float;""" + BARB_COMMON + """
+void main() {
+    if (dot(place, fz) <= 0.0) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    vec2 a = putOn(rel.xy);
+    vec2 b = putOn(rel.zw);
+    vec2 d = b - a;
+    float len = length(d);
+    vec2 dir = len > 0.0001 ? d / len : vec2(1.0, 0.0);
+    vec2 n = vec2(-dir.y, dir.x);
+    bool atA = gl_VertexID < 2;
+    float side = (gl_VertexID % 2 == 0) ? -1.0 : 1.0;
+    float reach = halfWidth + 0.5;
+    across = side * reach;
+    gl_Position = toClip((atA ? a : b) + n * side * reach + dir * (atA ? -reach : reach));
+}"""
+        const val BARB_FLAG_VERTEX = """#version 300 es
+precision highp float;""" + BARB_COMMON + """
+void main() {
+    if (dot(place, fz) <= 0.0) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    across = 0.0;
+    vec2 r = gl_VertexID == 0 ? rel.xy : (gl_VertexID == 1 ? rel.zw : extra.xy);
+    gl_Position = toClip(putOn(r));
 }"""
         // the globe's lines: the same color, the edges smoothed (a thin line at a shallow angle broke into dashes without it)
         const val GLOBE_FRAGMENT = """#version 300 es

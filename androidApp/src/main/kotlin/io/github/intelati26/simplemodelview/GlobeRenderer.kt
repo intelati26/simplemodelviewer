@@ -105,6 +105,13 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         return ContourSegments(segments(false), segments(true), spec.color)
     }
 
+    /** The wind barbs of a height-and-wind frame for the GPU ([GlobeBarbs]), as the picture would draw them; empty for any other product. */
+    fun barbLayers(grid: Grid, values: FloatArray, product: Product, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int): List<GpuLayer> {
+        val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, grid.cells) } ?: return emptyList()
+        val across = barbsAcross(barbDensity) * if (level(windLevel, values, grid.cells)) STACK_DENSITY else 1f
+        return GlobeBarbs.layers(core, cam, width, height, grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f)
+    }
+
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */
     fun warmContours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String) {
         val key = "$frameKey|${product.id}"
@@ -133,6 +140,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         gpuStates: Boolean = false,
         /** The GPU draws the contour lines ([contourSegments]); the picture keeps their labels. */
         gpuContours: Boolean = false,
+        /** The GPU draws the wind barbs ([barbLayers]); the picture keeps the stack's key. */
+        gpuBarbs: Boolean = false,
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
@@ -192,7 +201,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(over!!, 0f, 0f, null)
             } else drawLines(canvas, cam, polar, width, height, dark, stride, counties, gpuStates)
         }
-        if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs, gpuContours)
+        if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs, gpuContours, gpuBarbs)
         for (f in fieldLines) Timings.timed("contours") {
             val key = "field|${f.key}|${f.grid.id}"
             val geo = cachedGeo(key) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(key, it) }
@@ -222,7 +231,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     /** The contour lines and the barbs of [product] on the sphere, drawn by the code the flat map uses. */
     private fun decorate(
         canvas: Canvas, grid: Grid, values: FloatArray, style: Style, product: Product, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean,
-        contours: Boolean, barbDensity: Int, trueFrame: Boolean, frameKey: String? = null, barbs: Boolean = true, gpuContours: Boolean = false,
+        contours: Boolean, barbDensity: Int, trueFrame: Boolean, frameKey: String? = null, barbs: Boolean = true, gpuContours: Boolean = false, gpuBarbs: Boolean = false,
     ) {
         val cells = grid.cells
         val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, cells) }
@@ -244,7 +253,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         if (windLevel != null && barbs) {
             // the barbs of the flat map: as long and as far apart on screen at the same density setting
             val across = barbsAcross(barbDensity) * if (level(windLevel, values, cells)) STACK_DENSITY else 1f
-            Timings.timed("barbs") { drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame) }
+            Timings.timed("barbs") { drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame, glyphs = !gpuBarbs) }
         }
     }
 

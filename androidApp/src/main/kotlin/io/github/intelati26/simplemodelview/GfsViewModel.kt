@@ -88,6 +88,7 @@ data class GfsState(
     val gpuField: GpuField? = null,            // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
     val globeField: GpuField? = null,          // the globe's field drawn by the GPU (Settings > Developer > GPU globe): with [globeUnder], the sphere below it
     val globeUnder: Bitmap? = null,
+    val globeBarbs: List<GpuLayer> = emptyList(),         // the wind barbs of the globe drawn by the GPU
     val globeContours: List<GpuLayer> = emptyList(),      // the contour lines of the globe drawn by the GPU, with the field
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
@@ -708,14 +709,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         { lat, lon -> st.polar?.project(width, height, lat, lon) ?: if (st.polar == null) globeForward(st.cam, width, height, lat, lon) else null }
 
     /** One picture of a frame's globe or polar map at the view [st] has (GFS's winds are east and north already: no map axes to turn from). */
-    private fun renderGlobeBitmap(st: GfsState, product: Product, values: FloatArray, file: NbmFile?, frameKey: String?, stride: Int, gpuField: Boolean = false, gpuContours: Boolean = false): Bitmap {
+    private fun renderGlobeBitmap(st: GfsState, product: Product, values: FloatArray, file: NbmFile?, frameKey: String?, stride: Int, gpuField: Boolean = false, gpuContours: Boolean = false, gpuBarbs: Boolean = false): Bitmap {
         val valid = file?.valid
         val run = file?.run
         outlook.want(valid, run)
         return globeRenderer.render(
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
             polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
-            windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField, gpuContours = gpuContours,
+            windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField, gpuContours = gpuContours, gpuBarbs = gpuBarbs,
             gpuStates = st.polar == null && AppContainer.prefs.getInt("gpu_globe_lines", 0) >= 2,
         )
     }
@@ -733,6 +734,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         if (c.bold.isNotEmpty()) out += GpuLayer(c.bold, ink, w * 2.3f, sphere = true)
         return out
     }
+
+    /** Whether the globe's picture has barbs at all now (not where moving particles show the wind instead). */
+    private fun windBarbsOnGlobe(st: GfsState, product: Product) = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id))
 
     private var globeFieldCache: Triple<FloatArray, Style, GpuField>? = null
 
@@ -759,7 +763,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val gf = globeGpuField(st, product, values)
         var under: Bitmap? = null
         val contours = if (gf != null && st.settings.contours) withContext(Dispatchers.Default) { globeContourLayers(product, values, frameKey) } else emptyList()
-        val bitmap = withContext(Dispatchers.Default) { renderGlobeBitmap(st, product, values, file, frameKey, stride, gpuField = gf != null, gpuContours = contours.isNotEmpty()).also { if (gf != null) under = globeRenderer.splitUnder } }
+        val barbs = if (gf != null && windBarbsOnGlobe(st, product)) withContext(Dispatchers.Default) { globeRenderer.barbLayers(product.grid, values, product, st.cam, globeW, globeH, dark, st.settings.barbDensity) } else emptyList()
+        val bitmap = withContext(Dispatchers.Default) { renderGlobeBitmap(st, product, values, file, frameKey, stride, gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty()).also { if (gf != null) under = globeRenderer.splitUnder } }
         if (stride == 1 && file != null && frameKey != null && gf == null) {
             val key = pictureKey(st, file)
             val title = st.title
@@ -768,7 +773,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the moving wind once the picture has settled (a turn or a zoom draws coarse pictures first, without it)
         val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
-        update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours) }
+        update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours, globeBarbs = barbs) }
     }
 
     /** The globe's or the polar map's wind (true east / north) as moving particles, laid out on the picture's pixels; null as on the flat maps (not Moving, not the wind-speed color). */
