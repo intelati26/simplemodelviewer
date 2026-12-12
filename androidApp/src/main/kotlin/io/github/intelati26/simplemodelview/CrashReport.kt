@@ -4,7 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import androidx.core.content.edit
 import java.io.File
@@ -65,7 +65,7 @@ object CrashReport {
     fun send(context: Context, report: String) {
         val first = report.lineSequence().drop(1).firstOrNull().orEmpty()
         val body = "The app closed unexpectedly. What were you doing? (optional)\n\n```\n" + report.take(3200) + "\n```"
-        val uri = Uri.parse(ISSUES).buildUpon().appendQueryParameter("title", "Crash: " + first.take(60)).appendQueryParameter("body", body).build()
+        val uri = ISSUES.toUri().buildUpon().appendQueryParameter("title", "Crash: " + first.take(60)).appendQueryParameter("body", body).build()
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 }
