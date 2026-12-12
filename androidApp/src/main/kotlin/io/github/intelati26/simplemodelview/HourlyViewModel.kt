@@ -83,7 +83,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == prefs.getString("hourly_product", null) } ?: products.first()
         val sector = Sector.all.firstOrNull { it.name == prefs.getString("hourly_sector", null) } ?: Sector.all[0]
-        return HourlyState(model = model, products = products, product = product, sector = sector)
+        return HourlyState(model = model, products = products, product = product, sector = sector, globe = AppContainer.alphaGlobe)
     }
 
     /** The color bar's range or colors changed: the same picture drawn again. */

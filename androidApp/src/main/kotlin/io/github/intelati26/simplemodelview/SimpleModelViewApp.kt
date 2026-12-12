@@ -46,6 +46,9 @@ object AppContainer {
     @Volatile var gpuFallbackReason: String? = null
 
     private lateinit var app: Application
+
+    /** The alpha app (not the beta) opens the REFS, GFS, NBM and HRRR/RRFS pages on the globe, to try it on; the area chip leaves it. */
+    val alphaGlobe: Boolean get() = app.packageName.endsWith(".alpha")
     fun init(application: Application) { app = application }
 
     val prefs by lazy { app.getSharedPreferences("simplemodelview", Context.MODE_PRIVATE) }

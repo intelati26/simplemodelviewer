@@ -288,6 +288,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             color = prefs.getString("gfs_color", "speed")?.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed",
             vorticity = prefs.getBoolean("gfs_vorticity", false),
             sector = GFS_SECTORS.firstOrNull { it.name == prefs.getString("gfs_sector", null) } ?: GFS_SECTORS[0],
+            globe = AppContainer.alphaGlobe,
             settings = readSettings(),
             loopSpanHours = prefs.getInt("gfs_loop_hours", 24),      // a day of hourly frames: enough to see the movement
             historyDays = prefs.getInt("gfs_history_days", 5),

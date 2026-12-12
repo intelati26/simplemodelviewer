@@ -158,6 +158,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         NbmState(
             product = NbmCatalog.byId(prefs.getString("nbm_product", null)) ?: NbmCatalog.default,
             sector = Sector.all.firstOrNull { it.name == prefs.getString("nbm_sector", null) } ?: Sector.all[0],
+            globe = AppContainer.alphaGlobe,
             favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(),
             places = decodePlaces(prefs.getString("places", "").orEmpty()),
             settings = readSettings(),
