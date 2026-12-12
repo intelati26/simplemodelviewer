@@ -54,7 +54,7 @@ class SynopticWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "synoptic_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<SynopticWidgetWorker>(30, TimeUnit.MINUTES).setConstraints(constraints).build(),
+            "synoptic_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<SynopticWidgetWorker>(30, TimeUnit.MINUTES).setConstraints(constraints).addTag(WidgetUpdater.SCHEDULED).build(),
         )
     }
 
@@ -64,7 +64,11 @@ class SynopticWidgetProvider : AppWidgetProvider() {
 }
 
 class SynopticWidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = if (SynopticWidgetRefresh.refresh(applicationContext)) Result.success() else Result.retry()
+    override suspend fun doWork(): Result {
+        val ids = WidgetUpdater.ids(applicationContext, SynopticWidgetProvider::class.java)
+        if (WidgetUpdater.resting(this, ids.all { WidgetUpdater.hasPicture(applicationContext, it) })) return Result.success()
+        return if (SynopticWidgetRefresh.refresh(applicationContext)) Result.success() else Result.retry()
+    }
 }
 
 /**

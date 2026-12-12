@@ -66,7 +66,7 @@ class SevereWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "severe_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<SevereWidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).build(),
+            "severe_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<SevereWidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).addTag(WidgetUpdater.SCHEDULED).build(),
         )
     }
 
@@ -244,6 +244,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val manager = AppWidgetManager.getInstance(applicationContext)
         val ids = WidgetUpdater.ids(applicationContext, SevereWidgetProvider::class.java)
         if (ids.isEmpty()) return Result.success()
+        if (WidgetUpdater.resting(this, ids.all { SevereFrames.has(applicationContext, it) })) return Result.success()
         return try {
             gate.withLock { renderAll(manager, ids) }
             Result.success()

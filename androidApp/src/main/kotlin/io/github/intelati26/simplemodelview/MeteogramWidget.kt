@@ -63,7 +63,7 @@ import androidx.core.content.edit
 
 /**
  * Home-screen widget of the combined forecast graph (rain, cloud, wind and gusts, temperature and its change from a day earlier) for one saved place and one length, chosen for
- * each widget when it is added or reconfigured. Refreshes about hourly and when added; a tap opens the Today page.
+ * each widget when it is added or reconfigured. Refreshes about every 3 hours (not from 11 pm to 6 am) and when added; a tap opens the Today page.
  */
 class MeteogramWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -81,7 +81,7 @@ class MeteogramWidgetProvider : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("meteogram_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MeteogramWidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).build())
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("meteogram_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MeteogramWidgetWorker>(3, TimeUnit.HOURS).setConstraints(constraints).addTag(WidgetUpdater.SCHEDULED).build())
     }
 
     override fun onDisabled(context: Context) { WorkManager.getInstance(context).cancelUniqueWork("meteogram_widget") }
@@ -133,6 +133,7 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
         val manager = AppWidgetManager.getInstance(applicationContext)
         val ids = WidgetUpdater.ids(applicationContext, MeteogramWidgetProvider::class.java)
         if (ids.isEmpty()) return Result.success()
+        if (WidgetUpdater.resting(this, ids.all { WidgetUpdater.hasPicture(applicationContext, it) })) return Result.success()
         return try {
             val now = System.currentTimeMillis() / 1000
             val reader = MeteogramReader(AppContainer.nbmText, PointForecastReader(AppContainer.nbmText, AppContainer.nws), AppContainer.nws)

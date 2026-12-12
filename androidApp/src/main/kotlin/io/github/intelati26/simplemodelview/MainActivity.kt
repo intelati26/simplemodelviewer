@@ -1037,7 +1037,7 @@ internal fun SettingsDialog(
                     var unrestricted by remember { mutableStateOf(power?.isIgnoringBatteryOptimizations(context.packageName) == true) }
                     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { unrestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == true }
                     Text("Keep the widgets up to date")
-                    Text("A phone that sits unused holds back background work, so a widget can be hours behind. Allowing the app to run unrestricted lets the radar and graph widgets refresh on time (about every half hour for the radar) at a small cost in battery. " +
+                    Text("A phone that sits unused holds back background work, so a widget can be hours behind. Allowing the app to run unrestricted lets the radar and graph widgets refresh on time (about every half hour for the radar) at a small cost in battery. The scheduled refresh rests from 11 pm to 6 am. " +
                         (if (unrestricted) "Allowed now." else "Not allowed now."), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = {
                         val intent = if (unrestricted) android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)

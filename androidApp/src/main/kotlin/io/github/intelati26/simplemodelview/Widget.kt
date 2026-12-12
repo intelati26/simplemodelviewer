@@ -26,7 +26,7 @@ import androidx.core.graphics.scale
 import androidx.core.net.toUri
 import androidx.core.content.edit
 
-/** Home-screen widget: the newest picture of the product and sector the app showed last. Refreshes about hourly and when added. */
+/** Home-screen widget: the newest picture of the product and sector the app showed last. Refreshes about hourly (not from 11 pm to 6 am) and when added. */
 class RefsWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val missing = WidgetUpdater.restore(context, manager, ids)
@@ -37,7 +37,7 @@ class RefsWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<WidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).build(),
+            "widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<WidgetWorker>(1, TimeUnit.HOURS).setConstraints(constraints).addTag(WidgetUpdater.SCHEDULED).build(),
         )
     }
 
@@ -59,6 +59,15 @@ object WidgetUpdater {
      * or start a render each time: that was a loop.
      */
     fun due(key: String, minAgeSeconds: Long = 120): Boolean = System.currentTimeMillis() / 1000 - AppContainer.prefs.getLong(key, 0L) >= minAgeSeconds
+
+    /** The hours the scheduled refresh rests (local time, 11 pm to 6 am): a widget nobody looks at does not wake the radio. */
+    fun quiet(hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): Boolean = hour >= 23 || hour < 6
+
+    /** Tag on the repeating refresh, so a worker can tell it from a refresh the user asked for (a resize, a new area, a new widget), which always runs. */
+    const val SCHEDULED = "scheduled"
+
+    /** Whether this run of [worker] should rest: it is the repeating one, it is quiet hours, and every widget already has a picture to keep showing. */
+    fun resting(worker: androidx.work.ListenableWorker, allHavePicture: Boolean): Boolean = SCHEDULED in worker.tags && quiet() && allHavePicture
 
     fun stamp(key: String) { AppContainer.prefs.edit { putLong(key, System.currentTimeMillis() / 1000) } }
 
@@ -136,6 +145,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val manager = AppWidgetManager.getInstance(applicationContext)
         val ids = WidgetUpdater.ids(applicationContext)
         if (ids.isEmpty()) return Result.success()
+        if (WidgetUpdater.resting(this, ids.all { WidgetUpdater.hasPicture(applicationContext, it) })) return Result.success()
         return try {
             val picture = render(ids)
             WidgetUpdater.show(applicationContext, manager, ids, picture, null)
