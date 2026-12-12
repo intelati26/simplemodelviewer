@@ -233,8 +233,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The borders the GPU draws on the globe (its field and the sphere under it come with the frame). */
     fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe && GLOBE_ON_GPU) globeKit.borders(globeW, globeH, st.cam.radius, dark) else emptyList()
 
-    /** Off: the MRMS globe crashed on the Pixel at the first touch (0.6.x alpha c20748d), cause not found; the code stays for when it is. */
-    private val GLOBE_ON_GPU = false
+    /** The MRMS globe on the GPU (it closed the app at the first touch until the sphere picture stopped being recycled while drawn). */
+    private val GLOBE_ON_GPU = true
 
     private var dark = false
     private var frameJob: Job? = null
