@@ -68,7 +68,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 Text(s.error!!, color = MaterialTheme.colorScheme.error)
                 Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
             }
-            s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "HRRR and RRFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap)
+            s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "HRRR and RRFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField), under = s.globeUnder)
             bitmap != null -> {
                 ZoomableMap(bitmap, s.crosshair, "HRRR and RRFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
                 LoadingCover(s.product.title.takeIf { s.busy })
