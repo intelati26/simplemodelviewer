@@ -2311,6 +2311,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
+        if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }

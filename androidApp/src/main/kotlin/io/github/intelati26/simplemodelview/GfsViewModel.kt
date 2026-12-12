@@ -787,6 +787,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the moving wind once the picture has settled (a turn or a zoom draws coarse pictures first, without it)
         val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
+        if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours, globeBarbs = barbs) }
     }
 

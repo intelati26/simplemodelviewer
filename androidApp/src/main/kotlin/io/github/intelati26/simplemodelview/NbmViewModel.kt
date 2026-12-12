@@ -591,6 +591,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             )
             Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, contours, barbs)
         }
+        if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, busy = false, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
     }
 
