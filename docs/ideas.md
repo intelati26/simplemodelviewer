@@ -193,6 +193,11 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 - Open: which saved places show (all, favorites, or just the one the Today page uses), a setting to turn each off, and whether a tap on the marker names it.
 - Built (Dec 2026): `LocationMarks` (master switch, saved places, GPS, "in exports", all in Settings and in the settings backup as `loc_marks*`); the GPU draws them as anchored layers on MRMS, NBM, REFS and GFS (`GpuMapEngine.markLayers`), exports draw them with `MapRenderer` when the export check is on. Not done: the bitmap fallback map (GPU off or failed) shows none; no accuracy radius for the GPS circle; no tap on a marker.
 
+## Crash reports sent by the user (Dec 2026, owner: "something I've already thought")
+- Owner: the app keeps a crash's stack trace, and the user sends it to us. Prompted by the MRMS globe crashing on the Pixel (alpha c20748d) with no log to read (no adb access).
+- Sketch: an uncaught-exception handler writes the trace, the app and Android version, the phone model and the GPU fallback reason (`AppContainer.gpuFallbackReason`) to a private file; at the next start a card offers "Send crash report" through the Android share sheet (the user picks mail or whatever, so the app needs no server and nothing leaves the phone unasked), and "Dismiss". Native crashes (the C++ core) need `ApplicationExitInfo` (Android 11+) for the tombstone summary. Nothing personal: no places, no location.
+- Open: where reports go (an address to mail, or a GitHub issue link), and whether the crash note is its own setting. Not started.
+
 ## Logging, apart from crash dumps (Dec 2026, owner: "another project in itself")
 - Owner: logging for what is not a crash (a stale page, a stuck load, a GPU that gave up, a download that stalled) is a project of its own, separate from crash dumps. Not started.
 - Starting points when it is: the Timings object (on screen, and to logcat with the "+ Logcat" mode) already records stage times, and `AppContainer.gpuFallbackReason` keeps why the GPU gave up; neither survives a restart. What is missing is a small on-phone event log (what loaded, what failed, what was skipped, with times) that Settings could show or share, kept private like the rest.
