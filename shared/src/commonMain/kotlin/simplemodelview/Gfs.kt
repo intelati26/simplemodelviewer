@@ -576,15 +576,15 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     private fun converted(values: FloatArray, convert: FloatMap): FloatArray = FloatArray(values.size) { convert(values[it]) }
 
-    /** A surface field for the globe: the whole message on GFS's own grid (nothing is cropped or reprojected). */
-    suspend fun loadFieldGlobal(file: NbmFile, product: GfsProduct, status: (String) -> Unit = {}): GfsGlobal {
+    /** A surface field for the globe: the message on GFS's own grid (nothing is reprojected): whole, or cropped to [region] (NOMADS) when one is given. */
+    suspend fun loadFieldGlobal(file: NbmFile, product: GfsProduct, status: (String) -> Unit = {}, region: DoubleArray? = null): GfsGlobal {
         product.combine?.let { combine ->
-            val got = fields(file, product.messages, null, false, status)
+            val got = fields(file, product.messages, region, region != null, status)
             val first = got.getValue(product.messages[0].key)
             return GfsGlobal(first.grid, converted(combine(product.messages.map { m -> got.getValue(m.key).values }), product.convert))
         }
         val message = product.message ?: throw RefsException("not a single field")
-        val field = fields(file, listOf(message), null, false, status).getValue(message.key)
+        val field = fields(file, listOf(message), region, region != null, status).getValue(message.key)
         return GfsGlobal(field.grid, converted(field.values, product.convert))
     }
 
@@ -592,9 +592,9 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
      * The planes of a wind product (see [WindProducts.pack], and [WindProducts.packStack] for the stack) for the globe: whole messages on GFS's own grid, the
      * winds as they are (east and north, in knots, so no turning onto a map's axes).
      */
-    suspend fun loadWindGlobal(file: NbmFile, level: Int, colorKey: String, status: (String) -> Unit = {}): GfsGlobal {
+    suspend fun loadWindGlobal(file: NbmFile, level: Int, colorKey: String, status: (String) -> Unit = {}, region: DoubleArray? = null): GfsGlobal {
         val wanted = windMessages(level, colorKey)
-        val fields = fields(file, wanted, null, false, status)
+        val fields = fields(file, wanted, region, region != null, status)
         fun field(m: GfsMessage) = fields.getValue(m.key)
         val knots = FloatMap { it * GfsCatalog.MS_TO_KNOTS }
         val grid = field(wanted[0]).grid

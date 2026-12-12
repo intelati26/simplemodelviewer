@@ -551,7 +551,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             for (i in next) {
                 if (st.product != GfsHistory.SINCE_ID) {
                     val surface = GfsCatalog.surfaceById(st.product)
-                    try { if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, null, false) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                    try { if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                 }
             }
         }
@@ -589,7 +589,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         return Product(id, title, GfsCatalog.HEIGHTS_AND_WINDS, GfsCatalog.colorStyle(st.color, top), false, null, grid) to title
     }
 
-    private fun frameKeyOf(st: GfsState, file: NbmFile) = "${file.url}|${st.product}|${st.since}|${st.level}|${st.color}"
+    private fun frameKeyOf(st: GfsState, file: NbmFile) = "${file.url}|${st.product}|${st.since}|${st.level}|${st.color}|${globeRegion(st)?.joinToString(",") ?: "world"}"
+
+    /**
+     * The box of data the globe takes: the page's area, cropped on NOMADS (about a seventeenth of the download of whole fields, measured for the 500 mb winds), when the GFS crop
+     * is on; null (whole fields, from AWS) for the polar maps or with the crop off.
+     */
+    private fun globeRegion(st: GfsState): DoubleArray? = if (st.polar == null && st.settings.gfsCrop) regionFor(st) else null
 
     /** The decoded whole-globe fields of a frame: kept for the last few frames, else read (the messages are on the device once downloaded) and decoded. */
     private suspend fun globalData(st: GfsState, file: NbmFile): GfsGlobal {
@@ -602,13 +608,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             Timings.timed("data") {
                 if (since) {
                     var grid: Grid? = null
-                    val values = repo.precipitationSince(st.since ?: throw IllegalStateException("no start time"), file, "gfs", "globe", { f, p -> repo.loadFieldGlobal(f, p, status).also { grid = it.grid }.values }, { d, n -> status("Precipitation: $d of $n runs…") })
+                    val values = repo.precipitationSince(st.since ?: throw IllegalStateException("no start time"), file, "gfs", "globe|${globeRegion(st)?.joinToString(",") ?: "world"}", { f, p -> repo.loadFieldGlobal(f, p, status, globeRegion(st)).also { grid = it.grid }.values }, { d, n -> status("Precipitation: $d of $n runs…") })
                     GfsGlobal(grid ?: Grid.REFS, values)
                 } else if (st.product == "apcp6_gfs") {
                     var grid: Grid? = null
-                    val values = repo.precipitationLast6(file, "gfs") { f, p -> repo.loadFieldGlobal(f, p, status).also { grid = it.grid }.values }
+                    val values = repo.precipitationLast6(file, "gfs") { f, p -> repo.loadFieldGlobal(f, p, status, globeRegion(st)).also { grid = it.grid }.values }
                     GfsGlobal(grid ?: Grid.REFS, values)
-                } else if (surface != null) repo.loadFieldGlobal(file, surface, status) else repo.loadWindGlobal(file, st.level, st.color, status)
+                } else if (surface != null) repo.loadFieldGlobal(file, surface, status, globeRegion(st)) else repo.loadWindGlobal(file, st.level, st.color, status, globeRegion(st))
             }
         }.also { synchronized(globalComputed) { globalComputed[key] = it; globalSoft[key] = java.lang.ref.SoftReference(it) } }
     }
@@ -1084,7 +1090,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                 val count = window.count()
                 var done = 0
                 for (i in window) {
-                    if (st.product == GfsHistory.SINCE_ID) Unit else if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, null, false) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop)
+                    if (st.product == GfsHistory.SINCE_ID) Unit else if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop)
                     if (st.globe) prepareFrame(i, render = true)           // the contour lines and the whole picture of every frame (as many as fit the memory) are made while it loads
                     done += 1
                     update { it.copy(prefetch = if (done == count) null else done / count.toFloat()) }
