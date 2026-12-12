@@ -81,7 +81,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private fun initial(): HourlyState {
         val model = HourlyModel.of(prefs.getString("hourly_model", null)) ?: HourlyModel.HRRR
         val products = HourlyCatalog.products(model)
-        val product = products.firstOrNull { it.id == prefs.getString("hourly_product", null) } ?: products.first()
+        val product = products.firstOrNull { it.id == prefs.getString("hourly_product", null) } ?: HourlyCatalog.default(products)
         val sector = Sector.all.firstOrNull { it.name == prefs.getString("hourly_sector", null) } ?: Sector.all[0]
         return HourlyState(model = model, products = products, product = product, sector = sector, globe = AppContainer.alphaGlobe)
     }
@@ -119,7 +119,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (leads.isEmpty()) throw IllegalStateException("${run.label} has no forecast hours yet.")
         val at = keepValid?.let { leads.indexOf(((it - run.epoch) / 3600).toInt()) }?.takeIf { it >= 0 } ?: 0
         val products = HourlyCatalog.products(run)
-        update { st -> st.copy(run = run, leads = leads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: products.first()) }
+        update { st -> st.copy(run = run, leads = leads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: HourlyCatalog.default(products)) }
         showFrame()
     }
 
@@ -127,7 +127,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (model == _state.value.model) return
         prefs.edit { putString("hourly_model", model.id) }
         val products = HourlyCatalog.products(model)
-        val product = products.firstOrNull { it.id == _state.value.product.id } ?: products.first()
+        val product = products.firstOrNull { it.id == _state.value.product.id } ?: HourlyCatalog.default(products)
         val valid = _state.value.let { st -> st.lead?.let { st.run?.valid(it) } }       // the time on show goes with the switch
         update { it.copy(model = model, products = products, product = product, runs = emptyList(), run = null, leads = emptyList(), map = null, readout = null) }
         shown = null; view = null

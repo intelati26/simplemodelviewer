@@ -113,6 +113,9 @@ object HourlyCatalog {
     /** The products drawn with the 10 m wind's barbs: the wind itself and the gust. */
     fun hasBarbs(id: String) = id == WIND10 || id == "gust_hourly"
 
+    /** What the page opens on when none is saved (or the saved one is not in the list): the composite reflectivity. */
+    fun default(products: List<GfsProduct>): GfsProduct = products.firstOrNull { it.id == "refc_gfs" } ?: products.first()
+
     fun products(model: HourlyModel): List<GfsProduct> {
         val rrfs = model == HourlyModel.RRFS
         val own = GfsCatalog.surface.mapNotNull { p ->
