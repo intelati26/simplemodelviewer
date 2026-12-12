@@ -47,7 +47,7 @@ object AppContainer {
 
     private lateinit var app: Application
 
-    /** The alpha app (not the beta) opens the REFS, GFS, NBM and HRRR/RRFS pages on the globe, to try it on; the area chip leaves it. */
+    /** The alpha app (not the beta) opens the REFS, NBM and HRRR/RRFS pages on the globe, to try it on; the area chip leaves it. Not the GFS: its globe takes whole global fields (about 17 times the download of the CONUS crop), so it stays on the CONUS map. */
     val alphaGlobe: Boolean get() = app.packageName.endsWith(".alpha")
     fun init(application: Application) { app = application }
 
