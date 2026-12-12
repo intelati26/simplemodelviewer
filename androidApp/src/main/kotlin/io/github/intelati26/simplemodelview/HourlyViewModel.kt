@@ -185,10 +185,12 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
             val gf = globeKit.field(product.grid, product.style, values)
             val contours = if (gf != null && settings.contours) globeKit.contours(product.grid, values, product.style, product, null, globe.w, dark) else emptyList()
-            val barbs = if (gf != null) globeRenderer.barbLayers(product.grid, values, product, st.cam, globe.w, globe.h, dark, settings.barbDensity, trueFrame = false) else emptyList()
+            val windGpu = if (gf != null) globeRenderer.surfaceWindLayers(shownWind, st.cam, globe.w, globe.h, dark, settings.barbDensity) else emptyList()
+            val productBarbs = if (gf != null) globeRenderer.barbLayers(product.grid, values, product, st.cam, globe.w, globe.h, dark, settings.barbDensity, trueFrame = false) else emptyList()
+            val barbs = productBarbs + windGpu
             val bitmap = globeRenderer.render(
                 product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = settings.counties,
-                gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty(), gpuStates = globeKit.mode() >= 2,
+                gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = productBarbs.isNotEmpty(), gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = globeKit.mode() >= 2,
             )
             Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, contours, barbs)
         }

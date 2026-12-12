@@ -121,6 +121,7 @@ data class MrmsState(
     val map: Bitmap? = null,
     val globeField: GpuField? = null,           // the globe's field drawn by the GPU, with the sphere under it
     val globeUnder: Bitmap? = null,
+    val globeBarbs: List<GpuLayer> = emptyList(),
 
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
     val gpuOver: Boolean = false,                    // the GPU draws what goes over the picture (lines, plots, alerts, reports, names), with or without its field
@@ -2289,7 +2290,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val alertShapes = if (file == null) emptyList() else alertShapesFor(file)
         val reports = if (st.stations) globeReports else emptyList()
         val width = globeW; val height = globeH
-        class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?)
+        class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?, val barbs: List<GpuLayer>)
         val drawn = withContext(Dispatchers.Default) {
             val plots = if (reports.isEmpty() || stride > 1) emptyList() else stationPlotsOn(reports, width, height, st.units.celsius, st.stationDensity, project)       // (not while dragging)
             shownPlots = plots
@@ -2299,12 +2300,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val style = if (smooth) product.style.copy(cubic = true) else product.style
             // the GPU draws the radar field unless something is drawn under it (the temperature fill) or edges it (the swath halo)
             val gf = if (globeUnder == null && !mrmsHasHalo(st.product)) globeKit.field(product.grid, style, values) else null
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuStates = globeKit.mode() >= 2)
-            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null)
+            val windGpu = if (gf != null) globeRenderer.surfaceWindLayers(globeWind, st.cam, width, height, dark, st.settings.barbDensity) else emptyList()
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = globeKit.mode() >= 2)
+            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, windGpu)
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
-        update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under) }
+        update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }
 

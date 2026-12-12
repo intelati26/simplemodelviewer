@@ -117,6 +117,12 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         return GlobeBarbs.layers(core, cam, width, height, grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame)
     }
 
+    /** The surface wind's barbs (the 10 m wind drawn over a field) for the GPU, laid out as the picture's own; null when it has a gust (drawn under each barb in the picture). */
+    fun surfaceWindLayers(wind: SurfaceWind?, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int): List<GpuLayer> {
+        if (wind == null || wind.gust != null) return emptyList()
+        return GlobeBarbs.layers(core, cam, width, height, wind.grid, wind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, wind.trueFrame)
+    }
+
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */
     fun warmContours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String) {
         val key = "$frameKey|${product.id}"
@@ -143,6 +149,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         gpuField: Boolean = false,
         /** The GPU draws the state borders (on the screen only: a shared picture has them). */
         gpuStates: Boolean = false,
+        /** The GPU draws the surface wind's barbs (from [surfaceWindLayers]). */
+        gpuSurfaceWind: Boolean = false,
         /** The GPU draws the contour lines ([contourSegments]); the picture keeps their labels. */
         gpuContours: Boolean = false,
         /** The GPU draws the wind barbs ([barbLayers]); the picture keeps the stack's key. */
@@ -212,7 +220,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             val geo = cachedGeo(key) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(key, it) }
             drawContourLines(canvas, projectedContours(geo, cam, polar, width, height), f.spec.color, dark, width)
         }
-        if (surfaceWind != null) Timings.timed("barbs") {
+        if (surfaceWind != null && !gpuSurfaceWind) Timings.timed("barbs") {
             drawWindBarbs(canvas, core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), surfaceWind.grid, surfaceWind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, trueFrame = surfaceWind.trueFrame, gusts = surfaceWind.gust)
         }
         if (extras?.roads == true && polar == null && width / cam.radius * 6371.0 <= ROADS_MAX_KM) lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, roadsOnly = true)

@@ -129,3 +129,7 @@ REFS, NBM and HRRR/RRFS globes are drawn by the GPU too, through GlobeGpuKit.kt 
 ## Step 6: the MRMS globe
 
 The radar globe's field is drawn by the GPU too (plain lat/lon or table, as the other globes), with the state borders; the marks, totals, alerts and contour/barb strokes stay in the picture. It stays on the old picture when the temperature fill is under the radar or the product has the swath halo (both are drawn in the picture, which would then cover the GPU's field). Seen on the emulator: the globe opens with its borders and the sphere in place and the rotation dots drawn; also seen: a busy composite reflectivity scan, in place against the borders; not seen: the detail zoom, the fill-under and halo fallbacks, the Pixel.
+
+## Step 7: the surface-wind barbs
+
+The NBM, HRRR/RRFS and MRMS globes' surface-wind barbs (the 10 m wind drawn over a field) are drawn by the GPU as the wind products' barbs are (`GlobeRenderer.surfaceWindLayers`, the same lattice and glyphs). They stay in the picture when the wind has a gust (MRMS draws it as a red barb under each) or when the GPU is not drawing the field. Seen on the emulator: the NBM wind speed globe, barbs turned with the wind and kept to the model's domain; not seen: the HRRR/RRFS and MRMS ones, or a drag.
