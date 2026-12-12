@@ -133,3 +133,5 @@ The radar globe's field is drawn by the GPU too (plain lat/lon or table, as the 
 ## Step 7: the surface-wind barbs
 
 The NBM, HRRR/RRFS and MRMS globes' surface-wind barbs (the 10 m wind drawn over a field) are drawn by the GPU as the wind products' barbs are (`GlobeRenderer.surfaceWindLayers`, the same lattice and glyphs). They stay in the picture when the wind has a gust (MRMS draws it as a red barb under each) or when the GPU is not drawing the field. Seen on the emulator: the NBM wind speed globe, barbs turned with the wind and kept to the model's domain; not seen: the HRRR/RRFS and MRMS ones, or a drag.
+
+The MRMS globe on the GPU is switched off again (`GLOBE_ON_GPU = false` in `MrmsViewModel`): on the Pixel (alpha c20748d) the MRMS globe crashed to the desktop at the first touch, not on the emulator, and no log was got. The code stays; the other globes are unchanged. To find it: `adb logcat -b crash -d` from the Pixel.
