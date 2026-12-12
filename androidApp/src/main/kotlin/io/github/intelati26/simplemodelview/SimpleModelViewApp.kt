@@ -50,6 +50,7 @@ object AppContainer {
     /** The alpha app (not the beta) opens the MRMS, REFS, GFS, NBM and HRRR/RRFS pages on the globe, to try it on; the area chip leaves it. (The GFS globe takes the cropped NOMADS box, so it costs no more than the flat map.) */
     val alphaGlobe: Boolean get() = app.packageName.endsWith(".alpha")
     fun init(application: Application) { app = application }
+    val context: Context get() = app
 
     val prefs by lazy { app.getSharedPreferences("simplemodelview", Context.MODE_PRIVATE) }
 

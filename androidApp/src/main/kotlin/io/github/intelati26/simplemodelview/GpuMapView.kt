@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -174,6 +175,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var counts = IntArray(0)
     private var ready = false
     var failed = false; private set
+    /** The size of what is drawn: the view's own, or a snapshot's. */
+    private var surfW = 0
+    private var surfH = 0
+    private var offscreen = false
+    private var eglConfig: EGLConfig? = null
+    private var pbufW = 0
+    private var pbufH = 0
+    private var capture: ((Bitmap) -> Unit)? = null
 
     init { surfaceTextureListener = this; isOpaque = false }
 
@@ -206,7 +215,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         post { onFailed() }
     }
 
-    private fun start(st: SurfaceTexture) {
+    private fun start(st: SurfaceTexture) = startGl { cfg -> EGL14.eglCreateWindowSurface(display, cfg, st, intArrayOf(EGL14.EGL_NONE), 0) }
+
+    /** The EGL display, context and shaders; [makeSurface] gives the surface to draw to (the view's window, or a pixel buffer for a snapshot). */
+    private fun startGl(makeSurface: (EGLConfig) -> EGLSurface) {
         if (AppContainer.prefs.getInt("gpu_lines_test", 4) == 3) return fail("forced by the test preference (3)")   // (to see the fallback)
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val ver = IntArray(2)
@@ -216,7 +228,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (!EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, n, 0) || n[0] == 0) return fail("no ES3 config")
         eglContext = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         if (eglContext == EGL14.EGL_NO_CONTEXT) return fail("no ES3 context")
-        eglSurface = EGL14.eglCreateWindowSurface(display, configs[0], st, intArrayOf(EGL14.EGL_NONE), 0)
+        eglConfig = configs[0]
+        eglSurface = makeSurface(configs[0]!!)
         if (eglSurface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("cannot use the surface")
         program = link(VERTEX, FRAGMENT)
         if (program == 0) return fail("shader did not build")
@@ -255,6 +268,37 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
         handler.removeCallbacks(tick); ticking = false
     }
+
+
+    /**
+     * One picture of [layers], [fields] and [globe] at [w] x [h], drawn off screen (a pixel buffer; the view need not be on screen: make one with [offscreen] and never attach it). Premultiplied
+     * ARGB on transparent, the sphere and the picture over it are the caller's. [done] gets null when the phone cannot draw it.
+     */
+    fun snapshot(w: Int, h: Int, layers: List<GpuLayer>, fields: List<GpuField>, globe: GpuGlobe, done: (Bitmap?) -> Unit) {
+        offscreen = true
+        handler.post {
+            var out: Bitmap? = null
+            try {
+                if (!ready && !failed) startGl { cfg -> pbufW = w; pbufH = h; EGL14.eglCreatePbufferSurface(display, cfg, intArrayOf(EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE), 0) }
+                if (ready && (pbufW != w || pbufH != h)) {
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, eglContext)
+                    if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
+                    eglSurface = EGL14.eglCreatePbufferSurface(display, eglConfig, intArrayOf(EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE), 0)
+                    pbufW = w; pbufH = h
+                }
+                if (ready) {
+                    scene = Scene(layers, fields, emptyList(), GpuTransform(w.toFloat(), h.toFloat(), w.toFloat(), h.toFloat(), 1f, 0f, 0f), null, globe)
+                    surfW = w; surfH = h
+                    capture = { out = it }
+                    drawNow()
+                }
+            } catch (e: Throwable) {
+                android.util.Log.w("GpuMap", "snapshot failed: $e")
+            } finally { capture = null }
+            done(out)
+        }
+    }
+
 
     /** New segment arrays go into GPU buffers (once); the same arrays again are not uploaded. */
     private fun upload(now: List<GpuLayer>) {
@@ -310,26 +354,27 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     private fun drawNow() {
         if (!ready) return
+        if (!offscreen) { surfW = width; surfH = height }
         val sc = scene ?: return
         val t = sc.transform
         val now = sc.layers
         val frameStart = System.nanoTime()
         if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
         upload(now)
-        GLES30.glViewport(0, 0, width, height)
+        GLES30.glViewport(0, 0, surfW, surfH)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)      // (still on from the last frame: the clear would then reach only that frame's picture, and what a region of another shape had drawn outside it stayed, flickering between the two buffers)
         GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glStencilMask(0xFF); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_STENCIL_BUFFER_BIT)
         // lines stay inside the picture (a segment that crosses its edge would otherwise be drawn out over the margin)
-        val left = (t.viewW / 2f + t.offX - t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat()); val right = (t.viewW / 2f + t.offX + t.fitW * t.scale / 2f).coerceIn(0f, width.toFloat())
-        val top = (t.viewH / 2f + t.offY - t.fitH * t.scale / 2f).coerceIn(0f, height.toFloat()); val bottom = (t.viewH / 2f + t.offY + t.fitH * t.scale / 2f).coerceIn(0f, height.toFloat())
+        val left = (t.viewW / 2f + t.offX - t.fitW * t.scale / 2f).coerceIn(0f, surfW.toFloat()); val right = (t.viewW / 2f + t.offX + t.fitW * t.scale / 2f).coerceIn(0f, surfW.toFloat())
+        val top = (t.viewH / 2f + t.offY - t.fitH * t.scale / 2f).coerceIn(0f, surfH.toFloat()); val bottom = (t.viewH / 2f + t.offY + t.fitH * t.scale / 2f).coerceIn(0f, surfH.toFloat())
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
-        GLES30.glScissor(Math.round(left), Math.round(height - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
+        GLES30.glScissor(Math.round(left), Math.round(surfH - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         curGlobe = sc.globe
         for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
         sc.particles?.let { drawParticles(it, t) }        // (over the field, under the lines)
         GLES30.glUseProgram(program)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), surfW.toFloat(), surfH.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
         val colorAt = GLES30.glGetUniformLocation(program, "color"); val widthAt = GLES30.glGetUniformLocation(program, "halfWidth")
@@ -351,6 +396,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
+        capture?.let { cb ->
+            val buf = ByteBuffer.allocateDirect(surfW * surfH * 4).order(ByteOrder.nativeOrder())
+            GLES30.glReadPixels(0, 0, surfW, surfH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+            val raw = Bitmap.createBitmap(surfW, surfH, Bitmap.Config.ARGB_8888)
+            raw.copyPixelsFromBuffer(buf)
+            val flip = android.graphics.Matrix().apply { postScale(1f, -1f, surfW / 2f, surfH / 2f) }
+            cb(Bitmap.createBitmap(raw, 0, 0, surfW, surfH, flip, false).also { raw.recycle() })
+        }
         EGL14.eglSwapBuffers(display, eglSurface)
         if (sc.particles == null) Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
         else if (!ticking && shown) { ticking = true; handler.postDelayed(tick, FRAME_MS) }      // (the next particle frame; the loop ends with the particles or the surface)
@@ -359,8 +412,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     /** The globe's line layers: every vertex is a unit vector, put on the screen by the camera's three axes (orthographic: x east, y north, the near side has z above 0); a segment with an end on the far side is left out, as on the CPU globe. */
     private fun globeUniforms(prog: Int, g: GpuGlobe) {
         GLES30.glUseProgram(prog)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog, "viewSize"), width.toFloat(), height.toFloat())
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog, "center"), width / 2f, height / 2f)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog, "viewSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog, "center"), surfW / 2f, surfH / 2f)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "radius"), g.radius)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "ex"), g.east[0], g.east[1], g.east[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "ny"), g.north[0], g.north[1], g.north[2])
@@ -394,7 +447,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private fun drawParticles(pt: GpuParticles, t: GpuTransform) {
         val w = pt.wind
         val pictW = t.fitW * t.scale; val pictH = t.fitH * t.scale
-        if (pictW < 1f || pictH < 1f || width == 0 || height == 0) return
+        if (pictW < 1f || pictH < 1f || surfW == 0 || surfH == 0) return
         if (pUpdate == 0) {
             pUpdate = link(P_QUAD_VERTEX, P_UPDATE_FRAGMENT); pDraw = link(P_DRAW_VERTEX, P_DRAW_FRAGMENT); pScreenProg = link(P_QUAD_VERTEX, P_SCREEN_FRAGMENT)
             if (pUpdate == 0 || pDraw == 0 || pScreenProg == 0) return fail("particle shaders did not build")
@@ -423,16 +476,16 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             nearest()
             pWindFor = w; pWindW = w.cols; pWindH = w.rows; pViewKey = null
         }
-        if (pScreenW != width || pScreenH != height) {
+        if (pScreenW != surfW || pScreenH != surfH) {
             if (pScreen[0] == 0) { GLES30.glGenTextures(2, pScreen, 0); GLES30.glGenFramebuffers(2, pScreenFbo, 0) }
             for (k in 0..1) {
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[k])
-                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, surfW, surfH, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
                 nearest()
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[k])
                 GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, pScreen[k], 0)
             }
-            pScreenW = width; pScreenH = height; pViewKey = null
+            pScreenW = surfW; pScreenH = surfH; pViewKey = null
         }
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST); GLES30.glDisable(GLES30.GL_STENCIL_TEST)
         // the trails are a picture of the screen: a moved view starts them again
@@ -446,12 +499,12 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         lastStep = now
         val left = t.viewW / 2f + t.offX - pictW / 2f; val top = t.viewH / 2f + t.offY - pictH / 2f
         val vl = ((0f - left) / pictW).coerceIn(0f, 1f); val vt = ((0f - top) / pictH).coerceIn(0f, 1f)
-        val vr = ((width - left) / pictW).coerceIn(0f, 1f); val vb = ((height - top) / pictH).coerceIn(0f, 1f)
+        val vr = ((surfW - left) / pictW).coerceIn(0f, 1f); val vb = ((surfH - top) / pictH).coerceIn(0f, 1f)
         val count = simplemodelview.WindParticleSettings.countFor((vr - vl) * pictW, (vb - vt) * pictH, pt.density, pt.size)
         GLES30.glBindVertexArray(quadVao)
         // (2 first) the last frame's trails, a little fainter, into the other picture
         GLES30.glDisable(GLES30.GL_BLEND)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[1 - pCur]); GLES30.glViewport(0, 0, width, height)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[1 - pCur]); GLES30.glViewport(0, 0, surfW, surfH)
         GLES30.glUseProgram(pScreenProg)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[pCur])
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pScreenProg, "screen"), 3)
@@ -480,13 +533,13 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
             pFrom = 1 - pFrom
             GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[1 - pCur]); GLES30.glViewport(0, 0, width, height)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pScreenFbo[1 - pCur]); GLES30.glViewport(0, 0, surfW, surfH)
             GLES30.glUseProgram(pDraw)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pState[pFrom])
             GLES30.glUniform1i(GLES30.glGetUniformLocation(pDraw, "state"), 3)
             GLES30.glUniform1i(GLES30.glGetUniformLocation(pDraw, "wind"), 4); GLES30.glUniform2i(GLES30.glGetUniformLocation(pDraw, "windSize"), pWindW, pWindH)
             GLES30.glUniform1i(GLES30.glGetUniformLocation(pDraw, "side"), side)
-            GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "viewSize"), width.toFloat(), height.toFloat())
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "viewSize"), surfW.toFloat(), surfH.toFloat())
             GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "pictSize"), pictW, pictH)
             GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(pDraw, "pointSize"), pointSize)
@@ -495,7 +548,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         pCur = 1 - pCur
         // (4) the trails over the map
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, width, height)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, surfW, surfH)
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
         GLES30.glUseProgram(pScreenProg)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pScreen[pCur])
@@ -514,7 +567,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     /** A filled area (even-odd): its triangle fans mark the stencil, then a quad over the picture is colored where the mark is set; a hatch may follow, clipped to the same mark. */
     private fun drawFill(i: Int, l: GpuLayer, t: GpuTransform) {
         GLES30.glUseProgram(fillProgram)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "viewSize"), surfW.toFloat(), surfH.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
         GLES30.glEnable(GLES30.GL_STENCIL_TEST); GLES30.glStencilMask(0xFF)
@@ -562,7 +615,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         val p = textProgram
         GLES30.glUseProgram(p)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), surfW.toFloat(), surfH.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
         fun premult(c: Int, uniform: String) { val al = (c ushr 24) / 255f; GLES30.glUniform4f(GLES30.glGetUniformLocation(p, uniform), ((c shr 16) and 255) / 255f * al, ((c shr 8) and 255) / 255f * al, (c and 255) / 255f * al, al) }
@@ -599,7 +652,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         val geo = f.sphere
         val px0 = if (geo != null) 0f else t.viewW / 2f + t.offX - t.fitW * t.scale / 2f; val py0 = if (geo != null) 0f else t.viewH / 2f + t.offY - t.fitH * t.scale / 2f
-        val pw = if (geo != null) width.toFloat() else t.fitW * t.scale; val ph = if (geo != null) height.toFloat() else t.fitH * t.scale
+        val pw = if (geo != null) surfW.toFloat() else t.fitW * t.scale; val ph = if (geo != null) surfH.toFloat() else t.fitH * t.scale
         val d = if (geo != null) null else f.dst
         val x0 = if (d != null) px0 + d[0] * pw else px0; val x1 = if (d != null) px0 + d[2] * pw else px0 + pw
         val y0 = if (d != null) py0 + d[1] * ph else py0; val y1 = if (d != null) py0 + d[3] * ph else py0 + ph
@@ -607,7 +660,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (geo != null && g == null) return
         val p = if (geo != null) globeFieldProgram else fieldProgram
         GLES30.glUseProgram(p)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), surfW.toFloat(), surfH.toFloat())
         GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "rect"), x0, y0, x1, y1)
         if (geo != null && g != null) {
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ex"), g.east[0], g.east[1], g.east[2])

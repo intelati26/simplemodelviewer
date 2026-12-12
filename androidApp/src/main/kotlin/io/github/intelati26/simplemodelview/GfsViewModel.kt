@@ -780,9 +780,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The contour lines of the globe's frame for the GPU: a halo under each line, ordinary levels then the bold ones, sized and colored as the picture's own. */
-    private fun globeContourLayers(product: Product, values: FloatArray, frameKey: String?): List<GpuLayer> {
+    private fun globeContourLayers(product: Product, values: FloatArray, frameKey: String?, width: Int = globeW, dark: Boolean = this.dark): List<GpuLayer> {
         val c = globeRenderer.contourSegments(product.grid, values, product.style, product, frameKey) ?: return emptyList()
-        val w = maxOf(1.5f, globeW / 900f)
+        val w = maxOf(1.5f, width / 900f)
         val ink = contourInk(c.color, dark)
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
         val out = ArrayList<GpuLayer>()
@@ -1215,10 +1215,29 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             val cam = fst.cam.copy(radius = fst.cam.radius * f)
             val polar = fst.polar?.let { it.copy(radius = it.radius * f) }
             val scaled = fst.copy(cam = cam, polar = polar)
-            val bitmap = withContext(Dispatchers.Default) {
+            val frameKey = frameKeyOf(fst, file)
+            val alerts = outlookDrawsOn(outlook, file.valid, file.run, globeProjection(scaled, side, side))
+            // the same renderer as the screen: the GPU draws the field, contours, barbs and borders (a picture off screen), the picture holds the sphere under and the rest over
+            val gf = if (polar == null && !gpu.off && globeGpuMode() >= 3) globeGpuField(fst.copy(playing = false), product, data.values) else null
+            val gpuBitmap = if (gf == null) null else {
+                val contours = if (settings.contours) withContext(Dispatchers.Default) { globeContourLayers(product, data.values, frameKey, side, dark = false) } else emptyList()
+                val barbs = withContext(Dispatchers.Default) { globeRenderer.barbLayers(product.grid, data.values, product, cam, side, side, false, settings.barbDensity) }
+                val seg = AppContainer.lines.unitSegments("statev2")
+                val boost = if (cam.radius > side * 1.4f) 1.5f else 1f
+                val scale = maxOf(1f, side / 1100f)
+                val borders = listOf(GpuLayer(seg, 0xB0FFFFFF.toInt(), 3.2f * boost * scale, sphere = true), GpuLayer(seg, 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true))
+                val over = withContext(Dispatchers.Default) {
+                    globeRenderer.render(
+                        data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, settings.contours, settings.barbDensity, windInTrueFrame = true,
+                        polar = null, counties = settings.counties, frameKey = frameKey, alerts = alerts, gpuField = true, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty(), gpuStates = true,
+                    )
+                }
+                GpuExport.composite(side, globeRenderer.splitUnder, over, borders + contours + barbs, listOf(gf), cam)
+            }
+            val bitmap = gpuBitmap ?: withContext(Dispatchers.Default) {
                 globeRenderer.render(
                     data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, st.settings.contours, settings.barbDensity, windInTrueFrame = true,
-                    polar = polar, counties = settings.counties, frameKey = frameKeyOf(fst, file), alerts = outlookDrawsOn(outlook, file.valid, file.run, globeProjection(scaled, side, side)),
+                    polar = polar, counties = settings.counties, frameKey = frameKey, alerts = alerts,
                 )
             }
             bitmap to PaneField(data.grid, data.values, product)
