@@ -25,6 +25,7 @@ Two exceptions follow the viewer: 10-m hourly maximum wind is shown in mph, and 
 ## Known details
 - 66 variables have a table; 54 of our 121 curated products had none in the static capture (22 are not in the viewer at all, the rest are drawn as contour lines there, for example heights and
   MSLP), and keep the app's own palettes.
+- The 12-h and 24-h snowfall means (ensemble and PM mean) were captured with the 1 to 48 in table; the viewer now draws them with the fine 0.1 to 4 in table of the 1-h mean (owner, 2026-12-12, from the viewer's color bar), so those four entries of the fixture carry that table until the capture is repeated.
 - The viewer's 1-h QPF mean has four tables (rain, snow and the other precipitation types, chosen by a mask the app does not use); the app uses the first (rain).
 - The viewer's helicity tables contain a typo (`..., 380, 520, 460, 500`). The generator replicates the shader's lookup for such a table and writes the bands it really draws.
 - The 3-h and 24-h freezing-rain QPF fields use the ordinary QPF table on the site (the app used a 4-color table before).
