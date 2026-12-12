@@ -92,6 +92,7 @@ data class GfsState(
     val globeContours: List<GpuLayer> = emptyList(),      // the contour lines of the globe drawn by the GPU, with the field
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
+    val worldwide: Boolean = false,                 // the globe takes the whole world's fields (a large download) instead of the cropped box of the page's area
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val history: Boolean = false,             // the frames are the analyses (hour 0) of the runs of the past days, not one run's forecast hours
@@ -193,7 +194,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var shown: Triple<Product, FloatArray, View>? = null
     private var globeShown: Pair<Product, FloatArray>? = null           // what the globe shows: the product and its values on GFS's own grid
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } })
+    // the cropped globe is kept on its data (locked to the box that was downloaded); the worldwide one turns freely
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { if (globeRegion(_state.value) != null) GlobeDomains.of(core, globeShown?.first?.grid) else null })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     // whole-globe frames are big (4 or 8 planes of a million cells): only a few are kept
@@ -596,7 +598,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * The box of data the globe takes: the page's area, cropped on NOMADS (about a seventeenth of the download of whole fields, measured for the 500 mb winds), when the GFS crop
      * is on; null (whole fields, from AWS) for the polar maps or with the crop off.
      */
-    private fun globeRegion(st: GfsState): DoubleArray? = if (st.polar == null && st.settings.gfsCrop) regionFor(st) else null
+    private fun globeRegion(st: GfsState): DoubleArray? = if (st.polar == null && st.settings.gfsCrop && !st.worldwide) regionFor(st) else null
 
     /** The decoded whole-globe fields of a frame: kept for the last few frames, else read (the messages are on the device once downloaded) and decoded. */
     private suspend fun globalData(st: GfsState, file: NbmFile): GfsGlobal {
@@ -693,8 +695,22 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
     /** A region picked while on the globe: the camera zooms to the region's extent and the globe stays free to turn (it is not locked to the region). */
+    /** The worldwide view: the globe takes the whole fields (a full file) and turns freely; off: the cropped box of the page's area, locked to its data. */
+    fun setWorldwide(on: Boolean) {
+        if (_state.value.worldwide == on) return
+        stopPlaying()
+        update { it.copy(worldwide = on, crosshair = null, readout = null, tapLatLon = null) }
+        showFrame()
+    }
+
     fun zoomGlobeTo(sector: Sector) {
         if (globeW == 0) { pickSector(sector); return }
+        if (_state.value.worldwide) {         // (the data is the whole world already: only the camera goes)
+            val cam = handoff.fit(doubleArrayOf(sector.west, sector.south, sector.east, sector.north), globeW, globeH).let(globe::fitted)
+            update { it.copy(cam = cam, crosshair = null, readout = null, tapLatLon = null) }
+            globe.request(false)
+            return
+        }
         val cam = handoff.fit(doubleArrayOf(sector.west, sector.south, sector.east, sector.north), globeW, globeH).let(globe::fitted)
         prefs.edit { putString("gfs_sector", sector.name) }
         stopPlaying()

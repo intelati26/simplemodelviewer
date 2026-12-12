@@ -182,6 +182,14 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     var sectorMenu by remember { mutableStateOf(false) }
                     var sectorPage by remember { mutableStateOf(0) }
                     var regionPicker by remember { mutableStateOf(false) }
+                    var worldDialog by remember { mutableStateOf(false) }
+                    if (worldDialog) androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { worldDialog = false },
+                        title = { Text("Download the whole world?") },
+                        text = { Text("The worldwide view takes the full GFS file for every frame: about 17 times the download of the cropped area (about 1.9 MB against 0.1 MB for the 500 mb winds), and a loop downloads one for each frame. On mobile data, stay on the cropped view.") },
+                        confirmButton = { TextButton(onClick = { worldDialog = false; vm.setWorldwide(true) }) { Text("Download worldwide") } },
+                        dismissButton = { TextButton(onClick = { worldDialog = false }) { Text("Stay cropped") } },
+                    )
                     // the regions are the same on every page (the shared area chooser with its map)
                     if (regionPicker) SectorPicker(
                         if (s.globe) "Globe" else s.sector.name, Sector.all, onGlobe = null, onMapHere = null,
@@ -202,6 +210,10 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                                 else -> {
                                     if (s.globe && s.polar == null) DropdownMenuItem(text = { Text("Map of this view") }, onClick = { sectorMenu = false; vm.showMapHere() })
                                     DropdownMenuItem(text = { Text("Globe") }, onClick = { sectorMenu = false; vm.setGlobe(true) })
+                                    if (s.globe && s.polar == null) {
+                                        if (!s.worldwide) DropdownMenuItem(text = { Text("Worldwide view…") }, onClick = { sectorMenu = false; worldDialog = true })
+                                        else DropdownMenuItem(text = { Text("Back to the cropped view") }, onClick = { sectorMenu = false; vm.setWorldwide(false) })
+                                    }
                                     DropdownMenuItem(text = { Text("Poles ›") }, onClick = { sectorPage = 1 })
                                     // the country opens the shared area chooser (CONUS and its regions); the wide views are picked here
                                     for (sector in wide) {
