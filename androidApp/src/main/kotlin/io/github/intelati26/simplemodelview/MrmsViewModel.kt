@@ -332,6 +332,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         MrmsState(
             product = withSavedLevel(MrmsCatalog.byId(prefs.getString("mrms_product", null)) ?: MrmsCatalog.default),
             sector = Sector.all.firstOrNull { it.name == prefs.getString("mrms_sector", null) } ?: Sector.all[0],
+            globe = AppContainer.alphaGlobe,
             favorites = prefs.getStringSet("favorites", emptySet()).orEmpty(),
             rotationChoice = prefs.getString("overlay_rotation", null)?.takeIf { it in OverlayPresets.rotationChoices } ?: OverlayPresets.DEFAULT_ROTATION,
             hailChoice = prefs.getString("overlay_hail", null)?.takeIf { it in OverlayPresets.hailChoices } ?: OverlayPresets.DEFAULT_HAIL,
