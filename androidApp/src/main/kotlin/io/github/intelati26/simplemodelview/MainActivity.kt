@@ -155,6 +155,18 @@ class MainActivity : ComponentActivity() {
             var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || asked != null) } ?: "today") }
             fun open(p: String) { AppContainer.prefs.edit { putString("page", p) }; page = p }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                // the last run ended in a crash: offer to report it (a GitHub issue the user sends)
+                val crashContext = LocalContext.current
+                var crash by remember { mutableStateOf(CrashReport.pending(crashContext)) }
+                crash?.let { report ->
+                    AlertDialog(
+                        onDismissRequest = { crash = null },
+                        title = { Text("The app closed unexpectedly") },
+                        text = { Text("Send a report? It opens a GitHub issue with the error, the app version and your phone model, for you to read and send. It has no places or location.") },
+                        confirmButton = { TextButton(onClick = { CrashReport.send(crashContext, report); crash = null }) { Text("Open the issue") } },
+                        dismissButton = { TextButton(onClick = { crash = null }) { Text("Not now") } },
+                    )
+                }
                 // a render that finished (or whose notification was tapped): the system share sheet for it
                 val offered by AppContainer.renders.offer.collectAsStateWithLifecycle()
                 val renderContext = LocalContext.current
@@ -1081,6 +1093,12 @@ internal fun SettingsDialog(
                 }
                 }
                 CollapsibleSection("Developer", "GPU redraws, timings") {
+                run {
+                    var reports by remember { mutableStateOf(CrashReport.enabled()) }
+                    SwitchRow("Offer crash reports", "After the app closes unexpectedly, the next start offers to open a GitHub issue with the error, the app version and your phone model. You read it and send it; nothing is sent by itself, and it has no places or location.", reports) {
+                        reports = it; AppContainer.prefs.edit { putBoolean(CrashReport.ENABLED, it) }
+                    }
+                }
                 // the GPU map, on unless switched off, for quicker redraws; a failing GPU puts the bitmap back and says so on the map
                 run {
                     var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 4) == 4) }
