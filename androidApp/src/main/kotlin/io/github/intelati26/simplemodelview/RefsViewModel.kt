@@ -608,6 +608,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
+    /** What the page shows, for the next model page ([PageLink]). */
+    fun linkOut(): PageLink? = _state.value.let { st -> st.times.getOrNull(st.timeIndex)?.let { PageLink(it, st.sector.name) } }
+
+    /** The time and area of another model page: the nearest time this run has (kept for when the run is listed), the area when this page has it. */
+    fun linkIn(link: PageLink) {
+        Sector.all.firstOrNull { it.name == link.sector }?.takeIf { it.name != _state.value.sector.name }?.let(::pickSector)
+        val times = _state.value.times
+        if (times.isEmpty()) wantedValid = link.valid
+        else pickTime(times.indices.minByOrNull { kotlin.math.abs(times[it] - link.valid) } ?: 0)
+    }
+
     fun pickTime(index: Int) {
         update { it.copy(timeIndex = index.coerceIn(0, maxOf(0, it.times.size - 1))) }
         showFrame()

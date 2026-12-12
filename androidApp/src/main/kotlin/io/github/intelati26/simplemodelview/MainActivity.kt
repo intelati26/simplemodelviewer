@@ -190,8 +190,13 @@ class MainActivity : ComponentActivity() {
                     // the page menu opens any page; the page being opened reads the favorites, places and settings the others may have changed
                     val go: (String) -> Unit = { name ->
                         val p = pageNamed(name.substringBefore(':')) ?: name
+                        // between the model pages the time and the area go along (the page menu; the chips that open a page on a set view do their own)
+                        val link = if (page in PageLink.pages && p in PageLink.pages && p != page && name == p) when (page) {
+                            "spc" -> viewModel.linkOut(); "gfs" -> gfsViewModel.linkOut(); "nbm" -> nbmViewModel.linkOut(); else -> hourlyViewModel.linkOut()
+                        } else null
                         if (name.substringBefore(':') == "outlook") overviewViewModel.pickTab(name.substringAfter(':', "1").toIntOrNull()?.coerceIn(1, 3) ?: 1)       // a link to the outlook opens the Overview on the tab of its day
                         open(p)
+                        if (link != null) when (p) { "spc" -> viewModel.linkIn(link); "gfs" -> gfsViewModel.linkIn(link); "nbm" -> nbmViewModel.linkIn(link); else -> hourlyViewModel.linkIn(link) }
                         when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
                     }
                     // the extended point view opens the synoptic set up of a time on the REFS page, or on the GFS page beyond its range

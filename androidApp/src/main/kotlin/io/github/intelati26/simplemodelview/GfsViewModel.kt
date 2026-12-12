@@ -514,6 +514,17 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
+    /** What the page shows, for the next model page ([PageLink]). */
+    fun linkOut(): PageLink? = _state.value.let { st -> st.file?.valid?.let { PageLink(it, st.sector.name) } }
+
+    /** The time and area of another model page: the nearest frame (kept for when the frames are listed), the area when this page has it. */
+    fun linkIn(link: PageLink) {
+        GFS_SECTORS.firstOrNull { it.name == link.sector }?.takeIf { it.name != _state.value.sector.name }?.let(::pickSector)
+        val frames = _state.value.frames
+        if (frames.isEmpty()) wantedValid = link.valid
+        else pickIndex(frames.indices.minByOrNull { kotlin.math.abs(frames[it].valid - link.valid) } ?: 0)
+    }
+
     fun pickIndex(index: Int) { update { it.copy(index = index.coerceIn(0, maxOf(0, it.frames.size - 1))) }; showFrame() }
 
     /** The color bar's range or colors changed: the same picture drawn again. */

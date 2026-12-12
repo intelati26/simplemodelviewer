@@ -208,7 +208,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                     val cycles = repo.listCycles(now)
                     if (cycles.isEmpty()) throw IllegalStateException("No recent National Blend of Models runs on the server.")
                     val product = _state.value.product
-                    val keepValid = _state.value.file?.valid
+                    val keepValid = wantedValid?.also { wantedValid = null } ?: _state.value.file?.valid
                     var note: String? = null
                     val hand = pickedCycle?.takeIf { it in cycles }
                     var chosen: Pair<NbmCycle, List<NbmFile>>? = null
@@ -336,6 +336,18 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         stopPlaying()
         update { it.copy(sector = sector, globe = false, crosshair = null, readout = null, tapLatLon = null) }
         showFrame()
+    }
+
+    private var wantedValid: Long? = null
+
+    /** What the page shows, for the next model page ([PageLink]). */
+    fun linkOut(): PageLink? = _state.value.let { st -> st.file?.valid?.let { PageLink(it, st.sector.name) } }
+
+    /** The time and area of another model page: the nearest file (kept for when the files are listed), the area when this page has it. */
+    fun linkIn(link: PageLink) {
+        Sector.all.firstOrNull { it.name == link.sector }?.takeIf { it.name != _state.value.sector.name }?.let(::pickSector)
+        val frames = _state.value.frames
+        if (frames.isEmpty()) wantedValid = link.valid else pickIndex(nearest(frames, link.valid))
     }
 
     fun pickIndex(index: Int) {

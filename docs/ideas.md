@@ -199,10 +199,9 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 - Open: where reports go (an address to mail, or a GitHub issue link), and whether the crash note is its own setting. Not started.
 
 ## Link the model pages: same valid time and view (Dec 2026, owner asked)
-- Owner: switch between the model pages at the same valid time and the same view (area, or the globe's camera) where possible.
-- Exists: "GFS, same time" on REFS and "REFS, same time" on GFS (valid time only; `showValid`), and the map to globe hand-off inside a page (`GlobeHandoff`).
-- Sketch: fold the two chips into one "Same time on..." menu on REFS, GFS, NBM and HRRR/RRFS (one chip each, so the net is fewer chips, not more): it opens the other page on the nearest valid time it has, in the same area (a sector the other page has, else its CONUS) or the same globe camera. Open: the product (keep the page's own, or the same variable where it has one: temperature to temperature), MRMS (radar time is its own archive; left out), and what to do when the other page has no data for that time (say so).
-- Not started; owner's standing ask is to be stopped before adding features, so this waits for a go.
+- Owner: switch between the model pages at the same valid time and the same view (area) where possible; "most programs already work this way, just the polish is missing".
+- Built (Dec 2026): picking another model page in the page menu (REFS, GFS, NBM, HRRR/RRFS) carries the valid time on show (the nearest frame the page has) and the area when the page has one of that name (`PageLink`, `linkOut` / `linkIn` on each model's view model; no new buttons). The "GFS, same time" and "REFS, same time" chips stay: they also set the heights and winds view. Checked on the emulator at CONUS (REFS 17Z to NBM, GFS and HRRR, each on 17Z); not seen: a sector other than CONUS, a time the other page does not have (it takes the nearest), the globe's camera (not carried: an area only).
+- Left out: MRMS (its radar times are their own archive), the product (each page keeps its own).
 
 ## Logging, apart from crash dumps (Dec 2026, owner: "another project in itself")
 - Owner: logging for what is not a crash (a stale page, a stuck load, a GPU that gave up, a download that stalled) is a project of its own, separate from crash dumps. Not started.

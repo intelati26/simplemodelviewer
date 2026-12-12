@@ -303,6 +303,15 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         all.getOrNull(all.indexOfFirst { it.id == _state.value.product.id } + delta)?.let(::pickProduct)
     }
 
+    /** What the page shows, for the next model page ([PageLink]). */
+    fun linkOut(): PageLink? = _state.value.let { st -> st.lead?.let { l -> st.run?.valid(l)?.let { PageLink(it, st.sector.name) } } }
+
+    /** The time and area of another model page: the run that has the time (or the newest), the area when this page has it. */
+    fun linkIn(link: PageLink) {
+        Sector.all.firstOrNull { it.name == link.sector }?.takeIf { it.name != _state.value.sector.name }?.let(::pickSector)
+        load(link.valid)
+    }
+
     fun pickIndex(i: Int) {
         stopPlaying()
         val st = _state.value
