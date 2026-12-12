@@ -95,4 +95,25 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         if (c.bold.isNotEmpty()) out += GpuLayer(c.bold, ink, w * 2.3f, sphere = true)
         return out
     }
+
+    /** What the GPU draws of a shared or video picture: told to the page's own drawing of the rest, so it leaves those out. */
+    class Flags(val field: Boolean, val contours: Boolean, val barbs: Boolean, val surfaceWind: Boolean)
+
+    /**
+     * A globe picture for sharing or a video drawn by the GPU renderer, as the screen is: the field, contour lines, barbs and borders off screen, the sphere under and what [over] draws over
+     * them (the page's own drawing, told [Flags] of what to leave out). Null when the GPU is not to draw it: the page then draws the whole picture itself.
+     */
+    suspend fun picture(
+        grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, side: Int, contoursOn: Boolean, barbDensity: Int,
+        surfaceWind: SurfaceWind?, trueFrame: Boolean = false, over: suspend (Flags) -> android.graphics.Bitmap,
+    ): android.graphics.Bitmap? {
+        if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
+        val gf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { field(grid, style, values) } ?: return null
+        val contours = if (contoursOn && product != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { contours(grid, values, style, product, null, side, false) } else emptyList()
+        val barbs = if (product != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { renderer.barbLayers(grid, values, product, cam, side, side, false, barbDensity, trueFrame) } else emptyList()
+        val wind = renderer.surfaceWindLayers(surfaceWind, cam, side, side, false, barbDensity)
+        val borders = borders(side, side, cam.radius, false)
+        val picture = over(Flags(true, contours.isNotEmpty(), barbs.isNotEmpty(), wind.isNotEmpty()))
+        return GpuExport.composite(side, renderer.splitUnder, picture, borders + contours + barbs + wind, listOf(gf), cam)
+    }
 }

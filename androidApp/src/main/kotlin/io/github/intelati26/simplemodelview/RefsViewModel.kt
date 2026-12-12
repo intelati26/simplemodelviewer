@@ -1161,11 +1161,20 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val pf = panes[0].field(i) ?: throw IllegalStateException("no ${product.title} for this time")
             val valid = st.times.getOrNull(ts[i])
             val cam = st.cam.copy(radius = st.cam.radius * side / minOf(globeW, globeH))       // the globe as turned now, on a square at export size
-            val bitmap = withContext(Dispatchers.Default) {
+            val alerts = outlookDrawsOn(outlook, valid) { la, lo -> globeForward(cam, side, side, la, lo) }
+            val guide = listOfNotNull(overlayLines(valid, null, st.overlay)?.lines)
+            // the same renderer as the screen: the GPU draws the field, contours, barbs and borders; the picture is what goes under and over them
+            val bitmap = globeKit.picture(product.grid, pf.values, pf.style, product, cam, side, st.settings.contours, settings.barbDensity, null) { f ->
+                withContext(Dispatchers.Default) {
+                    globeRenderer.render(
+                        product.grid, pf.values, pf.style, st.members, cam, side, side, 1, dark = false, product = product, contours = st.settings.contours, barbDensity = settings.barbDensity,
+                        alerts = alerts, counties = settings.counties, fieldLines = guide, gpuField = f.field, gpuContours = f.contours, gpuBarbs = f.barbs, gpuStates = true,
+                    )
+                }
+            } ?: withContext(Dispatchers.Default) {
                 globeRenderer.render(
                     product.grid, pf.values, pf.style, st.members, cam, side, side, 1, dark = false, product = product, contours = st.settings.contours, barbDensity = settings.barbDensity,
-                    alerts = outlookDrawsOn(outlook, valid) { la, lo -> globeForward(cam, side, side, la, lo) }, counties = settings.counties,
-                    fieldLines = listOfNotNull(overlayLines(valid, null, st.overlay)?.lines),
+                    alerts = alerts, counties = settings.counties, fieldLines = guide,
                 )
             }
             bitmap to pf
