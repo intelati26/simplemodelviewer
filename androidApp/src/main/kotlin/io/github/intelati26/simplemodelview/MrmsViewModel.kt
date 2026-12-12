@@ -119,6 +119,9 @@ data class MrmsState(
     val files: List<MrmsFile> = emptyList(),
     val index: Int = 0,
     val map: Bitmap? = null,
+    val globeField: GpuField? = null,           // the globe's field drawn by the GPU, with the sphere under it
+    val globeUnder: Bitmap? = null,
+
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
     val gpuOver: Boolean = false,                    // the GPU draws what goes over the picture (lines, plots, alerts, reports, names), with or without its field
     val gpuAlerts: List<GpuLayer> = emptyList(),      // the alert, outlook and storm-track outlines drawn by the GPU
@@ -224,6 +227,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val outlook = AppContainer.outlook
     private val renderer = MapRenderer(core, AppContainer.lines)
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
+    private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
+
+    /** The borders the GPU draws on the globe (its field and the sphere under it come with the frame). */
+    fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe) globeKit.borders(globeW, globeH, st.cam.radius, dark) else emptyList()
 
     private var dark = false
     private var frameJob: Job? = null
@@ -2282,16 +2289,22 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val alertShapes = if (file == null) emptyList() else alertShapesFor(file)
         val reports = if (st.stations) globeReports else emptyList()
         val width = globeW; val height = globeH
-        val bitmap = withContext(Dispatchers.Default) {
+        class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?)
+        val drawn = withContext(Dispatchers.Default) {
             val plots = if (reports.isEmpty() || stride > 1) emptyList() else stationPlotsOn(reports, width, height, st.units.celsius, st.stationDensity, project)       // (not while dragging)
             shownPlots = plots
             val alerts = if (file == null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
             val amounts = st.rainSince != null || st.product.id.startsWith("MultiSensor_QPE") || st.product.id.startsWith("RadarOnly_QPE")
             val smooth = amounts && stride == 1 && st.cam.radius >= GLOBE_SMOOTH_ZOOM * 0.3 * minOf(width, height)
-            globeRenderer.render(product.grid, values, if (smooth) product.style.copy(cubic = true) else product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) })
+            val style = if (smooth) product.style.copy(cubic = true) else product.style
+            // the GPU draws the radar field unless something is drawn under it (the temperature fill) or edges it (the swath halo)
+            val gf = if (globeUnder == null && !mrmsHasHalo(st.product)) globeKit.field(product.grid, style, values) else null
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuStates = globeKit.mode() >= 2)
+            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null)
         }
+        val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
-        update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers) }
+        update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }
 
