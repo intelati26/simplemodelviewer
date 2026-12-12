@@ -96,24 +96,42 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         return out
     }
 
-    /** What the GPU draws of a shared or video picture: told to the page's own drawing of the rest, so it leaves those out. */
+    /** What the GPU draws of a picture: told to the page's own drawing of the rest, so it leaves those out. */
     class Flags(val field: Boolean, val contours: Boolean, val barbs: Boolean, val surfaceWind: Boolean)
 
+    /** What the GPU draws of one frame: the field and the layers over it. The screen and the shared picture both come from here, so they cannot drift apart. */
+    class Plan(val field: GpuField, val contours: List<GpuLayer>, val productBarbs: List<GpuLayer>, val wind: List<GpuLayer>) {
+        /** The barbs of the product and of the surface wind, as the screen keeps them. */
+        val barbs: List<GpuLayer> get() = productBarbs + wind
+        val flags = Flags(true, contours.isNotEmpty(), productBarbs.isNotEmpty(), wind.isNotEmpty())
+    }
+
     /**
-     * A globe picture for sharing or a video drawn by the GPU renderer, as the screen is: the field, contour lines, barbs and borders off screen, the sphere under and what [over] draws over
+     * Everything the GPU draws of a frame for a picture [w] x [h] under [cam]: the field, its contour lines, the product's barbs and the surface wind's. The one place that decides it,
+     * for the screen ([dark] as the screen is) and for a shared picture alike. Null when the GPU is not to draw it: the page then draws the whole picture itself.
+     */
+    fun plan(
+        grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, dark: Boolean,
+        contoursOn: Boolean, barbDensity: Int, surfaceWind: SurfaceWind?, trueFrame: Boolean = false,
+    ): Plan? {
+        if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
+        val gf = field(grid, style, values) ?: return null
+        val contours = if (contoursOn && product != null) contours(grid, values, style, product, null, w, dark) else emptyList()
+        val barbs = if (product != null) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame) else emptyList()
+        return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity))
+    }
+
+    /**
+     * A globe picture for sharing or a video drawn by the GPU renderer, as the screen is: the [plan] and the borders off screen, the sphere under and what [over] draws over
      * them (the page's own drawing, told [Flags] of what to leave out). Null when the GPU is not to draw it: the page then draws the whole picture itself.
      */
     suspend fun picture(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, side: Int, contoursOn: Boolean, barbDensity: Int,
         surfaceWind: SurfaceWind?, trueFrame: Boolean = false, over: suspend (Flags) -> android.graphics.Bitmap,
     ): android.graphics.Bitmap? {
-        if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
-        val gf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { field(grid, style, values) } ?: return null
-        val contours = if (contoursOn && product != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { contours(grid, values, style, product, null, side, false) } else emptyList()
-        val barbs = if (product != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { renderer.barbLayers(grid, values, product, cam, side, side, false, barbDensity, trueFrame) } else emptyList()
-        val wind = renderer.surfaceWindLayers(surfaceWind, cam, side, side, false, barbDensity)
+        val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { plan(grid, values, style, product, cam, side, side, false, contoursOn, barbDensity, surfaceWind, trueFrame) } ?: return null
         val borders = borders(side, side, cam.radius, false)
-        val picture = over(Flags(true, contours.isNotEmpty(), barbs.isNotEmpty(), wind.isNotEmpty()))
-        return GpuExport.composite(side, renderer.splitUnder, picture, borders + contours + barbs + wind, listOf(gf), cam)
+        val picture = over(plan.flags)
+        return GpuExport.composite(side, renderer.splitUnder, picture, borders + plan.contours + plan.barbs, listOf(plan.field), cam)
     }
 }

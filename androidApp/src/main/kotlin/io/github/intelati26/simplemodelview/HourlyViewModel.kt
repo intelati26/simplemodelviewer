@@ -191,16 +191,13 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val drawn = withContext(Dispatchers.Default) {
             val alerts = outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
-            val gf = globeKit.field(product.grid, product.style, values)
-            val contours = if (gf != null && settings.contours) globeKit.contours(product.grid, values, product.style, product, null, globe.w, dark) else emptyList()
-            val windGpu = if (gf != null) globeRenderer.surfaceWindLayers(shownWind, st.cam, globe.w, globe.h, dark, settings.barbDensity) else emptyList()
-            val productBarbs = if (gf != null) globeRenderer.barbLayers(product.grid, values, product, st.cam, globe.w, globe.h, dark, settings.barbDensity, trueFrame = false) else emptyList()
-            val barbs = productBarbs + windGpu
+            val plan = globeKit.plan(product.grid, values, product.style, product, st.cam, globe.w, globe.h, dark, settings.contours, settings.barbDensity, shownWind)
+            val f = plan?.flags
             val bitmap = globeRenderer.render(
                 product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = settings.counties,
-                gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = productBarbs.isNotEmpty(), gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = globeKit.mode() >= 2,
+                gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2,
             )
-            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, contours, barbs)
+            Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, plan?.contours ?: emptyList(), plan?.barbs ?: emptyList())
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
