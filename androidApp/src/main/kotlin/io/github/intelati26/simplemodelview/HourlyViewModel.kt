@@ -161,6 +161,14 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
+    /** A region picked while on the globe: the camera zooms to the region's extent and the globe stays free to turn (it is not locked to the region). */
+    fun zoomGlobeTo(sector: Sector) {
+        if (globe.w == 0) return
+        val cam = handoff.fit(doubleArrayOf(sector.west, sector.south, sector.east, sector.north), globe.w, globe.h).let(globe::fitted)
+        update { it.copy(cam = cam, crosshair = null, readout = null, tapLatLon = null) }
+        globe.request(false)
+    }
+
     fun showMapHere() { handoff.leaving(_state.value.cam, globe.w, globe.h)?.let { s -> if (s.name == _state.value.sector.name) { update { it.copy(globe = false) }; job?.cancel(); job = viewModelScope.launch { showFrame() } } else pickSector(s) } }
 
     fun focusApplied() = update { it.copy(focus = null) }

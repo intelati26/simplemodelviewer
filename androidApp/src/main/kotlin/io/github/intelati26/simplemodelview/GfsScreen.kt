@@ -185,7 +185,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     // the regions are the same on every page (the shared area chooser with its map)
                     if (regionPicker) SectorPicker(
                         if (s.globe) "Globe" else s.sector.name, Sector.all, onGlobe = null, onMapHere = null,
-                        onPick = { regionPicker = false; vm.pickSector(it) }, onDismiss = { regionPicker = false },
+                        onPick = { regionPicker = false; if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onDismiss = { regionPicker = false },
                     )
                     Box {
                         TextButton(onClick = { sectorMenu = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text((if (s.polar != null) (if (s.polar?.north == true) "N polar" else "S polar") else if (s.globe) "Globe" else s.sector.name) + " ▾", maxLines = 1) }
@@ -206,7 +206,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                                     // the country opens the shared area chooser (CONUS and its regions); the wide views are picked here
                                     for (sector in wide) {
                                         if (sector.name == "CONUS") DropdownMenuItem(text = { Text("CONUS ›") }, onClick = { sectorMenu = false; regionPicker = true })
-                                        else DropdownMenuItem(text = { Text(sector.name) }, onClick = { sectorMenu = false; vm.pickSector(sector) })
+                                        else DropdownMenuItem(text = { Text(sector.name) }, onClick = { sectorMenu = false; if (s.globe) vm.zoomGlobeTo(sector) else vm.pickSector(sector) })
                                     }
                                 }
                             }
@@ -214,7 +214,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     }
                     },
                     timeShort = s.file?.let { f -> modelTimeShort(f.valid, f.leadHours, "${s.index + 1}/${s.frames.size}") }.orEmpty(),
-                    onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
+                    onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
                     notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
                 )
             }

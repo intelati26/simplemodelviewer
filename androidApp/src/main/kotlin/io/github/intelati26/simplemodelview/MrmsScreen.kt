@@ -170,8 +170,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     busy = s.busy && s.map != null,
                     run = { if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15) },
                     sector = s.sector.name,
-                    region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null) },
-                    onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
+                    region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
+                    onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
                     // to the newest frame (out of a history span or a rainfall total too), as on the model pages
                     reloadLabel = "Now", onReload = vm::goToNow,
                     notice = s.notice, onDismissNotice = vm::dismissNotice, status = null,

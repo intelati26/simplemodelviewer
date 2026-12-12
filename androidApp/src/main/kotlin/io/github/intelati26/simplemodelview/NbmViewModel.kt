@@ -558,6 +558,14 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
+    /** A region picked while on the globe: the camera zooms to the region's extent and the globe stays free to turn (it is not locked to the region). */
+    fun zoomGlobeTo(sector: Sector) {
+        if (globeW == 0) return
+        val cam = handoff.fit(doubleArrayOf(sector.west, sector.south, sector.east, sector.north), globeW, globeH).let(globe::fitted)
+        update { it.copy(cam = cam, crosshair = null, readout = null, tapLatLon = null) }
+        globe.request(false)
+    }
+
     fun showMapHere() { handoff.leaving(_state.value.cam, globeW, globeH)?.let { pickSector(it) } }
 
     fun focusApplied() = update { it.copy(focus = null) }

@@ -102,8 +102,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         }
                     }
                 },
-                sector = if (s.globe) "Globe" else s.sector.name, onSector = vm::pickSector,
-                region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null) },
+                sector = if (s.globe) "Globe" else s.sector.name, onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) },
+                region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
                 canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
                 onReload = vm::load, status = s.status,
                 menu = {

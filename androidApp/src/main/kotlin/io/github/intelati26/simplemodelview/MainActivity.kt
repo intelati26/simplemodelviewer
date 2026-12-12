@@ -352,7 +352,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
-                SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { vm.setGlobe(false); vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null)
+                SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else { vm.setGlobe(false); vm.pickSector(it) } }, onMapHere = if (s.globe) vm::showMapHere else null)
                 TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
             }
             TimesLine(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id })

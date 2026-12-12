@@ -158,9 +158,9 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                         )
                     },
                     sector = s.sector.name,
-                    region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = vm::pickSector, onMapHere = if (s.globe) vm::showMapHere else null) },
+                    region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
                     timeShort = s.file?.let { f -> modelTimeShort(f.valid, f.leadHours, "${s.index + 1}/${s.frames.size}") }.orEmpty(),
-                    onSector = vm::pickSector, canShare = s.map != null, onShare = { sharing = true },
+                    onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
                     notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
                     extra = { NbmTimesLine(s.cycle, s.file) },
                 )

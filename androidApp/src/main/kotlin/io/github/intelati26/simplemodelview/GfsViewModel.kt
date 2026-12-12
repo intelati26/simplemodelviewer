@@ -692,6 +692,17 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
+    /** A region picked while on the globe: the camera zooms to the region's extent and the globe stays free to turn (it is not locked to the region). */
+    fun zoomGlobeTo(sector: Sector) {
+        if (globeW == 0) { pickSector(sector); return }
+        val cam = handoff.fit(doubleArrayOf(sector.west, sector.south, sector.east, sector.north), globeW, globeH).let(globe::fitted)
+        prefs.edit { putString("gfs_sector", sector.name) }
+        stopPlaying()
+        // (the sector is also what the globe's data is cropped to: a new region is a new download, kept for the next time)
+        update { it.copy(sector = sector, polar = null, cam = cam, crosshair = null, readout = null, tapLatLon = null) }
+        showFrame()
+    }
+
     fun showMapHere() { handoff.leaving(_state.value.cam, globeW, globeH, GFS_SECTORS)?.let { pickSector(it) } }
 
     fun focusApplied() = update { it.copy(focus = null) }
