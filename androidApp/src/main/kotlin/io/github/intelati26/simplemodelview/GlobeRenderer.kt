@@ -88,6 +88,23 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         return Contours.lines(field, grid, whole, cstyle, spec).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line)) }
     }
 
+    /** A frame's contour lines as segments on the sphere for the GPU ([SpherePoints] pairs: six numbers each), the ordinary levels and the bold ones apart, with the lines' color. */
+    class ContourSegments(val normal: FloatArray, val bold: FloatArray, val color: Int)
+
+    fun contourSegments(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String?): ContourSegments? {
+        val (spec, wind) = contourSpecFor(grid, values, style, product) ?: return null
+        val key = frameKey?.let { "$it|${product.id}" }
+        val lines = (key?.let { cachedGeo(it) } ?: traceGeo(grid, values, style, spec, wind).also { l -> key?.let { putGeo(it, l) } })
+        fun segments(bold: Boolean): FloatArray {
+            val of = lines.filter { it.bold == bold }
+            val out = FloatArray(of.sumOf { maxOf(0, it.points.size / 3 - 1) } * 6)
+            var n = 0
+            for (l in of) { var i = 0; while (i + 5 < l.points.size) { System.arraycopy(l.points, i, out, n, 6); n += 6; i += 3 } }
+            return out
+        }
+        return ContourSegments(segments(false), segments(true), spec.color)
+    }
+
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */
     fun warmContours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String) {
         val key = "$frameKey|${product.id}"
@@ -114,6 +131,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         gpuField: Boolean = false,
         /** The GPU draws the state borders (on the screen only: a shared picture has them). */
         gpuStates: Boolean = false,
+        /** The GPU draws the contour lines ([contourSegments]); the picture keeps their labels. */
+        gpuContours: Boolean = false,
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
@@ -173,7 +192,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                 canvas.drawBitmap(over!!, 0f, 0f, null)
             } else drawLines(canvas, cam, polar, width, height, dark, stride, counties, gpuStates)
         }
-        if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs)
+        if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs, gpuContours)
         for (f in fieldLines) Timings.timed("contours") {
             val key = "field|${f.key}|${f.grid.id}"
             val geo = cachedGeo(key) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(key, it) }
@@ -203,7 +222,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     /** The contour lines and the barbs of [product] on the sphere, drawn by the code the flat map uses. */
     private fun decorate(
         canvas: Canvas, grid: Grid, values: FloatArray, style: Style, product: Product, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean,
-        contours: Boolean, barbDensity: Int, trueFrame: Boolean, frameKey: String? = null, barbs: Boolean = true,
+        contours: Boolean, barbDensity: Int, trueFrame: Boolean, frameKey: String? = null, barbs: Boolean = true, gpuContours: Boolean = false,
     ) {
         val cells = grid.cells
         val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, cells) }
@@ -219,7 +238,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                     if (geoKey != key) { Timings.timed("contours") { geoLines = traceGeo(grid, values, style, spec, wind) }; geoKey = key }
                     geoLines
                 }
-                drawContourLines(canvas, projectedContours(lines, cam, polar, width, height), spec.color, dark, width)
+                drawContourLines(canvas, projectedContours(lines, cam, polar, width, height), spec.color, dark, width, strokes = !gpuContours)
             }
         }
         if (windLevel != null && barbs) {
