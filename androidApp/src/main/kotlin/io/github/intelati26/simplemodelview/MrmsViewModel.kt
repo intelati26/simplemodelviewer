@@ -2299,7 +2299,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val smooth = amounts && stride == 1 && st.cam.radius >= GLOBE_SMOOTH_ZOOM * 0.3 * minOf(width, height)
             val style = if (smooth) product.style.copy(cubic = true) else product.style
             // the GPU draws the radar field unless something is drawn under it (the temperature fill) or edges it (the swath halo)
-            val gf = if (globeUnder == null && !mrmsHasHalo(st.product)) globeKit.field(product.grid, style, values) else null
+            // (the zoomed-in detail frame stays on the picture until the crash seen on the Pixel with it is found)
+            val gf = if (detail == null && globeUnder == null && !mrmsHasHalo(st.product)) globeKit.field(product.grid, style, values) else null
             val windGpu = if (gf != null) globeRenderer.surfaceWindLayers(globeWind, st.cam, width, height, dark, st.settings.barbDensity) else emptyList()
             val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = globeKit.mode() >= 2)
             Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, windGpu)
