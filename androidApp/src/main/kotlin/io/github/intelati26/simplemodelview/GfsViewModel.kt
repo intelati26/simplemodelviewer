@@ -165,8 +165,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * The state borders the GPU draws on the globe (test preference `gpu_globe_lines`: 1 over the bitmap's own lines in red, to see whether they line up; 2 instead of them),
      * with the live camera, so a turn moves them at once. Sizes follow the CPU globe's. Empty: not on, or the polar map.
      */
+    /** How much of the globe the GPU draws (preference `gpu_globe_lines`; on unless the developer switch turned it off): 0 none, 2 the borders, 3 the borders and the field, the contours and the barbs; none where the GPU is off. */
+    private fun globeGpuMode(): Int = if (gpu.off) 0 else AppContainer.prefs.getInt("gpu_globe_lines", 3)
+
     fun globeGpuLines(st: GfsState): List<GpuLayer> {
-        val mode = AppContainer.prefs.getInt("gpu_globe_lines", 0)
+        val mode = globeGpuMode()
         if (mode == 0 || !st.globe || st.polar != null || globeW == 0) return emptyList()      // (1 and 2 test the borders alone; 3 the borders and the field)
         val side = minOf(globeW, globeH)
         val scale = maxOf(1f, side / 1100f)
@@ -263,7 +266,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pictureKey(st: GfsState, file: NbmFile) =
-        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${AppContainer.prefs.getInt("gpu_globe_lines", 0).coerceAtLeast(1) / 2}|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}|${movingOnGlobe(st)}"
+        "${frameKeyOf(st, file)}|${st.cam}|${st.polar}|${globeW}x$globeH|$dark|${globeGpuMode().coerceAtLeast(1) / 2}|${st.settings.contours}|${st.settings.barbDensity}|${st.settings.counties}|${outlook.state.value.version}|${ColorChoices.version.value}|${movingOnGlobe(st)}"
 
     /** The globe and polar map show the moving wind (and no 500 mb barbs) when it is on, except while a loop plays: its stored pictures keep their barbs. */
     private fun movingOnGlobe(st: GfsState) = WindDraw.particles && !st.playing
@@ -717,7 +720,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
             polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
             windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField, gpuContours = gpuContours, gpuBarbs = gpuBarbs,
-            gpuStates = st.polar == null && AppContainer.prefs.getInt("gpu_globe_lines", 0) >= 2,
+            gpuStates = st.polar == null && globeGpuMode() >= 2,
         )
     }
 
@@ -742,7 +745,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The field of the globe's frame for the GPU (test preference 3): the whole grid as a texture, each pixel finding its cell; null when the style, the grid or the view is one the shader does not draw (a loop, the polar map). */
     private fun globeGpuField(st: GfsState, product: Product, values: FloatArray): GpuField? {
-        if (AppContainer.prefs.getInt("gpu_globe_lines", 0) != 3 || st.polar != null || st.playing || gpu.off) return null
+        if (globeGpuMode() != 3 || st.polar != null || st.playing || gpu.off) return null
         globeFieldCache?.let { if (it.first === values && it.second == product.style) return it.third }
         val grid = product.grid
         val plane = if (values.size == grid.cells) values else values.copyOfRange(0, grid.cells)

@@ -1090,8 +1090,8 @@ internal fun SettingsDialog(
                     }
                 }
                 run {
-                    var globeGpu by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_globe_lines", 0) >= 2) }
-                    SwitchRow("GPU globe (test)", "The GFS globe's color field and state borders drawn by the GPU with the live camera, so they turn at once and stay sharp when you zoom; contours, barbs and the rest are still the old picture over them. Not for loops or the polar maps. Reopen the globe after changing it.", globeGpu) {
+                    var globeGpu by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_globe_lines", 3) >= 2) }
+                    SwitchRow("GPU globe", "The GFS globe's color field, state borders, contour lines and wind barbs drawn by the GPU with the live camera, so they turn at once and stay sharp when you zoom. On unless the phone's GPU cannot do it; turn it off to get the old picture back. Not used for loops, the polar maps or the other pages' globes. Reopen the globe after changing it.", globeGpu) {
                         globeGpu = it
                         AppContainer.prefs.edit { putInt("gpu_globe_lines", if (it) 3 else 0) }
                     }
