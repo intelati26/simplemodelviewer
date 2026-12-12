@@ -2290,6 +2290,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun requestGlobe(coarse: Boolean) = globe.request(coarse)
 
+    /** Whether the GPU draws the radar field, on the screen and in a shared picture alike: not with something drawn under it (the temperature fill) or edging it (the swath halo). */
+    private fun gpuDrawsRadar(hasUnderlay: Boolean, product: MrmsProduct): Boolean = GLOBE_ON_GPU && !hasUnderlay && !mrmsHasHalo(product)
+
     private suspend fun renderGlobeNow(stride: Int, busy: Boolean = false) {
         val (base, baseValues) = shown ?: return
         if (globeW == 0 || baseValues.size < base.grid.cells) return
@@ -2312,7 +2315,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val style = if (smooth) product.style.copy(cubic = true) else product.style
             // the GPU draws the radar field unless something is drawn under it (the temperature fill) or edges it (the swath halo)
             // (the zoomed-in detail frame stays on the picture until the crash seen on the Pixel with it is found)
-            val plan = if (GLOBE_ON_GPU && detail == null && globeUnder == null && !mrmsHasHalo(st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind) else null
+            val plan = if (detail == null && gpuDrawsRadar(globeUnder != null, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind) else null
             val gf = plan?.field
             val windGpu = plan?.wind ?: emptyList()
             val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2)
@@ -2618,7 +2621,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         // the same renderer as the screen when it draws this picture (not with the temperature fill under the radar or the swath halo, which are in the picture)
-        val gpuPicture = if (GLOBE_ON_GPU && underlay == null && !mrmsHasHalo(product)) globeKit.picture(frame.window.grid, frame.window.values, style, syn, cam, side, st.settings.contours, settings.barbDensity, wind) { f -> draw(f) } else null
+        val gpuPicture = if (gpuDrawsRadar(underlay != null, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, side, st.settings.contours, settings.barbDensity, wind) { f -> draw(f) } else null
         val bitmap = gpuPicture ?: draw(null)
         return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines, globeKeys = LineKey.alerts(exportAlerts, null))
     }
