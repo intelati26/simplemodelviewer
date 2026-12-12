@@ -92,7 +92,7 @@ data class GfsState(
     val globeContours: List<GpuLayer> = emptyList(),      // the contour lines of the globe drawn by the GPU, with the field
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
-    val worldwide: Boolean = false,                 // the globe takes the whole world's fields (a large download) instead of the cropped box of the page's area
+    val worldwide: Boolean = false,                 // the globe takes the whole world at 1 degree instead of the cropped 0.25 degree box of the page's area
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val history: Boolean = false,             // the frames are the analyses (hour 0) of the runs of the past days, not one run's forecast hours
@@ -554,7 +554,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             for (i in next) {
                 if (st.product != GfsHistory.SINCE_ID) {
                     val surface = GfsCatalog.surfaceById(st.product)
-                    try { if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                    try { if (st.globe) repo.prefetch(globeFile(st, st.frames[i]), st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                 }
             }
         }
@@ -594,6 +594,15 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun frameKeyOf(st: GfsState, file: NbmFile) = "${file.url}|${st.product}|${st.since}|${st.level}|${st.color}|${globeRegion(st)?.joinToString(",") ?: "world"}"
 
+    /** The file the globe reads: the page's own 0.25 degree one, or for the worldwide view the 1 degree file of the same run and hour (about a sixth of the download of the 0.25 degree whole fields: 174 KB against 1.9 MB for the 500 mb winds). */
+    private fun globeFile(st: GfsState, file: NbmFile): NbmFile {
+        if (!st.worldwide) return file
+        // (the 1 degree files exist every 3 hours only: the nearest one is read)
+        val lead = Regex("\\.f(\\d{3})$").find(file.key)?.groupValues?.get(1)?.toInt() ?: return file
+        val near = ((lead + 1) / 3) * 3
+        return file.copy(key = file.key.replace("pgrb2.0p25", "pgrb2.1p00").replace(Regex("\\.f\\d{3}$"), ".f" + near.toString().padStart(3, '0')), valid = file.run + near * 3600L)
+    }
+
     /**
      * The box of data the globe takes: the page's area, cropped on NOMADS (about a seventeenth of the download of whole fields, measured for the 500 mb winds), when the GFS crop
      * is on; null (whole fields, from AWS) for the polar maps or with the crop off.
@@ -601,11 +610,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private fun globeRegion(st: GfsState): DoubleArray? = if (st.polar == null && st.settings.gfsCrop && !st.worldwide) regionFor(st) else null
 
     /** The decoded whole-globe fields of a frame: kept for the last few frames, else read (the messages are on the device once downloaded) and decoded. */
-    private suspend fun globalData(st: GfsState, file: NbmFile): GfsGlobal {
+    private suspend fun globalData(st: GfsState, wanted: NbmFile): GfsGlobal {
+        val file = globeFile(st, wanted)
         val since = st.product == GfsHistory.SINCE_ID
         val surface = GfsCatalog.surfaceById(if (since) "apcptot_gfs" else st.product)
         val status = statusHandler()
-        val key = frameKeyOf(st, file)
+        val key = frameKeyOf(st, wanted)
         synchronized(globalComputed) { globalComputed[key] ?: globalSoft[key]?.get()?.also { globalComputed[key] = it } }?.let { return it }
         return withContext(Dispatchers.Default) {
             Timings.timed("data") {
@@ -695,7 +705,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Back to the flat map from the globe: the sector that holds what the globe shows, zoomed to it. */
     /** A region picked while on the globe: the camera zooms to the region's extent and the globe stays free to turn (it is not locked to the region). */
-    /** The worldwide view: the globe takes the whole fields (a full file) and turns freely; off: the cropped box of the page's area, locked to its data. */
+    /** The worldwide view: the globe takes the whole world at 1 degree (a small file) and turns freely; off: the cropped 0.25 degree box of the page's area, locked to its data. */
     fun setWorldwide(on: Boolean) {
         if (_state.value.worldwide == on) return
         stopPlaying()
@@ -1118,7 +1128,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                 val count = window.count()
                 var done = 0
                 for (i in window) {
-                    if (st.product == GfsHistory.SINCE_ID) Unit else if (st.globe) repo.prefetch(st.frames[i], st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop)
+                    if (st.product == GfsHistory.SINCE_ID) Unit else if (st.globe) repo.prefetch(globeFile(st, st.frames[i]), st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop)
                     if (st.globe) prepareFrame(i, render = true)           // the contour lines and the whole picture of every frame (as many as fit the memory) are made while it loads
                     done += 1
                     update { it.copy(prefetch = if (done == count) null else done / count.toFloat()) }
