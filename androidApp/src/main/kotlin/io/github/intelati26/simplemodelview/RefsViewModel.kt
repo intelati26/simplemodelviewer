@@ -107,6 +107,10 @@ data class UiState(
     val tapLatLon: Pair<Double, Double>? = null,
     val newerCycle: Cycle? = null,
     val globe: Boolean = false,
+    val globeField: GpuField? = null,             // the globe's field, contour lines and barbs drawn by the GPU (see GlobeGpuKit), with the sphere under the field
+    val globeUnder: android.graphics.Bitmap? = null,
+    val globeContours: List<GpuLayer> = emptyList(),
+    val globeBarbs: List<GpuLayer> = emptyList(),
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val fileTime: Long? = null,                  // when the shown frame's file was uploaded (server Last-Modified, epoch s)
@@ -166,6 +170,10 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
     private val map = MapViewport(core, renderer, viewModelScope)
     private val gpu: GpuMapEngine get() = map.gpu
+    private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
+
+    /** The state borders the GPU draws on the globe (empty where the picture holds them). */
+    fun globeGpuLines(st: UiState): List<GpuLayer> = if (st.globe) globeKit.borders(globeW, globeH, st.cam.radius, dark) else emptyList()
     private val viewport: FloatArray get() = map.viewport
 
     /** The line layers for the GPU map; null when the GPU does not draw them. */
@@ -775,12 +783,21 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val valid = st.times.getOrNull(st.timeIndex)
         outlook.want(valid)
         val guide = overlayLines(valid, null)
-        val (bitmap, style) = withContext(Dispatchers.Default) {
+        class Drawn(val bitmap: Bitmap, val style: Style, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>)
+        val drawn = withContext(Dispatchers.Default) {
             val style = withAutoStops(product.style, data)
             val alerts = outlookDrawsOn(outlook, valid) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
-            globeRenderer.render(product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, fieldLines = listOfNotNull(guide?.lines)) to style
+            // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
+            val gf = if (PaintballLines.isPaintballLines(product.id)) null else globeKit.field(product.grid, style, data)
+            val contours = if (gf != null && st.settings.contours) globeKit.contours(product.grid, data, style, product, null, globeW, dark) else emptyList()
+            val barbs = if (gf != null) globeRenderer.barbLayers(product.grid, data, product, st.cam, globeW, globeH, dark, st.settings.barbDensity, trueFrame = false) else emptyList()
+            val bitmap = globeRenderer.render(
+                product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties,
+                fieldLines = listOfNotNull(guide?.lines), gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty(), gpuStates = globeKit.mode() >= 2,
+            )
+            Drawn(bitmap, style, gf, if (gf != null) globeRenderer.splitUnder else null, contours, barbs)
         }
-        update { it.copy(map = bitmap, style = style, busy = false, overlayNote = overlayNote(st.overlay, guide)) }
+        update { it.copy(map = drawn.bitmap, style = drawn.style, busy = false, overlayNote = overlayNote(st.overlay, guide), globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
     }
 
     /** A tap on the picture, given as fractions of its width and height. */

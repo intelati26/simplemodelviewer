@@ -91,10 +91,15 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     /** A frame's contour lines as segments on the sphere for the GPU ([SpherePoints] pairs: six numbers each), the ordinary levels and the bold ones apart, with the lines' color. */
     class ContourSegments(val normal: FloatArray, val bold: FloatArray, val color: Int)
 
+    @Synchronized
     fun contourSegments(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String?): ContourSegments? {
         val (spec, wind) = contourSpecFor(grid, values, style, product) ?: return null
         val key = frameKey?.let { "$it|${product.id}" }
-        val lines = (key?.let { cachedGeo(it) } ?: traceGeo(grid, values, style, spec, wind).also { l -> key?.let { putGeo(it, l) } })
+        val lines = if (key != null) (cachedGeo(key) ?: traceGeo(grid, values, style, spec, wind).also { putGeo(key, it) }) else {
+            val k = Triple(values, product.id, grid)
+            if (geoKey != k) { geoLines = traceGeo(grid, values, style, spec, wind); geoKey = k }
+            geoLines
+        }
         fun segments(bold: Boolean): FloatArray {
             val of = lines.filter { it.bold == bold }
             val out = FloatArray(of.sumOf { maxOf(0, it.points.size / 3 - 1) } * 6)
@@ -106,10 +111,10 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The wind barbs of a height-and-wind frame for the GPU ([GlobeBarbs]), as the picture would draw them; empty for any other product. */
-    fun barbLayers(grid: Grid, values: FloatArray, product: Product, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int): List<GpuLayer> {
+    fun barbLayers(grid: Grid, values: FloatArray, product: Product, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int, trueFrame: Boolean = true): List<GpuLayer> {
         val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, grid.cells) } ?: return emptyList()
         val across = barbsAcross(barbDensity) * if (level(windLevel, values, grid.cells)) STACK_DENSITY else 1f
-        return GlobeBarbs.layers(core, cam, width, height, grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f)
+        return GlobeBarbs.layers(core, cam, width, height, grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame)
     }
 
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */

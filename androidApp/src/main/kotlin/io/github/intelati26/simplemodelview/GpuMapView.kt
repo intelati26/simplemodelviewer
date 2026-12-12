@@ -61,10 +61,19 @@ class GpuField(
     val hideAbove: Float = 3.0e38f,
     /** A latitude / longitude grid drawn on the globe by the GPU (see [GpuGlobe]): latitude and longitude of cell (0, 0), then the degrees a row and a column step; the grid's picture rectangle is then not used. */
     val sphere: FloatArray? = null,
+    /** With [sphere]: a grid that is not a plain latitude / longitude one (a Lambert grid) finds its cells through this table. */
+    val lut: GlobeLut? = null,
 ) {
     /** The same field laid on the globe. */
-    fun onSphere(geo: FloatArray) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo)
+    fun onSphere(geo: FloatArray, lut: GlobeLut? = null) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo, lut)
 }
+
+/**
+ * Where each latitude / longitude of a box falls on a grid, as the column and the row (cell centers at whole numbers), a point of the table every [step] degrees from ([lat0], [lon0]):
+ * [cells] holds the column, then the row, of each, a row of the table at a time from the south. The shader blends the four points around a place, so any projection the core can
+ * answer for (Lambert, polar) lays its field on the globe without the shader knowing its formulas.
+ */
+class GlobeLut(val cells: FloatArray, val lonCount: Int, val latCount: Int, val lat0: Float, val lon0: Float, val step: Float)
 
 /** The stops of a banded or blended style for the GPU (value, r, g, b a stop); null for a style the GPU does not draw (categorical, paintball). */
 internal fun gpuStops(style: simplemodelview.Style): FloatArray? {
@@ -568,7 +577,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     /** The field: one quad over the picture; each pixel looks up the value of its place in the grid (the core's rule: between cells smooth, nearest across families or gaps) and its color in the table. */
     /** One field: its own two textures (the values, the color table), made when the field is new; the shader draws it over the picture (or its part of it). */
     private fun drawField(i: Int, f: GpuField, t: GpuTransform) {
-        while (fieldTex.size <= i) { val ids = IntArray(2); GLES30.glGenTextures(2, ids, 0); fieldTex.add(ids); fieldUploaded.add(null) }
+        while (fieldTex.size <= i) { val ids = IntArray(3); GLES30.glGenTextures(3, ids, 0); fieldTex.add(ids); fieldUploaded.add(null) }
         val tex = fieldTex[i]
         if (fieldUploaded[i] !== f) {
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
@@ -580,6 +589,12 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA32F, f.stops.size / 4, 1, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT,
                 ByteBuffer.allocateDirect(f.stops.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(f.stops); it.rewind() })
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            f.lut?.let { l ->
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[2])
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG32F, l.lonCount, l.latCount, 0, GLES30.GL_RG, GLES30.GL_FLOAT,
+                    ByteBuffer.allocateDirect(l.cells.size * 4).order(ByteOrder.nativeOrder()).also { b -> b.asFloatBuffer().put(l.cells); b.rewind() })
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            }
             fieldUploaded[i] = f
         }
         val geo = f.sphere
@@ -600,7 +615,15 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "fz"), g.toward[0], g.toward[1], g.toward[2])
             GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "radius"), g.radius)
             GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "geo"), geo[0], geo[1], geo[2], geo[3])
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "wrapX"), if (Math.abs(geo[3] * f.gridCols) >= 359f) 1 else 0)
+            val l = f.lut
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "wrapX"), if (l == null && Math.abs(geo[3] * f.gridCols) >= 359f) 1 else 0)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "useLut"), if (l != null) 1 else 0)
+            if (l != null) {
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "lutBox"), l.lat0, l.lon0, l.step, 0f)
+                GLES30.glUniform2i(GLES30.glGetUniformLocation(p, "lutSize"), l.lonCount, l.latCount)
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "lut"), 2)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[2])
+            }
         }
         // a grid of its own over part of the picture shows all its cells; the picture's own grid shows the cells of the view
         if (d != null) GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "cells"), 0f, 0f, f.gridCols.toFloat(), f.gridRows.toFloat())
@@ -858,7 +881,7 @@ void main() {
         val GLOBE_FIELD_FRAGMENT: String = run {
             fun swap(s: String, a: String, b: String): String { check(s.contains(a)) { "globe field shader: ${a.take(40)}" }; return s.replace(a, b) }
             var s = FIELD_FRAGMENT
-            s = swap(s, "uniform vec2 pxUV;       // one screen pixel in uv", "uniform vec2 pxUV;\nuniform vec2 viewSize;\nuniform vec3 ex;\nuniform vec3 ny;\nuniform vec3 fz;\nuniform float radius;\nuniform vec4 geo;   // lat and lon of cell (0, 0), degrees a row and a column\nuniform int wrapX;")
+            s = swap(s, "uniform vec2 pxUV;       // one screen pixel in uv", "uniform vec2 pxUV;\nuniform vec2 viewSize;\nuniform vec3 ex;\nuniform vec3 ny;\nuniform vec3 fz;\nuniform float radius;\nuniform vec4 geo;   // lat and lon of cell (0, 0), degrees a row and a column\nuniform int wrapX;\nuniform int useLut;\nuniform vec4 lutBox;   // the table: latitude and longitude of its first point, the step in degrees\nuniform ivec2 lutSize;\nuniform sampler2D lut;")
             s = swap(s, "float at(int c, int r) { return texelFetch(values, ivec2(clamp(c, 0, gridSize.x - 1), clamp(r, 0, gridSize.y - 1)), 0).r; }",
                 "float at(int c, int r) { int cc = wrapX == 1 ? ((c % gridSize.x) + gridSize.x) % gridSize.x : clamp(c, 0, gridSize.x - 1); return texelFetch(values, ivec2(cc, clamp(r, 0, gridSize.y - 1)), 0).r; }")
             s = swap(s, "    float column = cells.x + q.x * cells.z - 0.5;\n    float row = cells.y + cells.w - q.y * cells.w - 0.5;\n    if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { return vec4(0.0); }",
@@ -872,6 +895,16 @@ void main() {
     float lon = degrees(atan(P.y, P.x));
     float column = mod(lon - geo.y, 360.0) / geo.w;
     float row = (lat - geo.x) / geo.z;
+    if (useLut == 1) {
+        vec2 t = vec2((lon - lutBox.y) / lutBox.z, (lat - lutBox.x) / lutBox.z);
+        if (t.x < 0.0 || t.y < 0.0 || t.x > float(lutSize.x - 1) || t.y > float(lutSize.y - 1)) { return vec4(0.0); }
+        ivec2 i0 = ivec2(min(int(t.x), lutSize.x - 2), min(int(t.y), lutSize.y - 2));
+        vec2 fr = t - vec2(i0);
+        vec2 a = texelFetch(lut, i0, 0).rg; vec2 b = texelFetch(lut, i0 + ivec2(1, 0), 0).rg;
+        vec2 c = texelFetch(lut, i0 + ivec2(0, 1), 0).rg; vec2 d = texelFetch(lut, i0 + ivec2(1, 1), 0).rg;
+        vec2 rc = mix(mix(a, b, fr.x), mix(c, d, fr.x), fr.y);
+        column = rc.x; row = rc.y;
+    }
     if (wrapX == 0 && (column < 0.0 || column > float(gridSize.x - 1))) { return vec4(0.0); }
     if (row < 0.0 || row > float(gridSize.y - 1)) { return vec4(0.0); }""")
             s = swap(s, "float cc = clamp(column, 0.0, float(gridSize.x) - 1.0), rr = clamp(row, 0.0, float(gridSize.y) - 1.0);\n        int c0 = min(int(cc), gridSize.x - 2), r0 = min(int(rr), gridSize.y - 2);",
