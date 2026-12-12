@@ -172,7 +172,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         val layerKey = LayerKey(cam, polar, width, height, dark, counties, gpuStates)
         if (gpuField) {
             if (splitKey != layerKey || split == null) {
-                split?.recycle()
+                // (not recycled: the screen may still be drawing the last one while the new one is made; the garbage collector frees it)
                 split = createBitmap(width, height).also { val c = Canvas(it); c.drawColor(if (dark) 0xFF070B14.toInt() else 0xFFE8EDF3.toInt()); drawUnder(c, cam, polar, width, height, dark, cx, cy, r) }
                 splitKey = layerKey
             }
