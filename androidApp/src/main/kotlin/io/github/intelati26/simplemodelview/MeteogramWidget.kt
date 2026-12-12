@@ -154,12 +154,12 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
                 WidgetUpdater.show(applicationContext, manager, intArrayOf(id), picture, null, page = "today", clearBackground = true)
             }
             WidgetUpdater.stamp("meteogram_widget_time")
-            if (failed != null) Result.retry() else Result.success()
+            if (failed != null) WidgetUpdater.failed(this) else Result.success()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             ids.filter { !WidgetUpdater.hasPicture(applicationContext, it) }.takeIf { it.isNotEmpty() }?.let { WidgetUpdater.show(applicationContext, manager, it.toIntArray(), null, "Could not load the forecast graph: ${e.message ?: e.javaClass.simpleName}", page = "today", clearBackground = true) }
-            Result.retry()
+            WidgetUpdater.failed(this)
         }
     }
 

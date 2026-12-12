@@ -67,7 +67,16 @@ object WidgetUpdater {
     const val SCHEDULED = "scheduled"
 
     /** Whether this run of [worker] should rest: it is the repeating one, it is quiet hours, and every widget already has a picture to keep showing. */
-    fun resting(worker: androidx.work.ListenableWorker, allHavePicture: Boolean): Boolean = SCHEDULED in worker.tags && quiet() && allHavePicture
+    fun resting(worker: androidx.work.ListenableWorker, allHavePicture: Boolean): Boolean {
+        if (SCHEDULED !in worker.tags || !allHavePicture) return false
+        // (Battery Saver on: the system holds background work back, so a run that gets through would only undo the saving)
+        val saver = worker.applicationContext.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+        return quiet() || saver
+    }
+
+    /** What a failed run returns: the repeating one waits for its next turn (a backed-off retry loop on a bad connection costs more than an old picture); a refresh asked for tries up to three times. */
+    fun failed(worker: androidx.work.ListenableWorker): androidx.work.ListenableWorker.Result =
+        if (SCHEDULED in worker.tags || worker.runAttemptCount >= 2) androidx.work.ListenableWorker.Result.success() else androidx.work.ListenableWorker.Result.retry()
 
     fun stamp(key: String) { AppContainer.prefs.edit { putLong(key, System.currentTimeMillis() / 1000) } }
 
@@ -153,7 +162,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             Result.success()
         } catch (e: Exception) {
             WidgetUpdater.show(applicationContext, manager, ids, null, "Could not load SPC REFS: ${e.message}")
-            Result.retry()
+            WidgetUpdater.failed(this)
         }
     }
 

@@ -253,7 +253,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         } catch (e: Exception) {
             // a picture that is already there stays (old, but better than a message); only an empty widget says what went wrong (the exact error)
             ids.filter { !WidgetUpdater.hasPicture(applicationContext, it) }.takeIf { it.isNotEmpty() }?.let { empty -> WidgetUpdater.show(applicationContext, manager, empty.toIntArray(), null, "Could not load jet + dew: ${e.message ?: e.javaClass.simpleName}") }
-            Result.retry()
+            WidgetUpdater.failed(this)
         }
     }
 

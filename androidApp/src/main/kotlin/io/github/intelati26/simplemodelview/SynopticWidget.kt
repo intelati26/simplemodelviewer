@@ -67,7 +67,7 @@ class SynopticWidgetWorker(context: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val ids = WidgetUpdater.ids(applicationContext, SynopticWidgetProvider::class.java)
         if (WidgetUpdater.resting(this, ids.all { WidgetUpdater.hasPicture(applicationContext, it) })) return Result.success()
-        return if (SynopticWidgetRefresh.refresh(applicationContext)) Result.success() else Result.retry()
+        return if (SynopticWidgetRefresh.refresh(applicationContext)) Result.success() else WidgetUpdater.failed(this)
     }
 }
 
