@@ -198,6 +198,12 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 - Sketch: an uncaught-exception handler writes the trace, the app and Android version, the phone model and the GPU fallback reason (`AppContainer.gpuFallbackReason`) to a private file; at the next start a card offers "Send crash report" through the Android share sheet (the user picks mail or whatever, so the app needs no server and nothing leaves the phone unasked), and "Dismiss". Native crashes (the C++ core) need `ApplicationExitInfo` (Android 11+) for the tombstone summary. Nothing personal: no places, no location.
 - Open: where reports go (an address to mail, or a GitHub issue link), and whether the crash note is its own setting. Not started.
 
+## Link the model pages: same valid time and view (Dec 2026, owner asked)
+- Owner: switch between the model pages at the same valid time and the same view (area, or the globe's camera) where possible.
+- Exists: "GFS, same time" on REFS and "REFS, same time" on GFS (valid time only; `showValid`), and the map to globe hand-off inside a page (`GlobeHandoff`).
+- Sketch: fold the two chips into one "Same time on..." menu on REFS, GFS, NBM and HRRR/RRFS (one chip each, so the net is fewer chips, not more): it opens the other page on the nearest valid time it has, in the same area (a sector the other page has, else its CONUS) or the same globe camera. Open: the product (keep the page's own, or the same variable where it has one: temperature to temperature), MRMS (radar time is its own archive; left out), and what to do when the other page has no data for that time (say so).
+- Not started; owner's standing ask is to be stopped before adding features, so this waits for a go.
+
 ## Logging, apart from crash dumps (Dec 2026, owner: "another project in itself")
 - Owner: logging for what is not a crash (a stale page, a stuck load, a GPU that gave up, a download that stalled) is a project of its own, separate from crash dumps. Not started.
 - Starting points when it is: the Timings object (on screen, and to logcat with the "+ Logcat" mode) already records stage times, and `AppContainer.gpuFallbackReason` keeps why the GPU gave up; neither survives a restart. What is missing is a small on-phone event log (what loaded, what failed, what was skipped, with times) that Settings could show or share, kept private like the rest.
