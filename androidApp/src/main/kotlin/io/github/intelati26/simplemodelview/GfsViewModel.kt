@@ -166,6 +166,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How much of the globe the GPU draws (preference `gpu_globe_lines`): 0 none, 2 the borders, 3 the borders, the field, the contours and the barbs. */
     private fun globeGpuMode(): Int = globeKit.mode()
+
+    /** Whether the GPU draws this globe's frames (a loop's too: only the field changes, nothing is drawn ahead and kept); the polar maps keep whole pictures. */
+    private fun gpuGlobeFrames(st: GfsState) = st.polar == null && globeGpuMode() >= 3
     private var frameJob: Job? = null
     private var preloadJob: Job? = null
     private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
@@ -628,7 +631,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val (product, title0) = productFor(st, surface, data.grid)
         if (st.settings.contours) globeRenderer.warmContours(data.grid, data.values, product.style, product, frameKeyOf(st, file))
         // the whole picture too: drawn once, here, written to storage, and played from there (as many frames as the storage budget holds)
-        if (render && globeW > 0) {
+        if (render && globeW > 0 && !gpuGlobeFrames(st)) {
             val key = pictureKey(st, file)
             if (cacheGet(key) == null && cacheHasRoom(globeW.toLong() * globeH * 4)) {
                 val title = if (since) sinceTitle(st, file) else title0
@@ -643,7 +646,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The whole globe for the frame: whole fields on GFS's own grid (no crop), drawn on the sphere. */
     private suspend fun showGlobeFrame(st: GfsState, file: NbmFile) {
-        if (st.playing) cacheGet(pictureKey(st, file))?.let { c ->
+        if (st.playing && !gpuGlobeFrames(st)) cacheGet(pictureKey(st, file))?.let { c ->
             // a loop playing: the picture drawn ahead, read back from storage, nothing decoded (a tap waits until it is paused: see stopPlaying)
             val bitmap = withContext(Dispatchers.IO) { Timings.timed("stored") { readStored(c) } }
             if (bitmap != null) {
@@ -772,8 +775,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val file = st.file
         val frameKey = globeFrameKey
         var under: Bitmap? = null
-        // (a loop and the polar map stay on the picture)
-        val plan = if (st.polar != null || st.playing) null else withContext(Dispatchers.Default) {
+        // (the polar map stays on the picture)
+        val plan = if (st.polar != null) null else withContext(Dispatchers.Default) {
             globeKit.plan(product.grid, values, product.style, product, st.cam, globeW, globeH, dark, st.settings.contours, st.settings.barbDensity, null, frameKey = frameKey, barbsOn = windBarbsOnGlobe(st, product))
         }
         val gf = plan?.field
