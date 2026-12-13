@@ -842,15 +842,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         class Drawn(val bitmap: Bitmap, val style: Style, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>)
         val drawn = withContext(Dispatchers.Default) {
             val style = withAutoStops(product.style, data)
-            val alerts = outlookDrawsOn(outlook, valid) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
             val plan = globeKit.plan(product.grid, data, style, product, st.cam, globeW, globeH, dark, st.settings.contours, st.settings.barbDensity, null)
             val f = plan?.flags
+            // (what the GPU draws with the field - the outlook shapes too - is left off the picture)
+            val alertGpu = if (plan != null) globeKit.alertLayers(globeW, st.cam.radius) { outlookDrawsOn(outlook, valid, it) } else emptyList()
+            val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties,
                 fieldLines = listOfNotNull(guide?.lines), gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuStates = globeKit.mode() >= 2,
             )
-            Drawn(bitmap, style, plan?.field, if (plan != null) globeRenderer.splitUnder else null, plan?.contours ?: emptyList(), plan?.barbs ?: emptyList())
+            Drawn(bitmap, style, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList())
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, style = drawn.style, busy = false, overlayNote = overlayNote(st.overlay, guide), globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }

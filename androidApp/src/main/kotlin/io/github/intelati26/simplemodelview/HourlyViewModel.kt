@@ -189,15 +189,16 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val settings = PageSettings.read(prefs)
         class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>)
         val drawn = withContext(Dispatchers.Default) {
-            val alerts = outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
             val plan = globeKit.plan(product.grid, values, product.style, product, st.cam, globe.w, globe.h, dark, settings.contours, settings.barbDensity, shownWind)
             val f = plan?.flags
+            val alertGpu = if (plan != null) globeKit.alertLayers(globe.w, st.cam.radius) { outlookDrawsOn(outlook, valid, run.epoch, it) } else emptyList()
+            val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = settings.counties,
                 gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2,
             )
-            Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, plan?.contours ?: emptyList(), plan?.barbs ?: emptyList())
+            Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList())
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }

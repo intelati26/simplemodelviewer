@@ -99,6 +99,135 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         return out
     }
 
+    private var alertFingerprint = 0L
+    private var alertCache: List<GpuLayer> = emptyList()
+
+    /**
+     * The alerts, outlooks and contour lines of the page ([build] makes them as the picture's [AlertDraw]s for a projection) as layers on the globe: shaded and hatched fills, and the
+     * outlines with their dark casing, in [GlobeRenderer]'s look (its sizes, for a picture [w] wide). The outlines are built on a latitude / longitude plane, so they do not depend on the camera
+     * (a turn only moves them) and are kept while they do not change; [radius] sets the dashes' length (kept in a steps of a zoom).
+     */
+    fun alertLayers(w: Int, radius: Double, build: (PlaceProjection) -> List<AlertDraw>): List<GpuLayer> {
+        if (mode() < 2 || w == 0) return emptyList()
+        val draws = build(GEO_PLANE)
+        if (draws.isEmpty()) return emptyList()
+        val dashStep = Math.round(Math.log(radius) * 6.0)
+        var fp = 1469598103934665603L
+        fun mix(v: Long) { fp = (fp xor v) * 1099511628211L }
+        for (a in draws) {
+            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0)).toLong())
+            if (a.dashed) mix(dashStep)
+            for (r in a.rings) { mix(r.size.toLong()); if (r.size >= 2) { mix(r[0].toRawBits().toLong()); mix(r[1].toRawBits().toLong()); mix(r[r.size - 2].toRawBits().toLong()); mix(r[r.size / 2].toRawBits().toLong()) } }
+        }
+        if (fp == alertFingerprint && alertCache.isNotEmpty()) return alertCache
+        alertFingerprint = fp
+        alertCache = buildAlertLayers(draws, w, radius)
+        return alertCache
+    }
+
+    private fun buildAlertLayers(draws: List<AlertDraw>, w: Int, radius: Double): List<GpuLayer> {
+        val lineW = maxOf(2f, w / 600f)
+        val baseHatch = maxOf(1f, w / 1400f)
+        val gap = maxOf(12f, w / 80f)
+        val dashOn = (lineW * 4f / radius).toFloat(); val dashOff = (lineW * 3f / radius).toFloat()          // (radians)
+        fun unit(x: Float, y: Float): FloatArray {
+            val lon = Math.toRadians(((x - GEO_X0) / GEO_K).toDouble()); val lat = Math.toRadians(((y - GEO_Y0) / GEO_K).toDouble())
+            return floatArrayOf((Math.cos(lat) * Math.cos(lon)).toFloat(), (Math.cos(lat) * Math.sin(lon)).toFloat(), Math.sin(lat).toFloat())
+        }
+        /** The ring as unit vectors, a long edge cut into steps of about a degree so it stays an arc, not a chord through the sphere. */
+        fun ringUnits(r: FloatArray, closed: Boolean): List<FloatArray> {
+            val pts = ArrayList<FloatArray>(r.size / 2)
+            val n = r.size / 2
+            val last = if (closed) n else n - 1
+            for (k in 0 until last) {
+                val a = unit(r[2 * k], r[2 * k + 1]); val b = unit(r[2 * ((k + 1) % n)], r[2 * ((k + 1) % n) + 1])
+                pts += a
+                val ang = Math.acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).toDouble().coerceIn(-1.0, 1.0))
+                val cuts = (ang / 0.0175).toInt()
+                for (c in 1..cuts) {
+                    val t = c.toFloat() / (cuts + 1)
+                    val x = a[0] + (b[0] - a[0]) * t; val y = a[1] + (b[1] - a[1]) * t; val z = a[2] + (b[2] - a[2]) * t
+                    val l = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat().coerceAtLeast(1e-6f)
+                    pts += floatArrayOf(x / l, y / l, z / l)
+                }
+            }
+            if (!closed && n > 0) pts += unit(r[2 * (n - 1)], r[2 * (n - 1) + 1])
+            return pts
+        }
+        fun angle(a: FloatArray, b: FloatArray) = Math.acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).toDouble().coerceIn(-1.0, 1.0)).toFloat()
+        fun walk(out: ArrayList<Float>, pts: List<FloatArray>, closed: Boolean, dashed: Boolean) {
+            val n = pts.size
+            if (n < 2) return
+            val last = if (closed) n else n - 1
+            var onNow = true; var left = dashOn
+            fun put(a: FloatArray, b: FloatArray) { for (v in a) out += v; for (v in b) out += v }
+            for (k in 0 until last) {
+                val a = pts[k]; val b = pts[(k + 1) % n]
+                if (!dashed) { put(a, b); continue }
+                val len = angle(a, b)
+                if (len <= 0f) continue
+                var at = 0f
+                fun lerp(t: Float): FloatArray {
+                    val x = a[0] + (b[0] - a[0]) * t; val y = a[1] + (b[1] - a[1]) * t; val z = a[2] + (b[2] - a[2]) * t
+                    val l = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat().coerceAtLeast(1e-6f)
+                    return floatArrayOf(x / l, y / l, z / l)
+                }
+                while (at < len) {
+                    val take = minOf(left, len - at)
+                    if (onNow) put(lerp(at / len), lerp((at + take) / len))
+                    at += take; left -= take
+                    if (left <= 1e-6f) { onNow = !onNow; left = if (onNow) dashOn else dashOff }
+                }
+            }
+        }
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean)
+        val groups = LinkedHashMap<Key, ArrayList<Float>>()
+        val fills = ArrayList<GpuLayer>()
+        for (a in draws) {
+            val rings = a.rings.filter { it.size >= 6 }
+            if (rings.isEmpty()) continue
+            if (a.fill && (a.shade && !a.combined || a.strong)) {
+                val units = rings.map { ringUnits(it, true) }
+                val flat = FloatArray(units.sumOf { it.size } * 3)
+                var o = 0
+                for (u in units) for (p in u) { flat[o++] = p[0]; flat[o++] = p[1]; flat[o++] = p[2] }
+                val shade = if (a.shade && !a.combined) 0x30000000 or a.color else 0
+                fills += GpuLayer(flat, shade, 0f, sphere = true, ringSizes = IntArray(units.size) { units[it].size }, clip = if (a.strong) 1 else 0)
+                if (a.strong) fills += GpuLayer(FloatArray(6), 0x99000000.toInt() or a.color, baseHatch * 1.8f, sphere = true, hatch = a.hatch, hatchGap = gap, clip = 3)
+            }
+            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed)
+            val out = groups.getOrPut(key) { ArrayList() }
+            val outer = if (a.shade && rings.size > 1) alertUnion(rings) else null
+            if (outer != null) for (ring in outer) walk(out, ringUnits(ring, true), true, a.dashed)
+            else for (r in rings) walk(out, ringUnits(r, !a.open), !a.open, a.dashed)
+        }
+        val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
+        for ((k, segs) in groups) {
+            if (segs.isEmpty()) continue
+            val arr = segs.toFloatArray()
+            val width = lineW * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
+            val strong = k.weight > 1f
+            casings += GpuLayer(arr, if (strong) 0x99000000.toInt() else 0x4D000000, width + 2f, sphere = true)
+            inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, sphere = true)
+        }
+        return fills + casings + inks
+    }
+
+    /** The outer edge of a watch's counties taken together (as the picture draws it), as rings on the latitude / longitude plane; null when it cannot be made. */
+    private fun alertUnion(rings: List<FloatArray>): List<FloatArray>? {
+        val path = MapRenderer(core, AppContainer.lines).unionOf(rings) ?: return null
+        val out = ArrayList<FloatArray>()
+        val pm = android.graphics.PathMeasure(path, false)
+        do {
+            val len = pm.length
+            if (len <= 0f) continue
+            val n = maxOf(3, (len / (GEO_K * 0.02f)).toInt()); val pts = FloatArray(n * 2); val pos = FloatArray(2)
+            for (k in 0 until n) { pm.getPosTan(len * k / n, pos, null); pts[2 * k] = pos[0]; pts[2 * k + 1] = pos[1] }
+            out += pts
+        } while (pm.nextContour())
+        return out.takeIf { it.isNotEmpty() }
+    }
+
     private val tables = HashMap<Grid, GlobeLut?>()
 
     /** The table of where each place of a box around [grid] falls on it (a point every tenth of a degree, coarser for a very wide grid); null for a grid the table cannot cover. */
@@ -199,6 +328,12 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     }
 
     companion object {
+        /** A plane of the places (x east, y north, [GEO_K] to the degree, with an offset so both are positive): what the alert builders project onto to give outlines that do not depend on a camera. */
+        const val GEO_K = 1000f
+        const val GEO_X0 = 200000f
+        const val GEO_Y0 = 100000f
+        val GEO_PLANE: PlaceProjection = { lat, lon -> doubleArrayOf(lon * GEO_K + GEO_X0, lat * GEO_K + GEO_Y0) }
+
         /**
          * The picture of an export of the globe: tight on [region] (a box as wide and as tall as the region is, [longSide] pixels along its longer side) when the region is in view
          * of the globe on screen ([cam] on a [screenW] x [screenH] screen), else the globe as turned now on a square of [longSide].

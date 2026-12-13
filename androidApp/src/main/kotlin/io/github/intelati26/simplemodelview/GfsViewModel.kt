@@ -754,7 +754,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         outlook.want(valid, run)
         return globeRenderer.render(
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
-            polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
+            polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = if (gpuField && st.polar == null) emptyList() else outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
             windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField, gpuContours = gpuContours, gpuBarbs = gpuBarbs,
             gpuStates = st.polar == null && globeGpuMode() >= 2,
         )
@@ -778,6 +778,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val gf = plan?.field
         val contours = plan?.contours ?: emptyList()
         val barbs = plan?.barbs ?: emptyList()
+        // (the outlook shapes go with the field to the GPU)
+        val alertGpu = if (gf == null) emptyList() else withContext(Dispatchers.Default) { globeKit.alertLayers(globeW, st.cam.radius) { outlookDrawsOn(outlook, file?.valid, file?.run, it) } }
         val bitmap = withContext(Dispatchers.Default) { renderGlobeBitmap(st, product, values, file, frameKey, stride, gpuField = gf != null, gpuContours = contours.isNotEmpty(), gpuBarbs = barbs.isNotEmpty()).also { if (gf != null) under = globeRenderer.splitUnder } }
         if (stride == 1 && file != null && frameKey != null && gf == null) {
             val key = pictureKey(st, file)
@@ -788,7 +790,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         // the moving wind once the picture has settled (a turn or a zoom draws coarse pictures first, without it)
         val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours, globeBarbs = barbs) }
+        update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours + alertGpu, globeBarbs = barbs) }
         // the tapped place keeps its read-out through a new time or product
         if (_state.value.polar == null) _state.value.tapLatLon?.let { (la, lo) -> globeForward(_state.value.cam, globeW, globeH, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }

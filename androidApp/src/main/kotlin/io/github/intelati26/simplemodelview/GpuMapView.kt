@@ -38,6 +38,10 @@ class GpuLayer(
     val beneath: Boolean = false,
     /** With [barb]: the glyph keeps its upright place on the screen (a strike's cross) instead of turning with a wind. */
     val upright: Boolean = false,
+    /** With [sphere]: a filled area (even-odd) of rings of unit vectors, [ringSizes] points each, drawn in [argb] (alpha 0: only the stencil for a [hatch] that follows, [clip] 1). */
+    val ringSizes: IntArray? = null,
+    /** With [sphere]: diagonal lines every [hatchGap] pixels over the area the layer before it marked ([clip] 3): 1 "/", 2 "\\", 3 both; [argb] is their color and [widthPx] their width. */
+    val hatch: Int = 0, val hatchGap: Float = 0f,
 )
 
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
@@ -146,6 +150,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var fieldProgram = 0
     private var quadVao = 0
     private var fillProgram = 0
+    private var sphereFillProgram = 0
+    private var hatchProgram = 0
     private var fillQuadVao = 0
     private var ebo = IntArray(0)
     private class TextSlot(val vao: Int, val vbo: Int) { var layer: GpuTextLayer? = null; var count = 0 }
@@ -277,6 +283,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             EGL14.eglTerminate(display)
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
+        barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0       // (made when first needed: a new context makes them again)
         ready = false; uploaded = null; fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
         pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
         handler.removeCallbacks(tick); ticking = false
@@ -321,6 +328,20 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         vbo = IntArray(now.size); vao = IntArray(now.size); counts = IntArray(now.size); ebo = IntArray(now.size)
         GLES30.glGenBuffers(now.size, vbo, 0); GLES30.glGenBuffers(now.size, ebo, 0); GLES30.glGenVertexArrays(now.size, vao, 0)
         for ((i, l) in now.withIndex()) {
+            val sizes = l.ringSizes
+            if (l.sphere && sizes != null) {
+                val idx = IntArray(l.segments.size / 3 + sizes.size)
+                var ii = 0; var first = 0
+                for (n in sizes) { for (k in 0 until n) idx[ii++] = first + k; idx[ii++] = -1; first += n }   // (-1: restart the fan)
+                val vb = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
+                val ib = ByteBuffer.allocateDirect(idx.size * 4).order(ByteOrder.nativeOrder()).also { it.asIntBuffer().put(idx) }
+                GLES30.glBindVertexArray(vao[i])
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i]); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, vb, GLES30.GL_STATIC_DRAW)
+                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo[i]); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
+                GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, 0); GLES30.glVertexAttribDivisor(0, 0)
+                counts[i] = idx.size
+                continue
+            }
             val rings = l.fillRings
             if (rings != null) {
                 var n = 0; for (r in rings) n += r.size / 2
@@ -443,6 +464,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         var current = -1
         for ((i, l) in now.withIndex()) {
             if (!l.sphere || l.beneath != beneath) continue
+            if (l.ringSizes != null) { drawSphereFill(i, l, g); current = -1; continue }
+            if (l.hatch != 0) { drawHatch(l); current = -1; continue }
             val prog = when (l.barb) { 1 -> barbProgram; 2 -> barbFlagProgram; else -> globeProgram }
             if (prog != current) { globeUniforms(prog, g); current = prog }
             val a = (l.argb ushr 24) / 255f
@@ -453,6 +476,52 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
         GLES30.glBindVertexArray(0)
+    }
+
+    /** A filled area on the globe (even-odd): the rings' fans mark the stencil (a place on the far side sits on the limb), then a quad over the view is colored where the mark is set. */
+    private fun drawSphereFill(i: Int, l: GpuLayer, g: GpuGlobe) {
+        if (sphereFillProgram == 0) { sphereFillProgram = link(SPHERE_FILL_VERTEX, FRAGMENT); if (sphereFillProgram == 0) return fail("sphere fill shader did not build") }
+        globeUniforms(sphereFillProgram, g)
+        GLES30.glEnable(GLES30.GL_STENCIL_TEST); GLES30.glStencilMask(0xFF)
+        GLES30.glColorMask(false, false, false, false)
+        GLES30.glStencilFunc(GLES30.GL_ALWAYS, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_INVERT)
+        GLES30.glEnable(0x8D69)
+        GLES30.glBindVertexArray(vao[i])
+        GLES30.glDrawElements(GLES30.GL_TRIANGLE_FAN, counts[i], GLES30.GL_UNSIGNED_INT, 0)
+        GLES30.glDisable(0x8D69)
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glStencilFunc(GLES30.GL_NOTEQUAL, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_KEEP)
+        val a = (l.argb ushr 24) / 255f
+        if (a > 0f) {
+            GLES30.glUseProgram(fillProgram)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "viewSize"), surfW.toFloat(), surfH.toFloat())
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "pictSize"), surfW.toFloat(), surfH.toFloat())
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(fillProgram, "center"), surfW / 2f, surfH / 2f)
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(fillProgram, "color"), ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
+            GLES30.glBindVertexArray(fillQuadVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        }
+        GLES30.glBindVertexArray(0)
+        if (l.clip != 1) endClip()
+    }
+
+    /** Diagonal lines over the area the fill before marked (the stencil), fixed to the screen as the picture's hatch is to its pixels. */
+    private fun drawHatch(l: GpuLayer) {
+        if (hatchProgram == 0) { hatchProgram = link(FILL_VERTEX, HATCH_FRAGMENT); if (hatchProgram == 0) return fail("hatch shader did not build") }
+        GLES30.glUseProgram(hatchProgram)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(hatchProgram, "viewSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(hatchProgram, "pictSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(hatchProgram, "center"), surfW / 2f, surfH / 2f)
+        val a = (l.argb ushr 24) / 255f
+        GLES30.glUniform4f(GLES30.glGetUniformLocation(hatchProgram, "color"), ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(hatchProgram, "gap"), l.hatchGap)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(hatchProgram, "lineWidth"), l.widthPx)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(hatchProgram, "kind"), l.hatch)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(hatchProgram, "viewHeight"), surfH.toFloat())
+        GLES30.glBindVertexArray(fillQuadVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glBindVertexArray(0)
+        if (l.clip == 3) endClip()
     }
 
     /**
@@ -1124,6 +1193,43 @@ uniform vec2 center;
 void main() {
     vec2 p = center + (pos - 0.5) * pictSize;
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
+        // a filled area on the globe: the unit vectors put on the screen by the camera; a place on the far side goes to the limb in its direction
+        const val SPHERE_FILL_VERTEX = """#version 300 es
+precision highp float;
+layout(location = 0) in vec3 pos;
+uniform vec2 viewSize;
+uniform vec2 center;
+uniform float radius;
+uniform vec3 ex;
+uniform vec3 ny;
+uniform vec3 fz;
+void main() {
+    vec2 s = vec2(dot(pos, ex), -dot(pos, ny));
+    if (dot(pos, fz) < 0.0) { float l = length(s); s = l > 1e-4 ? s / l : vec2(1.0, 0.0); }
+    vec2 p = center + radius * s;
+    gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
+        // diagonal lines "gap" pixels apart horizontally ("/" rises to the right on the screen), lineWidth pixels across, smoothed at the edge
+        const val HATCH_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec4 color;
+uniform float gap;
+uniform float lineWidth;
+uniform int kind;
+uniform float viewHeight;
+out vec4 outColor;
+float lines(float v) {
+    float d = mod(v, gap);
+    float dist = min(d, gap - d) * 0.70711;
+    return clamp(lineWidth * 0.5 + 0.5 - dist, 0.0, 1.0);
+}
+void main() {
+    float x = gl_FragCoord.x; float y = viewHeight - gl_FragCoord.y;      // (y down, as the picture's)
+    float cover = 0.0;
+    if ((kind & 1) != 0) cover = max(cover, lines(x + y));                // "/": x + y constant (y down)
+    if ((kind & 2) != 0) cover = max(cover, lines(x - y));
+    outColor = color * cover;
 }"""
         const val FRAGMENT = """#version 300 es
 precision highp float;
