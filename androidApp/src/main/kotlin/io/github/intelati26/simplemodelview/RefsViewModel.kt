@@ -1145,7 +1145,21 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         ShareArea.Whole -> if (view.step > 1) View.whole(view.grid) else view
         is ShareArea.Meso -> if (area.sector.name == "CONUS") View.whole(view.grid) else area.sector.view(core, view.grid)
         ShareArea.Screen -> {
-            val (l, t, r, b) = viewport.toList()
+            var (l, t, r, b) = viewport.toList()
+            if (_state.value.compare && !MinimalUi.on) {
+                // a compare is exported at the minimal interface's pane size, whichever interface is on: its panes are far taller than the default's cramped ones, so the same
+                // width of the picture is taken with more height (about the same center), the way the minimal screen shows it
+                val dm = getApplication<Application>().resources.displayMetrics
+                val w = minOf(dm.widthPixels, dm.heightPixels).toFloat(); val h = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
+                val wanted = w / (h * 0.43f)                                   // (a pane: the screen's width by about 0.43 of its height)
+                val tall = (r - l) * view.cols / wanted / view.rows            // (the picture's cells are square: its aspect is columns to rows)
+                if (tall > b - t) {
+                    val mid = (t + b) / 2f
+                    val half = minOf(tall, 1f) / 2f
+                    val top = (mid - half).coerceIn(0f, 1f - 2 * half)
+                    t = top; b = top + 2 * half
+                }
+            }
             val c0 = view.col0 + l * view.cols
             val c1 = view.col0 + r * view.cols
             val r0 = view.row0 + (1f - b) * view.rows      // image top is north
