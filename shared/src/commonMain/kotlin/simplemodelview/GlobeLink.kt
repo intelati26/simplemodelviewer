@@ -90,3 +90,40 @@ fun viewportBox(view: View, vp: FloatArray, toLatLon: (Double, Double) -> Double
 }
 
 private fun wrapLon(lon: Double) = ((lon + 540.0) % 360.0 + 360.0) % 360.0 - 180.0
+
+/** A globe picture framed tight on a region: the camera, and the picture's size in pixels (as wide and as tall as the region is, not a square). */
+data class GlobeFraming(val cam: GlobeCamera, val width: Int, val height: Int)
+
+/**
+ * The globe picture whose longer side is [longSide] pixels that has [box] ([west, south, east, north]) filling it edge to edge but for a small [margin]: centered on the box's
+ * own middle as the globe projects it, its shape the box's shape (a wide region gives a wide picture). Null when the box reaches over the horizon (the whole globe is then the picture).
+ */
+fun globeFraming(box: DoubleArray, longSide: Int, margin: Double = 0.025): GlobeFraming? {
+    var cam = GlobeCamera(((box[1] + box[3]) / 2).coerceIn(-89.0, 89.0), wrapLon((box[0] + box[2]) / 2), 1.0)
+    /** The box's extent on the picture (x0, x1, y0, y1) with [c] looking at the middle of a zero-sized picture; null when a point is over the horizon. */
+    fun extent(c: GlobeCamera): DoubleArray? {
+        var x0 = 1e9; var x1 = -1e9; var y0 = 1e9; var y1 = -1e9
+        for (i in 0..24) {
+            val t = i / 24.0
+            val la = box[1] + (box[3] - box[1]) * t
+            val lo = box[0] + (box[2] - box[0]) * t
+            for ((a, b) in listOf(box[1] to lo, box[3] to lo, la to box[0], la to box[2])) {
+                val p = globeForward(c, 0, 0, a, wrapLon(b)) ?: return null
+                x0 = min(x0, p[0]); x1 = max(x1, p[0]); y0 = min(y0, p[1]); y1 = max(y1, p[1])
+            }
+        }
+        return doubleArrayOf(x0, x1, y0, y1)
+    }
+    repeat(3) {                                  // the box's middle on the sphere is not its middle on the picture: move the camera there, then measure again
+        val e = extent(cam) ?: return null
+        val middle = globeInverse(cam, 0, 0, (e[0] + e[1]) / 2, (e[2] + e[3]) / 2) ?: return null
+        cam = GlobeCamera(middle[0].coerceIn(-89.0, 89.0), middle[1], 1.0)
+    }
+    val e = extent(cam) ?: return null
+    val x0 = e[0]; val x1 = e[1]; val y0 = e[2]; val y1 = e[3]
+    val bw = x1 - x0; val bh = y1 - y0
+    if (bw < 1e-6 || bh < 1e-6) return null
+    val fit = 1.0 + 2 * margin
+    val scale = longSide / (max(bw, bh) * fit)
+    return GlobeFraming(cam.copy(radius = scale), (bw * fit * scale).toInt().coerceAtLeast(1), (bh * fit * scale).toInt().coerceAtLeast(1))
+}

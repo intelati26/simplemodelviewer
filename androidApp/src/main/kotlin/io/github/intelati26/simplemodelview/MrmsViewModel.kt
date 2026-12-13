@@ -2590,8 +2590,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frame.source?.let { exportSources["main|${file.validTime}"] = it }
         outlook.ensure(file.validTime)
         AppContainer.stormMotion.ensure(file.validTime)
-        val cam = st.cam.copy(radius = st.cam.radius * side / minOf(x.globeW, x.globeH))       // the globe as turned now, on a square at export size
-        val project: PlaceProjection = { la, lo -> globeForward(cam, side, side, la, lo) }
+        val fr = GlobeGpuKit.exportFraming(st.cam, x.globeW, x.globeH, st.sector, side)       // tight on the page's region when it is in view, else the globe as turned now
+        val cam = fr.cam; val w = fr.width; val h = fr.height
+        val project: PlaceProjection = { la, lo -> globeForward(cam, w, h, la, lo) }
         val layers = globeOverlays(file, frame.window.grid, st).map { it.first }
         var underlay: GlobeOverlay? = null
         var fieldLines: List<FieldLines> = emptyList()
@@ -2609,19 +2610,19 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val shapes = alertShapesFor(file, st)
         val settings = st.settings.forExport()
         val reports = if (st.stations) stationReports(file.validTime, globeBox) else emptyList()
-        val alerts = withContext(Dispatchers.Default) { alertDrawsWith(shapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, side, project) }
+        val alerts = withContext(Dispatchers.Default) { alertDrawsWith(shapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, maxOf(w, h), project) }
         val syn = synthetic(product, frame.window.grid)
-        val plots = stationPlotsOn(reports, side, side, st.units.celsius, st.stationDensity, project)
+        val plots = stationPlotsOn(reports, w, h, st.units.celsius, st.stationDensity, project)
         suspend fun draw(f: GlobeGpuKit.Flags?) = withContext(Dispatchers.Default) {
             globeRenderer.render(
-                frame.window.grid, frame.window.values, style, emptyList(), cam, side, side, 1, dark = false, product = syn, contours = st.settings.contours, barbDensity = settings.barbDensity,
+                frame.window.grid, frame.window.values, style, emptyList(), cam, w, h, 1, dark = false, product = syn, contours = st.settings.contours, barbDensity = settings.barbDensity,
                 alerts = alerts, counties = settings.counties, overlays = layers, baseHalo = mrmsHasHalo(product), underlay = underlay, fieldLines = fieldLines,
                 surfaceWind = wind, stations = plots,
                 gpuField = f?.field ?: false, gpuContours = f?.contours ?: false, gpuBarbs = f?.barbs ?: false, gpuSurfaceWind = f?.surfaceWind ?: false, gpuStates = f != null,
             )
         }
         // the same renderer as the screen when it draws this picture (not with the temperature fill under the radar or the swath halo, which are in the picture)
-        val gpuPicture = if (gpuDrawsRadar(underlay != null, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, side, st.settings.contours, settings.barbDensity, wind) { f -> draw(f) } else null
+        val gpuPicture = if (gpuDrawsRadar(underlay != null, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, w, h, st.settings.contours, settings.barbDensity, wind) { f -> draw(f) } else null
         val bitmap = gpuPicture ?: draw(null)
         return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines, globeKeys = LineKey.alerts(exportAlerts, null))
     }

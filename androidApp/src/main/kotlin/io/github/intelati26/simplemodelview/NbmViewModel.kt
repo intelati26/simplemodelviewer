@@ -789,20 +789,21 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && x.globeW > 0) { i, side ->
             val file = frames[i]
             val pf = field(st.product, file)
-            val cam = st.cam.copy(radius = st.cam.radius * side / minOf(x.globeW, x.globeH))       // the globe as turned now, on a square at export size
-            val alerts = outlookDrawsOn(outlook, file.valid, file.run) { la, lo -> globeForward(cam, side, side, la, lo) }
+            val fr = GlobeGpuKit.exportFraming(st.cam, x.globeW, x.globeH, st.sector, side)       // tight on the page's region when it is in view, else the globe as turned now
+            val cam = fr.cam; val w = fr.width; val h = fr.height
+            val alerts = outlookDrawsOn(outlook, file.valid, file.run) { la, lo -> globeForward(cam, w, h, la, lo) }
             val wind = pf.extras(View.CONUS).surfaceWind
             // the same renderer as the screen: the GPU draws the field, contours, barbs and borders; the picture is what goes under and over them
-            val bitmap = globeKit.picture(pf.grid, pf.values, pf.style, pf.product, cam, side, st.settings.contours, settings.barbDensity, wind) { f ->
+            val bitmap = globeKit.picture(pf.grid, pf.values, pf.style, pf.product, cam, w, h, st.settings.contours, settings.barbDensity, wind) { f ->
                 withContext(Dispatchers.Default) {
                     globeRenderer.render(
-                        pf.grid, pf.values, pf.style, emptyList(), cam, side, side, 1, dark = false, product = pf.product, contours = st.settings.contours, barbDensity = settings.barbDensity,
+                        pf.grid, pf.values, pf.style, emptyList(), cam, w, h, 1, dark = false, product = pf.product, contours = st.settings.contours, barbDensity = settings.barbDensity,
                         alerts = alerts, counties = settings.counties, surfaceWind = wind, gpuField = f.field, gpuContours = f.contours, gpuBarbs = f.barbs, gpuSurfaceWind = f.surfaceWind, gpuStates = true,
                     )
                 }
             } ?: withContext(Dispatchers.Default) {
                 globeRenderer.render(
-                    pf.grid, pf.values, pf.style, emptyList(), cam, side, side, 1, dark = false, product = pf.product, contours = st.settings.contours, barbDensity = settings.barbDensity,
+                    pf.grid, pf.values, pf.style, emptyList(), cam, w, h, 1, dark = false, product = pf.product, contours = st.settings.contours, barbDensity = settings.barbDensity,
                     alerts = alerts, counties = settings.counties, surfaceWind = wind,
                 )
             }

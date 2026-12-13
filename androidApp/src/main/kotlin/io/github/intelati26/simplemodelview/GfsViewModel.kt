@@ -1167,25 +1167,27 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             val data = globalData(fst, file)
             val (product, _) = productFor(fst, surface, data.grid)
             val f = side.toDouble() / globeSize
-            val cam = fst.cam.copy(radius = fst.cam.radius * f)
+            // the cropped globe is framed tight on its region, a worldwide one as turned now; the polar map as it is
+            val fr = if (fst.polar == null) GlobeGpuKit.exportFraming(fst.cam, globeW, globeH, if (globeRegion(fst) != null) fst.sector else null, side) else simplemodelview.GlobeFraming(fst.cam.copy(radius = fst.cam.radius * f), side, side)
+            val cam = fr.cam; val w = fr.width; val h = fr.height
             val polar = fst.polar?.let { it.copy(radius = it.radius * f) }
             val scaled = fst.copy(cam = cam, polar = polar)
             val frameKey = frameKeyOf(fst, file)
-            val alerts = outlookDrawsOn(outlook, file.valid, file.run, globeProjection(scaled, side, side))
+            val alerts = outlookDrawsOn(outlook, file.valid, file.run, globeProjection(scaled, w, h))
             // the same renderer as the screen: the GPU draws the field, contours, barbs and borders (a picture off screen), the picture holds the sphere under and the rest over
-            val plan = if (polar == null) withContext(Dispatchers.Default) { globeKit.plan(product.grid, data.values, product.style, product, cam, side, side, false, settings.contours, settings.barbDensity, null, frameKey = frameKey) } else null
+            val plan = if (polar == null) withContext(Dispatchers.Default) { globeKit.plan(product.grid, data.values, product.style, product, cam, w, h, false, settings.contours, settings.barbDensity, null, frameKey = frameKey) } else null
             val gpuBitmap = if (plan == null) null else {
                 val over = withContext(Dispatchers.Default) {
                     globeRenderer.render(
-                        data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, settings.contours, settings.barbDensity, windInTrueFrame = true,
+                        data.grid, data.values, product.style, emptyList(), cam, w, h, 1, false, product, settings.contours, settings.barbDensity, windInTrueFrame = true,
                         polar = null, counties = settings.counties, frameKey = frameKey, alerts = alerts, gpuField = true, gpuContours = plan.flags.contours, gpuBarbs = plan.flags.barbs, gpuStates = true,
                     )
                 }
-                GpuExport.composite(side, globeRenderer.splitUnder, over, globeKit.borders(side, side, cam.radius, false) + plan.contours + plan.barbs, listOf(plan.field), cam)
+                GpuExport.composite(w, h, globeRenderer.splitUnder, over, globeKit.borders(maxOf(w, h), maxOf(w, h), cam.radius, false) + plan.contours + plan.barbs, listOf(plan.field), cam)
             }
             val bitmap = gpuBitmap ?: withContext(Dispatchers.Default) {
                 globeRenderer.render(
-                    data.grid, data.values, product.style, emptyList(), cam, side, side, 1, false, product, st.settings.contours, settings.barbDensity, windInTrueFrame = true,
+                    data.grid, data.values, product.style, emptyList(), cam, w, h, 1, false, product, st.settings.contours, settings.barbDensity, windInTrueFrame = true,
                     polar = polar, counties = settings.counties, frameKey = frameKey, alerts = alerts,
                 )
             }

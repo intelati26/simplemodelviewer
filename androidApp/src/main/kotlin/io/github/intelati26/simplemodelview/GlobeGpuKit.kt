@@ -116,7 +116,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     ): Plan? {
         if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
         val gf = field(grid, style, values) ?: return null
-        val contours = if (contoursOn && product != null) contours(grid, values, style, product, frameKey, w, dark) else emptyList()
+        val contours = if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
         val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame) else emptyList()
         return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity))
     }
@@ -126,12 +126,29 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
      * them (the page's own drawing, told [Flags] of what to leave out). Null when the GPU is not to draw it: the page then draws the whole picture itself.
      */
     suspend fun picture(
-        grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, side: Int, contoursOn: Boolean, barbDensity: Int,
+        grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, contoursOn: Boolean, barbDensity: Int,
         surfaceWind: SurfaceWind?, trueFrame: Boolean = false, over: suspend (Flags) -> android.graphics.Bitmap,
     ): android.graphics.Bitmap? {
-        val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { plan(grid, values, style, product, cam, side, side, false, contoursOn, barbDensity, surfaceWind, trueFrame) } ?: return null
-        val borders = borders(side, side, cam.radius, false)
+        val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { plan(grid, values, style, product, cam, w, h, false, contoursOn, barbDensity, surfaceWind, trueFrame) } ?: return null
+        val long = maxOf(w, h)
+        val borders = borders(long, long, cam.radius, false)         // (sized by the picture's longer side, as the lines are)
         val picture = over(plan.flags)
-        return GpuExport.composite(side, renderer.splitUnder, picture, borders + plan.contours + plan.barbs, listOf(plan.field), cam)
+        return GpuExport.composite(w, h, renderer.splitUnder, picture, borders + plan.contours + plan.barbs, listOf(plan.field), cam)
+    }
+
+    companion object {
+        /**
+         * The picture of an export of the globe: tight on [region] (a box as wide and as tall as the region is, [longSide] pixels along its longer side) when the region is in view
+         * of the globe on screen ([cam] on a [screenW] x [screenH] screen), else the globe as turned now on a square of [longSide].
+         */
+        fun exportFraming(cam: simplemodelview.GlobeCamera, screenW: Int, screenH: Int, region: simplemodelview.Sector?, longSide: Int): simplemodelview.GlobeFraming {
+            if (region != null && screenW > 0) {
+                val mid = simplemodelview.globeForward(cam, screenW, screenH, (region.south + region.north) / 2, (region.west + region.east) / 2)
+                if (mid != null && mid[0] in 0.0..screenW.toDouble() && mid[1] in 0.0..screenH.toDouble()) {
+                    simplemodelview.globeFraming(doubleArrayOf(region.west, region.south, region.east, region.north), longSide)?.let { return it }
+                }
+            }
+            return simplemodelview.GlobeFraming(cam.copy(radius = cam.radius * longSide / minOf(screenW, screenH)), longSide, longSide)
+        }
     }
 }
