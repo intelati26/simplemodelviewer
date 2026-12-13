@@ -29,6 +29,10 @@ internal class GlobeHandoff(private val core: Core) {
     fun boxOf(view: View?, viewport: FloatArray): DoubleArray? =
         view?.let { v -> viewportBox(v, viewport) { c, r -> core.gridToLatLon(v.grid, c, r) } }
 
+    /** The first view of a Lambert model's globe (REFS, NBM, HRRR/RRFS) on the CONUS area: CONUS a little larger than the screen's width, not the grid's whole width (Canada and Mexico around it); null for another area. */
+    fun lambertDefault(sector: Sector, w: Int, h: Int): GlobeCamera? =
+        sector.takeIf { it.name == "CONUS" }?.let { fit(doubleArrayOf(it.west, it.south, it.east, it.north), w, h).let { c -> c.copy(radius = c.radius * 1.12) } }
+
     /** A globe that has [box] filling a [w] x [h] screen. */
     fun fit(box: DoubleArray, w: Int, h: Int): GlobeCamera {
         val minR = 0.3 * minOf(w, h)
