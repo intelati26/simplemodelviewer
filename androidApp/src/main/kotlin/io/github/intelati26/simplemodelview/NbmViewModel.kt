@@ -62,6 +62,7 @@ data class NbmState(
     val compare: Boolean = false,
     val activePane: Int = 0,                          // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val paneB: List<Bitmap>? = null,                  // the other product's own field and, over it, the shared lines
+    val gpuB: GpuPane? = null,                        // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val styleB: Style? = null,
@@ -440,9 +441,9 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The compare's second picture: the other product in the same run at the frame nearest this time, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.bitmaps(), gpuB = p?.gpu, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
-    private suspend fun computePaneB(product: Product, field: GridField, v: View, file: NbmFile) {
+    private suspend fun computePaneB(product: Product, field: GridField, v: View, file: NbmFile, gf: GpuField?, overA: Bitmap) {
         val st = _state.value
         val b = st.other
         val cycle = st.cycle
@@ -457,6 +458,13 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             secondShown = SecondShown(syn, fieldB.values)
             withContext(Dispatchers.Default) {
                 val bv = if (fieldB.grid == field.grid) v else viewFor(st.sector, fieldB.grid)
+                // the GPU draws this pane too when it draws the first and the two share one view: its field, its own contours, the shared lines (what goes over is the first's bitmap)
+                val gfB = if (gf != null && bv === v) map.field(syn, syn.style, fieldB.values, bv, allows = true) else null
+                if (gfB != null) {
+                    val cB = map.traceContours(syn, syn.style, fieldB.values, bv, dark, settings.contours)
+                    val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
+                    if (layersB != null) return@withContext SecondPane(overA, overA, b.title, syn.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
+                }
                 SecondPane(
                     renderer.render(syn, syn.style, fieldB.values, emptyList(), bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), counties = settings.counties, part = RenderPart.Over),
@@ -509,7 +517,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             gpu.directionBarbs(grid, field.values, from, v, dark, _state.value.settings.barbDensity)?.let { v to it }
         }
         val bitmapWind = shownWind.takeIf { map.barbs == null }      // (the bitmap draws the barbs when the GPU does not)
-        val gf = map.field(product, product.style, field.values, v, allows = !st.compare && !st.globe)
+        val gf = map.field(product, product.style, field.values, v, allows = !st.globe)
         val bitmap = withContext(Dispatchers.Default) {
             renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), surfaceWind = bitmapWind, alerts = outlines(v, gf, outlookDraws(core, outlook, v, file.valid, file.run)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned())
         }
@@ -517,7 +525,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         shown = product to field.values
         mapRegion = st.sector.name
         update { it.copy(map = bitmap, gpuField = gf, style = product.style, busy = false, detail = null, focus = handoff.takeFocus(v)) }
-        computePaneB(product, field, v, file)
+        computePaneB(product, field, v, file, gf, bitmap)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         preload()

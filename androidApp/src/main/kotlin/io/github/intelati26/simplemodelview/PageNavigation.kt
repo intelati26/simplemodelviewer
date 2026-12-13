@@ -64,7 +64,13 @@ fun toggleFavorite(prefs: android.content.SharedPreferences, current: Set<String
 }
 
 /** The compare's second picture: its own field, the shared lines and alerts over it, its title and style. */
-class SecondPane(val field: android.graphics.Bitmap, val over: android.graphics.Bitmap, val title: String, val style: simplemodelview.Style)
+class SecondPane(val field: android.graphics.Bitmap, val over: android.graphics.Bitmap, val title: String, val style: simplemodelview.Style, val gpu: GpuPane? = null) {
+    /** The bitmaps the pane is drawn from: with the GPU's field under it, only what goes over. */
+    fun bitmaps(): List<android.graphics.Bitmap> = if (gpu != null) listOf(over) else listOf(field, over)
+}
+
+/** What the GPU draws in one pane of a compare: its lines, its field(s) and the contours' names. */
+class GpuPane(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>)
 
 /** Thrown by a second-picture builder when the other product has nothing for this time: the text is shown as the notice. */
 class NoSecondPane(message: String) : Exception(message)

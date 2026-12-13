@@ -210,7 +210,7 @@ internal fun ZoomableMap(
                 },
         ) {
             if (layers != null) {
-                if (layersBackground != Color.Unspecified) Box(Modifier.fillMaxSize().background(layersBackground))
+                if (layersBackground != Color.Unspecified && !gpuBelow) Box(Modifier.fillMaxSize().background(layersBackground))
                 for (l in layers) Image(remember(l) { l.asImageBitmap() }, contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             } else Image(image, contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             // a finer picture of the zoomed-in part, over the overview
@@ -251,6 +251,8 @@ internal fun ComparePanes(
     active: Int = 0, onSelect: (Int) -> Unit = {},
     /** What each pane is loading, null when its picture is the current one. */
     loadingA: String? = null, loadingB: String? = null,
+    /** What the GPU draws in each pane (null: that pane is bitmaps), and what to do when it cannot. */
+    gpuA: GpuPane? = null, gpuB: GpuPane? = null, onGpuFailed: () -> Unit = {},
 ) {
     val zoom = remember(a.width, a.height) { ZoomState() }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
@@ -264,13 +266,15 @@ internal fun ComparePanes(
             color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelSmall, maxLines = 1,
         )
         val paneA: @Composable (Modifier) -> Unit = { m -> Box(m) {
-            ZoomableMap(a, crosshair, "First product", detail = detail, onViewport = onViewport, onTap = { x, y -> onSelect(0); onTap(x, y) }, onScrub = onScrub, focus = focus, onFocusApplied = onFocusApplied, zoom = zoom)
+            ZoomableMap(a, crosshair, "First product", detail = detail, onViewport = onViewport, onTap = { x, y -> onSelect(0); onTap(x, y) }, onScrub = onScrub, focus = focus, onFocusApplied = onFocusApplied, zoom = zoom,
+                gpuLayers = gpuA?.layers, gpuFields = gpuA?.fields.orEmpty(), gpuText = gpuA?.text.orEmpty(), onGpuFailed = onGpuFailed)
             LoadingCover(loadingA)
             label("1 \u00B7 $titleA", active == 0)
             if (active == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF2F5DA8)))
         } }
-        val paneB: @Composable (Modifier) -> Unit = { m -> Box(m) {
-            if (b != null) ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false)
+        val paneB: @Composable (Modifier) -> Unit = { m -> Box(m.background(background)) {
+            if (b != null) ZoomableMap(b.first(), crosshair, "Second product", onViewport = { _, _, _, _ -> }, onTap = { x, y -> onSelect(1); onTap(x, y) }, panLock = true, onScrub = onScrub, layers = b, layersBackground = background, zoom = zoom, reportViewport = false,
+                gpuLayers = gpuB?.layers, gpuFields = gpuB?.fields.orEmpty(), gpuText = gpuB?.text.orEmpty(), onGpuFailed = onGpuFailed)
             else Box(Modifier.fillMaxSize().background(background))
             LoadingCover(loadingB)
             label("2 \u00B7 $titleB", active == 1)
