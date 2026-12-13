@@ -637,6 +637,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         while (fieldTex.size <= i) { val ids = IntArray(3); GLES30.glGenTextures(3, ids, 0); fieldTex.add(ids); fieldUploaded.add(null) }
         val tex = fieldTex[i]
         if (fieldUploaded[i] !== f) {
+            val uploadStart = System.nanoTime()
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R32F, f.gridCols, f.gridRows, 0, GLES30.GL_RED, GLES30.GL_FLOAT,
@@ -653,6 +654,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
             }
             fieldUploaded[i] = f
+            Timings.record("gpu field", (System.nanoTime() - uploadStart) / 1_000_000)      // (the new field's textures; a pan or zoom costs none of this)
         }
         val geo = f.sphere
         val px0 = if (geo != null) 0f else t.viewW / 2f + t.offX - t.fitW * t.scale / 2f; val py0 = if (geo != null) 0f else t.viewH / 2f + t.offY - t.fitH * t.scale / 2f
