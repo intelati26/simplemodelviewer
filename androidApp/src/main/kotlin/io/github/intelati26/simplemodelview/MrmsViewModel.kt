@@ -255,7 +255,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun gpuFieldFor(synthetic: Product, values: FloatArray, v: View, product: MrmsProduct): GpuField? {
         if (_state.value.globe) return null
         if (WindProducts.planeLevel(synthetic.id) != null) return null
-        if (_state.value.settings.contours && Contours.specFor(synthetic.id, synthetic.style.units) != null) return null      // (the field's own contour lines are drawn with the field)
+        if (_state.value.settings.contours && Contours.specFor(synthetic.id, synthetic.style.units) != null && !map.contoursOwned()) return null      // (the field's own contour lines go to the GPU too; without it the bitmap draws them with the field)
         return gpu.fieldOn(synthetic.style, values, v.grid, v, null, if (mrmsHasHalo(product)) 1 else 0, false)
     }
 
@@ -286,7 +286,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (view === v && _state.value.gpuOver) {
                 shownPlots = tap
-                update { it.copy(gpuText = repTexts + texts + listOfNotNull(cityLayer), gpuMarks = repMarks + marks) }
+                update { it.copy(gpuText = repTexts + texts + listOfNotNull(cityLayer) + map.text(v), gpuMarks = repMarks + marks) }
             }
         }
     }
@@ -1923,6 +1923,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (dirty) {
                 dirty = false
                 // the GPU takes the scan with every layer over and under it when each can be drawn there (a grid layer, strike crosses, the surface fill); else the bitmap keeps them all
+                map.contours = if (cmp == null) withContext(Dispatchers.Default) { map.traceContours(synthetic, synthetic.style, window.values, v, dark, _state.value.settings.contours) } else null
                 val baseGpu = if (cmp == null) gpuFieldFor(synthetic, window.values, v, product) else null
                 val gf = if (baseGpu != null && ov.all { it.gpu != null || it.marks != null } && (fill == null || fillGpu != null)) baseGpu else null
                 val fieldsAll = if (gf == null) emptyList() else listOfNotNull(fillGpu) + gf + ov.mapNotNull { it.gpu }
@@ -1934,7 +1935,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 // the analysis' wind as moving particles when the GPU draws the picture; else (the bitmap alone, a compare) its barbs
                 val particles = if (gf != null) moving else null
                 val wind = wind.takeIf { particles == null }
-                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (over) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (over) MapExtras(false, emptyList(), emptyList()) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !over) } }
+                val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours && !map.contoursOwned(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = wind, fieldLines = lines, stations = if (over) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (over) MapExtras(false, emptyList(), emptyList()) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !over) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
