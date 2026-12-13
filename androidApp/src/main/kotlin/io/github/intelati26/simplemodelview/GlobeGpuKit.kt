@@ -34,7 +34,33 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                 GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true),
             )
         }
-        return borderLayers
+        return graticule(w, h, dark) + borderLayers
+    }
+
+    private var graticuleKey: String? = null
+    private var graticuleLayers: List<GpuLayer> = emptyList()
+    private val graticuleSegments: FloatArray by lazy {
+        val out = ArrayList<Float>()
+        fun unit(lat: Int, lon: Int): FloatArray {
+            val la = Math.toRadians(lat.toDouble()); val lo = Math.toRadians(lon.toDouble())
+            return floatArrayOf((Math.cos(la) * Math.cos(lo)).toFloat(), (Math.cos(la) * Math.sin(lo)).toFloat(), Math.sin(la).toFloat())
+        }
+        fun line(points: List<Pair<Int, Int>>) { for (k in 0 until points.size - 1) { val a = unit(points[k].first, points[k].second); val b = unit(points[k + 1].first, points[k + 1].second); a.forEach { out += it }; b.forEach { out += it } } }
+        for (lat in -60..60 step 20) line((-180..180 step 3).map { lat to it })
+        for (lon in -180 until 180 step 20) line((-85..85 step 3).map { it to lon })
+        out.toFloatArray()
+    }
+
+    /** The graticule (a line every 20 degrees) for a globe picture [w] x [h], drawn under the field: what the sphere picture used to hold. */
+    fun graticule(w: Int, h: Int, dark: Boolean): List<GpuLayer> {
+        if (mode() < 2 || w == 0) return emptyList()
+        val width = maxOf(1f, minOf(w, h) / 1100f)
+        val key = "$dark|$width"
+        if (key != graticuleKey) {
+            graticuleKey = key
+            graticuleLayers = listOf(GpuLayer(graticuleSegments, if (dark) 0x33FFFFFF else 0x33000000, width, sphere = true, beneath = true))
+        }
+        return graticuleLayers
     }
 
     private val tables = HashMap<Grid, GlobeLut?>()

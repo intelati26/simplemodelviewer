@@ -34,6 +34,8 @@ class GpuLayer(
      * the glyph the way the wind lies on the screen at that place, so a turn of the globe moves and turns every barb.
      */
     val barb: Int = 0,
+    /** With [sphere]: drawn before the fields, so the data covers it (the graticule). */
+    val beneath: Boolean = false,
 )
 
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
@@ -380,6 +382,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glScissor(Math.round(left), Math.round(surfH - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         curGlobe = sc.globe
+        sc.globe?.let { drawSphere(now, it, beneath = true) }       // (the graticule: under the data)
         for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
         sc.particles?.let { drawParticles(it, t) }        // (over the field, under the lines)
         GLES30.glUseProgram(program)
@@ -401,7 +404,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (l.clip == 3) endClip()
         }
         GLES30.glBindVertexArray(0)
-        sc.globe?.let { drawSphere(now, it) }
+        sc.globe?.let { drawSphere(now, it, beneath = false) }
         val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
@@ -430,14 +433,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "fz"), g.toward[0], g.toward[1], g.toward[2])
     }
 
-    private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe) {
+    private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe, beneath: Boolean) {
         if (barbProgram == 0 && now.any { it.sphere && it.barb != 0 }) {
             barbProgram = link(BARB_VERTEX, GLOBE_FRAGMENT); barbFlagProgram = link(BARB_FLAG_VERTEX, GLOBE_FRAGMENT)
             if (barbProgram == 0 || barbFlagProgram == 0) return fail("barb shaders did not build")
         }
         var current = -1
         for ((i, l) in now.withIndex()) {
-            if (!l.sphere) continue
+            if (!l.sphere || l.beneath != beneath) continue
             val prog = when (l.barb) { 1 -> barbProgram; 2 -> barbFlagProgram; else -> globeProgram }
             if (prog != current) { globeUniforms(prog, g); current = prog }
             val a = (l.argb ushr 24) / 255f
