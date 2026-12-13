@@ -66,9 +66,11 @@ class GpuField(
     val lut: GlobeLut? = null,
     /** A member paintball (each cell a bit mask of the members over the threshold): [stops] holds the ten member colors (an index, red, green, blue each); the cells paint over white in member order, 55 % each, as the core does. */
     val paintball: Boolean = false,
+    /** A categorical style (codes, not amounts): the cell's shown value must be within half a unit of a stop's value to get its color, else nothing; never smoothed. */
+    val categorical: Boolean = false,
 ) {
     /** The same field laid on the globe. */
-    fun onSphere(geo: FloatArray, lut: GlobeLut? = null) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo, lut, paintball)
+    fun onSphere(geo: FloatArray, lut: GlobeLut? = null) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo, lut, paintball, categorical)
 }
 
 /**
@@ -78,9 +80,9 @@ class GpuField(
  */
 class GlobeLut(val cells: FloatArray, val lonCount: Int, val latCount: Int, val lat0: Float, val lon0: Float, val step: Float)
 
-/** The stops of a banded or blended style for the GPU (value, r, g, b a stop); null for a style the GPU does not draw (categorical, paintball). */
+/** The stops of a banded or blended style for the GPU (value, r, g, b a stop); null for a style the GPU does not draw (paintball has its own member table). */
 internal fun gpuStops(style: simplemodelview.Style): FloatArray? {
-    if (style.kind != simplemodelview.Kind.Banded && style.kind != simplemodelview.Kind.Blended) return null
+    if (style.kind != simplemodelview.Kind.Banded && style.kind != simplemodelview.Kind.Blended && style.kind != simplemodelview.Kind.Categorical) return null
     if (style.stops.isEmpty()) return null
     val out = FloatArray(style.stops.size * 4)
     for ((i, st) in style.stops.withIndex()) { out[4 * i] = st.value.toFloat(); out[4 * i + 1] = ((st.rgb shr 16) and 255) / 255f; out[4 * i + 2] = ((st.rgb shr 8) and 255) / 255f; out[4 * i + 3] = (st.rgb and 255) / 255f }
@@ -686,7 +688,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform2i(GLES30.glGetUniformLocation(p, "gridSize"), f.gridCols, f.gridRows)
         GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "scale"), f.factor, f.offset, f.hideBelow, f.alpha)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "stopCount"), f.stops.size / 4)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "banded"), if (f.paintball) 2 else if (f.banded) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "banded"), if (f.paintball) 2 else if (f.categorical) 3 else if (f.banded) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "smoothing"), if (f.smooth) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "effect"), f.effect)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "ceiling"), f.hideAbove)
@@ -870,7 +872,7 @@ vec4 colorAt(vec2 q) {
     float row = cells.y + cells.w - q.y * cells.w - 0.5;
     if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { return vec4(0.0); }
     float raw;
-    if (smoothing == 0 || banded == 2) {
+    if (smoothing == 0 || banded >= 2) {
         raw = at(int(floor(column + 0.5)), int(floor(row + 0.5)));
     } else {
         float cc = clamp(column, 0.0, float(gridSize.x) - 1.0), rr = clamp(row, 0.0, float(gridSize.y) - 1.0);
@@ -888,6 +890,14 @@ vec4 colorAt(vec2 q) {
         vec3 acc = vec3(1.0);
         for (int b = 0; b < 10; b++) { if ((mask & (1 << b)) != 0) acc = mix(acc, texelFetch(table, ivec2(b, 0), 0).yzw, 0.55); }
         return vec4(acc * scale.w, scale.w);
+    }
+    if (banded == 3) {      // codes: a stop within half a unit of the shown value, else nothing (the style's opacity still applies)
+        float code = raw * scale.x + scale.y;
+        for (int i = 0; i < stopCount; i++) {
+            vec4 st = texelFetch(table, ivec2(i, 0), 0);
+            if (abs(code - st.x) < 0.5) return vec4(st.yzw * scale.w, scale.w);
+        }
+        return vec4(0.0);
     }
     float shown = raw * scale.x + scale.y;
     if (shown < scale.z || shown > ceiling) { return vec4(0.0); }

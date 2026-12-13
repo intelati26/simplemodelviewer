@@ -98,7 +98,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val own = dst == null || grid.id == v.grid.id
         val pw = v.pixelWidth.toFloat(); val ph = v.pixelHeight.toFloat()
         return GpuField(values, grid.columns, grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(),
-            smooth || (own && v.scale > 1), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect, style.hideAbove.coerceAtMost(3.0e38).toFloat())
+            smooth || (own && v.scale > 1), if (own) null else floatArrayOf(dst!!.left / pw, dst.top / ph, dst.right / pw, dst.bottom / ph), effect, style.hideAbove.coerceAtMost(3.0e38).toFloat(), categorical = style.kind == Kind.Categorical)
     }
 
     /**
@@ -314,7 +314,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         if (style.cubic) return null
         val stops = (tableCache?.takeIf { it.first == style } ?: (style to gpuStops(style)).also { tableCache = it }).second ?: return null
         if (values.size != v.grid.columns * v.grid.rows) return null
-        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(), v.scale > 1, hideAbove = style.hideAbove.coerceAtMost(3.0e38).toFloat())
+        return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, stops, style.kind == Kind.Banded, style.hideBelow.toFloat(), style.opacity.toFloat(), style.factor.toFloat(), style.offset.toFloat(), v.scale > 1, hideAbove = style.hideAbove.coerceAtMost(3.0e38).toFloat(), categorical = style.kind == Kind.Categorical)
     }
 
     /**
