@@ -727,21 +727,23 @@ private fun RefsHazardRow(s: UiState, shown: Product?, onProduct: (String) -> Un
 @Composable
 private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String) -> Unit) {
     val now = simplemodelview.Amounts.parse(shown?.id ?: return) ?: return
-    val all = simplemodelview.Amounts.among(ids)
+    // the choices are everything the model makes; the ones this run does not hold yet (a new run has only its first hours) are listed but greyed
+    val all = simplemodelview.Amounts.known
     val stats = simplemodelview.Amounts.stats(now, all)
     val durations = simplemodelview.Amounts.durations(now, all)
     val values = simplemodelview.Amounts.values(now, all)
+    fun held(a: simplemodelview.Amount?) = a != null && a.id in ids
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // read left to right: "Mean over 12 h", "Over 12 h chance of > 8 in"; each is a dropdown of what the run holds
-            if (stats.size > 1) AmountDrop(now.stat.chip, stats.map { it.chip }, stats.indexOf(now.stat)) { i -> simplemodelview.Amounts.withStat(now, stats[i], all)?.let { onProduct(it.id) } }
+            // read left to right: "Mean over 12 h", "Over 12 h chance of > 8 in"; each is a dropdown
+            if (stats.size > 1) AmountDrop(now.stat.chip, stats.map { it.chip }, stats.indexOf(now.stat), { i -> held(simplemodelview.Amounts.withStat(now, stats[i], all)) }) { i -> simplemodelview.Amounts.withStat(now, stats[i], all)?.let { onProduct(it.id) } }
             if (durations.size > 1) {
                 Text(if (now.stat.isProbability) "Over" else "over", style = MaterialTheme.typography.labelMedium)
-                AmountDrop("${now.hours} h", durations.map { "$it h" }, durations.indexOf(now.hours)) { i -> simplemodelview.Amounts.withHours(now, durations[i], all)?.let { onProduct(it.id) } }
+                AmountDrop("${now.hours} h", durations.map { "$it h" }, durations.indexOf(now.hours), { i -> held(simplemodelview.Amounts.withHours(now, durations[i], all)) }) { i -> simplemodelview.Amounts.withHours(now, durations[i], all)?.let { onProduct(it.id) } }
             }
             if (values.size > 1) {
                 Text("chance of", style = MaterialTheme.typography.labelMedium)
-                AmountDrop("> ${now.valueLabel} in", values.map { "> ${it.valueLabel} in" }, values.indexOfFirst { it.id == now.id }) { i -> onProduct(values[i].id) }
+                AmountDrop("> ${now.valueLabel} in", values.map { "> ${it.valueLabel} in" }, values.indexOfFirst { it.id == now.id }, { i -> held(values[i]) }) { i -> onProduct(values[i].id) }
             }
         }
         Text(now.sentence, style = MaterialTheme.typography.bodySmall)
@@ -750,12 +752,12 @@ private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String)
 
 /** One chip that opens a menu of the choices, the current one marked. */
 @Composable
-private fun AmountDrop(label: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+private fun AmountDrop(label: String, options: List<String>, selected: Int, enabled: (Int) -> Boolean, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         AssistChip(onClick = { open = true }, label = { Text("$label \u25BE") })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o, fontWeight = if (i == selected) FontWeight.Bold else null) }, onClick = { open = false; onPick(i) }) }
+            options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(if (enabled(i)) o else "$o (not out yet)", fontWeight = if (i == selected) FontWeight.Bold else null) }, enabled = enabled(i), onClick = { open = false; onPick(i) }) }
         }
     }
 }

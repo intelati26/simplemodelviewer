@@ -61,6 +61,9 @@ object Amounts {
     /** A product list's ids (favorites) with the amounts folded into their entries. */
     fun foldIds(ids: Set<String>): Set<String> = ids.map { parse(it)?.chooserId ?: it }.toSet()
 
+    /** Every winter amount the model produces (the curated list), whether or not the run on hand holds it yet: the choices to list, the held ones being enabled. */
+    val known: List<Amount> by lazy { curatedList.mapNotNull { parse(it.first) } }
+
     /** The amounts among the product [ids] a store has: only the combinations that exist are offered. */
     fun among(ids: Collection<String>): List<Amount> = ids.mapNotNull(::parse)
 
