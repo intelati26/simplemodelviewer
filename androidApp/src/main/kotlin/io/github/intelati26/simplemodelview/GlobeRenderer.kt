@@ -111,16 +111,16 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The wind barbs of a height-and-wind frame for the GPU ([GlobeBarbs]), as the picture would draw them; empty for any other product. */
-    fun barbLayers(grid: Grid, values: FloatArray, product: Product, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int, trueFrame: Boolean = true): List<GpuLayer> {
+    fun barbLayers(grid: Grid, values: FloatArray, product: Product, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int, trueFrame: Boolean = true, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, grid.cells) } ?: return emptyList()
         val across = barbsAcross(barbDensity) * if (level(windLevel, values, grid.cells)) STACK_DENSITY else 1f
-        return GlobeBarbs.layers(core, cam, width, height, grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame)
+        return GlobeBarbs.layers(core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame)
     }
 
     /** The surface wind's barbs (the 10 m wind drawn over a field) for the GPU, laid out as the picture's own; null when it has a gust (drawn under each barb in the picture). */
-    fun surfaceWindLayers(wind: SurfaceWind?, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int): List<GpuLayer> {
+    fun surfaceWindLayers(wind: SurfaceWind?, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         if (wind == null || wind.gust != null) return emptyList()
-        return GlobeBarbs.layers(core, cam, width, height, wind.grid, wind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, wind.trueFrame)
+        return GlobeBarbs.layers(core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), wind.grid, wind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, wind.trueFrame)
     }
 
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */
@@ -239,7 +239,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         }
         Timings.record("picture", (System.nanoTime() - pictureStart) / 1_000_000)
 
-        if (!(gpuBorders && gpuField && polar == null)) canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {       // (the GPU draws the rim on the screen)
+        if (!(gpuBorders && gpuField)) canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {       // (the GPU draws the rim on the screen)
             this.style = Paint.Style.STROKE; strokeWidth = maxOf(1.5f, minOf(width, height) / 800f); color = if (dark) 0x66FFFFFF else 0x66000000
         })
         return bitmap
@@ -418,12 +418,12 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                 floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
         }
         canvas.drawCircle(cx, cy, r, ocean)
-        if (polar != null) drawPolarGraticule(canvas, polar, width, height, dark) else if (!gpuGraticule) drawGraticule(canvas, cam, width, height, dark)
+        if (gpuGraticule) Unit else if (polar != null) drawPolarGraticule(canvas, polar, width, height, dark) else drawGraticule(canvas, cam, width, height, dark)
     }
 
     private fun drawLines(canvas: Canvas, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean, stride: Int, counties: Int, gpuStates: Boolean = false, gpuBorders: Boolean = false) {
-        if (polar != null) lines.drawPolar(canvas, polar, width, height, dark, detailed = stride == 1, countyMode = counties)
-        else lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, countyMode = counties, skipStates = gpuStates, skipBorders = gpuBorders && polar == null)
+        if (polar != null) lines.drawPolar(canvas, polar, width, height, dark, detailed = stride == 1, countyMode = counties, skipStates = gpuStates, skipBorders = gpuBorders)
+        else lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, countyMode = counties, skipStates = gpuStates, skipBorders = gpuBorders)
     }
 
     /** One overlay field over the data: rastered like the base field into its own buffer (clear where it has nothing), then edged or drawn as crosses where it asks. */

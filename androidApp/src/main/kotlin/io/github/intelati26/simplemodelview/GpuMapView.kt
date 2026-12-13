@@ -51,8 +51,21 @@ class GpuLayer(
 class GpuOverlay(val bitmap: Bitmap, val from: GpuGlobe)
 
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
-class GpuGlobe(val east: FloatArray, val north: FloatArray, val toward: FloatArray, val radius: Float, val backdrop: Int = 0) {
+class GpuGlobe(
+    val east: FloatArray, val north: FloatArray, val toward: FloatArray, val radius: Float, val backdrop: Int = 0,
+    /** A polar stereographic map instead of the sphere seen from far: sign (+1 north pole, -1 south), cos and sin of the center longitude, tan of half the colatitude at the edge, sin of the edge latitude times the sign; null for the sphere. */
+    val polar: FloatArray? = null,
+) {
     companion object {
+        /** The polar map ([simplemodelview.Polar]) of [cam]: the same layers of unit vectors, put on the screen by the stereographic projection. */
+        fun ofPolar(cam: simplemodelview.PolarCamera, backdrop: Int = 0): GpuGlobe {
+            val sign = if (cam.north) 1f else -1f
+            val lon = Math.toRadians(cam.lon)
+            val edgeColat = Math.toRadians(90.0 - cam.edgeLat)
+            return GpuGlobe(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 1f, 0f), floatArrayOf(0f, 0f, 1f), cam.radius.toFloat(), backdrop,
+                floatArrayOf(sign, Math.cos(lon).toFloat(), Math.sin(lon).toFloat(), Math.tan(edgeColat / 2).toFloat(), (Math.sin(Math.toRadians(cam.edgeLat)) * sign).toFloat()))
+        }
+
         /** [backdrop] 1 (light) or 2 (dark): the GPU draws the lit ocean sphere, the space around it and the rim as well, as the picture's sphere does; 0: the view is clear there. */
         fun of(cam: simplemodelview.GlobeCamera, backdrop: Int = 0): GpuGlobe {
             val p = Math.toRadians(cam.lat); val l = Math.toRadians(cam.lon)
@@ -468,6 +481,17 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "ex"), g.east[0], g.east[1], g.east[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "ny"), g.north[0], g.north[1], g.north[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(prog, "fz"), g.toward[0], g.toward[1], g.toward[2])
+        polarUniforms(prog, g)
+    }
+
+    /** The polar map's numbers for a shader with the projection code ([PROJECT_GLSL]); the sphere is mode 0. */
+    private fun polarUniforms(prog: Int, g: GpuGlobe) {
+        val pl = g.polar
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "polarMode"), if (pl != null) 1 else 0)
+        if (pl != null) {
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "pol"), pl[0], pl[1], pl[2], pl[3])
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "polEdgeSz"), pl[4])
+        }
     }
 
     private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe, beneath: Boolean) {
@@ -521,6 +545,12 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ony"), f.north[0], f.north[1], f.north[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ofz"), f.toward[0], f.toward[1], f.toward[2])
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "tex"), 3)
+        val np = g.polar
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "nMode"), if (np != null) 1 else 0)
+        if (np != null) GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "nPol"), np[0], np[1], np[2], np[3])
+        val op = f.polar
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "oMode"), if (op != null) 1 else 0)
+        if (op != null) { GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "oPol"), op[0], op[1], op[2], op[3]); GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "oEdge"), op[4]) }
         GLES30.glBindVertexArray(fillQuadVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
@@ -824,6 +854,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ny"), g.north[0], g.north[1], g.north[2])
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "fz"), g.toward[0], g.toward[1], g.toward[2])
             GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "radius"), g.radius)
+            polarUniforms(p, g)
             GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "geo"), geo[0], geo[1], geo[2], geo[3])
             val l = f.lut
             GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "wrapX"), if (l == null && Math.abs(geo[3] * f.gridCols) >= 359f) 1 else 0)
@@ -1107,6 +1138,7 @@ void main() {
             fun swap(s: String, a: String, b: String): String { check(s.contains(a)) { "globe field shader: ${a.take(40)}" }; return s.replace(a, b) }
             var s = FIELD_FRAGMENT
             s = swap(s, "uniform vec2 pxUV;       // one screen pixel in uv", "uniform vec2 pxUV;\nuniform vec2 viewSize;\nuniform vec3 ex;\nuniform vec3 ny;\nuniform vec3 fz;\nuniform float radius;\nuniform vec4 geo;   // lat and lon of cell (0, 0), degrees a row and a column\nuniform int wrapX;\nuniform int useLut;\nuniform vec4 lutBox;   // the table: latitude and longitude of its first point, the step in degrees\nuniform ivec2 lutSize;\nuniform sampler2D lut;")
+            s = swap(s, "uniform float radius;", "uniform float radius;\nuniform int polarMode;\nuniform vec4 pol;\nuniform float polEdgeSz;")
             s = swap(s, "float at(int c, int r) { return texelFetch(values, ivec2(clamp(c, 0, gridSize.x - 1), clamp(r, 0, gridSize.y - 1)), 0).r; }",
                 "float at(int c, int r) { int cc = wrapX == 1 ? ((c % gridSize.x) + gridSize.x) % gridSize.x : clamp(c, 0, gridSize.x - 1); return texelFetch(values, ivec2(cc, clamp(r, 0, gridSize.y - 1)), 0).r; }")
             s = swap(s, "    float column = cells.x + q.x * cells.z - 0.5;\n    float row = cells.y + cells.w - q.y * cells.w - 0.5;\n    if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { return vec4(0.0); }",
@@ -1115,7 +1147,15 @@ void main() {
     float sy = (viewSize.y * 0.5 - sp.y) / radius;
     float rho2 = sx * sx + sy * sy;
     if (rho2 > 1.0) { return vec4(0.0); }
-    vec3 P = sx * ex + sy * ny + sqrt(1.0 - rho2) * fz;
+    vec3 P;
+    if (polarMode == 0) P = sx * ex + sy * ny + sqrt(1.0 - rho2) * fz;
+    else {
+        float rho = sqrt(rho2);
+        float colat = 2.0 * atan(rho * pol.w);
+        float dl = rho < 1e-6 ? 0.0 : (pol.x > 0.0 ? atan(sx, -sy) : atan(sx, sy));
+        float xp = sin(colat) * cos(dl); float yp = sin(colat) * sin(dl);
+        P = vec3(xp * pol.y - yp * pol.z, xp * pol.z + yp * pol.y, pol.x * cos(colat));
+    }
     float lat = degrees(asin(clamp(P.z, -1.0, 1.0)));
     float lon = degrees(atan(P.y, P.x));
     float column = mod(lon - geo.y, 360.0) / geo.w;
@@ -1165,22 +1205,39 @@ void main() {
 }"""
         // a filled area: points in picture fractions (the covering quad is 0..1)
         // a globe segment: two unit vectors, put on the screen by the camera's axes
-        const val GLOBE_VERTEX = """#version 300 es
-precision highp float;
-layout(location = 0) in vec3 pa;
-layout(location = 1) in vec3 pb;
-uniform vec2 viewSize;
+        // the projection of the globe's shaders: the sphere seen from far (the camera's axes) or a polar stereographic map; a place hidden (the far side, beyond the map's edge) answers false
+        const val PROJECT_GLSL = """
 uniform vec2 center;
 uniform float radius;
 uniform vec3 ex;
 uniform vec3 ny;
 uniform vec3 fz;
+uniform int polarMode;
+uniform vec4 pol;
+uniform float polEdgeSz;
+vec2 polarRaw(vec3 P) {
+    float sz = pol.x * P.z;
+    float xp = P.x * pol.y + P.y * pol.z;
+    float yp = -P.x * pol.z + P.y * pol.y;
+    float k = radius / (pol.w * max(1.0 + sz, 0.001));
+    return center + vec2(k * yp, pol.x > 0.0 ? k * xp : -k * xp);
+}
+bool toScreen(vec3 P, out vec2 s) {
+    if (polarMode == 0) { s = center + radius * vec2(dot(P, ex), -dot(P, ny)); return dot(P, fz) > 0.0; }
+    s = polarRaw(P);
+    return pol.x * P.z >= polEdgeSz;
+}"""
+        const val GLOBE_VERTEX = """#version 300 es
+precision highp float;
+layout(location = 0) in vec3 pa;
+layout(location = 1) in vec3 pb;
+uniform vec2 viewSize;
 uniform float halfWidth;
-out float across;
+out float across;""" + PROJECT_GLSL + """
 void main() {
-    if (dot(pa, fz) <= 0.0 || dot(pb, fz) <= 0.0) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
-    vec2 a = center + radius * vec2(dot(pa, ex), -dot(pa, ny));
-    vec2 b = center + radius * vec2(dot(pb, ex), -dot(pb, ny));
+    vec2 a; vec2 b;
+    bool seenA = toScreen(pa, a); bool seenB = toScreen(pb, b);
+    if (!seenA || !seenB) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     vec2 d = b - a;
     float len = length(d);
     vec2 dir = len > 0.0001 ? d / len : vec2(1.0, 0.0);
@@ -1199,34 +1256,33 @@ layout(location = 0) in vec3 place;
 layout(location = 1) in vec4 rel;
 layout(location = 2) in vec4 extra;
 uniform vec2 viewSize;
-uniform vec2 center;
-uniform float radius;
-uniform vec3 ex;
-uniform vec3 ny;
-uniform vec3 fz;
 uniform float halfWidth;
 uniform float upright;
-out float across;
+out float across;""" + PROJECT_GLSL + """
 vec2 putOn(vec2 r) {
     vec3 east = cross(vec3(0.0, 0.0, 1.0), place);
     float el = length(east);
     east = el > 1e-4 ? east / el : vec3(0.0, 1.0, 0.0);
     vec3 north = cross(place, east);
-    vec2 ns = vec2(dot(north, ex), -dot(north, ny));
+    vec2 a;
+    toScreen(place, a);
+    vec2 ns;
+    if (polarMode == 0) ns = vec2(dot(north, ex), -dot(north, ny));
+    else { vec2 b; toScreen(normalize(place + 0.002 * north), b); ns = b - a; }
     float nl = length(ns);
     ns = nl > 1e-5 ? ns / nl : vec2(0.0, -1.0);
     vec2 es = vec2(-ns.y, ns.x);
     float sx = extra.z * es.x + extra.w * ns.x;
     float sy = -(extra.z * es.y + extra.w * ns.y);
     vec2 t = upright > 0.5 ? vec2(1.0, 0.0) : normalize(vec2(-sx, sy));
-    vec2 a = center + radius * vec2(dot(place, ex), -dot(place, ny));
     return a + vec2(t.x * r.x - t.y * r.y, t.y * r.x + t.x * r.y);
 }
 vec4 toClip(vec2 p) { return vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0); }"""
         const val BARB_VERTEX = """#version 300 es
 precision highp float;""" + BARB_COMMON + """
 void main() {
-    if (dot(place, fz) <= 0.0) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    vec2 seen;
+    if (!toScreen(place, seen)) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     vec2 a = putOn(rel.xy);
     vec2 b = putOn(rel.zw);
     vec2 d = b - a;
@@ -1242,7 +1298,8 @@ void main() {
         const val BARB_FLAG_VERTEX = """#version 300 es
 precision highp float;""" + BARB_COMMON + """
 void main() {
-    if (dot(place, fz) <= 0.0) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    vec2 seen;
+    if (!toScreen(place, seen)) { across = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     across = 0.0;
     vec2 r = gl_VertexID == 0 ? rel.xy : (gl_VertexID == 1 ? rel.zw : extra.xy);
     gl_Position = toClip(putOn(r));
@@ -1272,18 +1329,40 @@ uniform vec2 center;
 uniform float viewHeight;
 uniform float r;
 uniform vec3 ex; uniform vec3 ny; uniform vec3 fz;
+uniform int nMode; uniform vec4 nPol;
 uniform float oldR;
 uniform vec3 oex; uniform vec3 ony; uniform vec3 ofz;
+uniform int oMode; uniform vec4 oPol; uniform float oEdge;
 uniform sampler2D tex;
 out vec4 outColor;
+bool inverseOf(vec2 p, int mode, vec4 pl, float rad, vec3 xx, vec3 yy, vec3 zz, out vec3 P) {
+    vec2 s = (p - center) / rad;
+    float s2 = dot(s, s);
+    P = vec3(0.0);
+    if (s2 >= 1.0) return false;
+    if (mode == 0) { P = s.x * xx - s.y * yy + sqrt(1.0 - s2) * zz; return true; }
+    float rho = sqrt(s2);
+    float colat = 2.0 * atan(rho * pl.w);
+    float dl = rho < 1e-6 ? 0.0 : (pl.x > 0.0 ? atan(s.x, s.y) : atan(s.x, -s.y));
+    float xp = sin(colat) * cos(dl); float yp = sin(colat) * sin(dl);
+    P = vec3(xp * pl.y - yp * pl.z, xp * pl.z + yp * pl.y, pl.x * cos(colat));
+    return true;
+}
+bool forwardOf(vec3 P, int mode, vec4 pl, float edgeSz, float rad, vec3 xx, vec3 yy, vec3 zz, out vec2 q) {
+    if (mode == 0) { q = center + rad * vec2(dot(P, xx), -dot(P, yy)); return dot(P, zz) > 0.0; }
+    float sz = pl.x * P.z;
+    float xp = P.x * pl.y + P.y * pl.z;
+    float yp = -P.x * pl.z + P.y * pl.y;
+    float k = rad / (pl.w * max(1.0 + sz, 0.001));
+    q = center + vec2(k * yp, pl.x > 0.0 ? k * xp : -k * xp);
+    return sz >= edgeSz;
+}
 void main() {
     vec2 p = vec2(gl_FragCoord.x, viewHeight - gl_FragCoord.y);
-    vec2 s = (p - center) / r;
-    float s2 = dot(s, s);
-    if (s2 >= 1.0) discard;
-    vec3 place = s.x * ex - s.y * ny + sqrt(1.0 - s2) * fz;
-    if (dot(place, ofz) <= 0.0) discard;
-    vec2 q = center + oldR * vec2(dot(place, oex), -dot(place, ony));
+    vec3 place;
+    if (!inverseOf(p, nMode, nPol, r, ex, ny, fz, place)) discard;
+    vec2 q;
+    if (!forwardOf(place, oMode, oPol, oEdge, oldR, oex, ony, ofz, q)) discard;
     vec2 uv = q / viewSize;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
     outColor = texture(tex, uv);
@@ -1312,16 +1391,18 @@ void main() {
         const val SPHERE_FILL_VERTEX = """#version 300 es
 precision highp float;
 layout(location = 0) in vec3 pos;
-uniform vec2 viewSize;
-uniform vec2 center;
-uniform float radius;
-uniform vec3 ex;
-uniform vec3 ny;
-uniform vec3 fz;
+uniform vec2 viewSize;""" + PROJECT_GLSL + """
 void main() {
-    vec2 s = vec2(dot(pos, ex), -dot(pos, ny));
-    if (dot(pos, fz) < 0.0) { float l = length(s); s = l > 1e-4 ? s / l : vec2(1.0, 0.0); }
-    vec2 p = center + radius * s;
+    vec2 p;
+    if (polarMode == 0) {
+        vec2 s = vec2(dot(pos, ex), -dot(pos, ny));
+        if (dot(pos, fz) < 0.0) { float l = length(s); s = l > 1e-4 ? s / l : vec2(1.0, 0.0); }
+        p = center + radius * s;
+    } else {
+        p = polarRaw(pos);
+        vec2 d = p - center; float l = length(d);
+        if (l > radius) p = center + d / l * radius;
+    }
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
 }"""
         // diagonal lines "gap" pixels apart horizontally ("/" rises to the right on the screen), lineWidth pixels across, smoothed at the edge

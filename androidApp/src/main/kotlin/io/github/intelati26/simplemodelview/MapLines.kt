@@ -270,7 +270,7 @@ class MapLines(private val context: Context, private val core: Core) {
     }
 
     /** Draws the lines on a polar stereographic map (see simplemodelview.PolarCamera). Only segments with both ends inside the circle are drawn. */
-    fun drawPolar(canvas: Canvas, cam: simplemodelview.PolarCamera, width: Int, height: Int, dark: Boolean, detailed: Boolean, countyMode: Int = 0) {
+    fun drawPolar(canvas: Canvas, cam: simplemodelview.PolarCamera, width: Int, height: Int, dark: Boolean, detailed: Boolean, countyMode: Int = 0, skipStates: Boolean = false, skipBorders: Boolean = false) {
         val lam0 = Math.toRadians(cam.lon)
         val sinL0 = Math.sin(lam0).toFloat(); val cosL0 = Math.cos(lam0).toFloat()
         val cx = width / 2f; val cy = height / 2f
@@ -285,6 +285,7 @@ class MapLines(private val context: Context, private val core: Core) {
             listOf(Triple("statev2", if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f), Triple("statev2", if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f))
         val paint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = detailed }
         for ((name, color, width1) in plan) {
+            if (skipBorders || (skipStates && name == "statev2")) continue       // (the GPU draws them on the screen)
             val trig = layers.getValue(name).trig
             val pts = FloatArray(trig.size / 2)
             var count = 0

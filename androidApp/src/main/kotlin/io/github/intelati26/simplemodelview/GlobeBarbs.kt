@@ -17,7 +17,11 @@ internal object GlobeBarbs {
         fun done() = a.copyOf(n)
     }
 
-    fun layers(core: Core, cam: simplemodelview.GlobeCamera, width: Int, height: Int, grid: Grid, values: FloatArray, level: Int, dark: Boolean, spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean = true): List<GpuLayer> {
+    fun layers(core: Core, cam: simplemodelview.GlobeCamera, width: Int, height: Int, grid: Grid, values: FloatArray, level: Int, dark: Boolean, spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean = true): List<GpuLayer> =
+        layers(core, GlobeProjector(cam, width, height), grid, values, level, dark, spacing, lineWidth, haloExtra, trueFrame)
+
+    /** The barbs on the picture [proj] makes (the sphere or a polar map); see [layers] above. */
+    fun layers(core: Core, proj: MapProjector, grid: Grid, values: FloatArray, level: Int, dark: Boolean, spacing: Float, lineWidth: Float, haloExtra: Float, trueFrame: Boolean = true): List<GpuLayer> {
         val cells = grid.cells
         val stack = level == WindProducts.STACK && WindProducts.isStackFrame(values, cells)
         val length = spacing * 0.7f
@@ -26,7 +30,7 @@ internal object GlobeBarbs {
             if (dark) listOf(0xFF5EDC8A.toInt(), 0xFF6CB4FF.toInt(), 0xFFFF7A7A.toInt()) else listOf(0xFF157A3A.toInt(), 0xFF1F5FBF.toInt(), 0xFFC62828.toInt())
         } else listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt())
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
-        val proj = GlobeProjector(cam, width, height)
+        val width = proj.width; val height = proj.height
         val stages = doubleArrayOf(0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0)
         val delta = stages.firstOrNull { it >= spacing / proj.pixelsPerDegree } ?: stages.last()
         val lines = sets.map { Out() }       // the staff and the feathers

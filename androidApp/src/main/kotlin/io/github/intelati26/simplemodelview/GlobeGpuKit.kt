@@ -19,12 +19,12 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private var borderLayers: List<GpuLayer> = emptyList()
 
     /** The state borders, sized as the picture's own, for a globe picture [w] x [h] with a camera [radius] pixels across. */
-    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1): List<GpuLayer> {
+    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         val mode = mode()
         if (mode < 2 || w == 0) return emptyList()
         val scale = maxOf(1f, minOf(w, h) / 1100f)
         val zoomedIn = radius > w * 1.4
-        val key = "$mode|$dark|$scale|$zoomedIn|$counties"
+        val key = "$mode|$dark|$scale|$zoomedIn|$counties|${polar != null}"
         if (key != borderKey) {
             borderKey = key
             val seg = AppContainer.lines.unitSegments("statev2")
@@ -40,11 +40,22 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                 GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true),
             )
         }
-        return graticule(w, h, dark) + borderLayers
+        return graticule(w, h, dark, polar) + borderLayers
     }
 
     private var graticuleKey: String? = null
     private var graticuleLayers: List<GpuLayer> = emptyList()
+    /** The polar map's graticule: a parallel every 10 degrees from 30 to 80 and a meridian every 30, out to the map's edge. */
+    private fun polarGraticule(polar: simplemodelview.PolarCamera): FloatArray {
+        val out = ArrayList<Float>()
+        val sign = if (polar.north) 1 else -1
+        fun unit(lat: Double, lon: Double): FloatArray { val la = Math.toRadians(lat); val lo = Math.toRadians(lon); return floatArrayOf((Math.cos(la) * Math.cos(lo)).toFloat(), (Math.cos(la) * Math.sin(lo)).toFloat(), Math.sin(la).toFloat()) }
+        fun line(points: List<Pair<Double, Double>>) { for (k in 0 until points.size - 1) { unit(points[k].first, points[k].second).forEach { out += it }; unit(points[k + 1].first, points[k + 1].second).forEach { out += it } } }
+        for (lat in 30..80 step 10) line((-180..180 step 3).map { (sign * lat).toDouble() to it.toDouble() })
+        for (lon in -180 until 180 step 30) line(listOf((sign * 89.9) to lon.toDouble(), (sign * polar.edgeLat) to lon.toDouble()))
+        return out.toFloatArray()
+    }
+
     private val graticuleSegments: FloatArray by lazy {
         val out = ArrayList<Float>()
         fun unit(lat: Int, lon: Int): FloatArray {
@@ -58,13 +69,13 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     }
 
     /** The graticule (a line every 20 degrees) for a globe picture [w] x [h], drawn under the field: what the sphere picture used to hold. */
-    fun graticule(w: Int, h: Int, dark: Boolean): List<GpuLayer> {
+    fun graticule(w: Int, h: Int, dark: Boolean, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         if (mode() < 2 || w == 0) return emptyList()
         val width = maxOf(1f, minOf(w, h) / 1100f)
-        val key = "$dark|$width"
+        val key = "$dark|$width|${polar?.north}|${polar?.edgeLat}"
         if (key != graticuleKey) {
             graticuleKey = key
-            graticuleLayers = listOf(GpuLayer(graticuleSegments, if (dark) 0x33FFFFFF else 0x33000000, width, sphere = true, beneath = true))
+            graticuleLayers = listOf(GpuLayer(if (polar != null) polarGraticule(polar) else graticuleSegments, if (dark) 0x33FFFFFF else 0x33000000, width, sphere = true, beneath = true))
         }
         return graticuleLayers
     }
@@ -310,12 +321,13 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     fun plan(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, dark: Boolean,
         contoursOn: Boolean, barbDensity: Int, surfaceWind: SurfaceWind?, trueFrame: Boolean = false, frameKey: String? = null, barbsOn: Boolean = true,
+        polar: simplemodelview.PolarCamera? = null,
     ): Plan? {
         if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
         val gf = field(grid, style, values) ?: return null
         val contours = if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
-        val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame) else emptyList()
-        return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity))
+        val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame, polar) else emptyList()
+        return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar))
     }
 
     /**

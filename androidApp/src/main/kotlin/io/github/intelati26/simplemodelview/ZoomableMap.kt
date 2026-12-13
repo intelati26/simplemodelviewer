@@ -332,6 +332,8 @@ internal fun GlobeSurface(
     under: android.graphics.Bitmap? = null,
     /** The camera [bitmap] was drawn for: while the globe has turned on from it (a drag in progress) and the GPU draws the data, the picture is left out (its labels would lag) until the next one. */
     mapCam: GlobeCamera? = null,
+    /** The polar map [bitmap] was drawn for (null: it is a sphere's). */
+    mapPolar: simplemodelview.PolarCamera? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -345,11 +347,12 @@ internal fun GlobeSurface(
         val gpuUnder = gpuFields.isNotEmpty() && under != null
         // (the GPU draws the sphere itself with the data, so the sphere picture under it is not needed, and a turn of the globe does not wait for a new picture)
         val dark = androidx.compose.foundation.isSystemInDarkTheme()
-        val backdrop = if (gpuUnder && polar == null) (if (dark) 2 else 1) else 0
+        val backdrop = if (gpuUnder) (if (dark) 2 else 1) else 0
         if (gpuUnder && backdrop == 0) Image(under!!.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         // (the GPU lays the picture, drawn for an earlier camera, on the sphere again every frame, so its labels and marks turn with the globe exactly until the next picture)
-        val gpuPicture = backdrop != 0 && bitmap != null && mapCam != null && gpuHere
-        val overlay = if (gpuPicture) GpuOverlay(bitmap!!, GpuGlobe.of(mapCam!!)) else null
+        val pictureFrom = mapPolar?.let { GpuGlobe.ofPolar(it) } ?: mapCam?.let { GpuGlobe.of(it) }
+        val gpuPicture = backdrop != 0 && bitmap != null && pictureFrom != null && gpuHere
+        val overlay = if (gpuPicture) GpuOverlay(bitmap!!, pictureFrom!!) else null
         if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop, overlay)
         if (!gpuPicture) bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
         if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, 0, null)
@@ -374,7 +377,7 @@ private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, field
         update = {
             val w = size.width.toFloat(); val h = size.height.toFloat()
             val onSphere = lines.isNotEmpty() || fields.any { f -> f.sphere != null }
-            it.set(lines, fields, emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere || polar != null) null else GpuGlobe.of(cam, backdrop), if (polar != null) null else overlay)
+            it.set(lines, fields, emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere) null else if (polar != null) GpuGlobe.ofPolar(polar, backdrop) else GpuGlobe.of(cam, backdrop), overlay)
         },
         onRelease = { it.release() },
     )
