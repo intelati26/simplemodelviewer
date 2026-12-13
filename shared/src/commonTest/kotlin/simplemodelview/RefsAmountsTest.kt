@@ -57,4 +57,12 @@ class RefsAmountsTest {
         assertNotNull(Amounts.withHours(pm, 24, all))
         assertNull(Amounts.withHours(pm, 1, all))
     }
+
+    @Test
+    fun eachProductReadsAsASentence() {
+        assertEquals("Chance of 8 in or more of snowfall in 12 hours", Amounts.parse("snow_12h_acc_prob_t>008")!!.sentence)
+        assertEquals("Chance of 0.06 in or more of freezing rain in 3 hours", Amounts.parse("frzr_qpf_03h_acc_prob_t>0p060")!!.sentence)
+        assertEquals("Ensemble mean snowfall over 1 hour", Amounts.parse("snow_01h_acc_mean")!!.sentence)
+        assertEquals("Heaviest member's ice accretion over 24 hours", Amounts.parse("frzr_fram_24h_acc_overlap12h_max")!!.sentence)
+    }
 }

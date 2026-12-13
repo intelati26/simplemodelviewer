@@ -23,6 +23,18 @@ data class Amount(val family: AmountFamily, val stat: AmountStat, val hours: Int
 
     val id: String get() = "${family.prefix}_${if (hours < 10) "0$hours" else "$hours"}h_acc${if (hours == 24) "_overlap12h" else ""}_${if (value != null) "prob_t>$value" else stat.key}"
 
+    /** What the field shows, in a sentence: "Chance of 8 in or more of snowfall in 12 hours", "Ensemble mean snowfall over 12 hours". */
+    val sentence: String get() {
+        val what = when (family) { AmountFamily.Snow -> "snowfall"; AmountFamily.FreezingRain -> "freezing rain"; AmountFamily.Ice -> "ice accretion" }
+        val span = if (hours == 1) "1 hour" else "$hours hours"
+        return when (stat) {
+            AmountStat.Probability -> "Chance of $valueLabel in or more of $what in $span"
+            AmountStat.Mean -> "Ensemble mean $what over $span"
+            AmountStat.PmMean -> "Probability-matched mean (PM) $what over $span"
+            AmountStat.Max -> "Heaviest member's $what over $span"
+        }
+    }
+
     /** The threshold as read on a chip: "4", "0.06". */
     val valueLabel: String? get() = value?.replace('p', '.')?.toDoubleOrNull()?.let { v -> if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString().trimEnd('0') }
 }

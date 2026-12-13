@@ -731,12 +731,20 @@ private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String)
     val stats = simplemodelview.Amounts.stats(now, all)
     val durations = simplemodelview.Amounts.durations(now, all)
     val values = simplemodelview.Amounts.values(now, all)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (stats.size > 1) for (st in stats) FilterChip(selected = st == now.stat, onClick = { simplemodelview.Amounts.withStat(now, st, all)?.let { onProduct(it.id) } }, label = { Text(st.chip) })
-        if (stats.size > 1 && durations.size > 1) Spacer(Modifier.width(10.dp))
-        if (durations.size > 1) for (h in durations) FilterChip(selected = h == now.hours, onClick = { simplemodelview.Amounts.withHours(now, h, all)?.let { onProduct(it.id) } }, label = { Text("$h h") })
-        if (values.size > 1 && durations.size > 1) Spacer(Modifier.width(10.dp))
-        if (values.size > 1) for (v in values) FilterChip(selected = v.id == now.id, onClick = { onProduct(v.id) }, label = { Text("> ${v.valueLabel} in") })
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // read left to right: "Mean over 12 h", "Chance over 12 h of > 8 in"
+            if (stats.size > 1) for (st in stats) FilterChip(selected = st == now.stat, onClick = { simplemodelview.Amounts.withStat(now, st, all)?.let { onProduct(it.id) } }, label = { Text(st.chip) })
+            if (durations.size > 1) {
+                Text(if (now.stat.isProbability) "Over" else "over", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
+                for (h in durations) FilterChip(selected = h == now.hours, onClick = { simplemodelview.Amounts.withHours(now, h, all)?.let { onProduct(it.id) } }, label = { Text("$h h") })
+            }
+            if (values.size > 1) {
+                Text("chance of", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
+                for (v in values) FilterChip(selected = v.id == now.id, onClick = { onProduct(v.id) }, label = { Text("> ${v.valueLabel} in") })
+            }
+        }
+        Text(now.sentence, style = MaterialTheme.typography.bodySmall)
     }
 }
 
