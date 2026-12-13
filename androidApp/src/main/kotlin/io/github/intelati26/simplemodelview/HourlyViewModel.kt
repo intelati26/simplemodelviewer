@@ -201,6 +201,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        // the tapped place keeps its read-out through a new time or product
+        _state.value.tapLatLon?.let { (la, lo) -> simplemodelview.globeForward(_state.value.cam, globe.w, globe.h, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }
 
     fun onGlobeTap(px: Float, py: Float) {

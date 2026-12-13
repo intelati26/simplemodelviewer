@@ -606,6 +606,8 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, busy = false, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        // the tapped place keeps its read-out through a new time or product
+        _state.value.tapLatLon?.let { (la, lo) -> globeForward(_state.value.cam, globeW, globeH, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {

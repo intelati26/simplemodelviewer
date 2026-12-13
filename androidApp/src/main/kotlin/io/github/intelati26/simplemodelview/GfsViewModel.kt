@@ -789,6 +789,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours, globeBarbs = barbs) }
+        // the tapped place keeps its read-out through a new time or product
+        if (_state.value.polar == null) _state.value.tapLatLon?.let { (la, lo) -> globeForward(_state.value.cam, globeW, globeH, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }
 
     /** The globe's or the polar map's wind (true east / north) as moving particles, laid out on the picture's pixels; null as on the flat maps (not Moving, not the wind-speed color). */

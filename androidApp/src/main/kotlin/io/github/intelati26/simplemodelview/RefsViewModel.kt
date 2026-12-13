@@ -854,6 +854,12 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
         update { it.copy(map = drawn.bitmap, style = drawn.style, busy = false, overlayNote = overlayNote(st.overlay, guide), globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        // the tapped place keeps its read-out through a new time, product or member (the flat map does this at the end of its own draw)
+        _state.value.tapLatLon?.let { (la, lo) ->
+            val (c, r) = core.latLonToGrid(product.grid, la, lo)
+            val column = Math.round(c).toInt(); val row = Math.round(r).toInt()
+            if (column in 0 until product.grid.columns && row in 0 until product.grid.rows) update { it.copy(readout = readout(core, product, data, it.members, column, row)) }
+        }
     }
 
     /** A tap on the picture, given as fractions of its width and height. */
