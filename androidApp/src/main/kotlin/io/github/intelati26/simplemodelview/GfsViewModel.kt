@@ -104,6 +104,7 @@ data class GfsState(
     val compare: Boolean = false,
     val activePane: Int = 0,                  // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val paneB: List<Bitmap>? = null,          // that product's own field and, over it, the shared lines
+    val gpuB: GpuPane? = null,                // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val styleB: Style? = null,
@@ -842,7 +843,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The compare's second picture: the other product at this same frame, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.bitmaps(), gpuB = p?.gpu, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
     /** What a compare's lower picture holds, for the tapped read-out. */
     private var secondShown: SecondShown? = null
@@ -853,9 +854,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var paneSource: (suspend () -> Unit)? = null
     private var paneJob: Job? = null
 
-    private suspend fun computePaneB(product: Product, values: FloatArray, view: View, file: NbmFile, target: Grid, quiet: Boolean = false) {
+    private suspend fun computePaneB(product: Product, values: FloatArray, view: View, file: NbmFile, target: Grid, quiet: Boolean = false, gf: GpuField? = null, overA: Bitmap? = null) {
         secondShown = null
-        paneSource = { computePaneB(product, values, view, file, target, quiet = true) }
+        paneSource = { computePaneB(product, values, view, file, target, quiet = true, gf = gf, overA = overA) }
         paneZoom = zoomNow()
         val barbZoom = paneZoom
         val st = _state.value
@@ -866,6 +867,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             val settings = st.settings
             secondShown = SecondShown(productB, valuesB)
             withContext(Dispatchers.Default) {
+                // the GPU draws this pane too when it draws the first: its field, its own contours, the shared lines (what goes over is the first's bitmap)
+                val gfB = if (gf != null && overA != null) map.field(productB, productB.style, valuesB, view, allows = true) else null
+                if (gfB != null && overA != null) {
+                    val cB = map.traceContours(productB, productB.style, valuesB, view, dark, settings.contours)
+                    val layersB = map.layers(view, dark, settings.counties, contoursOf = cB)
+                    if (layersB != null) return@withContext SecondPane(overA, overA, titleB, productB.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
+                }
                 SecondPane(
                     renderer.render(productB, productB.style, valuesB, emptyList(), view, dark, contours = settings.contours, barbDensity = settings.barbDensity, barbZoom = barbZoom, part = RenderPart.Field),
                     renderer.render(product, product.style, values, emptyList(), view, dark, alerts = outlookDraws(core, outlook, view, file.valid, file.run), counties = settings.counties, part = RenderPart.Over),
@@ -908,7 +916,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         // a loop played zoomed in has no finer redraw: its barbs are laid out (and sized) for the part on screen
         val barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f
         map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, values, view, dark, st.settings.contours) }
-        val gf = map.field(product, product.style, values, view, allows = !st.compare && !st.globe && vort == null) ?: windFields?.firstOrNull()
+        val gf = map.field(product, product.style, values, view, allows = !st.globe && vort == null) ?: windFields?.firstOrNull()
         val wl = simplemodelview.WindProducts.planeLevel(product.id)
         val particles = if (windFields != null) GpuParticles.forGridWind(product, values, view, dark, st.settings) else null
         map.barbs = if (windFields != null && particles == null && !(WindDraw.streamlines && (wl == 500 || wl == simplemodelview.WindProducts.STACK))) withContext(Dispatchers.Default) { gpu.windBarbs(product, values, view, dark, st.settings.barbDensity) }?.let { view to it } else null
@@ -926,7 +934,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         shown = Triple(product, values, view)
         mapRegion = st.sector.name
         update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
-        computePaneB(product, values, view, file, target)
+        computePaneB(product, values, view, file, target, gf = gf.takeIf { windFields == null }, overA = bitmap)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         preload()
     }

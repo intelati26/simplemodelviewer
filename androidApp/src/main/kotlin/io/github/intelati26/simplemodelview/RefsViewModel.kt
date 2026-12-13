@@ -127,6 +127,7 @@ data class UiState(
     val overlay: simplemodelview.RefsGuidance? = null,   // REFS guidance drawn as lines over the picture
     val overlayNote: String? = null,             // what those lines are from and for
     val paneB: List<Bitmap>? = null,             // the other product's own field and, over it, the shared lines
+    val gpuB: GpuPane? = null,                   // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val styleB: Style? = null,
@@ -185,10 +186,10 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The contours' labels, drawn by the GPU. */
     fun gpuText(): List<GpuTextLayer> = map.text(view)
 
-    /** The field as a GPU field when the GPU draws this picture whole: no comparison, no globe, no member paintball. */
+    /** The field as a GPU field when the GPU draws this picture whole: no globe, no member paintball. */
     private fun gpuFieldFor(product: Product, style: Style, values: FloatArray, v: View): GpuField? {
         val st = _state.value
-        return map.field(product, style, values, v, allows = !st.compare && !st.globe && !PaintballLines.isPaintballLines(product.id), members = st.members)
+        return map.field(product, style, values, v, allows = !st.globe && !PaintballLines.isPaintballLines(product.id), members = st.members)
     }
 
     /**
@@ -501,9 +502,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The compare's second picture: the other product at the time nearest the one shown, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.let { listOf(it.field, it.over) }, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.bitmaps(), gpuB = p?.gpu, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
-    private suspend fun computePaneB(product: Product, data: FloatArray, v: View, valid: Long?) {
+    private suspend fun computePaneB(product: Product, data: FloatArray, v: View, valid: Long?, gf: GpuField?, overA: Bitmap) {
         val st = _state.value
         val s = store
         val b = st.other
@@ -520,6 +521,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val bv = if (b.grid == product.grid) v else if (sector.name == "CONUS") View.whole(b.grid) else sector.view(core, b.grid)
                 val style = withAutoStops(b.style, frame.values)
                 secondShown = SecondShown(b, frame.values, st.members)
+                // the GPU draws this pane too when it draws the first and the two share one view: its field, its own contours, the shared lines (what goes over is the first's bitmap)
+                val gfB = if (gf != null && bv === v && !PaintballLines.isPaintballLines(b.id)) map.field(b, style, frame.values, bv, allows = true, members = st.members) else null
+                if (gfB != null) {
+                    val cB = map.traceContours(b, style, frame.values, bv, dark, settings.contours)
+                    val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
+                    if (layersB != null) return@withContext SecondPane(overA, overA, b.title, style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
+                }
                 SecondPane(
                     renderer.render(b, style, frame.values, st.members, bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, data, st.members, v, dark, alerts = outlookDraws(core, outlook, v, valid!!), counties = settings.counties, part = RenderPart.Over, fieldLines = listOfNotNull(guide?.lines)),
@@ -746,7 +754,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         view = v
         mapRegion = sector.name
         update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
-        computePaneB(product, data, v, valid)
+        computePaneB(product, data, v, valid, gf, bitmap)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
     }
