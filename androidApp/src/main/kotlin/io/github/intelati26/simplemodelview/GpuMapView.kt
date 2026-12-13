@@ -188,6 +188,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var pbufH = 0
     private var capture: ((Bitmap) -> Unit)? = null
 
+    /** The transform of the frame last handed to the screen, and who hears of it once the view shows a new frame: the page moves its bitmap layers by the same numbers, so the two never drift apart while the GPU frame is still on its way. */
+    @Volatile private var swapped: GpuTransform? = null
+    var onPresented: ((GpuTransform) -> Unit)? = null
+
     init { surfaceTextureListener = this; isOpaque = false }
 
     fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform, particles: GpuParticles? = null, globe: GpuGlobe? = null) {
@@ -203,7 +207,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { render() }
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { handler.post { stop() }; return true }
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) { swapped?.let { onPresented?.invoke(it) } }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
@@ -409,6 +413,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             cb(Bitmap.createBitmap(raw, 0, 0, surfW, surfH, flip, false).also { raw.recycle() })
         }
         EGL14.eglSwapBuffers(display, eglSurface)
+        if (!offscreen) swapped = t
         if (sc.particles == null) Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
         else if (!ticking && shown) { ticking = true; handler.postDelayed(tick, FRAME_MS) }      // (the next particle frame; the loop ends with the particles or the surface)
     }

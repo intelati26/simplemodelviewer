@@ -161,13 +161,16 @@ internal fun ZoomableMap(
         val aspect = bitmap.width.toFloat() / bitmap.height
         // the GPU surface: the size of the screen, not inside the zoom layer (the zoom reaches it as numbers). Under the picture when it draws the field, else over it.
         var gpuFailed by remember { mutableStateOf(false) }
+        // the zoom and pan the GPU surface shows now: the bitmap layers use these (not the live gesture) while it draws, so the field, the lines and the bitmaps move as one, however late the GPU frame is
+        var presented by remember { mutableStateOf<GpuTransform?>(null) }
+        val follow = if (gpuLayers != null && !gpuFailed) presented else null
         val allFields = if (gpuFields.isNotEmpty()) gpuFields else listOfNotNull(gpuField)     // (drawn in this order: what lies under the radar, the radar, what is over it)
         val gpuBelow = allFields.isNotEmpty()
         @Composable fun gpuView() {
             if (gpuLayers != null && !gpuFailed && size.width > 0) {
                 val fitW = if (size.width.toFloat() / size.height > aspect) size.height * aspect else size.width.toFloat()
                 androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { GpuMapView(it) { gpuFailed = true; onGpuFailed() } },
+                    factory = { GpuMapView(it) { gpuFailed = true; onGpuFailed() }.also { v -> v.onPresented = { t -> val p = presented; if (p == null || p.scale != t.scale || p.offX != t.offX || p.offY != t.offY) presented = t } } },
                     modifier = Modifier.fillMaxSize(),
                     update = { it.set(gpuLayers, allFields, gpuText, GpuTransform(size.width.toFloat(), size.height.toFloat(), fitW, fitW / aspect, scale, offset.x, offset.y), gpuParticles) },
                     onRelease = { it.release() },
@@ -184,7 +187,7 @@ internal fun ZoomableMap(
         )
         Box(
             Modifier.aspectRatio(aspect)
-                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
+                .graphicsLayer { val f = follow; scaleX = f?.scale ?: scale; scaleY = f?.scale ?: scale; translationX = f?.offX ?: offset.x; translationY = f?.offY ?: offset.y }
                 // touch and hold, then drag: the crosshair follows the finger and the read-out follows the crosshair (a drag that starts at once still pans)
                 .pointerInput(bitmap) {
                     detectDragGesturesAfterLongPress(
