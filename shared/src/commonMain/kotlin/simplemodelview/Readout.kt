@@ -81,6 +81,7 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
 
 /** Products with no color table get a rainbow spanning the picture's own range. */
 fun withAutoStops(style: Style, values: FloatArray): Style {
+    if (style.fit && style.stops.isNotEmpty()) return fitToData(style, values)
     if (style.kind == Kind.Paintball || style.stops.isNotEmpty()) return style
     var lo = Double.MAX_VALUE
     var hi = -Double.MAX_VALUE
@@ -93,4 +94,24 @@ fun withAutoStops(style: Style, values: FloatArray): Style {
     if (lo > hi) return style
     if (hi - lo < 1e-9) hi = lo + 1.0
     return style.copy(stops = Palettes.rainbow(lo, hi))
+}
+
+/** The steps a fitted table's last level is rounded up to, so two pictures of similar size share one table (and so one set of colors). */
+private val FIT_TOPS = listOf(1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 15.0, 18.0, 24.0, 30.0, 36.0, 48.0, 60.0, 72.0, 96.0, 120.0)
+
+/**
+ * A table that fits the data: the bottom level stays where it is (a dusting is still told), the last level goes to the picture's largest shown value rounded up, and the
+ * levels between are squeezed (or stretched) in proportion, so a 3-inch storm and a 20-inch one each use the whole range of colors.
+ */
+fun fitToData(style: Style, values: FloatArray): Style {
+    val bottom = style.stops.first().value
+    val top = style.top ?: style.stops.last().value
+    var hi = -Double.MAX_VALUE
+    for (v in values) { if (v.isNaN()) continue; val shown = v * style.factor + style.offset; if (shown > hi) hi = shown }
+    if (hi <= bottom || top <= bottom) return style
+    val reach = FIT_TOPS.firstOrNull { it >= hi } ?: hi
+    if (reach <= bottom) return style
+    val k = (reach - bottom) / (top - bottom)
+    fun squeeze(v: Double) = kotlin.math.round((bottom + (v - bottom) * k) * 100) / 100.0
+    return style.copy(stops = style.stops.map { it.copy(value = squeeze(it.value)) }, top = reach)
 }

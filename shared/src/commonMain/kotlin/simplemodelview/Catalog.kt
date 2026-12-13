@@ -24,6 +24,8 @@ data class Style(
     val cubic: Boolean = false,
     /** Shown values above this are not drawn (1e30: none); the color bar's range sets it. */
     val hideAbove: Double = 1e30,
+    /** The table stretches to the picture's own largest value when that is above its last level ([withAutoStops]: snowfall amounts, where a big storm would otherwise be one color). */
+    val fit: Boolean = false,
 )
 
 /** An SPC REFS product: an array in the store plus how to show it. */

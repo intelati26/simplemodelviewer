@@ -23,6 +23,7 @@ internal fun siteStyle(id: String, base: Style): Style {
         hideBelow = -1e30, top = t.levels.last(), under = t.under, over = t.over, opacity = t.opacity,
     )
     return when {
+        key.startsWith("snow") && "acc" in key && "prob" !in key -> styled.copy(fit = true)      // (an amount: its colors stretch to a big storm)
         key == "s10m_01h_max_mean" -> styled.copy(factor = 1.150779, units = "mph")   // the viewer shows this one in mph (the store has knots)
         key.startsWith("uh25min") -> styled.copy(factor = 1.0)                         // the viewer shows negative helicity as negative values
         else -> styled
