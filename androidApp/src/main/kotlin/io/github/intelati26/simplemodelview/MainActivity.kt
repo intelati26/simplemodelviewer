@@ -733,18 +733,30 @@ private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String)
     val values = simplemodelview.Amounts.values(now, all)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // read left to right: "Mean over 12 h", "Chance over 12 h of > 8 in"
-            if (stats.size > 1) for (st in stats) FilterChip(selected = st == now.stat, onClick = { simplemodelview.Amounts.withStat(now, st, all)?.let { onProduct(it.id) } }, label = { Text(st.chip) })
+            // read left to right: "Mean over 12 h", "Over 12 h chance of > 8 in"; each is a dropdown of what the run holds
+            if (stats.size > 1) AmountDrop(now.stat.chip, stats.map { it.chip }, stats.indexOf(now.stat)) { i -> simplemodelview.Amounts.withStat(now, stats[i], all)?.let { onProduct(it.id) } }
             if (durations.size > 1) {
-                Text(if (now.stat.isProbability) "Over" else "over", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
-                for (h in durations) FilterChip(selected = h == now.hours, onClick = { simplemodelview.Amounts.withHours(now, h, all)?.let { onProduct(it.id) } }, label = { Text("$h h") })
+                Text(if (now.stat.isProbability) "Over" else "over", style = MaterialTheme.typography.labelMedium)
+                AmountDrop("${now.hours} h", durations.map { "$it h" }, durations.indexOf(now.hours)) { i -> simplemodelview.Amounts.withHours(now, durations[i], all)?.let { onProduct(it.id) } }
             }
             if (values.size > 1) {
-                Text("chance of", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
-                for (v in values) FilterChip(selected = v.id == now.id, onClick = { onProduct(v.id) }, label = { Text("> ${v.valueLabel} in") })
+                Text("chance of", style = MaterialTheme.typography.labelMedium)
+                AmountDrop("> ${now.valueLabel} in", values.map { "> ${it.valueLabel} in" }, values.indexOfFirst { it.id == now.id }) { i -> onProduct(values[i].id) }
             }
         }
         Text(now.sentence, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** One chip that opens a menu of the choices, the current one marked. */
+@Composable
+private fun AmountDrop(label: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(onClick = { open = true }, label = { Text("$label \u25BE") })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o, fontWeight = if (i == selected) FontWeight.Bold else null) }, onClick = { open = false; onPick(i) }) }
+        }
     }
 }
 
