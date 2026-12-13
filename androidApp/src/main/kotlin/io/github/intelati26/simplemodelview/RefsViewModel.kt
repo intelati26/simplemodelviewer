@@ -1171,24 +1171,29 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val cycle = st.cycle ?: return null
         val settings = st.settings.forExport()
         val v0 = resolveView(area)
-        val other = st.other?.takeIf { st.compare && area != ShareArea.Globe }
-        val timesB = other?.let { repo.validTimes(s, it) } ?: emptyList()
+        val other0 = st.other?.takeIf { st.compare && area != ShareArea.Globe }
+        // the lower pane's run (a run compare): its own store and its product of the same id, named with the run and hour like the screen's titles
+        val runB = st.otherCycle?.takeIf { other0 != null && it != cycle }
+        val sB = if (runB == null) s else (storeB?.takeIf { it.cycle == runB } ?: repo.open(runB).also { storeB = it })
+        val other = if (runB == null) other0 else sB.products.firstOrNull { it.id == other0!!.id }
+        val timesB = other?.let { repo.validTimes(sB, it) } ?: emptyList()
+        fun runTag(c: Cycle, valid: Long?) = " \u00B7 ${c.hour.toString().padStart(2, '0')}Z" + (valid?.let { " f${(it - c.epochSeconds) / 3600}" } ?: "")
         // the vorticity layer (drawn on the winds of the REFS grid) is on the exported picture too: it gets a color key
         fun extras(valid: Long?, drawn: Product): suspend (View) -> RenderExtras = { v ->
             val vorticity = WindDraw.vorticity && drawn.grid == Grid.REFS && WindProducts.planeLevel(drawn.id) != null
             RenderExtras(alerts = outlookDraws(core, outlook, v, valid), fieldLines = listOfNotNull(overlayLines(valid, v.grid, st.overlay)?.lines), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
         }
         val panes = buildList {
-            add(ExportPane(product.title) { i ->
+            add(ExportPane(product.title + (if (runB != null) runTag(cycle, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val t = ts[i]
                 val data = if (picture) values ?: return@ExportPane null else repo.readFrame(s, product, t, st.member)
                 outlook.ensure(st.times.getOrNull(t))
                 PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t), product))
             })
-            if (other != null) add(ExportPane(other.title) { i ->
+            if (other != null) add(ExportPane(other.title + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val valid = st.times.getOrNull(ts[i]) ?: return@ExportPane null
                 val idx = timesB.indices.minByOrNull { kotlin.math.abs(timesB[it] - valid) }?.takeIf { kotlin.math.abs(timesB[it] - valid) <= 1800 } ?: return@ExportPane null
-                val data = repo.readFrameTimed(s, other, idx, st.member).values
+                val data = repo.readFrameTimed(sB, other, idx, st.member).values
                 PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other))
             })
         }
