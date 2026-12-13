@@ -36,6 +36,8 @@ class GpuLayer(
     val barb: Int = 0,
     /** With [sphere]: drawn before the fields, so the data covers it (the graticule). */
     val beneath: Boolean = false,
+    /** With [barb]: the glyph keeps its upright place on the screen (a strike's cross) instead of turning with a wind. */
+    val upright: Boolean = false,
 )
 
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
@@ -446,6 +448,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val a = (l.argb ushr 24) / 255f
             GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "color"), ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "halfWidth"), if (l.barb == 2) 1f else l.widthPx / 2f)
+            if (l.barb != 0) GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "upright"), if (l.upright) 1f else 0f)
             GLES30.glBindVertexArray(vao[i])
             if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
@@ -1063,6 +1066,7 @@ uniform vec3 ex;
 uniform vec3 ny;
 uniform vec3 fz;
 uniform float halfWidth;
+uniform float upright;
 out float across;
 vec2 putOn(vec2 r) {
     vec3 east = cross(vec3(0.0, 0.0, 1.0), place);
@@ -1075,7 +1079,7 @@ vec2 putOn(vec2 r) {
     vec2 es = vec2(-ns.y, ns.x);
     float sx = extra.z * es.x + extra.w * ns.x;
     float sy = -(extra.z * es.y + extra.w * ns.y);
-    vec2 t = normalize(vec2(-sx, sy));
+    vec2 t = upright > 0.5 ? vec2(1.0, 0.0) : normalize(vec2(-sx, sy));
     vec2 a = center + radius * vec2(dot(place, ex), -dot(place, ny));
     return a + vec2(t.x * r.x - t.y * r.y, t.y * r.x + t.x * r.y);
 }

@@ -153,6 +153,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         gpuSurfaceWind: Boolean = false,
         /** The GPU draws the contour lines ([contourSegments]); the picture keeps their labels. */
         gpuContours: Boolean = false,
+        /** The GPU draws the marker overlays' crosses ([GlobeGpuKit.markers]). */
+        gpuMarkers: Boolean = false,
         /** The GPU draws the wind barbs ([barbLayers]); the picture keeps the stack's key. */
         gpuBarbs: Boolean = false,
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
@@ -202,7 +204,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         if (baseHalo && !gpuField) alertPainter.haloPixels(buffer, width, height)
         if (paintLines) Timings.timed("contours") { drawPaintball(canvas, grid, values, members.size, cam, polar, width, height, dark) }
         if (!gpuField) canvas.drawBitmap(buffer, 0, width, 0, 0, width, height, true, if (paintLines) Paint().apply { alpha = 0x90 } else null)
-        for (overlay in overlays) Timings.timed("overlay") { drawOverlay(canvas, overlay, cam, polar, width, height, stride) }
+        for (overlay in overlays) if (!(gpuMarkers && overlay.marker)) Timings.timed("overlay") { drawOverlay(canvas, overlay, cam, polar, width, height, stride) }
 
         Timings.timed("lines") {
             if (keep) {

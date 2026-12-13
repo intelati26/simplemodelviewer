@@ -63,6 +63,42 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         return graticuleLayers
     }
 
+    /**
+     * The strike crosses of the marker [overlays] (lightning) for a globe picture [w] wide: a dark rim under a cross in the overlay's color, the sizes and the cap of the picture's
+     * own drawing. Camera-free (a place and a glyph in pixels), so a turn of the globe only moves them.
+     */
+    fun markers(overlays: List<GlobeOverlay>, w: Int): List<GpuLayer> {
+        if (mode() < 2 || w == 0) return emptyList()
+        val out = ArrayList<GpuLayer>()
+        for (ov in overlays) {
+            if (!ov.marker) continue
+            val g = ov.grid
+            val st = ov.style
+            val f = if (st.factor == 0.0) 1.0 else st.factor
+            val unit = maxOf(1f, w / 900f) * ov.markerScale
+            val arm = MARKER_ARM * unit
+            val data = ArrayList<Float>()
+            var drawn = 0
+            scan@ for (r in 0 until g.rows) for (c in 0 until g.columns) {
+                val raw = ov.values[r * g.columns + c]
+                if (raw.isNaN() || raw * f + st.offset < st.hideBelow) continue
+                val ll = core.gridToLatLon(g, c.toDouble(), r.toDouble())
+                val la = Math.toRadians(ll[0]); val lo = Math.toRadians(ll[1])
+                val x = (Math.cos(la) * Math.cos(lo)).toFloat(); val y = (Math.cos(la) * Math.sin(lo)).toFloat(); val z = Math.sin(la).toFloat()
+                data += listOf(x, y, z, -arm, 0f, arm, 0f, 0f, 0f, 1f, 0f)
+                data += listOf(x, y, z, 0f, -arm, 0f, arm, 0f, 0f, 1f, 0f)
+                if (++drawn >= 20_000) break@scan                // a storm-wide burst: enough to read
+            }
+            if (data.isEmpty()) continue
+            val segs = data.toFloatArray()
+            val alpha = (255 * st.opacity).toInt().coerceIn(0, 255)
+            val ink = ((alpha shl 24) or (ov.markerColor ?: 0xFFFFFF))
+            out += GpuLayer(segs, ((maxOf(alpha * 2 / 3, 90)) shl 24), MARKER_RIM * unit, sphere = true, barb = 1, upright = true)
+            out += GpuLayer(segs, ink, MARKER_INK * unit, sphere = true, barb = 1, upright = true)
+        }
+        return out
+    }
+
     private val tables = HashMap<Grid, GlobeLut?>()
 
     /** The table of where each place of a box around [grid] falls on it (a point every tenth of a degree, coarser for a very wide grid); null for a grid the table cannot cover. */

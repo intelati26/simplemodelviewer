@@ -2307,6 +2307,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val reports = if (st.stations) globeReports else emptyList()
         val width = globeW; val height = globeH
         class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?, val barbs: List<GpuLayer>)
+        val shownOverlays = detail?.overlays ?: globeLayers
+        val gpuMarks = GLOBE_ON_GPU && globeKit.mode() >= 2 && shownOverlays.any { it.marker }
         val drawn = withContext(Dispatchers.Default) {
             val plots = if (reports.isEmpty() || stride > 1) emptyList() else stationPlotsOn(reports, width, height, st.units.celsius, st.stationDensity, project)       // (not while dragging)
             shownPlots = plots
@@ -2319,8 +2321,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val plan = if (detail == null && gpuDrawsRadar(globeUnder != null, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind) else null
             val gf = plan?.field
             val windGpu = plan?.wind ?: emptyList()
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = detail?.overlays ?: globeLayers, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2)
-            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, windGpu)
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = shownOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2)
+            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()))
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
