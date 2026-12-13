@@ -1,5 +1,7 @@
 # Vulkan line layer: plan (Dec 2026)
 
+> **Declined 2026-12-12 (owner: tabled for good).** The GPU layer stays OpenGL ES. Kept as history; do not build from it.
+
 Owner decisions: the GPU layer is Vulkan, following wX's principles; one render engine first (done for the zoomed redraw: DetailRender.kt); no more tuning of the bitmap redraw.
 
 ## wX principles to keep

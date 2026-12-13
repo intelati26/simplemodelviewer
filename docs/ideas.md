@@ -16,7 +16,7 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 |---|---|---|
 | The GPU draws the exports | not started | Pictures match the screen, loops render faster; offscreen surface + `glReadPixels`, bitmap stays as fallback |
 | Compare on the GPU | not started | Model pages' two-pane compare is the easy half; the Compare page's tiles are the larger change |
-| One engine, then Vulkan | step 1 in progress | [vulkan-plan](vulkan-plan.md); owner chose Vulkan with wX's principles |
+| One engine on OpenGL ES | built (screens and exports run on it) | Vulkan declined 2026-12-12; the engine keeps the GL ES backend; [old plan](vulkan-plan.md) |
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
 | Overview: one time bar | owner undecided | Hourly through Day 1, days after; radar fading out as outlooks fade in |
 | On-phone event log | not started | "Another project in itself": what loaded, failed, stalled, viewable/shareable from Settings |
@@ -64,7 +64,7 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 - On hold: the GPU fuzz test; a Days 4-8 card with no local risk; Protomaps 404 (needs a screen from the owner).
 - Parked: GLM total lightning; mPING (waiting on a key); [NOMADS SPC products](nomads-spc-post.md); a [stable release channel](update-channels.md); Level II velocity in the app (wX does it; the link to wX declined for now).
 - Parked: sparse barbs over the moving particles (owner, 2026-12-11: particles show only on wind-speed maps, so the fill already gives the speed).
-- Declined: location-based alerts (standing owner decision); more "bulging" work before the GPU engine.
+- Declined: Vulkan (owner, 2026-12-12: tabled for good); the GPU layer stays OpenGL ES, and the Vulkan plan is kept only as history; location-based alerts (standing owner decision); more "bulging" work before the GPU engine.
 
 # History and details
 
