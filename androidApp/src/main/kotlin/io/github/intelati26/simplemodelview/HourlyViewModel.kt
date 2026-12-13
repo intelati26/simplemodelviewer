@@ -53,6 +53,7 @@ data class HourlyState(
     val globeField: GpuField? = null,             // the globe's field, contour lines and barbs drawn by the GPU (see GlobeGpuKit), with the sphere under the field
     val globeUnder: android.graphics.Bitmap? = null,
     val globeContours: List<GpuLayer> = emptyList(),
+    val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
     val globeBarbs: List<GpuLayer> = emptyList(),
     val cam: simplemodelview.GlobeCamera = simplemodelview.GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null, // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
@@ -74,7 +75,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private val handoff = GlobeHandoff(core)
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shown?.first?.grid) })
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shown?.first?.grid) }, { _state.value.globeField != null })
 
     private fun HourlyRepository() = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
 
@@ -196,12 +197,12 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = settings.counties,
-                gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2,
+                gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2, gpuBorders = globeKit.mode() >= 2,
             )
             Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList())
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = drawn.bitmap, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        update { it.copy(map = drawn.bitmap, mapCam = st.cam, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
         // the tapped place keeps its read-out through a new time or product
         _state.value.tapLatLon?.let { (la, lo) -> simplemodelview.globeForward(_state.value.cam, globe.w, globe.h, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }
@@ -379,10 +380,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private val globeKit = GlobeGpuKit(core, globeRenderer, { map.gpu })
 
     /** The state borders the GPU draws on the globe (empty where the picture holds them). */
-    fun globeGpuLines(st: HourlyState): List<GpuLayer> = if (st.globe) globeKit.borders(globe.w, globe.h, st.cam.radius, dark) else emptyList()
+    fun globeGpuLines(st: HourlyState): List<GpuLayer> = if (st.globe) globeKit.borders(globe.w, globe.h, st.cam.radius, dark, prefs.getInt("counties", 0).coerceIn(0, 2)) else emptyList()
 
     /** The map's lines for the GPU (borders, counties, contours, the place marks); null when the GPU does not draw them. */
-    fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, PageSettings.read(prefs).counties)
+    fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, prefs.getInt("counties", 0).coerceIn(0, 2))
 
     /** The contours' labels, drawn by the GPU. */
     fun gpuText(): List<GpuTextLayer> = map.text(view)

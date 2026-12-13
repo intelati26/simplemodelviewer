@@ -89,6 +89,7 @@ data class GfsState(
     val globeField: GpuField? = null,          // the globe's field drawn by the GPU (Settings > Developer > GPU globe): with [globeUnder], the sphere below it
     val globeUnder: Bitmap? = null,
     val globeBarbs: List<GpuLayer> = emptyList(),         // the wind barbs of the globe drawn by the GPU
+    val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
     val globeContours: List<GpuLayer> = emptyList(),      // the contour lines of the globe drawn by the GPU, with the field
     val detail: DetailLayer? = null,
     val globe: Boolean = false,
@@ -161,7 +162,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private var dark = false
 
     /** The state borders the GPU draws on the globe, with the live camera, so a turn moves them at once (empty: not on, or the polar map). */
-    fun globeGpuLines(st: GfsState): List<GpuLayer> = if (!st.globe || st.polar != null) emptyList() else globeKit.borders(globeW, globeH, st.cam.radius, dark)
+    fun globeGpuLines(st: GfsState): List<GpuLayer> = if (!st.globe || st.polar != null) emptyList() else globeKit.borders(globeW, globeH, st.cam.radius, dark, st.settings.counties)
 
     /** How much of the globe the GPU draws (preference `gpu_globe_lines`): 0 none, 2 the borders, 3 the borders, the field, the contours and the barbs. */
     private fun globeGpuMode(): Int = globeKit.mode()
@@ -176,7 +177,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
     private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
     // the cropped globe is kept on its data (locked to the box that was downloaded); the worldwide one turns freely
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { if (globeRegion(_state.value) != null) GlobeDomains.of(core, globeShown?.first?.grid) else null })
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { if (globeRegion(_state.value) != null) GlobeDomains.of(core, globeShown?.first?.grid) else null }, { _state.value.globeField != null && _state.value.polar == null })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     // whole-globe frames are big (4 or 8 planes of a million cells): only a few are kept
@@ -756,7 +757,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
             polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = if (gpuField && st.polar == null) emptyList() else outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
             windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField, gpuContours = gpuContours, gpuBarbs = gpuBarbs,
-            gpuStates = st.polar == null && globeGpuMode() >= 2,
+            gpuStates = st.polar == null && globeGpuMode() >= 2, gpuBorders = st.polar == null && globeGpuMode() >= 2,
         )
     }
 
@@ -790,7 +791,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         // the moving wind once the picture has settled (a turn or a zoom draws coarse pictures first, without it)
         val particles = if (stride == 1) withContext(Dispatchers.Default) { globeParticles(st, product, values) } else null
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = bitmap, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours + alertGpu, globeBarbs = barbs) }
+        update { it.copy(map = bitmap, mapCam = st.cam, busy = false, gpuParticles = particles, globeField = gf, globeUnder = under, globeContours = contours + alertGpu, globeBarbs = barbs) }
         // the tapped place keeps its read-out through a new time or product
         if (_state.value.polar == null) _state.value.tapLatLon?.let { (la, lo) -> globeForward(_state.value.cam, globeW, globeH, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }

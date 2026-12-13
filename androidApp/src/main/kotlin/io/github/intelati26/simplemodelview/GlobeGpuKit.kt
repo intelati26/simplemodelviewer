@@ -19,17 +19,23 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private var borderLayers: List<GpuLayer> = emptyList()
 
     /** The state borders, sized as the picture's own, for a globe picture [w] x [h] with a camera [radius] pixels across. */
-    fun borders(w: Int, h: Int, radius: Double, dark: Boolean): List<GpuLayer> {
+    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1): List<GpuLayer> {
         val mode = mode()
         if (mode < 2 || w == 0) return emptyList()
         val scale = maxOf(1f, minOf(w, h) / 1100f)
         val zoomedIn = radius > w * 1.4
-        val key = "$mode|$dark|$scale|$zoomedIn"
+        val key = "$mode|$dark|$scale|$zoomedIn|$counties"
         if (key != borderKey) {
             borderKey = key
             val seg = AppContainer.lines.unitSegments("statev2")
             val boost = if (zoomedIn) 1.5f else 1f
-            borderLayers = listOf(
+            // (the screen also has the country, province and county lines here: [counties] 0 auto, 1 always, 2 never; below 0 only the states, as an export has it)
+            val gray = if (dark) 0xFF9AA4B0.toInt() else 0xFF4A5560.toInt()
+            val extras = if (counties < 0) emptyList() else listOf(
+                GpuLayer(AppContainer.lines.unitSegments("mx"), gray, 0.8f * boost * scale, sphere = true),
+                GpuLayer(AppContainer.lines.unitSegments("ca"), gray, 0.8f * boost * scale, sphere = true),
+            ) + (if (when (counties) { 1 -> true; 2 -> false; else -> zoomedIn }) listOf(GpuLayer(AppContainer.lines.unitSegments("county"), if (dark) 0x50AAAAAA else 0x50606060, 0.45f * boost * scale, sphere = true)) else emptyList())
+            borderLayers = extras + listOf(
                 GpuLayer(seg, if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f * boost * scale, sphere = true),
                 GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true),
             )

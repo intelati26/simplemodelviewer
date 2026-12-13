@@ -90,6 +90,7 @@ data class NbmState(
     val globeField: GpuField? = null,             // the globe's field, contour lines and barbs drawn by the GPU (see GlobeGpuKit), with the sphere under the field
     val globeUnder: android.graphics.Bitmap? = null,
     val globeContours: List<GpuLayer> = emptyList(),
+    val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
     val globeBarbs: List<GpuLayer> = emptyList(),
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
@@ -104,7 +105,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AppContainer.nbm
     private val renderer = MapRenderer(core, AppContainer.lines)
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shown?.first?.grid) })
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shown?.first?.grid) }, { _state.value.globeField != null })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     private val outlook = AppContainer.outlook
@@ -124,7 +125,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
 
     /** The state borders the GPU draws on the globe (empty where the picture holds them). */
-    fun globeGpuLines(st: NbmState): List<GpuLayer> = if (st.globe) globeKit.borders(globeW, globeH, st.cam.radius, dark) else emptyList()
+    fun globeGpuLines(st: NbmState): List<GpuLayer> = if (st.globe) globeKit.borders(globeW, globeH, st.cam.radius, dark, st.settings.counties) else emptyList()
     private val viewport: FloatArray get() = map.viewport
 
     /** The line layers for the GPU map; null when the GPU does not draw them. */
@@ -601,12 +602,12 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid, run) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = st.settings.counties,
-                gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2,
+                gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2, gpuBorders = globeKit.mode() >= 2,
             )
             Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList())
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = drawn.bitmap, busy = false, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        update { it.copy(map = drawn.bitmap, mapCam = st.cam, busy = false, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
         // the tapped place keeps its read-out through a new time or product
         _state.value.tapLatLon?.let { (la, lo) -> globeForward(_state.value.cam, globeW, globeH, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }

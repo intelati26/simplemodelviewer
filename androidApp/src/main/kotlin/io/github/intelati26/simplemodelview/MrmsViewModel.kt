@@ -122,6 +122,7 @@ data class MrmsState(
     val globeField: GpuField? = null,           // the globe's field drawn by the GPU, with the sphere under it
     val globeUnder: Bitmap? = null,
     val globeBarbs: List<GpuLayer> = emptyList(),
+    val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
 
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
     val gpuOver: Boolean = false,                    // the GPU draws what goes over the picture (lines, plots, alerts, reports, names), with or without its field
@@ -231,7 +232,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
 
     /** The borders the GPU draws on the globe (its field and the sphere under it come with the frame). */
-    fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe && GLOBE_ON_GPU) globeKit.borders(globeW, globeH, st.cam.radius, dark) else emptyList()
+    fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe && GLOBE_ON_GPU) globeKit.borders(globeW, globeH, st.cam.radius, dark, st.settings.counties) else emptyList()
 
     /** The MRMS globe on the GPU (it closed the app at the first touch until the sphere picture stopped being recycled while drawn). */
     private val GLOBE_ON_GPU = true
@@ -310,7 +311,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * Null when off.
      */
     fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, _state.value.settings.counties, roads = AppContainer.extras.state.value.roads)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) })
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) }, { _state.value.globeField != null })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     private var lastLoad = 0L
@@ -2325,13 +2326,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 alertDrawsWith(alertShapes, p) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p)
             }
             val alerts = if (file == null) emptyList() else (if (gf != null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project)) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = shownOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2)
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = shownOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
             Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu)
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = bitmap, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
+        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }
 

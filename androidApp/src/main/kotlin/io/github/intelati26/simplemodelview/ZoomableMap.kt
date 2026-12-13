@@ -330,6 +330,8 @@ internal fun GlobeSurface(
     /** The field drawn by the GPU on the globe (with [under], the sphere below it, and the bitmap then only what goes over it). */
     gpuFields: List<GpuField> = emptyList(),
     under: android.graphics.Bitmap? = null,
+    /** The camera [bitmap] was drawn for: while the globe has turned on from it (a drag in progress) and the GPU draws the data, the picture is left out (its labels would lag) until the next one. */
+    mapCam: GlobeCamera? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -341,10 +343,28 @@ internal fun GlobeSurface(
     ) {
         val gpuHere = (particles != null || gpuLines.isNotEmpty() || gpuFields.isNotEmpty()) && size.width > 0
         val gpuUnder = gpuFields.isNotEmpty() && under != null
-        if (gpuUnder) Image(under!!.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size)
-        bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-        if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size)
+        // (the GPU draws the sphere itself with the data, so the sphere picture under it is not needed, and a turn of the globe does not wait for a new picture)
+        val dark = androidx.compose.foundation.isSystemInDarkTheme()
+        val backdrop = if (gpuUnder && polar == null) (if (dark) 2 else 1) else 0
+        if (gpuUnder && backdrop == 0) Image(under!!.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop)
+        // (the picture, drawn for an earlier camera, follows the turn: the place it was centered on has moved, and the zoom has scaled it. Close to right at the middle, off toward the edge until the next picture)
+        val turnedOn = backdrop != 0 && mapCam != null && mapCam != cam
+        val moved = if (turnedOn && size.width > 0) globeForward(cam, size.width, size.height, mapCam!!.lat, mapCam.lon) else null
+        if (!turnedOn || moved != null) bitmap?.let {
+            Image(
+                it.asImageBitmap(), contentDescription = description,
+                Modifier.fillMaxSize().graphicsLayer {
+                    if (turnedOn && moved != null && mapCam != null) {
+                        val k = (cam.radius / mapCam.radius).toFloat()
+                        scaleX = k; scaleY = k
+                        translationX = moved[0].toFloat() - size.width / 2f; translationY = moved[1].toFloat() - size.height / 2f
+                    }
+                },
+                contentScale = ContentScale.FillBounds,
+            )
+        }
+        if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, 0)
         tapLatLon?.let { (lat, lon) ->
             val p = if (polar != null) polar.project(size.width, size.height, lat, lon) else globeForward(cam, size.width, size.height, lat, lon)
             if (p != null) Canvas(Modifier.fillMaxSize()) {
@@ -358,7 +378,7 @@ internal fun GlobeSurface(
 
 /** The GPU's part of a globe: line layers, fields and the moving wind, with the globe's camera. */
 @Composable
-private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize) {
+private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize, backdrop: Int) {
     var failed by remember { mutableStateOf(false) }
     if (!failed) androidx.compose.ui.viewinterop.AndroidView(
         factory = { GpuMapView(it) { failed = true } },
@@ -366,7 +386,7 @@ private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, field
         update = {
             val w = size.width.toFloat(); val h = size.height.toFloat()
             val onSphere = lines.isNotEmpty() || fields.any { f -> f.sphere != null }
-            it.set(lines, fields, emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere || polar != null) null else GpuGlobe.of(cam))
+            it.set(lines, fields, emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere || polar != null) null else GpuGlobe.of(cam, backdrop))
         },
         onRelease = { it.release() },
     )

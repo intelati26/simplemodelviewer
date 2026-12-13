@@ -45,12 +45,13 @@ class GpuLayer(
 )
 
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
-class GpuGlobe(val east: FloatArray, val north: FloatArray, val toward: FloatArray, val radius: Float) {
+class GpuGlobe(val east: FloatArray, val north: FloatArray, val toward: FloatArray, val radius: Float, val backdrop: Int = 0) {
     companion object {
-        fun of(cam: simplemodelview.GlobeCamera): GpuGlobe {
+        /** [backdrop] 1 (light) or 2 (dark): the GPU draws the lit ocean sphere, the space around it and the rim as well, as the picture's sphere does; 0: the view is clear there. */
+        fun of(cam: simplemodelview.GlobeCamera, backdrop: Int = 0): GpuGlobe {
             val p = Math.toRadians(cam.lat); val l = Math.toRadians(cam.lon)
             val sp = Math.sin(p).toFloat(); val cp = Math.cos(p).toFloat(); val sl = Math.sin(l).toFloat(); val cl = Math.cos(l).toFloat()
-            return GpuGlobe(floatArrayOf(-sl, cl, 0f), floatArrayOf(-sp * cl, -sp * sl, cp), floatArrayOf(cp * cl, cp * sl, sp), cam.radius.toFloat())
+            return GpuGlobe(floatArrayOf(-sl, cl, 0f), floatArrayOf(-sp * cl, -sp * sl, cp), floatArrayOf(cp * cl, cp * sl, sp), cam.radius.toFloat(), backdrop)
         }
     }
 }
@@ -151,6 +152,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var quadVao = 0
     private var fillProgram = 0
     private var sphereFillProgram = 0
+    private var discProgram = 0
     private var hatchProgram = 0
     private var fillQuadVao = 0
     private var ebo = IntArray(0)
@@ -283,7 +285,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             EGL14.eglTerminate(display)
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
-        barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0       // (made when first needed: a new context makes them again)
+        barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0; discProgram = 0       // (made when first needed: a new context makes them again)
         ready = false; uploaded = null; fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
         pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
         handler.removeCallbacks(tick); ticking = false
@@ -405,6 +407,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glScissor(Math.round(left), Math.round(surfH - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)))
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         curGlobe = sc.globe
+        sc.globe?.takeIf { it.backdrop != 0 }?.let { drawDisc(it, rim = false) }       // (space and the lit ocean, as the sphere picture was)
         sc.globe?.let { drawSphere(now, it, beneath = true) }       // (the graticule: under the data)
         for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
         sc.particles?.let { drawParticles(it, t) }        // (over the field, under the lines)
@@ -428,6 +431,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         GLES30.glBindVertexArray(0)
         sc.globe?.let { drawSphere(now, it, beneath = false) }
+        sc.globe?.takeIf { it.backdrop != 0 }?.let { drawDisc(it, rim = true) }
         val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
@@ -475,6 +479,28 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glBindVertexArray(vao[i])
             if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
+        GLES30.glBindVertexArray(0)
+    }
+
+    /** The sphere's own look: space around it, the ocean lit from the upper left (the picture's radial gradient) inside it, or with [rim] its edge as a thin line. */
+    private fun drawDisc(g: GpuGlobe, rim: Boolean) {
+        if (discProgram == 0) { discProgram = link(FILL_VERTEX, DISC_FRAGMENT); if (discProgram == 0) return fail("sphere shader did not build") }
+        val p = discProgram
+        GLES30.glUseProgram(p)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "pictSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "center"), surfW / 2f, surfH / 2f)
+        val dark = g.backdrop == 2
+        fun rgb(c: Int, name: String, a: Float = 1f) = GLES30.glUniform4f(GLES30.glGetUniformLocation(p, name), ((c shr 16) and 255) / 255f * a, ((c shr 8) and 255) / 255f * a, (c and 255) / 255f * a, a)
+        rgb(if (dark) 0xFF2B5278.toInt() else 0xFFD6E8F7.toInt(), "ocean0"); rgb(if (dark) 0xFF10263D.toInt() else 0xFFA9C8E4.toInt(), "ocean1"); rgb(if (dark) 0xFF08121F.toInt() else 0xFF7FA6CB.toInt(), "ocean2")
+        rgb(if (dark) 0xFF070B14.toInt() else 0xFFE8EDF3.toInt(), "space")
+        rgb(if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(), "rimColor", 0.4f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "r"), g.radius)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "viewHeight"), surfH.toFloat())
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "rimWidth"), maxOf(1.5f, minOf(surfW, surfH) / 800f))
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "rim"), if (rim) 1 else 0)
+        GLES30.glBindVertexArray(fillQuadVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
     }
 
@@ -1193,6 +1219,26 @@ uniform vec2 center;
 void main() {
     vec2 p = center + (pos - 0.5) * pictSize;
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
+        // the sphere: the ocean's radial gradient (as the sphere picture draws it, lit from the upper left) inside the circle of radius r about the view's middle, space outside it; "rim": only the edge line
+        const val DISC_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec2 viewSize;
+uniform vec2 center;
+uniform vec4 ocean0; uniform vec4 ocean1; uniform vec4 ocean2; uniform vec4 space; uniform vec4 rimColor;
+uniform float r;
+uniform float viewHeight;
+uniform float rimWidth;
+uniform int rim;
+out vec4 outColor;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, viewHeight - gl_FragCoord.y);
+    float d = length(p - center);
+    if (rim == 1) { outColor = rimColor * clamp(rimWidth * 0.5 + 0.5 - abs(d - r), 0.0, 1.0); return; }
+    float inside = clamp(r - d + 0.5, 0.0, 1.0);
+    float t = clamp(length(p - (center - 0.35 * r)) / (1.5 * r), 0.0, 1.0);
+    vec4 ocean = t < 0.6 ? mix(ocean0, ocean1, t / 0.6) : mix(ocean1, ocean2, (t - 0.6) / 0.4);
+    outColor = mix(space, ocean, inside);
 }"""
         // a filled area on the globe: the unit vectors put on the screen by the camera; a place on the far side goes to the limb in its direction
         const val SPHERE_FILL_VERTEX = """#version 300 es

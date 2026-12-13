@@ -31,6 +31,8 @@ class GlobeDriver(
     private val turnCamera: ((GlobeCamera) -> GlobeCamera) -> Unit,
     /** The footprint of the grid shown when the page's model covers only a region: the globe is kept on its data (null: the globe turns freely, as for the global GFS). */
     private val domain: () -> GlobeDomain? = { null },
+    /** True while the GPU draws everything that turns with the globe: a drag then needs no coarse picture, only the full one when the fingers rest. */
+    private val gpuDrawsTurn: () -> Boolean = { false },
 ) {
     var w = 0; private set
     var h = 0; private set
@@ -77,7 +79,7 @@ class GlobeDriver(
 
     /** A coarse picture now, the full one when no further change comes for a moment (also for a page's own gesture, such as GFS's polar map). */
     fun settle() {
-        request(coarse = true)
+        if (!gpuDrawsTurn()) request(coarse = true)
         settleJob?.cancel()
         settleJob = scope.launch { delay(180); request(coarse = false) }
     }

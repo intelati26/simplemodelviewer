@@ -149,6 +149,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         gpuField: Boolean = false,
         /** The GPU draws the state borders (on the screen only: a shared picture has them). */
         gpuStates: Boolean = false,
+        /** The GPU draws the country, province and county lines too ([GlobeGpuKit.borders] with its extras): the picture keeps only the roads. */
+        gpuBorders: Boolean = false,
         /** The GPU draws the surface wind's barbs (from [surfaceWindLayers]). */
         gpuSurfaceWind: Boolean = false,
         /** The GPU draws the contour lines ([contourSegments]); the picture keeps their labels. */
@@ -171,7 +173,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         // what does not depend on the frame (the sphere and its graticule below the data, the map lines over it) is drawn once per view and kept: a loop at one zoom
         // only draws its data. Not while the view is being dragged (every picture is another view), and not for a big export picture.
         val keep = stride == 1 && width.toLong() * height <= 4_000_000L
-        val layerKey = LayerKey(cam, polar, width, height, dark, counties, gpuStates)
+        val layerKey = LayerKey(cam, polar, width, height, dark, counties, gpuStates, gpuBorders)
         if (gpuField) {
             if (splitKey != layerKey || split == null) {
                 // (not recycled: the screen may still be drawing the last one while the new one is made; the garbage collector frees it)
@@ -210,11 +212,11 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             if (keep) {
                 if (overKey != layerKey || over == null) {
                     over?.recycle()
-                    over = createBitmap(width, height).also { drawLines(Canvas(it), cam, polar, width, height, dark, stride, counties, gpuStates) }
+                    over = createBitmap(width, height).also { drawLines(Canvas(it), cam, polar, width, height, dark, stride, counties, gpuStates, gpuBorders) }
                     overKey = layerKey
                 }
                 canvas.drawBitmap(over!!, 0f, 0f, null)
-            } else drawLines(canvas, cam, polar, width, height, dark, stride, counties, gpuStates)
+            } else drawLines(canvas, cam, polar, width, height, dark, stride, counties, gpuStates, gpuBorders)
         }
         if (product != null) decorate(canvas, grid, values, style, product, cam, polar, width, height, dark, contours, barbDensity, windInTrueFrame, frameKey, windBarbs, gpuContours, gpuBarbs)
         for (f in fieldLines) Timings.timed("contours") {
@@ -398,7 +400,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         for (lon in -180 until 180 step 30) polyline(sequenceOf((sign * 89.9) to lon.toDouble(), (sign * cam.edgeLat) to lon.toDouble()))
     }
 
-    private data class LayerKey(val cam: GlobeCamera, val polar: PolarCamera?, val width: Int, val height: Int, val dark: Boolean, val counties: Int, val gpuStates: Boolean = false)
+    private data class LayerKey(val cam: GlobeCamera, val polar: PolarCamera?, val width: Int, val height: Int, val dark: Boolean, val counties: Int, val gpuStates: Boolean = false, val gpuBorders: Boolean = false)
     private var underKey: LayerKey? = null
     private var under: Bitmap? = null            // the sphere and the graticule
     private var splitKey: LayerKey? = null
@@ -419,9 +421,9 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         if (polar != null) drawPolarGraticule(canvas, polar, width, height, dark) else if (!gpuGraticule) drawGraticule(canvas, cam, width, height, dark)
     }
 
-    private fun drawLines(canvas: Canvas, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean, stride: Int, counties: Int, gpuStates: Boolean = false) {
+    private fun drawLines(canvas: Canvas, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean, stride: Int, counties: Int, gpuStates: Boolean = false, gpuBorders: Boolean = false) {
         if (polar != null) lines.drawPolar(canvas, polar, width, height, dark, detailed = stride == 1, countyMode = counties)
-        else lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, countyMode = counties, skipStates = gpuStates)
+        else lines.drawGlobe(canvas, cam, width, height, dark, detailed = stride == 1, countyMode = counties, skipStates = gpuStates, skipBorders = gpuBorders && polar == null)
     }
 
     /** One overlay field over the data: rastered like the base field into its own buffer (clear where it has nothing), then edged or drawn as crosses where it asks. */
