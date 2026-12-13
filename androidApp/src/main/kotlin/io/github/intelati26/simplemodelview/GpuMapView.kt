@@ -44,6 +44,12 @@ class GpuLayer(
     val hatch: Int = 0, val hatchGap: Float = 0f,
 )
 
+/**
+ * A picture drawn for an earlier camera ([from]) that the GPU lays on the sphere again every frame: each pixel of the new view finds its place on the sphere and from it
+ * its pixel in the picture, so everything on it (labels, marks, station plots) turns with the globe exactly, to the next picture. The picture is as large as the view.
+ */
+class GpuOverlay(val bitmap: Bitmap, val from: GpuGlobe)
+
 /** The globe's camera for the GPU: the screen's east, north and toward-the-viewer axes as unit vectors in the sphere's frame, and the radius in pixels. */
 class GpuGlobe(val east: FloatArray, val north: FloatArray, val toward: FloatArray, val radius: Float, val backdrop: Int = 0) {
     companion object {
@@ -143,7 +149,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private val thread = HandlerThread("gpu-map").apply { start() }
     private val handler = Handler(thread.looper)
     /** What a frame draws, published as one piece: the GL thread reads it once, so a frame never mixes the layers of one picture with the field or the transform of another (the bands that flickered on a change of region). */
-    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform, val particles: GpuParticles?, val globe: GpuGlobe? = null)
+    private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform, val particles: GpuParticles?, val globe: GpuGlobe? = null, val overlay: GpuOverlay? = null)
     @Volatile private var scene: Scene? = null
     @Volatile private var uploaded: List<GpuLayer>? = null
     private val fieldUploaded = ArrayList<GpuField?>()
@@ -153,6 +159,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var fillProgram = 0
     private var sphereFillProgram = 0
     private var discProgram = 0
+    private var overlayProgram = 0
+    private var overlayTex = 0
+    private var overlayFor: Bitmap? = null
     private var hatchProgram = 0
     private var fillQuadVao = 0
     private var ebo = IntArray(0)
@@ -206,8 +215,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     init { surfaceTextureListener = this; isOpaque = false }
 
-    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform, particles: GpuParticles? = null, globe: GpuGlobe? = null) {
-        scene = Scene(newLayers, newFields, newText, t, particles, globe)
+    fun set(newLayers: List<GpuLayer>, newFields: List<GpuField>, newText: List<GpuTextLayer>, t: GpuTransform, particles: GpuParticles? = null, globe: GpuGlobe? = null, overlay: GpuOverlay? = null) {
+        scene = Scene(newLayers, newFields, newText, t, particles, globe, overlay)
         render()
     }
 
@@ -285,7 +294,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             EGL14.eglTerminate(display)
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
-        barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0; discProgram = 0       // (made when first needed: a new context makes them again)
+        barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0; discProgram = 0; overlayProgram = 0; overlayTex = 0; overlayFor = null       // (made when first needed: a new context makes them again)
         ready = false; uploaded = null; fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
         pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
         handler.removeCallbacks(tick); ticking = false
@@ -431,6 +440,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         GLES30.glBindVertexArray(0)
         sc.globe?.let { drawSphere(now, it, beneath = false) }
+        if (sc.globe != null && sc.overlay != null) drawOverlay(sc.overlay, sc.globe)
         sc.globe?.takeIf { it.backdrop != 0 }?.let { drawDisc(it, rim = true) }
         val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
@@ -479,6 +489,40 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glBindVertexArray(vao[i])
             if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
+        GLES30.glBindVertexArray(0)
+    }
+
+    /** The earlier picture laid on the sphere under the camera now (see [GpuOverlay]); not drawn when it is not as large as the view. */
+    private fun drawOverlay(o: GpuOverlay, g: GpuGlobe) {
+        val bmp = o.bitmap
+        if (bmp.isRecycled || bmp.width != surfW || bmp.height != surfH) return
+        if (overlayProgram == 0) { overlayProgram = link(FILL_VERTEX, OVERLAY_FRAGMENT); if (overlayProgram == 0) return fail("picture shader did not build") }
+        if (overlayTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); overlayTex = t[0] }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, overlayTex)
+        if (overlayFor !== bmp) {
+            android.opengl.GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            overlayFor = bmp
+        }
+        val p = overlayProgram
+        GLES30.glUseProgram(p)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "pictSize"), surfW.toFloat(), surfH.toFloat())
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "center"), surfW / 2f, surfH / 2f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "viewHeight"), surfH.toFloat())
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "r"), g.radius)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ex"), g.east[0], g.east[1], g.east[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ny"), g.north[0], g.north[1], g.north[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "fz"), g.toward[0], g.toward[1], g.toward[2])
+        val f = o.from
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "oldR"), f.radius)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "oex"), f.east[0], f.east[1], f.east[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ony"), f.north[0], f.north[1], f.north[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "ofz"), f.toward[0], f.toward[1], f.toward[2])
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "tex"), 3)
+        GLES30.glBindVertexArray(fillQuadVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
     }
 
@@ -1219,6 +1263,30 @@ uniform vec2 center;
 void main() {
     vec2 p = center + (pos - 0.5) * pictSize;
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
+}"""
+        // the earlier picture on the sphere: a pixel of the view finds its place on the sphere (the camera's axes, orthographic), and that place's pixel in the picture drawn for the old camera
+        const val OVERLAY_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec2 viewSize;
+uniform vec2 center;
+uniform float viewHeight;
+uniform float r;
+uniform vec3 ex; uniform vec3 ny; uniform vec3 fz;
+uniform float oldR;
+uniform vec3 oex; uniform vec3 ony; uniform vec3 ofz;
+uniform sampler2D tex;
+out vec4 outColor;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, viewHeight - gl_FragCoord.y);
+    vec2 s = (p - center) / r;
+    float s2 = dot(s, s);
+    if (s2 >= 1.0) discard;
+    vec3 place = s.x * ex - s.y * ny + sqrt(1.0 - s2) * fz;
+    if (dot(place, ofz) <= 0.0) discard;
+    vec2 q = center + oldR * vec2(dot(place, oex), -dot(place, ony));
+    vec2 uv = q / viewSize;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+    outColor = texture(tex, uv);
 }"""
         // the sphere: the ocean's radial gradient (as the sphere picture draws it, lit from the upper left) inside the circle of radius r about the view's middle, space outside it; "rim": only the edge line
         const val DISC_FRAGMENT = """#version 300 es
