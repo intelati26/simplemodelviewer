@@ -1225,12 +1225,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val frames = ts.map { t ->
             ExportFrame({
                 val at = st.times.getOrNull(t)
-                val lead = at?.let { "  (f${((it - cycle.epochSeconds) / 3600).toString().padStart(2, '0')})" }.orEmpty()
+                // (a run compare: the lower pane's run and hour too, for this frame)
+                val lead = at?.let { "  (f${((it - cycle.epochSeconds) / 3600).toString().padStart(2, '0')}" + (runB?.let { b -> " / f${((at - b.epochSeconds) / 3600).toString().padStart(2, '0')}" } ?: "") + ")" }.orEmpty()
                 val now = System.currentTimeMillis() / 1000
                 // a probability's period, and the overlay's: the picture says both
                 val period = at?.let { a -> simplemodelview.RefsGuidance.of(product.id)?.span(a, now) }?.let { "For $it" }
                 val over = at?.let { a -> st.overlay?.let { g -> "+ ${g.title}" } }
-                simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.SPC), "Run ${cycle.label}", "Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead", period, over)
+                simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.SPC), "Run ${cycle.label}" + (runB?.let { " / ${it.label}" } ?: ""), "Valid ${at?.let { simplemodelview.formatStamp(it) } ?: st.validLabel}$lead", period, over)
             })
         }
         return ExportJob(
