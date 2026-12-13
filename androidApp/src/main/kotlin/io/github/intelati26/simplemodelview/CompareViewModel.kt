@@ -366,7 +366,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         if (st.mode == CompareMode.Grid) { showGrid(st, p, step, obs, file); return }
         val full = view
         val radarMap = obs?.let { pane("R|$step|1|$dark", p, p.style, full, cover = it) { it } }
-        val modelMap = pane("M|$step|${st.member}|1|$dark", p, p.style, full) { modelAt(step, st.member) }
+        val modelMap = pane("M|$step|${st.member}|1|$dark|${obs != null}", p, p.style, full, cover = obs) { modelAt(step, st.member) }
         val diffMap = obs?.let { o -> pane("D|$step|${st.member}|1|$dark", diffProduct(p), differenceStyle, full, cover = o) { modelAt(step, st.member)?.let { CompareScore.difference(it, o) } } }
         val outlineMap = if (st.mode != CompareMode.Outlines) null else obs?.let { o -> modelAt(step, st.member)?.let { m -> outlinesPicture(p, o, m, full, dark, "$step|${st.member}") } }
         val note = hourlyLabel(step, st.member)
@@ -393,7 +393,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         if (!diff) { set(i, obs?.let { pane("R|$step|$dec|$dark", p, p.style, v, cover = it) { it } }); i += 1 }
         for (m in members) {
             val bitmap = if (diff) obs?.let { o -> pane("D|$step|$m|$dec|$dark", diffProduct(p), differenceStyle, v, cover = o) { modelAt(step, m)?.let { CompareScore.difference(it, o) } } }
-            else pane("M|$step|$m|$dec|$dark", p, p.style, v) { modelAt(step, m) }
+            else pane("M|$step|$m|$dec|$dark|${obs != null}", p, p.style, v, cover = obs) { modelAt(step, m) }
             set(i, bitmap); i += 1
         }
         update { it.copy(busy = false, status = null) }
@@ -607,7 +607,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         when (st.mode) {
             CompareMode.Side -> {
                 panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it, cover = it) }
-                panes += rankLabel(st.member) to modelAt(step, st.member)?.let { draw(p, p.style, it) }
+                panes += rankLabel(st.member) to modelAt(step, st.member)?.let { draw(p, p.style, it, cover = obs) }
             }
             CompareMode.Overlay -> {
                 val out = draw(p, p.style, modelAt(step, st.member) ?: FloatArray(columns * rows) { Float.NaN }).copy(Bitmap.Config.ARGB_8888, true)
@@ -624,7 +624,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             CompareMode.Grid -> {
                 if (!st.gridDiff) panes += "Radar (MRMS)" to obs?.let { draw(p, p.style, it, cover = it) }
                 for (m in gm) panes += (if (st.gridDiff) "${rankLabel(m)}  minus radar" else rankLabel(m)) to
-                    (if (st.gridDiff) obs?.let { o -> modelAt(step, m)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o), cover = o) } } else modelAt(step, m)?.let { draw(p, p.style, it) })
+                    (if (st.gridDiff) obs?.let { o -> modelAt(step, m)?.let { draw(diffProduct(p), differenceStyle, CompareScore.difference(it, o), cover = o) } } else modelAt(step, m)?.let { draw(p, p.style, it, cover = obs) })
             }
         }
         val tw = v.pixelWidth; val th = v.pixelHeight
