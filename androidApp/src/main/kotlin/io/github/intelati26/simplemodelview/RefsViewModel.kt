@@ -130,6 +130,7 @@ data class UiState(
     val gpuB: GpuPane? = null,                   // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val otherCycle: Cycle? = null,               // the run the lower pane's product is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
 ) {
     val validLabel: String
@@ -344,6 +345,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var storeB: CycleStore? = null
+
+    /** The run menu: in a compare with the lower pane selected it picks that pane's run (the same valid time from another run), otherwise the page's run. */
+    fun pickCycleActive(cycle: Cycle) {
+        val st = _state.value
+        if (st.compare && st.activePane == 1 && st.other != null) {
+            update { it.copy(otherCycle = cycle.takeIf { c -> c != st.cycle }, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+            viewModelScope.launch { rerender() }
+        } else pickCycle(cycle)
+    }
+
     fun pickCycle(cycle: Cycle) {
         stopPlaying()
         viewModelScope.launch {
@@ -496,7 +508,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedProduct()?.takeIf { it.id != _state.value.product?.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { rerender() }
     }
@@ -510,10 +522,15 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val b = st.other
         if (st.compare && !st.playing && s != null && b != null && valid != null) update { it.copy(paneBLoading = true) }
         showSecondPane(st.compare && !st.playing && s != null && b != null && valid != null, st.paneB != null, SECOND) {
-            val times = repo.validTimes(s!!, b!!)
+            // the lower pane's run: the page's own, or another one picked for that pane (its product of the same id)
+            val runB = st.otherCycle?.takeIf { it != s!!.cycle }
+            val sB = if (runB == null) s!! else (storeB?.takeIf { it.cycle == runB } ?: repo.open(runB).also { storeB = it })
+            val b = if (runB == null) b!! else sB.products.firstOrNull { it.id == b!!.id } ?: throw NoSecondPane("${b!!.title} is not in the ${runB.label} run.")
+            val times = repo.validTimes(sB, b)
             val idx = times.indices.minByOrNull { kotlin.math.abs(times[it] - valid!!) }?.takeIf { kotlin.math.abs(times[it] - valid!!) <= 1800 }
-                ?: throw NoSecondPane("${b.title} has no time near this one.")
-            val frame = repo.readFrameTimed(s, b, idx, st.member)
+                ?: throw NoSecondPane("${b.title} has no time near this one" + (runB?.let { " in the ${it.label} run" } ?: "") + ".")
+            val frame = repo.readFrameTimed(sB, b, idx, st.member)
+            val bTitle = b.title + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: "")
             val sector = st.sector
             val settings = st.settings
             val guide = overlayLines(valid, product.grid)
@@ -526,12 +543,12 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 if (gfB != null) {
                     val cB = map.traceContours(b, style, frame.values, bv, dark, settings.contours)
                     val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
-                    if (layersB != null) return@withContext SecondPane(overA, overA, b.title, style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
+                    if (layersB != null) return@withContext SecondPane(overA, overA, bTitle, style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
                     renderer.render(b, style, frame.values, st.members, bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, data, st.members, v, dark, alerts = outlookDraws(core, outlook, v, valid!!), counties = settings.counties, part = RenderPart.Over, fieldLines = listOfNotNull(guide?.lines)),
-                    b.title, style,
+                    bTitle, style,
                 )
             }
         }
