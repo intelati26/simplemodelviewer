@@ -201,7 +201,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     private fun render() {
         synchronized(this) { if (queued) return; queued = true }
-        handler.post { synchronized(this) { queued = false }; draw() }
+        // one frame per screen refresh, drawn from the newest scene: touch events arrive at their own rate, and drawing for each of them gave frames of uneven spacing
+        handler.post { android.view.Choreographer.getInstance().postFrameCallback { synchronized(this) { queued = false }; draw() } }
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
