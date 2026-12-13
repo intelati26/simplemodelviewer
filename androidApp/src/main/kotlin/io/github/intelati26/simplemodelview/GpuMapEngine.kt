@@ -299,9 +299,18 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     }
 
     /** [values] of the grid [v] shows, as a GPU field in [style]; null when the GPU field is off or the colors are not ones the shader can walk (the page has already checked its own products). */
-    fun field(given: Style, values: FloatArray, v: View): GpuField? {
+    fun field(given: Style, values: FloatArray, v: View, members: List<String> = emptyList()): GpuField? {
         val style = ColorChoices.styled(given)
         if (off || mode() != 4) return null
+        if (style.kind == Kind.Paintball) {     // (the member colors stand where the stops are)
+            if (values.size != v.grid.columns * v.grid.rows) return null
+            val colors = FloatArray(40)
+            for (i in 0 until 10) {
+                val c = simplemodelview.Palettes.memberColors[members.getOrNull(i)] ?: 0x808080
+                colors[4 * i] = i.toFloat(); colors[4 * i + 1] = ((c shr 16) and 255) / 255f; colors[4 * i + 2] = ((c shr 8) and 255) / 255f; colors[4 * i + 3] = (c and 255) / 255f
+            }
+            return GpuField(values, v.grid.columns, v.grid.rows, v.col0, v.row0, v.cols, v.rows, colors, false, -3.0e38f, style.opacity.toFloat(), 1f, 0f, false, paintball = true)
+        }
         if (style.cubic) return null
         val stops = (tableCache?.takeIf { it.first == style } ?: (style to gpuStops(style)).also { tableCache = it }).second ?: return null
         if (values.size != v.grid.columns * v.grid.rows) return null

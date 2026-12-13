@@ -188,7 +188,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The field as a GPU field when the GPU draws this picture whole: no comparison, no globe, no member paintball. */
     private fun gpuFieldFor(product: Product, style: Style, values: FloatArray, v: View): GpuField? {
         val st = _state.value
-        return map.field(product, style, values, v, allows = !st.compare && !st.globe && !PaintballLines.isPaintballLines(product.id))
+        return map.field(product, style, values, v, allows = !st.compare && !st.globe && !PaintballLines.isPaintballLines(product.id), members = st.members)
     }
 
     /**

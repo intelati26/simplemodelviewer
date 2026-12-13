@@ -64,9 +64,11 @@ class GpuField(
     val sphere: FloatArray? = null,
     /** With [sphere]: a grid that is not a plain latitude / longitude one (a Lambert grid) finds its cells through this table. */
     val lut: GlobeLut? = null,
+    /** A member paintball (each cell a bit mask of the members over the threshold): [stops] holds the ten member colors (an index, red, green, blue each); the cells paint over white in member order, 55 % each, as the core does. */
+    val paintball: Boolean = false,
 ) {
     /** The same field laid on the globe. */
-    fun onSphere(geo: FloatArray, lut: GlobeLut? = null) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo, lut)
+    fun onSphere(geo: FloatArray, lut: GlobeLut? = null) = GpuField(values, gridCols, gridRows, col0, row0, cols, rows, stops, banded, hideBelow, alpha, factor, offset, smooth, dst, effect, hideAbove, geo, lut, paintball)
 }
 
 /**
@@ -684,7 +686,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform2i(GLES30.glGetUniformLocation(p, "gridSize"), f.gridCols, f.gridRows)
         GLES30.glUniform4f(GLES30.glGetUniformLocation(p, "scale"), f.factor, f.offset, f.hideBelow, f.alpha)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "stopCount"), f.stops.size / 4)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "banded"), if (f.banded) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "banded"), if (f.paintball) 2 else if (f.banded) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "smoothing"), if (f.smooth) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "effect"), f.effect)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "ceiling"), f.hideAbove)
@@ -868,7 +870,7 @@ vec4 colorAt(vec2 q) {
     float row = cells.y + cells.w - q.y * cells.w - 0.5;
     if (column < 0.0 || row < 0.0 || column > float(gridSize.x - 1) || row > float(gridSize.y - 1)) { return vec4(0.0); }
     float raw;
-    if (smoothing == 0) {
+    if (smoothing == 0 || banded == 2) {
         raw = at(int(floor(column + 0.5)), int(floor(row + 0.5)));
     } else {
         float cc = clamp(column, 0.0, float(gridSize.x) - 1.0), rr = clamp(row, 0.0, float(gridSize.y) - 1.0);
@@ -880,6 +882,13 @@ vec4 colorAt(vec2 q) {
         else raw = (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy;
     }
     if (bad(raw)) { return vec4(0.0); }
+    if (banded == 2) {      // a member paintball: the cell's mask of members, each painted over the ones before it
+        int mask = int(raw);
+        if (mask <= 0) { return vec4(0.0); }
+        vec3 acc = vec3(1.0);
+        for (int b = 0; b < 10; b++) { if ((mask & (1 << b)) != 0) acc = mix(acc, texelFetch(table, ivec2(b, 0), 0).yzw, 0.55); }
+        return vec4(acc * scale.w, scale.w);
+    }
     float shown = raw * scale.x + scale.y;
     if (shown < scale.z || shown > ceiling) { return vec4(0.0); }
     vec4 first = texelFetch(table, ivec2(0, 0), 0);

@@ -92,9 +92,9 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
      * The field as a GPU field, when the GPU draws the picture whole: its contours and lines are on the GPU (so the bitmap's part over the field loses nothing), the page
      * [allows] it (no comparison, no globe, no layer the shader does not draw), the product is no wind plane stack, and the style is one the shader can walk.
      */
-    fun field(product: Product, style: Style, values: FloatArray, v: View, allows: Boolean): GpuField? {
+    fun field(product: Product, style: Style, values: FloatArray, v: View, allows: Boolean, members: List<String> = emptyList()): GpuField? {
         if (!allows || !contoursOwned() || WindProducts.planeLevel(product.id) != null) return null
-        return gpu.field(style, values, v)
+        return gpu.field(style, values, v, members)
     }
 
     /** The GPU could not draw: everything goes back to the bitmap for the rest of the run (the page then draws its picture again). */
