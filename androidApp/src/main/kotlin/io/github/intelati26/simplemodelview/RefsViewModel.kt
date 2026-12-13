@@ -230,7 +230,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(
         UiState(
-            favorites = simplemodelview.RefsHazard.foldIds(migrateWindFavorites(prefs.getStringSet("favorites", emptySet()).orEmpty())),
+            favorites = simplemodelview.Amounts.foldIds(simplemodelview.RefsHazard.foldIds(migrateWindFavorites(prefs.getStringSet("favorites", emptySet()).orEmpty()))),
             overlay = simplemodelview.RefsGuidance.of(prefs.getString("refs_overlay", null)),
             settings = Settings(prefs.getBoolean("wifi_only", false), prefs.getInt("cache_mb", 150), prefs.getString("contact_email", "").orEmpty(), prefs.getBoolean("contours", true), prefs.getBoolean("minimal_ui", false)).withDisplayPrefs(prefs),
             places = decodePlaces(prefs.getString("places", "").orEmpty()),
@@ -419,13 +419,24 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         return migrated
     }
 
+    /** What a winter amount entry opens: the product last used there, else its default (see [simplemodelview.Amounts.open]). */
+    private fun amountProduct(family: simplemodelview.AmountFamily, probability: Boolean): Product? {
+        val products = _state.value.products
+        val chosen = simplemodelview.Amounts.open(family, probability, simplemodelview.Amounts.among(products.map { it.id }), prefs.getString("amount_${simplemodelview.Amounts.chooserId(family, probability)}", null)) ?: return null
+        return products.firstOrNull { it.id == chosen.id }
+    }
+
     fun pickProduct(picked: Product) {
         // the picker's single Heights & Winds entry opens the level and color last used
         // a hazard's single entry opens the window last used (4 hours when it has no such window)
         val hazard = simplemodelview.RefsHazard.ofChooser(picked.id)
+        // a snowfall, freezing rain or ice entry opens the duration, statistic and value last used there
+        val amount = simplemodelview.Amounts.ofChooser(picked.id)
         val product = if (picked.id == WindProducts.CHOOSER_ID) windProduct(_state.value.windLevel, _state.value.windColor) ?: windProduct(_state.value.windLevel, "speed") ?: return
             else if (hazard != null) hazardProduct(hazard) ?: return
+            else if (amount != null) amountProduct(amount.first, amount.second) ?: return
             else picked
+        simplemodelview.Amounts.parse(product.id)?.let { a -> prefs.edit { putString("amount_${a.chooserId}", product.id) } }
         val cur = _state.value
         if (cur.compare && cur.activePane == 1 && cur.other != null) {
             // the pane below: only that picture is replaced (the time, zoom and the other pane stay)
@@ -846,7 +857,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** True when display or source choices were imported: the app restarts to take them up. */
     suspend fun importSettings(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean {
         val b = PageSettings.import(resolver, uri, prefs, _state.value.settings, { n -> update { it.copy(notice = n) } }, ::setSettings) ?: return false
-        update { it.copy(favorites = simplemodelview.RefsHazard.foldIds(b.favorites.toSet()), places = b.places.map { p -> Place(p.name, p.lat, p.lon) }) }
+        update { it.copy(favorites = simplemodelview.Amounts.foldIds(simplemodelview.RefsHazard.foldIds(b.favorites.toSet())), places = b.places.map { p -> Place(p.name, p.lat, p.lon) }) }
         if (isValidEmail(_state.value.settings.contactEmail)) dismissContactPrompt()
         val extras = SettingsTransfer.apply(prefs, b)
         Sector.all.firstOrNull { it.name == b.sector }?.let { setGlobe(false); pickSector(it) }

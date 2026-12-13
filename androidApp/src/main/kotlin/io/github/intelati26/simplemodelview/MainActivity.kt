@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.RowScope
@@ -328,6 +329,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true })
             }
             RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
+            RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
             if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, s.member, vm::pickMember)
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
@@ -690,7 +692,7 @@ internal fun PaneNumbers(pane: Int, onPane: (Int) -> Unit) {
 /** The picker's entry for the product on screen: the wind and hazard products are folded into one entry each. */
 private fun pickerCurrent(products: List<Product>, shown: Product?): Product? {
     val id = shown?.id ?: return null
-    val entry = if (simplemodelview.WindProducts.isWind(id)) simplemodelview.WindProducts.CHOOSER_ID else simplemodelview.RefsGuidance.of(id)?.hazard?.chooserId
+    val entry = if (simplemodelview.WindProducts.isWind(id)) simplemodelview.WindProducts.CHOOSER_ID else simplemodelview.RefsGuidance.of(id)?.hazard?.chooserId ?: simplemodelview.Amounts.parse(id)?.chooserId
     return if (entry == null) shown else simplemodelview.Catalog.forPicker(products).firstOrNull { it.id == entry }
 }
 
@@ -716,6 +718,26 @@ private fun RefsHazardRow(s: UiState, shown: Product?, onProduct: (String) -> Un
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { RefsGuidancePicker(s.overlay, onOverlay) } },
         confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
     )
+}
+
+/**
+ * Under the header: a winter amount's chips. A probability ("12 h probability of > 8 in"): its durations, then the values that duration has. An amount: its statistic (mean, PM mean, maximum),
+ * then its durations. Only the combinations the run holds are offered; a change keeps what it can and takes the nearest otherwise.
+ */
+@Composable
+private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String) -> Unit) {
+    val now = simplemodelview.Amounts.parse(shown?.id ?: return) ?: return
+    val all = simplemodelview.Amounts.among(ids)
+    val stats = simplemodelview.Amounts.stats(now, all)
+    val durations = simplemodelview.Amounts.durations(now, all)
+    val values = simplemodelview.Amounts.values(now, all)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (stats.size > 1) for (st in stats) FilterChip(selected = st == now.stat, onClick = { simplemodelview.Amounts.withStat(now, st, all)?.let { onProduct(it.id) } }, label = { Text(st.chip) })
+        if (stats.size > 1 && durations.size > 1) Spacer(Modifier.width(10.dp))
+        if (durations.size > 1) for (h in durations) FilterChip(selected = h == now.hours, onClick = { simplemodelview.Amounts.withHours(now, h, all)?.let { onProduct(it.id) } }, label = { Text("$h h") })
+        if (values.size > 1 && durations.size > 1) Spacer(Modifier.width(10.dp))
+        if (values.size > 1) for (v in values) FilterChip(selected = v.id == now.id, onClick = { onProduct(v.id) }, label = { Text("> ${v.valueLabel} in") })
+    }
 }
 
 /** The product list in collapsible buckets like SPC's own menu (Guidance, Synoptic, Severe, ...), with Favorites first. All start collapsed. */
