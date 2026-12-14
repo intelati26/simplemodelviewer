@@ -324,7 +324,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
      * One picture of [layers], [fields] and [globe] at [w] x [h], drawn off screen (a pixel buffer; the view need not be on screen: make one with [offscreen] and never attach it). Premultiplied
      * ARGB on transparent, the sphere and the picture over it are the caller's. [done] gets null when the phone cannot draw it.
      */
-    fun snapshot(w: Int, h: Int, layers: List<GpuLayer>, fields: List<GpuField>, globe: GpuGlobe?, done: (Bitmap?) -> Unit) {
+    fun snapshot(w: Int, h: Int, layers: List<GpuLayer>, fields: List<GpuField>, globe: GpuGlobe?, text: List<GpuTextLayer> = emptyList(), done: (Bitmap?) -> Unit) {
         offscreen = true
         handler.post {
             var out: Bitmap? = null
@@ -337,7 +337,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
                     pbufW = w; pbufH = h
                 }
                 if (ready) {
-                    scene = Scene(layers, fields, emptyList(), GpuTransform(w.toFloat(), h.toFloat(), w.toFloat(), h.toFloat(), 1f, 0f, 0f), null, globe)
+                    scene = Scene(layers, fields, text, GpuTransform(w.toFloat(), h.toFloat(), w.toFloat(), h.toFloat(), 1f, 0f, 0f), null, globe)
                     surfW = w; surfH = h
                     capture = { out = it }
                     drawNow()

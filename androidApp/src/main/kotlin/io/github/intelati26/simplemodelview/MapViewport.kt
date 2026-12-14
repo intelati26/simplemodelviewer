@@ -72,15 +72,8 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
      * The product's contour lines for the GPU, traced for [v] (off the main thread, with the picture): the field's own, or for a wind product the height plane's. Null when
      * the contours are off ([on]), the GPU does not draw lines, or the product has none.
      */
-    fun traceContours(product: Product, style: Style, values: FloatArray, v: View, dark: Boolean, on: Boolean): GpuContours? {
-        if ((gpu.mode() !in 1..2 && gpu.mode() != 4) || gpu.off || !on) return null
-        val wl = WindProducts.planeLevel(product.id)
-        if (wl != null && !WindProducts.hasPlanes(values, product.grid.cells)) return null
-        val spec = (if (wl != null) Contours.specFor("z${if (wl == WindProducts.STACK) 500 else wl}", "m") else Contours.specFor(product.id, style.units)) ?: return null
-        val lines = if (wl != null) Contours.lines(WindProducts.plane(values, product.grid.cells, WindProducts.HEIGHT), product.grid, v, Style(), spec, every = if (v.cols > 1200 && product.grid == Grid.REFS) 3 else 1)
-            else Contours.lines(values, product.grid, v, style, spec, every = if (v.cols > 1200) 3 else 1)
-        return GpuContours(v, gpu.contourLayers(lines, v, spec.color, dark), gpu.contourLabels(lines, v, spec.color, dark))
-    }
+    fun traceContours(product: Product, style: Style, values: FloatArray, v: View, dark: Boolean, on: Boolean): GpuContours? =
+        if (!on) null else gpu.traceContours(product, style, values, v, dark)
 
     /**
      * True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on). A failing GPU turns it off for good

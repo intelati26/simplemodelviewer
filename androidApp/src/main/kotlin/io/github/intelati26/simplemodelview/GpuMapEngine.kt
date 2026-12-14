@@ -74,6 +74,17 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return out
     }
 
+    /** The product's contour lines for the GPU, traced for [v]: the field's own, or for a wind product the height plane's. Null when the GPU does not draw lines or the product has none. */
+    fun traceContours(product: simplemodelview.Product, style: Style, values: FloatArray, v: View, dark: Boolean): MapViewport.GpuContours? {
+        if ((mode() !in 1..2 && mode() != 4) || off) return null
+        val wl = simplemodelview.WindProducts.planeLevel(product.id)
+        if (wl != null && !simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)) return null
+        val spec = (if (wl != null) simplemodelview.Contours.specFor("z${if (wl == simplemodelview.WindProducts.STACK) 500 else wl}", "m") else simplemodelview.Contours.specFor(product.id, style.units)) ?: return null
+        val lines = if (wl != null) simplemodelview.Contours.lines(simplemodelview.WindProducts.plane(values, product.grid.cells, simplemodelview.WindProducts.HEIGHT), product.grid, v, Style(), spec, every = if (v.cols > 1200 && product.grid == simplemodelview.Grid.REFS) 3 else 1)
+            else simplemodelview.Contours.lines(values, product.grid, v, style, spec, every = if (v.cols > 1200) 3 else 1)
+        return MapViewport.GpuContours(v, contourLayers(lines, v, spec.color, dark), contourLabels(lines, v, spec.color, dark))
+    }
+
     /** The contours' labels (the level's number, centered on its line), the same size as the place names so the two share one glyph atlas. */
     fun contourLabels(lines: List<ContourLine>, v: View, color: Int, dark: Boolean): GpuTextLayer? {
         val out = ArrayList<GpuLabel>()

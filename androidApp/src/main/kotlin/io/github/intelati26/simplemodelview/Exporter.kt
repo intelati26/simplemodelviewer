@@ -118,25 +118,25 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
     }
 
     /**
-     * A plain flat pane drawn by the GPU as the screen draws it (the field and the borders), with only what lies over them (outlines, location marks) on the bitmap; null for
-     * what the GPU does not draw yet (member paintballs, contours, an underlay or overlays, station plots, wind stacks, halos), which the old picture draws.
+     * A flat pane drawn by the GPU as the screen draws it: the field, the borders, the contour lines and their labels, the warning and outlook outlines and the location marks.
+     * Null for what the GPU does not draw yet (member paintballs, an underlay or overlays, station plots and surface-wind barbs, wind stacks, halos), which the old picture draws.
      */
     private suspend fun gpuFlat(pf: PaneField, view: View, extras: RenderExtras, d: Drawing): Bitmap? {
         fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
         val eng = gpu() ?: return no("no engine")
         if (eng.off || eng.mode() != 4) return no("engine off")
         if (pf.members.isNotEmpty() || extras.underlay != null || extras.overlays.isNotEmpty() || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo || extras.surfaceWind != null) return no("extras: members ${pf.members.size} underlay ${extras.underlay != null} overlays ${extras.overlays.size} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
-        if (d.contours && simplemodelview.Contours.specFor(pf.product.id, pf.style.units) != null) return no("contours")
         if (simplemodelview.WindProducts.planeLevel(pf.product.id) != null || simplemodelview.PaintballLines.isPaintballLines(pf.product.id)) return no("wind stack or paintball")
         if (WindDraw.vorticity && pf.product.grid == simplemodelview.Grid.REFS) return no("vorticity")
         val field = eng.fieldOn(pf.style, pf.values, pf.grid, view, null, 0, smooth = false) ?: return no("no GPU field")
         val lines = eng.layers(view, false, false, d.counties) ?: return no("no GPU lines")
         val k = (view.pixelWidth / android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()).coerceAtLeast(1f)
-        val over = withContext(Dispatchers.Default) {
-            renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, contours = false, halo = false, d.barbDensity, d.counties,
-                part = RenderPart.Over, borders = false, marks = LocationMarks.forExport())
+        val (contours, labels) = withContext(Dispatchers.Default) {
+            if (d.contours) eng.traceContours(pf.product, pf.style, pf.values, view, dark = false).let { it?.layers.orEmpty() to it?.labels } else emptyList<GpuLayer>() to null
         }
-        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), over, GpuExport.widened(lines, k), field).also { over.recycle() }
+        val text = labels?.let { listOf(GpuTextLayer(it.labels, it.sizePx * k * 0.6f, it.ink, it.halo, it.dots, it.dotScale)) }.orEmpty()
+        val layers = lines + contours + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
+        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), null, GpuExport.widened(layers, k), field, text)
     }
 
     /** One finished picture of frame [i]: header, the pane(s), the color key(s). [maxWidth] limits a compare's width. */
