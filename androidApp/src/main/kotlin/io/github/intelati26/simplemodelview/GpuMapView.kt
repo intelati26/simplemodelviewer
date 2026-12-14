@@ -184,6 +184,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var atlasTex = 0
     private var textProgram = 0
     private var queued = false
+    @Volatile private var lastDrawNs = 0L
     // the wind particles (after webgl-wind): two textures of places (one read, one written each frame), two pictures of the trails (the same), the wind, the frame loop
     private val pState = IntArray(2); private val pStateFbo = IntArray(2)
     private val pScreen = IntArray(2); private val pScreenFbo = IntArray(2)
@@ -236,7 +237,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private fun render() {
         synchronized(this) { if (queued) return; queued = true }
         // one frame per screen refresh, drawn from the newest scene: touch events arrive at their own rate, and drawing for each of them gave frames of uneven spacing
-        handler.post { android.view.Choreographer.getInstance().postFrameCallback { synchronized(this) { queued = false }; draw() } }
+        // (a frame drawn long enough ago leaves the GPU idle: a turn is drawn at once, so it shows one refresh sooner; right after a frame the next refresh paces it, so frames stay evenly spaced)
+        if (System.nanoTime() - lastDrawNs >= IDLE_NS) handler.post { synchronized(this) { queued = false }; draw() }
+        else handler.post { android.view.Choreographer.getInstance().postFrameCallback { synchronized(this) { queued = false }; draw() } }
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
@@ -417,6 +420,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val t = sc.transform
         val now = sc.layers
         val frameStart = System.nanoTime()
+        lastDrawNs = frameStart
         if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
         upload(now)
         GLES30.glViewport(0, 0, surfW, surfH)
@@ -904,6 +908,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private companion object {
         /** The time between particle frames (about 30 a second). */
         const val FRAME_MS = 33L
+        const val IDLE_NS = 14_000_000L      // (a frame started longer ago than this: the GPU is idle)
         // the wind particles (after mapbox/webgl-wind, ISC license): a quad over the whole target, with uv 0..1
         const val P_QUAD_VERTEX = """#version 300 es
 out vec2 uv;
