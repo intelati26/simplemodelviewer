@@ -597,7 +597,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val gust = inDay.firstOrNull { a -> a.id.isNotEmpty() && s.detailUrl?.endsWith(a.id) == true }?.gustMph
             if (s.title.contains("Wind") && gust != null && gust >= 50) AlertShape(s.kind, s.title, if (gust >= 58) 0xFF0000 else 0xFF8C00, s.rings, s.issued, s.expires, s.summary, s.detailUrl, onset = s.onset) else s
         }
-        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(cat, ero, fire), shapes, gust) }
+        // everything together: the winter storm severity shaded first, under the outlooks' outlines
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(wssi, cat, ero, fire), shapes, gust) }
         val lines = ArrayList<OverviewLine>()
         cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
         val highest = hazardMaps.mapNotNull { (t, d) -> d?.let { m -> (if (t == OutlookType.Probability) "Severe" else t.label.replace("Damaging wind", "Wind")) to (m.shapes.filter { s -> !s.hatched }.mapNotNull { s -> TodayText.percent(s.title) }.maxOrNull() ?: 0) } }
@@ -628,15 +629,15 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Flooding", inDay.filter { it.event.contains("Flood") }),
             group("Fog", inDay.filter { it.event.contains("Fog") }),
         ).filter { it.alerts.isNotEmpty() }.let(::ranked)
-        val legend = legendOf(listOfNotNull(cat, ero, fire), shapes) + gust?.legend.orEmpty()
-        val areas = areasOf(listOfNotNull(cat, ero, fire))
+        val legend = legendOf(listOfNotNull(cat, ero, fire, wssi), shapes) + gust?.legend.orEmpty()
+        val areas = areasOf(listOfNotNull(cat, ero, fire, wssi))
         val outlooks = buildMap {
             cat?.let { put(OutlookType.Categorical, it) }
             ero?.let { put(OutlookType.Rainfall, it) }
             wssi?.let { put(OutlookType.WinterStorm, it) }
             for ((t, d) in hazardMaps) d?.let { put(t, it) }
         }
-        return OverviewState(day, false, null, bitmap, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
+        return OverviewState(day, false, null, bitmap, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire, wssi) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
             outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust)
     }
 
