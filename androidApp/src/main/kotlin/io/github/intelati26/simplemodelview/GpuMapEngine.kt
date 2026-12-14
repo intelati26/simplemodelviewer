@@ -199,11 +199,11 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     }
 
     /**
-     * Wind barbs from a [SurfaceWind] (planes in the wind products' layout, knots) on the picture's own grid, one set in the map's ink. Null when the GPU is off, the wind lies
-     * on another grid than [v]'s, or it has gusts (the red gust barbs are not drawn by the GPU yet).
+     * Wind barbs from a [SurfaceWind] (planes in the wind products' layout, knots) on the picture's own grid, one set in the map's ink. Null when the GPU is off or the wind lies
+     * on another grid than [v]'s. Gusts are red barbs under the wind's (the excess over it, from 5 knots).
      */
     fun surfaceWindBarbs(w: SurfaceWind, v: View, dark: Boolean, barbDensity: Int): List<GpuLayer>? {
-        if (off || mode() != 4 || w.gust != null || w.grid.id != v.grid.id) return null
+        if (off || mode() != 4 || w.grid.id != v.grid.id) return null
         val cells = w.grid.cells
         if (w.planes.size < cells * (maxOf(simplemodelview.WindProducts.U, simplemodelview.WindProducts.V) + 1)) return null
         val set = WindAt { cell, lon, out ->
@@ -215,11 +215,11 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 speed
             }
         }
-        return barbLayers(w.grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false)
+        return barbLayers(w.grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false, w.gust)
     }
 
     /** The barbs of [sets] (one color each, [inks]) laid out in tiers over [v]; see [windBarbs]. */
-    private fun barbLayers(grid: simplemodelview.Grid, sets: List<WindAt>, inks: List<Int>, v: View, dark: Boolean, barbDensity: Int, stack: Boolean): List<GpuLayer> {
+    private fun barbLayers(grid: simplemodelview.Grid, sets: List<WindAt>, inks: List<Int>, v: View, dark: Boolean, barbDensity: Int, stack: Boolean, gusts: FloatArray? = null): List<GpuLayer> {
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
         val dens = android.content.res.Resources.getSystem().displayMetrics.density
         val across = barbsAcross(barbDensity) * if (stack) STACK_DENSITY else 1f
@@ -234,6 +234,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         for (k in 0 until 3) {
             val step = step0 / (1 shl k)
             val segs = sets.map { ArrayList<Float>() }
+            val gustSegs = ArrayList<Float>()
             val nx = ((pw - step0 / 2) / step).toInt() + 1; val ny = ((ph - step0 / 2) / step).toInt() + 1
             for (j in 0 until ny) for (i in 0 until nx) {
                 if (k > 0 && i % 2 == 0 && j % 2 == 0) continue
@@ -259,6 +260,24 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                     val eu = (-speed * Math.sin(bearing)).toFloat(); val nv = (-speed * Math.cos(bearing)).toFloat()
                     val glyph = simplemodelview.WindBarbs.glyph(0f, 0f, eu * ex + nv * ux, -(eu * ey + nv * uy), speed, length)
                     val ax = x / pw; val ay = y / ph
+                    if (gusts != null && !stack && n == 0) {
+                        // the gust's excess over the wind: a barb under the wind's own, shifted down by a little over half a barb
+                        val cells = grid.cells; val ci = row * grid.columns + col
+                        val g = simplemodelview.WindProducts.speed(gusts[cells * simplemodelview.WindProducts.U + ci], gusts[cells * simplemodelview.WindProducts.V + ci])
+                        val extra = g - speed
+                        if (!g.isNaN() && extra >= 5f) {
+                            val sx = eu * ex + nv * ux; val sy = -(eu * ey + nv * uy)
+                            val gg = simplemodelview.WindBarbs.glyph(0f, length * 0.55f, sx * extra / speed, sy * extra / speed, extra, length)
+                            var q = 0
+                            while (q + 3 < gg.lines.size) { gustSegs += ax; gustSegs += ay; gustSegs += ax; gustSegs += ay; gustSegs += gg.lines[q]; gustSegs += gg.lines[q + 1]; gustSegs += gg.lines[q + 2]; gustSegs += gg.lines[q + 3]; q += 4 }
+                            q = 0
+                            while (q + 5 < gg.pennants.size) {
+                                val p = gg.pennants
+                                for ((a, b) in listOf(0 to 2, 2 to 4, 4 to 0)) { gustSegs += ax; gustSegs += ay; gustSegs += ax; gustSegs += ay; gustSegs += p[q + a]; gustSegs += p[q + a + 1]; gustSegs += p[q + b]; gustSegs += p[q + b + 1] }
+                                q += 6
+                            }
+                        }
+                    }
                     val o = segs[n]
                     var q = 0
                     while (q + 3 < glyph.lines.size) { o += ax; o += ay; o += ax; o += ay; o += glyph.lines[q]; o += glyph.lines[q + 1]; o += glyph.lines[q + 2]; o += glyph.lines[q + 3]; q += 4 }
@@ -275,6 +294,12 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             val arrs = segs.map { it.toFloatArray() }
             for (a in arrs) if (a.isNotEmpty()) out += GpuLayer(a, halo, 0.55f * dens + 1.0f * dens * 0.5f, from, anchored = true)
             for ((n, a) in arrs.withIndex()) if (a.isNotEmpty()) out += GpuLayer(a, inks[n], 0.55f * dens, from, anchored = true)
+            if (gustSegs.isNotEmpty()) {
+                val red = if (dark) 0xFFFF7A6E.toInt() else 0xFFC62828.toInt()
+                val ga = gustSegs.toFloatArray()
+                out += GpuLayer(ga, halo, 0.55f * dens + 1.0f * dens * 0.5f, from, anchored = true)
+                out += GpuLayer(ga, red, 0.55f * dens, from, anchored = true)
+            }
             if (total > 60000) break
         }
         return out
