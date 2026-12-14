@@ -1067,7 +1067,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             // for the GPU (the main picture only): a grid layer is a field of its own, strike crosses are marks; what neither can take keeps the page on the bitmap
             val gpuField = if (cache && !overlayIsMarker(ov)) gpu.fieldOn(style, frame.window.values, g, base, null, if (mrmsHasHalo(ov)) 1 else if (bold) 2 else 0, false) else null
             val gpuMarks = if (cache && overlayIsMarker(ov)) gpu.markerLayers(bitmap, overlayMarkerScale(ov), overlayMarkerColor(ov)) else null
-            results += OverlayResult(Overlay(bitmap, dst, bold, overlayIsMarker(ov), overlayMarkerScale(ov), halo = mrmsHasHalo(ov), markerColor = overlayMarkerColor(ov)), ShownOverlay(shortName, product) { decode(ov, file, "$label|overlay|${base.grid.id}", gridCoverBox(core, base.grid), stepOf(ov), cache, FrameTarget.Onto(base.grid)).window.values }, "$shortName ${formatClock(file.validTime)}", gpuField, gpuMarks)
+            results += OverlayResult(Overlay(bitmap, dst, bold, overlayIsMarker(ov), overlayMarkerScale(ov), halo = mrmsHasHalo(ov), markerColor = overlayMarkerColor(ov), source = if (overlayIsMarker(ov)) null else OverlaySource(frame.window.values, style, g)), ShownOverlay(shortName, product) { decode(ov, file, "$label|overlay|${base.grid.id}", gridCoverBox(core, base.grid), stepOf(ov), cache, FrameTarget.Onto(base.grid)).window.values }, "$shortName ${formatClock(file.validTime)}", gpuField, gpuMarks)
         }
         return results
     }
@@ -1480,7 +1480,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val view = View("under", 0, 0, grid.columns, grid.rows, scale, 1, grid)
         val argb = IntArray(view.pixelWidth * view.pixelHeight)
         withContext(Dispatchers.Default) { core.render(f.values, view, f.style.copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) }
-        return Overlay(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), dst, bold = false)
+        return Overlay(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), dst, bold = false, source = OverlaySource(f.values, f.style.copy(opacity = Underlay.FILL_OPACITY), grid, smooth = true))
     }
 
     private fun dewLines(t: UnderTemp, td: FloatArray, dst: android.graphics.RectF?) =

@@ -199,11 +199,10 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     }
 
     /**
-     * Wind barbs from a [SurfaceWind] (planes in the wind products' layout, knots) on the picture's own grid, one set in the map's ink. Null when the GPU is off or the wind lies
-     * on another grid than [v]'s. Gusts are red barbs under the wind's (the excess over it, from 5 knots).
+     * Wind barbs from a [SurfaceWind] (planes in the wind products' layout, knots) on the picture's own grid, one set in the map's ink. Null when the GPU is off. Gusts are red barbs under the wind's (the excess over it, from 5 knots).
      */
     fun surfaceWindBarbs(w: SurfaceWind, v: View, dark: Boolean, barbDensity: Int): List<GpuLayer>? {
-        if (off || mode() != 4 || w.grid.id != v.grid.id) return null
+        if (off || mode() != 4) return null
         val cells = w.grid.cells
         if (w.planes.size < cells * (maxOf(simplemodelview.WindProducts.U, simplemodelview.WindProducts.V) + 1)) return null
         val set = WindAt { cell, lon, out ->
@@ -241,10 +240,13 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 val x = step0 / 2 + i * step; val y = step0 / 2 + j * step
                 if (x >= pw || y >= ph) continue
                 val g0 = x / s + v.col0 - 0.5; val g1 = v.row0 + v.rows - 0.5 - y / s
-                val col = Math.round(g0).toInt(); val row = Math.round(g1).toInt()
-                if (col !in 0 until grid.columns || row !in 0 until grid.rows) continue
-                val ll = core.gridToLatLon(grid, g0, g1)
+                val ll = core.gridToLatLon(v.grid, g0, g1)
                 val lat = ll[0]; val lon = ll[1]
+                // (a wind on a grid of its own, coarser than the picture's: its cell is the one the place falls in)
+                val own = grid.id == v.grid.id
+                val rc = if (own) null else core.latLonToGrid(grid, lat, lon)
+                val col = if (rc == null) Math.round(g0).toInt() else Math.round(rc[0]).toInt(); val row = if (rc == null) Math.round(g1).toInt() else Math.round(rc[1]).toInt()
+                if (col !in 0 until grid.columns || row !in 0 until grid.rows) continue
                 val flip = lat + 0.7 > 90.0
                 val up = proj.project(if (flip) lat - 0.7 else lat + 0.7, lon) ?: continue
                 var ux = (up[0] - x).toFloat(); var uy = (up[1] - y).toFloat()

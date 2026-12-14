@@ -32,8 +32,11 @@ class Overlay(
     /** Markers: the color of every cross (0xRRGGBB) when it stands for an age (1 / 5 / 15 / 30 min); null: each cross takes its cell's color. */
     val markerColor: Int? = null,
     /** The values and colors the bitmap was drawn from, on the picture's own grid: what lets the GPU draw the layer itself (a flat export); null: only the bitmap is known. */
-    val source: Pair<FloatArray, Style>? = null,
+    val source: OverlaySource? = null,
 )
+
+/** What a bitmap overlay was drawn from: the values on [grid] (null: the picture's own) in [style]; [smooth]: blended between cells (the bitmap's own pixels are finer than the cells). */
+class OverlaySource(val values: FloatArray, val style: Style, val grid: simplemodelview.Grid? = null, val smooth: Boolean = false)
 
 /**
  * An alert outline in pixels of the base picture: [rings] as x0, y0, x1, y1, ... A watch or warning is filled faintly; a discussion is dashed.

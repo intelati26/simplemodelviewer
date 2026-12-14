@@ -141,15 +141,18 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
         val eng = gpu() ?: return no("no engine")
         if (eng.off || eng.mode() != 4) return no("engine off")
-        if (extras.underlay != null || extras.overlays.any { it.source == null || it.marker } || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo) return no("extras: underlay ${extras.underlay != null} overlays ${extras.overlays.count { it.source == null }} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
+        if (extras.overlays.any { it.source == null && !it.marker } || extras.underlay?.source == null && extras.underlay != null || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || false) return no("extras: underlay ${extras.underlay != null} overlays ${extras.overlays.count { it.source == null }} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
         if (simplemodelview.PaintballLines.isPaintballLines(pf.product.id)) return no("paintball lines")
         val level = simplemodelview.WindProducts.planeLevel(pf.product.id)
         val cells = pf.product.grid.cells
         val windPlanes = level != null && simplemodelview.WindProducts.hasPlanes(pf.values, cells)
         if (level != null && (!windPlanes || WindDraw.streamlines)) return no("wind product without planes, or streamlines")
         if (WindDraw.vorticity && pf.product.grid == simplemodelview.Grid.REFS) return no("vorticity")
-        val field = (if (windPlanes) eng.field(pf.style, pf.values.copyOfRange(0, cells), view) else if (pf.members.isNotEmpty()) eng.field(pf.style, pf.values, view, pf.members) else eng.fieldOn(pf.style, pf.values, pf.grid, view, null, 0, smooth = false)) ?: return no("no GPU field")
-        val overlayFields = extras.overlays.map { o -> eng.fieldOn(o.source!!.second, o.source.first, view.grid, view, null, if (o.halo) 1 else 0, smooth = true) ?: return no("no GPU field for an overlay") }
+        val field = (if (windPlanes) eng.field(pf.style, pf.values.copyOfRange(0, cells), view) else if (pf.members.isNotEmpty()) eng.field(pf.style, pf.values, view, pf.members) else eng.fieldOn(pf.style, pf.values, pf.grid, view, null, if (extras.halo) 1 else 0, smooth = false)) ?: return no("no GPU field")
+        fun overlayField(o: Overlay): GpuField? { val src = o.source ?: return null; return eng.fieldOn(src.style, src.values, src.grid ?: view.grid, view, if (src.grid != null && src.grid.id != view.grid.id) o.dst else null, if (o.halo) 1 else if (o.bold) 2 else 0, src.smooth) }
+        val underField = extras.underlay?.let { overlayField(it) ?: return no("no GPU field for the underlay") }
+        val overlayFields = extras.overlays.filter { it.source != null }.map { overlayField(it) ?: return no("no GPU field for an overlay") }
+        val markLayers = extras.overlays.filter { it.source == null && it.marker }.flatMap { eng.markerLayers(it.bitmap, it.markerScale, it.markerColor) ?: return no("too many marker colors") }
         val lines = eng.layers(view, false, false, d.counties) ?: return no("no GPU lines")
         val k = (view.pixelWidth / android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()).coerceAtLeast(1f)
         val stackKey = if (windPlanes && level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(pf.values, cells)) stackKeyText(view) else emptyList()
@@ -159,8 +162,8 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         val text = labels?.let { listOf(GpuTextLayer(it.labels, it.sizePx * k * 0.6f, it.ink, it.halo, it.dots, it.dotScale)) }.orEmpty() + stackKey
         val windBarbs = if (windPlanes) eng.windBarbs(pf.product, pf.values, view, false, d.barbDensity) ?: return no("wind barbs") else emptyList()
         val barbs = windBarbs + extras.surfaceWind?.let { eng.surfaceWindBarbs(it, view, false, d.barbDensity) ?: return no("surface wind barbs") }.orEmpty()
-        val layers = lines + contours + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
-        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), null, GpuExport.widened(layers, k), listOf(field) + overlayFields, text)
+        val layers = lines + markLayers + contours + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
+        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), null, GpuExport.widened(layers, k), listOfNotNull(underField) + field + overlayFields, text)
     }
 
     /** One finished picture of frame [i]: header, the pane(s), the color key(s). [maxWidth] limits a compare's width. */
