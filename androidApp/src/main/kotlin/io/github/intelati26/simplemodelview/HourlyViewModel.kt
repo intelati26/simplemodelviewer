@@ -258,7 +258,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- sharing (the picture or a loop of the run's hours, as the other model pages: see Exporter) ----
-    private val exporter = Exporter(renderer) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
 
     fun reportNotice(text: String) = update { it.copy(notice = text) }
     fun dismissNotice() = update { it.copy(notice = null) }

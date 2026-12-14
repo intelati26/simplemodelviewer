@@ -1187,7 +1187,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- sharing ----
-    private val exporter = Exporter(renderer) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
 
     /**
      * What an export of the frames at [indices] is, taken from [st]: the extractor of each pane (the frame's field on the sector's grid; in a compare the

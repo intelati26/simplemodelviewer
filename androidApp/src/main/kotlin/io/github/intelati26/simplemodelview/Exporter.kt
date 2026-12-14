@@ -67,7 +67,7 @@ class ExportJob(
     val globe: (suspend (frame: Int, side: Int) -> Pair<Bitmap, PaneField>)? = null,
 )
 
-class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
+internal class Exporter(private val renderer: MapRenderer, private val gpu: () -> GpuMapEngine? = { null }, private val dir: () -> File) {
     /** One picture of the first frame (with both panes in a compare), as a PNG no wider than [size], or null when it cannot be made. */
     suspend fun picture(job: ExportJob, size: VideoSize? = null): File? = withContext(Dispatchers.Default) {
         val image = frameImage(job, 0, GLOBE_EXPORT_SIDE, size?.width ?: 0, HashMap()) ?: return@withContext null
@@ -117,6 +117,28 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
         return out
     }
 
+    /**
+     * A plain flat pane drawn by the GPU as the screen draws it (the field and the borders), with only what lies over them (outlines, location marks) on the bitmap; null for
+     * what the GPU does not draw yet (member paintballs, contours, an underlay or overlays, station plots, wind stacks, halos), which the old picture draws.
+     */
+    private suspend fun gpuFlat(pf: PaneField, view: View, extras: RenderExtras, d: Drawing): Bitmap? {
+        fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
+        val eng = gpu() ?: return no("no engine")
+        if (eng.off || eng.mode() != 4) return no("engine off")
+        if (pf.members.isNotEmpty() || extras.underlay != null || extras.overlays.isNotEmpty() || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo || extras.surfaceWind != null) return no("extras: members ${pf.members.size} underlay ${extras.underlay != null} overlays ${extras.overlays.size} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
+        if (d.contours && simplemodelview.Contours.specFor(pf.product.id, pf.style.units) != null) return no("contours")
+        if (simplemodelview.WindProducts.planeLevel(pf.product.id) != null || simplemodelview.PaintballLines.isPaintballLines(pf.product.id)) return no("wind stack or paintball")
+        if (WindDraw.vorticity && pf.product.grid == simplemodelview.Grid.REFS) return no("vorticity")
+        val field = eng.fieldOn(pf.style, pf.values, pf.grid, view, null, 0, smooth = false) ?: return no("no GPU field")
+        val lines = eng.layers(view, false, false, d.counties) ?: return no("no GPU lines")
+        val k = (view.pixelWidth / android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()).coerceAtLeast(1f)
+        val over = withContext(Dispatchers.Default) {
+            renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, contours = false, halo = false, d.barbDensity, d.counties,
+                part = RenderPart.Over, borders = false, marks = LocationMarks.forExport())
+        }
+        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), over, GpuExport.widened(lines, k), field).also { over.recycle() }
+    }
+
     /** One finished picture of frame [i]: header, the pane(s), the color key(s). [maxWidth] limits a compare's width. */
     private suspend fun frameImage(job: ExportJob, i: Int, globeSide: Int, maxWidth: Int, last: HashMap<Int, PaneField>): Bitmap? {
         val frame = job.frames[i]
@@ -135,7 +157,7 @@ class Exporter(private val renderer: MapRenderer, private val dir: () -> File) {
             val view = (pf.window ?: job.window)(pf.grid)
             val extras = pf.extras(view)
             val d = pf.drawing ?: job.drawing
-            val map = withContext(Dispatchers.Default) {
+            val map = gpuFlat(pf, view, extras, d) ?: withContext(Dispatchers.Default) {
                 renderer.render(pf.product, pf.style, pf.values, pf.members, view, dark = false, extras.overlays, extras.alerts, d.contours, extras.halo, d.barbDensity, d.counties,
                     underlay = extras.underlay, fieldLines = extras.fieldLines, stations = extras.stations, surfaceWind = extras.surfaceWind, marks = LocationMarks.forExport())
             }

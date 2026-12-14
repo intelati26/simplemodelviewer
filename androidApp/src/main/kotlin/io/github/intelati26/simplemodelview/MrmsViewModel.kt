@@ -2533,7 +2533,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun exportCtx() = ExportCtx(_state.value, view, viewport.copyOf(), globeW, globeH, shownGrid)
 
-    private val exporter = Exporter(renderer) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
 
     /** One scan for an export: decoded on the area's window (the sector, or the part on screen, put onto the shown grid), with the page's overlays, temperature under it, stations and alerts laid on by the exporter. Null when the area cannot be planned. */
     private suspend fun scanField(area: ShareArea, product: MrmsProduct, file: MrmsFile, x: ExportCtx<MrmsState>): PaneField? {

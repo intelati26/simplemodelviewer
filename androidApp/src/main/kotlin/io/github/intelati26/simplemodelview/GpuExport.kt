@@ -29,4 +29,28 @@ internal object GpuExport {
         android.util.Log.d("GpuExport", "a globe picture of $w x $h px drawn by the GPU")
         return out
     }
+
+    /**
+     * A flat map picture drawn by the GPU: the map's background, then the field and the line layers (an off-screen view, the same GL code as the screen), then [over] (what lies over
+     * them: outlines, names). Null when the GPU cannot draw it: the page then draws the old picture.
+     */
+    suspend fun flat(w: Int, h: Int, background: Int, over: Bitmap, layers: List<GpuLayer>, field: GpuField): Bitmap? {
+        if (AppContainer.gpuFallbackReason != null && AppContainer.prefs.getInt("gpu_lines_test", 4) != 4) return null
+        val v = view ?: withContext(Dispatchers.Main) { GpuMapView(AppContainer.context) { } }.also { view = it }
+        if (v.failed) return null
+        val snap = suspendCancellableCoroutine<Bitmap?> { c -> v.snapshot(w, h, layers, listOf(field), null) { c.resume(it) } } ?: return null
+        val out = createBitmap(w, h)
+        val canvas = Canvas(out)
+        canvas.drawColor(background)
+        canvas.drawBitmap(snap, 0f, 0f, null)
+        canvas.drawBitmap(over, 0f, 0f, null)
+        snap.recycle()
+        android.util.Log.d("GpuExport", "a flat picture of $w x $h px drawn by the GPU")
+        return out
+    }
+
+    /** [layers] with their line widths multiplied by [k]: the screen's widths (set for a hand-held screen) made for a picture [k] times as wide. */
+    fun widened(layers: List<GpuLayer>, k: Float): List<GpuLayer> = if (k == 1f) layers else layers.map {
+        GpuLayer(it.segments, it.argb, it.widthPx * k, it.showFromScale, it.anchored, it.fillRings, it.clip, it.sphere, it.barb, it.beneath, it.upright, it.ringSizes, it.hatch, it.hatchGap)
+    }
 }
