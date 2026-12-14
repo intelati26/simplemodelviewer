@@ -31,6 +31,8 @@ class Overlay(
     val halo: Boolean = false,
     /** Markers: the color of every cross (0xRRGGBB) when it stands for an age (1 / 5 / 15 / 30 min); null: each cross takes its cell's color. */
     val markerColor: Int? = null,
+    /** The values and colors the bitmap was drawn from, on the picture's own grid: what lets the GPU draw the layer itself (a flat export); null: only the bitmap is known. */
+    val source: Pair<FloatArray, Style>? = null,
 )
 
 /**

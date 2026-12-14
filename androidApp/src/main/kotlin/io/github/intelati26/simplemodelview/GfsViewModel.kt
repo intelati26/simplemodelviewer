@@ -505,7 +505,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     private fun vorticityOverlay(values: FloatArray, style: Style, view: View): Overlay {
         val argb = IntArray(view.pixelWidth * view.pixelHeight)
         core.render(values, view, style, IntArray(10), argb)
-        return Overlay(android.graphics.Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, android.graphics.Bitmap.Config.ARGB_8888), android.graphics.RectF(0f, 0f, view.pixelWidth.toFloat(), view.pixelHeight.toFloat()), bold = false)
+        return Overlay(android.graphics.Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, android.graphics.Bitmap.Config.ARGB_8888), android.graphics.RectF(0f, 0f, view.pixelWidth.toFloat(), view.pixelHeight.toFloat()), bold = false, source = values to style)
     }
 
     private suspend fun vorticityLayer(st: GfsState, file: NbmFile, target: Grid, view: View, build: Boolean = true): Overlay? {
