@@ -149,6 +149,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         TextButton(onClick = { more = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             if (s.compare) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { more = false; vm.swapPanes() })
+                            if (s.compare && !AppMode.simple) DropdownMenuItem(text = { Text(if (s.diff) "Show the lower pane itself" else "Show 1 minus 2 in the lower pane") }, onClick = { more = false; vm.setDifference(!s.diff) })
                             DropdownMenuItem(text = { Text(if (s.compare) "One picture" else if (s.globe) "Compare (on the nearest region)" else "Compare two products") }, enabled = s.compare || s.other != null, onClick = { more = false; vm.setCompare(!s.compare) })
                             if (s.frames.size > 1) DropdownMenuItem(text = { Text(if (s.history) "Save the history loop (video)" else "Save the loop (video)") }, onClick = {
                                 more = false

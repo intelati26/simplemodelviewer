@@ -131,6 +131,7 @@ data class UiState(
     val gpuB: GpuPane? = null,                   // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val diff: Boolean = false,                   // the lower pane shows the upper one minus the lower one (same grid and units)
     val otherMember: Int? = null,                // the member the lower pane's product is read from (null: the one above's): another member at the same valid time
     val otherCycle: Cycle? = null,               // the run the lower pane's product is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
@@ -510,7 +511,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedProduct()?.takeIf { it.id != _state.value.product?.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null, otherMember = if (on) it.otherMember else null) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null, otherMember = if (on) it.otherMember else null, diff = if (on) it.diff else false) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { rerender() }
     }
@@ -532,23 +533,29 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val idx = times.indices.minByOrNull { kotlin.math.abs(times[it] - valid!!) }?.takeIf { kotlin.math.abs(times[it] - valid!!) <= 1800 }
                 ?: throw NoSecondPane("${b.title} has no time near this one" + (runB?.let { " in the ${it.label} run" } ?: "") + ".")
             val frame = repo.readFrameTimed(sB, b, idx, st.otherMember ?: st.member)
-            val bTitle = b.title + memberTag(st, st.otherMember) + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: "")
+            val bTitle0 = b.title + memberTag(st, st.otherMember) + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: "")
             val sector = st.sector
             val settings = st.settings
             val guide = overlayLines(valid, product.grid)
+            // a difference: the upper field minus this one, on the same grid and in the same units
+            val diffVals = if (!st.diff) null else (if (b.grid == product.grid && simplemodelview.ModelDifference.comparable(product.style, b.style) && WindProducts.planeLevel(b.id) == null && WindProducts.planeLevel(product.id) == null) simplemodelview.ModelDifference.values(data, frame.values) else null)
+                ?: throw NoSecondPane("The difference needs two plain fields on one grid and in the same units.")
+            val bp = if (diffVals == null) b else b.copy(id = "difference", title = (if (product.id == b.id) "1 minus 2 \u00B7 ${b.title}" else "${product.title} minus ${b.title}") + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: ""), hasMembers = false, style = simplemodelview.ModelDifference.style(product.style, diffVals))
+            val bvals = diffVals ?: frame.values
+            val bTitle = if (diffVals != null) bp.title else bTitle0
             withContext(Dispatchers.Default) {
                 val bv = if (b.grid == product.grid) v else if (sector.name == "CONUS") View.whole(b.grid) else sector.view(core, b.grid)
-                val style = withAutoStops(b.style, frame.values)
-                secondShown = SecondShown(b, frame.values, st.members)
+                val style = if (diffVals != null) bp.style else withAutoStops(b.style, frame.values)
+                secondShown = SecondShown(bp, bvals, st.members)
                 // the GPU draws this pane too when it draws the first and the two share one view: its field, its own contours, the shared lines (what goes over is the first's bitmap)
-                val gfB = if (gf != null && bv === v && !PaintballLines.isPaintballLines(b.id)) map.field(b, style, frame.values, bv, allows = true, members = st.members) else null
+                val gfB = if (gf != null && bv === v && !PaintballLines.isPaintballLines(b.id)) map.field(bp, style, bvals, bv, allows = true, members = st.members) else null
                 if (gfB != null) {
-                    val cB = map.traceContours(b, style, frame.values, bv, dark, settings.contours)
+                    val cB = if (diffVals != null) null else map.traceContours(b, style, frame.values, bv, dark, settings.contours)
                     val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, bTitle, style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
-                    renderer.render(b, style, frame.values, st.members, bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
+                    renderer.render(bp, style, bvals, st.members, bv, dark, contours = settings.contours && diffVals == null, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, data, st.members, v, dark, alerts = outlookDraws(core, outlook, v, valid!!), counties = settings.counties, part = RenderPart.Over, fieldLines = listOfNotNull(guide?.lines)),
                     bTitle, style,
                 )
@@ -639,6 +646,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false, error = e.message) }
             }
         }
+    }
+
+    /** The lower pane as the difference of the two (the upper one minus the lower one), or as itself again. */
+    fun setDifference(on: Boolean) {
+        if (_state.value.diff == on) return
+        update { it.copy(diff = on, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+        viewModelScope.launch { rerender() }
     }
 
     /** The member menu: in a compare with the lower pane selected it picks that pane's member (the same product and time from another member), otherwise the page's member. */

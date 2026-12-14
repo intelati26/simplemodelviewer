@@ -65,6 +65,7 @@ data class NbmState(
     val gpuB: GpuPane? = null,                        // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val diff: Boolean = false,                  // the lower pane shows the upper one minus the lower one (same grid and units)
     val otherCycle: NbmCycle? = null,           // the run the lower pane is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
     val sector: Sector = Sector.all[0],
@@ -313,6 +314,13 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         } else pickCycle(cycle)
     }
 
+    /** The lower pane as the difference of the two (the upper one minus the lower one), or as itself again. */
+    fun setDifference(on: Boolean) {
+        if (_state.value.diff == on) return
+        update { it.copy(diff = on, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+        viewModelScope.launch { showCurrent() }
+    }
+
     private fun runTag(c: NbmCycle, valid: Long) = " \u00B7 ${c.shortLabel} f${(valid - c.epoch) / 3600}"
 
     /** Shows [cycle] (null: follow the newest run again). */
@@ -448,7 +456,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) NbmCatalog.byId(compareMemory.saved)?.takeIf { it.id != _state.value.product.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null, diff = if (on) it.diff else false) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { showCurrent() }
     }
@@ -466,22 +474,28 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             val frames = repo.listFrames(b!!.id, runB ?: cycle!!)
             val fb = frames.minByOrNull { kotlin.math.abs(it.valid - file.valid) }?.takeIf { kotlin.math.abs(it.valid - file.valid) <= 5400 }
                 ?: throw NoSecondPane("${b.title} has no frame near this time in " + (runB?.let { "the ${it.shortLabel} run" } ?: "this run") + ".")
-            val titleB = b.title + (runB?.let { runTag(it, fb.valid) } ?: "")
+            val titleB0 = b.title + (runB?.let { runTag(it, fb.valid) } ?: "")
             val fieldB = decode(fb)
             val settings = st.settings
-            val syn = synthetic(b, fieldB.grid)
-            secondShown = SecondShown(syn, fieldB.values)
+            val syn0 = synthetic(b, fieldB.grid)
+            // a difference: the upper field minus this one, on the same grid and in the same units
+            val diffVals = if (!st.diff) null else (if (fieldB.grid == field.grid && simplemodelview.ModelDifference.comparable(product.style, syn0.style) && simplemodelview.WindProducts.planeLevel(syn0.id) == null) simplemodelview.ModelDifference.values(field.values, fieldB.values) else null)
+                ?: throw NoSecondPane("The difference needs two plain fields on one grid and in the same units.")
+            val syn = if (diffVals == null) syn0 else syn0.copy(id = "difference", title = (if (product.id == syn0.id) "1 minus 2 \u00B7 ${b.title}" else "${product.title} minus ${b.title}") + (runB?.let { runTag(it, fb.valid) } ?: ""), style = simplemodelview.ModelDifference.style(product.style, diffVals))
+            val vals = diffVals ?: fieldB.values
+            val titleB = if (diffVals != null) syn.title else titleB0
+            secondShown = SecondShown(syn, vals)
             withContext(Dispatchers.Default) {
                 val bv = if (fieldB.grid == field.grid) v else viewFor(st.sector, fieldB.grid)
                 // the GPU draws this pane too when it draws the first and the two share one view: its field, its own contours, the shared lines (what goes over is the first's bitmap)
-                val gfB = if (gf != null && bv === v) map.field(syn, syn.style, fieldB.values, bv, allows = true) else null
+                val gfB = if (gf != null && bv === v) map.field(syn, syn.style, vals, bv, allows = true) else null
                 if (gfB != null) {
-                    val cB = map.traceContours(syn, syn.style, fieldB.values, bv, dark, settings.contours)
+                    val cB = if (diffVals != null) null else map.traceContours(syn, syn.style, vals, bv, dark, settings.contours)
                     val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, titleB, syn.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
-                    renderer.render(syn, syn.style, fieldB.values, emptyList(), bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
+                    renderer.render(syn, syn.style, vals, emptyList(), bv, dark, contours = settings.contours && diffVals == null, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), counties = settings.counties, part = RenderPart.Over),
                     titleB, syn.style,
                 )

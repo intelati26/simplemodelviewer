@@ -109,6 +109,7 @@ data class GfsState(
     val gpuB: GpuPane? = null,                // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val diff: Boolean = false,                // the lower pane shows the upper one minus the lower one (same grid and units)
     val otherCycle: NbmCycle? = null,         // the run the lower pane is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
 ) {
@@ -385,6 +386,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             update { it.copy(otherCycle = (cycle ?: st.cycles.firstOrNull()).takeIf { c -> c != st.cycle }, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
             showFrame()
         } else pickCycle(cycle)
+    }
+
+    /** The lower pane as the difference of the two (the upper one minus the lower one), or as itself again. */
+    fun setDifference(on: Boolean) {
+        if (_state.value.diff == on) return
+        update { it.copy(diff = on, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+        showFrame()
     }
 
     private fun runTag(c: NbmCycle, valid: Long) = " \u00B7 ${c.shortLabel} f${(valid - c.epoch) / 3600}"
@@ -865,7 +873,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedPick()?.takeIf { it != _state.value.let { s -> GfsPick(s.product, s.level, s.color, s.since) } } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null, diff = if (on) it.diff else false) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }
@@ -893,20 +901,26 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         showSecondPane(st.compare && !st.playing && b != null, st.paneB != null, SECOND) {
             val runB = st.otherCycle?.takeIf { it != st.cycle && !st.history }
             val fileB = if (runB == null) file else fileInRun(runB, file.valid) ?: throw NoSecondPane("No ${runB.shortLabel} run frame near this time.")
-            val (valuesB, productB, titleB0) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), fileB, target)
-            val titleB = titleB0 + (runB?.let { runTag(it, fileB.valid) } ?: "")
+            val (valuesB0, productB0, titleB0) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), fileB, target)
+            val titleB1 = titleB0 + (runB?.let { runTag(it, fileB.valid) } ?: "")
+            // a difference: the upper field minus this one, on the same grid and in the same units
+            val diffVals = if (!st.diff) null else (if (valuesB0.size == values.size && simplemodelview.ModelDifference.comparable(product.style, productB0.style) && simplemodelview.WindProducts.planeLevel(productB0.id) == null && simplemodelview.WindProducts.planeLevel(product.id) == null) simplemodelview.ModelDifference.values(values, valuesB0) else null)
+                ?: throw NoSecondPane("The difference needs two plain fields on one grid and in the same units.")
+            val productB = if (diffVals == null) productB0 else productB0.copy(id = "difference", title = (if (product.id == productB0.id) "1 minus 2 \u00B7 $titleB1" else "${st.title} minus $titleB1"), style = simplemodelview.ModelDifference.style(product.style, diffVals))
+            val valuesB = diffVals ?: valuesB0
+            val titleB = if (diffVals != null) productB.title else titleB1
             val settings = st.settings
             secondShown = SecondShown(productB, valuesB)
             withContext(Dispatchers.Default) {
                 // the GPU draws this pane too when it draws the first: its field, its own contours, the shared lines (what goes over is the first's bitmap)
                 val gfB = if (gf != null && overA != null) map.field(productB, productB.style, valuesB, view, allows = true) else null
                 if (gfB != null && overA != null) {
-                    val cB = map.traceContours(productB, productB.style, valuesB, view, dark, settings.contours)
+                    val cB = if (diffVals != null) null else map.traceContours(productB, productB.style, valuesB, view, dark, settings.contours)
                     val layersB = map.layers(view, dark, settings.counties, contoursOf = cB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, titleB, productB.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
-                    renderer.render(productB, productB.style, valuesB, emptyList(), view, dark, contours = settings.contours, barbDensity = settings.barbDensity, barbZoom = barbZoom, part = RenderPart.Field),
+                    renderer.render(productB, productB.style, valuesB, emptyList(), view, dark, contours = settings.contours && diffVals == null, barbDensity = settings.barbDensity, barbZoom = barbZoom, part = RenderPart.Field),
                     renderer.render(product, product.style, values, emptyList(), view, dark, alerts = outlookDraws(core, outlook, view, file.valid, file.run), counties = settings.counties, part = RenderPart.Over),
                     titleB, productB.style,
                 )
