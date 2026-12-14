@@ -46,9 +46,8 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 
 ## Small (hours)
 
-- One-cell gap along the date line on the GFS globe and polar colors.
 - Vorticity in the native code (about 145 ms of the wind stack); globe barbs (about 50 ms) and contour drawing.
-- Download progress on the MRMS page; loading two panes at once.
+- Download counts on the MRMS page for a single frame (a loop and a rainfall total already show progress; the single-frame cover is built, see Dec 2026 note under "Show what is downloading").
 - Range lines for dewpoint and humidity on the MRMS temperature bar.
 - The MRMS page's one-line time bar on the model pages.
 - Forecast graph: the card and the widget set up separately ([sketch](forecast-graph-settings.md)).
@@ -57,7 +56,6 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 - A CONUS globe for the GFS (owner, 2026-12-11): the globe on cropped data (the NOMADS box the flat CONUS sector already asks for) and locked to it, instead of the whole world's fields (the GFS globe takes whole fields, no crop). New, so not built; it falls out of the one-engine work (a flat sector is the globe view locked to its data), where it would cost no extra menu entry. Until then the CONUS flat map is the cheap-data view.
 - Globe / regional parity leftovers: globe compare, warnings over a rainfall total on the regional map.
 - Zoomed radar drawn wider than the screen, so a pan does not redraw.
-- Android's own cloud backup (`allowBackup`): decide whether it should back up the settings too.
 - The 8 multi-line preference writes lint still flags.
 
 ## On hold, parked or declined
@@ -96,7 +94,7 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 
 - **Days 4-8 card with no risk at the place** (floated 2026-12-04, on hold: no design yet). Perhaps the card for days with no local risk belongs only on Overview, not on Today.
 
-- **Show what is downloading on the map** (floated 2026-12-04): a slow product (the humidity / wind / vorticity stack as a second pane) looks stuck, most of all in the minimal layout. Built for REFS, GFS and NBM (a cover on each map or pane); still open: MRMS and Analysis, progress counts, loading the two panes at once.
+- **Show what is downloading on the map** (floated 2026-12-04): a slow product (the humidity / wind / vorticity stack as a second pane) looks stuck, most of all in the minimal layout. Built for REFS, GFS and NBM (a cover on each map or pane); MRMS built 2026-12-14 (the cover over the single map and each compare pane; emulator loads were too quick to catch it on screen, so it is checked by build only); still open: Analysis, progress counts, loading the two panes at once.
 
 - **Preload the frames either side** (floated 2026-12-04): after a frame is shown, read the one back and the one forward at the chosen time step, so the arrows answer at once; at F00, with nothing behind, two steps forward.
   - Built 2026-12-04: REFS, GFS, NBM and the radar page, along the time step, two one way at either end; not on metered data when loops are Wi-Fi only.
@@ -119,7 +117,7 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
   - Globe and polar views, done 2026-12-05: every 8th pixel is projected and the rest filled in, with the limb, poles, seam and grid edges projected exactly. On 4 cores of the computer, zoomed in went from about 45-60 to 12-20 ms, the world grid about 25-50 to 14-20 ms; off-grid views about 1-4 ms slower; only color shades differ.
   - Done 2026-12-05: globe and polar contour lines are kept as directions on the sphere, so projecting them takes no trig (emulator, GFS globe: 100-170 to 11-20 ms; the whole picture 280 to 170 ms median).
   - Next for the globe: barbs (about 50 ms) and drawing the contour lines (25-35 ms).
-  - Noticed 2026-12-05: a one-cell gap shows along the date line on the GFS globe / polar colors (the world grid's last column is not joined to its first).
+  - Noticed 2026-12-05: a one-cell gap shows along the date line on the GFS globe / polar colors. Checked 2026-12-14: gone on the GPU globe (it wraps the world grid's columns) and not visible on the flat Pacific map; the polar maps were not looked at.
   - Next: vorticity in the native code (about 145 ms of the stack).
 - **Time step label** (floated 2026-12-04): "Step 1 h" misleads where the frames are not an hour apart (24-h products, the later GFS and NBM hours).
   - Done 2026-12-04: "Every frame" where the step passes over nothing.
@@ -332,3 +330,5 @@ The owner's spec (docs/originals/vad-hrrr-spec.md) describes a standalone tool: 
 - Overview, winter map, 2026-12-14 (owner: "something to add in the overview, the dropdown with convective / rainfall"): the Map dropdown of the day tabs has a fourth entry, Winter (`MapMode.Winter`): on Today, Tomorrow and Day 3 the map shows WPC's winter storm severity alone (the shaded impact areas, no storm-gust shading under them, the convective chips hidden, SPC's discussion text left out), the key lists the impact levels, and a line says the highest level ("WPC winter storm severity: Major, Moderate, Minor impacts", flagged at Moderate and above; the same line is in the All view's list); Days 4-8 have no winter map (the severe chance stays). Seen on the emulator: Day 1 with minor impacts over Indiana and Michigan, moderate and major in the Cascades. Left: Days 4-8 note, a tap read-out for the winter areas (the tap uses the shapes already, not tried), the winter-storm text (WPC's discussion), and the owner's other idea: a separate WPC overlay with the rain and winter choices, independent of the SPC one (not started; waiting for a choice between a section in the same dialog and a second overlay).
 - Overview, the combined view, 2026-12-14 (owner: "a combined winter + existing view"): the day tabs' All chip (everything together) now draws WPC's winter storm severity too, first, so its shade lies under the outlooks' outlines; the key and the tap areas include its levels (the key scrolls sideways: the winter entries are at its end), and the region choice counts its areas. Seen on the emulator: Today, Map: Both, All, over the NBM gust shading (which is the busiest part: the Shading chip turns it off). Days 4-8 and the model pages' overlays are unchanged. Not done: a way to draw the winter areas with the single convective chips (Categorical, Wind and so on); the All view is the only combination.
 
+
+- Android cloud backup (decided 2026-12-14): `allowBackup` stays false. The preferences hold the saved places and the location, and the app already has its own settings export and import (SettingsBackup), so a silent Google backup would add little and could restore a stale place on a new phone.
