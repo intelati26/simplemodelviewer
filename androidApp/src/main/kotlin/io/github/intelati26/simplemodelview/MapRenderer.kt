@@ -601,7 +601,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val titleSize = maxOf(18f, w / 48f)
         val legendHeight = (titleSize * 2.6f).toInt()
         val lines = headerLines(header, titleSize * 0.8f, w - 2f * pad)
-        val titles = wrapWords("$titleA  vs  $titleB", Paint().apply { isAntiAlias = true; textSize = titleSize; isFakeBoldText = true }, w - 2f * pad)
+        val titles = wrapWords(simplemodelview.ModelDifference.headline(titleA, titleB), Paint().apply { isAntiAlias = true; textSize = titleSize; isFakeBoldText = true }, w - 2f * pad)
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()

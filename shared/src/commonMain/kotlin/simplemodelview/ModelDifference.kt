@@ -23,6 +23,20 @@ object ModelDifference {
     /** The floor under which a cell is no echo, for a field in dBZ (the Compare page's); null for other quantities. */
     fun echoFloor(style: Style): Double? = if (style.units == "dBZ") CompareScore.ECHO_DBZ else null
 
+    private const val ONE_MINUS_TWO = "1 minus 2 \u00B7 "
+
+    /** The title line of a compare's picture: "A vs B", or for a difference "A minus B" (the product named once when both panes hold it). */
+    fun headline(titleA: String, titleB: String): String = when {
+        titleB.startsWith(ONE_MINUS_TWO) -> {
+            val rest = titleB.removePrefix(ONE_MINUS_TWO)
+            val base = titleA.substringBefore(" \u00B7 ")
+            val tail = if (rest.startsWith(base)) rest.removePrefix(base).removePrefix(" \u00B7 ").ifEmpty { rest } else rest
+            "$titleA  minus  $tail"
+        }
+        titleB.contains(" minus ") -> titleB
+        else -> "$titleA  vs  $titleB"
+    }
+
     /** The title of the difference pane. */
     fun title(a: Product, b: Product): String = if (a.id == b.id) "1 minus 2 \u00B7 ${b.title}" else "${a.title} minus ${b.title}"
 

@@ -33,4 +33,11 @@ class ModelDifferenceTest {
         assertTrue(big.stops.last().value > small.stops.last().value * 10)
         assertEquals("F", big.units); assertEquals(11, big.stops.size); assertEquals(-big.stops[6].value, big.stops[5].value)
     }
+
+    @Test fun headlineNamesTheProductOnce() {
+        assertEquals("Reflectivity \u00B7 RRFS Ctl  minus  HRRR", ModelDifference.headline("Reflectivity \u00B7 RRFS Ctl", "1 minus 2 \u00B7 Reflectivity \u00B7 HRRR"))
+        assertEquals("Temperature minus Dewpoint", ModelDifference.headline("Temperature", "Temperature minus Dewpoint"))
+        assertEquals("Apparent temperature  minus  06Z f36", ModelDifference.headline("Apparent temperature", "1 minus 2 \u00B7 Apparent temperature \u00B7 06Z f36"))
+        assertEquals("A  vs  B", ModelDifference.headline("A", "B"))
+    }
 }
