@@ -788,14 +788,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         return globeRenderer.render(
             product.grid, values, product.style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, windInTrueFrame = true,
             polar = st.polar, counties = st.settings.counties, frameKey = frameKey, alerts = if (gpuField) emptyList() else outlookDrawsOn(outlook, valid, run, globeProjection(st, globeW, globeH)),
-            windBarbs = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id)), gpuField = gpuField, gpuContours = gpuContours, gpuBarbs = gpuBarbs,
+            windBarbs = !(movingOnGlobe(st) && !(simplemodelview.WindProducts.hasColorField(product.id) && !st.settings.particleColor)), gpuField = gpuField, gpuContours = gpuContours, gpuBarbs = gpuBarbs,
             gpuStates = globeGpuMode() >= 2, gpuBorders = globeGpuMode() >= 2,
         )
     }
 
     /** The contour lines of the globe's frame for the GPU: a halo under each line, ordinary levels then the bold ones, sized and colored as the picture's own. */
     /** Whether the globe's picture has barbs at all now (not where moving particles show the wind instead). */
-    private fun windBarbsOnGlobe(st: GfsState, product: Product) = !(movingOnGlobe(st) && !simplemodelview.WindProducts.hasColorField(product.id))
+    private fun windBarbsOnGlobe(st: GfsState, product: Product) = !(movingOnGlobe(st) && !(simplemodelview.WindProducts.hasColorField(product.id) && !st.settings.particleColor))
 
     private suspend fun renderGlobeNow(stride: Int) {
         val (product, values) = globeShown ?: return
@@ -829,7 +829,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The globe's or the polar map's wind (true east / north) as moving particles, laid out on the picture's pixels; null as on the flat maps (not Moving, not the wind-speed color). */
     private fun globeParticles(st: GfsState, product: Product, values: FloatArray): GpuParticles? {
-        if (!movingOnGlobe(st) || simplemodelview.WindProducts.hasColorField(product.id) || globeW <= 0 || globeH <= 0) return null
+        if (!movingOnGlobe(st) || (simplemodelview.WindProducts.hasColorField(product.id) && !st.settings.particleColor) || globeW <= 0 || globeH <= 0) return null
         val level = simplemodelview.WindProducts.planeLevel(product.id) ?: return null
         val cells = product.grid.cells
         val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)

@@ -126,20 +126,22 @@ class GpuParticles(
     /** The owner's density and trail-length levels (1 to 5; Settings > Map). */
     val density: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL, val trail: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL,
     val size: Int = simplemodelview.WindParticleSettings.DEFAULT_LEVEL,
+    /** The trails take a color from the wind's speed (the ramp in the shader) instead of [argb]'s. */
+    val bySpeed: Boolean = false,
 ) {
     companion object {
         /** The trails' color: white on the dark map, dark on the light. */
         fun ink(dark: Boolean) = if (dark) 0xB3FFFFFF.toInt() else 0x8C202020.toInt()
 
         /** Particles of [wind] with the owner's settings. */
-        fun of(wind: simplemodelview.ParticleWind, dark: Boolean, s: Settings) = GpuParticles(wind, ink(dark), density = s.particleDensity, trail = s.particleTrail, size = s.particleSize)
+        fun of(wind: simplemodelview.ParticleWind, dark: Boolean, s: Settings) = GpuParticles(wind, ink(dark), density = s.particleDensity, trail = s.particleTrail, size = s.particleSize, bySpeed = s.particleColor)
 
         /**
          * The particles for a model wind product's frame (REFS, GFS: u and v along the grid, the stack's 500 mb pair), or null when Settings > Map > Wind drawn as
          * is not Moving, the picture is colored by something other than the wind speed (a dewpoint picture keeps its barbs), or the frame has no wind.
          */
         fun forGridWind(product: simplemodelview.Product, values: FloatArray, v: simplemodelview.View, dark: Boolean, s: Settings): GpuParticles? {
-            if (!WindDraw.particles || simplemodelview.WindProducts.hasColorField(product.id)) return null
+            if (!WindDraw.particles || (simplemodelview.WindProducts.hasColorField(product.id) && !s.particleColor)) return null
             val level = simplemodelview.WindProducts.planeLevel(product.id) ?: return null
             val g = product.grid; val cells = g.cells
             val stack = level == simplemodelview.WindProducts.STACK && simplemodelview.WindProducts.isStackFrame(values, cells)
@@ -704,7 +706,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val stepPx = maxOf(simplemodelview.WindParticleSettings.STEP_PX, pointSize * 0.75f)
         val steps = Math.ceil((pt.maxSpeed * pt.pxPerUnit * dt / stepPx).toDouble()).toInt().coerceIn(1, simplemodelview.WindParticleSettings.MAX_STEPS)
         val h = dt / steps
-        val a = (pt.argb ushr 24) / 255f / steps      // (a particle adds the same ink a frame however many steps it is cut into: a slow one is not drawn darker)
+        val a = (pt.argb ushr 24) / 255f / steps * (if (pt.bySpeed) 0.6f else 1f)      // (colored by speed: a little fainter, so the field under them still reads; a particle adds the same ink a frame however many steps it is cut into: a slow one is not drawn darker)
         repeat(steps) {
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pStateFbo[1 - pFrom]); GLES30.glViewport(0, 0, side, side)
@@ -731,7 +733,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "viewSize"), surfW.toFloat(), surfH.toFloat())
             GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "pictSize"), pictW, pictH)
             GLES30.glUniform2f(GLES30.glGetUniformLocation(pDraw, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
-            GLES30.glUniform1f(GLES30.glGetUniformLocation(pDraw, "pointSize"), pointSize)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pDraw, "pointSize"), pointSize); GLES30.glUniform1i(GLES30.glGetUniformLocation(pDraw, "bySpeed"), if (pt.bySpeed) 1 else 0)
             GLES30.glUniform4f(GLES30.glGetUniformLocation(pDraw, "color"), ((pt.argb shr 16) and 255) / 255f * a, ((pt.argb shr 8) and 255) / 255f * a, (pt.argb and 255) / 255f * a, a)
             GLES30.glDrawArrays(GLES30.GL_POINTS, 0, count)
         }
@@ -974,8 +976,9 @@ uniform float pointSize;
 uniform sampler2D wind;
 uniform ivec2 windSize;
 out float ink;
+out float speed;
 void main() {
-    ink = 1.0;
+    ink = 1.0; speed = 0.0;
     vec4 c = texelFetch(state, ivec2(gl_VertexID % side, gl_VertexID / side), 0);
     vec2 pos = vec2(c.r / 255.0 + c.b, c.g / 255.0 + c.a);
     vec2 p = center + (pos - 0.5) * pictSize;
@@ -984,15 +987,30 @@ void main() {
     vec2 here = texelFetch(wind, ivec2(clamp(int(pos.x * float(windSize.x)), 0, windSize.x - 1), clamp(windSize.y - 1 - int(pos.y * float(windSize.y)), 0, windSize.y - 1)), 0).rg;
     if (here.x != here.x || here.x < -1.0e30) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
     // nearly calm air carries a particle almost nowhere, so it would pile up as a dot: fainter the slower (a light surface wind at night)
-    ink = smoothstep(1.0, 8.0, length(here));
+    speed = length(here);
+    ink = smoothstep(1.0, 8.0, speed);
     gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
 }"""
         const val P_DRAW_FRAGMENT = """#version 300 es
 precision highp float;
 uniform vec4 color;
+uniform int bySpeed;
 in float ink;
+in float speed;
 out vec4 outColor;
-void main() { outColor = color * ink; }"""
+// the wind speed (knots) as a color: blue, teal, green, yellow, orange, red, magenta, purple (dark enough to read on the light map, bright enough on the dark)
+vec3 ramp(float s) {
+    vec3 c0 = vec3(0.23, 0.44, 0.85), c1 = vec3(0.12, 0.65, 0.79), c2 = vec3(0.18, 0.70, 0.35), c3 = vec3(0.85, 0.76, 0.12);
+    vec3 c4 = vec3(0.93, 0.54, 0.11), c5 = vec3(0.88, 0.20, 0.17), c6 = vec3(0.76, 0.10, 0.55), c7 = vec3(0.48, 0.18, 0.76);
+    if (s < 10.0) return mix(c0, c1, s / 10.0);
+    if (s < 20.0) return mix(c1, c2, (s - 10.0) / 10.0);
+    if (s < 30.0) return mix(c2, c3, (s - 20.0) / 10.0);
+    if (s < 40.0) return mix(c3, c4, (s - 30.0) / 10.0);
+    if (s < 55.0) return mix(c4, c5, (s - 40.0) / 15.0);
+    if (s < 75.0) return mix(c5, c6, (s - 55.0) / 20.0);
+    return mix(c6, c7, clamp((s - 75.0) / 25.0, 0.0, 1.0));
+}
+void main() { outColor = (bySpeed == 1 ? vec4(ramp(speed) * color.a, color.a) : color) * ink; }"""
         // the trails' picture, at an opacity (rounded down a step, so faint trails end instead of lingering, as webgl-wind does)
         const val P_SCREEN_FRAGMENT = """#version 300 es
 precision highp float;

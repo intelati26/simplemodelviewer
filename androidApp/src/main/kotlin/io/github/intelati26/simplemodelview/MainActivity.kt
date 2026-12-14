@@ -1031,6 +1031,13 @@ internal fun SettingsDialog(
                     LevelRow("Particles", "Fewer", "More", settings.particleDensity) { onChange(settings.copy(particleDensity = it)) }
                     LevelRow("Trail length", "Shorter", "Longer", settings.particleTrail) { onChange(settings.copy(particleTrail = it)) }
                     LevelRow("Particle size", "Smaller", "Bigger", settings.particleSize) { onChange(settings.copy(particleSize = it)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Color the trails by speed")
+                            Text("Blue to purple with the wind's speed, and the particles then also show over the dewpoint, temperature and other colors, in place of barbs.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(settings.particleColor, { onChange(settings.copy(particleColor = it)) })
+                    }
                     val d = simplemodelview.WindParticleSettings.DEFAULT_LEVEL
                     if (settings.particleDensity != d || settings.particleTrail != d || settings.particleSize != d)
                         TextButton(onClick = { onChange(settings.copy(particleDensity = d, particleTrail = d, particleSize = d)) }) { Text("Default") }
