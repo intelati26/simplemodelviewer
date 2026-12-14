@@ -144,11 +144,13 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub, gpuLines = vm.globeGpuLines(s) + s.globeBarbs, gpuFields = listOfNotNull(s.globeField), under = s.globeUnder, mapCam = s.mapCam)
                 bitmap != null && s.compare && s.paneB != null && s.other != null && !s.playing ->
                     ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB!!, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
+                        loadingA = vm.activeTitle(s.copy(activePane = 0)).takeIf { s.busy && !s.playing }, loadingB = (s.titleB ?: vm.specTitle(s.other!!)).takeIf { s.busy && !s.playing },
                         gpuA = vm.gpuLayers()?.takeIf { s.gpuField != null }?.let { GpuPane(it + s.gpuAlerts + s.gpuMarks, s.gpuFields, s.gpuText) },
                         gpuB = vm.gpuLayers()?.takeIf { s.gpuB != null }?.let { GpuPane(it + s.gpuAlerts, listOfNotNull(s.gpuB), s.gpuText) }, onGpuFailed = vm::gpuFailed)
                 bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuAlerts + s.gpuMarks }, gpuField = s.gpuField, gpuFields = s.gpuFields, gpuParticles = s.gpuParticles, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
                 else -> BusySpinner(big = true)
             }
+            if (bitmap != null && !(s.compare && s.paneB != null) && !s.globe) LoadingCover(vm.activeTitle(s).takeIf { s.busy && !s.playing && s.error == null })
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
