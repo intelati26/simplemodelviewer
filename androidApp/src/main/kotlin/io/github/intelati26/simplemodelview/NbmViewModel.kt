@@ -65,6 +65,7 @@ data class NbmState(
     val gpuB: GpuPane? = null,                        // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val otherCycle: NbmCycle? = null,           // the run the lower pane is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
     val sector: Sector = Sector.all[0],
     val cycles: List<NbmCycle> = emptyList(),
@@ -303,6 +304,17 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
+    /** The run picker: in a compare with the lower pane selected it picks that pane's run (the same valid time from another run), otherwise the page's run. */
+    fun pickCycleActive(cycle: NbmCycle?) {
+        val st = _state.value
+        if (st.compare && st.activePane == 1 && st.other != null) {
+            update { it.copy(otherCycle = (cycle ?: st.cycles.firstOrNull()).takeIf { c -> c != st.cycle }, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+            viewModelScope.launch { showCurrent() }
+        } else pickCycle(cycle)
+    }
+
+    private fun runTag(c: NbmCycle, valid: Long) = " \u00B7 ${c.shortLabel} f${(valid - c.epoch) / 3600}"
+
     /** Shows [cycle] (null: follow the newest run again). */
     fun pickCycle(cycle: NbmCycle?) {
         pickedCycle = cycle
@@ -436,7 +448,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) NbmCatalog.byId(compareMemory.saved)?.takeIf { it.id != _state.value.product.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { showCurrent() }
     }
@@ -450,9 +462,11 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val cycle = st.cycle
         if (st.compare && !st.playing && b != null && cycle != null) update { it.copy(paneBLoading = true) }
         showSecondPane(st.compare && !st.playing && b != null && cycle != null, st.paneB != null, SECOND) {
-            val frames = repo.listFrames(b!!.id, cycle!!)
+            val runB = st.otherCycle?.takeIf { it != cycle }
+            val frames = repo.listFrames(b!!.id, runB ?: cycle!!)
             val fb = frames.minByOrNull { kotlin.math.abs(it.valid - file.valid) }?.takeIf { kotlin.math.abs(it.valid - file.valid) <= 5400 }
-                ?: throw NoSecondPane("${b.title} has no frame near this time in this run.")
+                ?: throw NoSecondPane("${b.title} has no frame near this time in " + (runB?.let { "the ${it.shortLabel} run" } ?: "this run") + ".")
+            val titleB = b.title + (runB?.let { runTag(it, fb.valid) } ?: "")
             val fieldB = decode(fb)
             val settings = st.settings
             val syn = synthetic(b, fieldB.grid)
@@ -464,12 +478,12 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                 if (gfB != null) {
                     val cB = map.traceContours(syn, syn.style, fieldB.values, bv, dark, settings.contours)
                     val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
-                    if (layersB != null) return@withContext SecondPane(overA, overA, b.title, syn.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
+                    if (layersB != null) return@withContext SecondPane(overA, overA, titleB, syn.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
                     renderer.render(syn, syn.style, fieldB.values, emptyList(), bv, dark, contours = settings.contours, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(product, product.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, file.valid, file.run), counties = settings.counties, part = RenderPart.Over),
-                    b.title, syn.style,
+                    titleB, syn.style,
                 )
             }
         }
@@ -790,10 +804,11 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         }
         val other = st.other?.takeIf { st.compare && area != ShareArea.Globe }
         val cycle = st.cycle
-        val framesB = if (other != null && cycle != null) repo.listFrames(other.id, cycle) else emptyList()
+        val runB = st.otherCycle?.takeIf { other != null && it != cycle }
+        val framesB = if (other != null && cycle != null) repo.listFrames(other.id, runB ?: cycle) else emptyList()
         val panes = buildList {
-            add(ExportPane(st.product.title) { i -> field(st.product, frames[i]) })
-            if (other != null) add(ExportPane(other.title) { i ->
+            add(ExportPane(st.product.title + (if (runB != null && cycle != null) runTag(cycle, frames[0].valid) else "")) { i -> field(st.product, frames[i]) })
+            if (other != null) add(ExportPane(other.title + (runB?.let { runTag(it, frames[0].valid) } ?: "")) { i ->
                 val valid = frames[i].valid
                 framesB.minByOrNull { kotlin.math.abs(it.valid - valid) }?.takeIf { kotlin.math.abs(it.valid - valid) <= 5400 }?.let { field(other, it) }
             })
@@ -822,7 +837,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             bitmap to pf
         } else null
         return ExportJob(
-            frames.map { ExportFrame({ header(it) }) }, panes, { grid -> areaView(area, grid, x) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
+            frames.map { ExportFrame({ header(it) + (runB?.let { b -> " / ${b.label}" } ?: "") }) }, panes, { grid -> areaView(area, grid, x) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
             { ext -> fileName(st.product, frames[0], ext) }, globe = globe,
         )
     }

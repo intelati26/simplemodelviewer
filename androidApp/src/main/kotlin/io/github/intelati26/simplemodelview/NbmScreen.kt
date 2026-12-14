@@ -128,7 +128,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                 }
                 s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "National Blend of Models globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField), under = s.globeUnder, mapCam = s.mapCam)
                 bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && s.other != null && !s.playing ->
-                    ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, s.product.title, s.titleB ?: s.other?.title.orEmpty(), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane, loadingA = s.product.title.takeIf { s.busy }, loadingB = s.other?.title.orEmpty().takeIf { s.busy || (s.paneBLoading && s.error == null) },
+                    ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, s.product.title + (if (s.otherCycle != null) s.cycle?.let { c -> " \u00B7 ${c.shortLabel} f${s.file?.leadHours}" }.orEmpty() else ""), s.titleB ?: s.other?.title.orEmpty(), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane, loadingA = s.product.title.takeIf { s.busy }, loadingB = s.other?.title.orEmpty().takeIf { s.busy || (s.paneBLoading && s.error == null) },
                         gpuA = vm.gpuLayers()?.let { GpuPane(it, listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed)
                 bitmap != null -> {
                     ZoomableMap(bitmap, s.crosshair, "National Blend of Models map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
@@ -154,7 +154,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                     run = {
                         AssistChip(
                             onClick = { cyclePicker = true },
-                            label = { Text(s.cycle?.let { "Run " + it.shortLabel + (if (it.grib) " · GRIB" else "") + (if (s.following) "" else " · set") } ?: "Run") },
+                            label = { Text(if (s.compare && s.activePane == 1 && s.other != null && s.otherCycle != null) "Run " + s.otherCycle!!.shortLabel + " · lower" else s.cycle?.let { "Run " + it.shortLabel + (if (it.grib) " · GRIB" else "") + (if (s.following) "" else " · set") } ?: "Run") },
                             modifier = Modifier.height(32.dp),
                         )
                     },
@@ -214,7 +214,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     )
     if (cyclePicker) {
         LaunchedEffect(Unit) { vm.loadLeads() }
-        CycleDialog(s.cycles, s.cycle, s.following, s.leads, onPick = { cyclePicker = false; vm.pickCycle(it) }, onDismiss = { cyclePicker = false })
+        CycleDialog(s.cycles, s.cycle, s.following, s.leads, onPick = { cyclePicker = false; vm.pickCycleActive(it) }, onDismiss = { cyclePicker = false })
     }
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(placeLabel(lat, lon)) }
