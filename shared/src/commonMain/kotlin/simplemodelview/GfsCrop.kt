@@ -19,7 +19,7 @@ fun gfsCropSpec(message: GfsMessage): GfsCropSpec? {
         "PRMSL" -> 3 to 1; "PWAT" -> 1 to 3; "CAPE" -> 7 to 6; "CIN" -> 7 to 7
         "ABSV" -> 2 to 10; "CRAIN" -> 1 to 192; "CFRZR" -> 1 to 193; "CICEP" -> 1 to 194; "CSNOW" -> 1 to 195      // (the precipitation type flags)
         "REFC" -> 16 to 196; "REFD" -> 16 to 195
-        "APCP" -> 1 to 8; "SNOD" -> 1 to 11                                                        // (precipitation, both its totals, and snow depth)
+        "APCP" -> 1 to 8; "SNOD" -> 1 to 11; "WEASD" -> 1 to 13; "CPOFP" -> 1 to 39                                                        // (precipitation, both its totals, and snow depth)
         "LCDC" -> 6 to 3; "MCDC" -> 6 to 4; "HCDC" -> 6 to 5                                       // (low, middle and high cloud cover)                                              // (simulated reflectivity)
         else -> return null
     }

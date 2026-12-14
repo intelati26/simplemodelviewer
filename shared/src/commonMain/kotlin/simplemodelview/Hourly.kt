@@ -121,6 +121,7 @@ object HourlyCatalog {
         val own = GfsCatalog.surface.mapNotNull { p ->
             fun with(message: GfsMessage, id: String = p.id, title: String = p.title) = GfsProduct(id, title, p.group, p.style, p.convert, message)
             when (p.id) {
+                "weasd_gfs", "cpofp_gfs" -> null          // (GFS fields: the hourly files are not known to hold them)
                 "pmsl_gfs" -> with(GfsMessage(if (rrfs) "MSLET" else "MSLMA", "mean sea level"))
                 "refc_gfs" -> with(GfsMessage("REFC", if (rrfs) SINGLE else "entire atmosphere"))
                 // the hour's rain ("5-6 hour acc fcst") and the total since the run began ("0-6 hour acc fcst"), in place of the GFS's 6-hour bucket and day forms
