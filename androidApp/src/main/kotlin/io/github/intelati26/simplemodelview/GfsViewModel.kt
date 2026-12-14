@@ -109,6 +109,7 @@ data class GfsState(
     val gpuB: GpuPane? = null,                // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val otherCycle: NbmCycle? = null,         // the run the lower pane is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
 ) {
     val file: NbmFile? get() = frames.getOrNull(index)
@@ -368,6 +369,25 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         if (System.currentTimeMillis() - lastLoad < 30 * 60 * 1000 || st.playing || st.busy || !st.following) return
         load()
     }
+
+    private var framesB: Pair<NbmCycle, List<NbmFile>>? = null
+
+    /** The file of [run] valid at [valid] (within half an hour), or null: the lower pane of a run compare. */
+    private suspend fun fileInRun(run: NbmCycle, valid: Long): NbmFile? {
+        val frames = framesB?.takeIf { it.first == run }?.second ?: repo.listFrames(run, "gfs").also { framesB = run to it }
+        return frames.minByOrNull { kotlin.math.abs(it.valid - valid) }?.takeIf { kotlin.math.abs(it.valid - valid) <= 1800 }
+    }
+
+    /** The run menu: in a compare with the lower pane selected it picks that pane's run (the same valid time from another run), otherwise the page's run. */
+    fun pickCycleActive(cycle: NbmCycle?) {
+        val st = _state.value
+        if (st.compare && st.activePane == 1 && st.other != null && !st.history) {
+            update { it.copy(otherCycle = (cycle ?: st.cycles.firstOrNull()).takeIf { c -> c != st.cycle }, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+            showFrame()
+        } else pickCycle(cycle)
+    }
+
+    private fun runTag(c: NbmCycle, valid: Long) = " \u00B7 ${c.shortLabel} f${(valid - c.epoch) / 3600}"
 
     fun pickCycle(cycle: NbmCycle?) { pickedCycle = cycle; update { it.copy(history = false) }; load() }
 
@@ -845,7 +865,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedPick()?.takeIf { it != _state.value.let { s -> GfsPick(s.product, s.level, s.color, s.since) } } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }
@@ -871,7 +891,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val b = st.other
         if (st.compare && !st.playing && b != null) update { it.copy(paneBLoading = !quiet) }
         showSecondPane(st.compare && !st.playing && b != null, st.paneB != null, SECOND) {
-            val (valuesB, productB, titleB) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), file, target)
+            val runB = st.otherCycle?.takeIf { it != st.cycle && !st.history }
+            val fileB = if (runB == null) file else fileInRun(runB, file.valid) ?: throw NoSecondPane("No ${runB.shortLabel} run frame near this time.")
+            val (valuesB, productB, titleB0) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), fileB, target)
+            val titleB = titleB0 + (runB?.let { runTag(it, fileB.valid) } ?: "")
             val settings = st.settings
             secondShown = SecondShown(productB, valuesB)
             withContext(Dispatchers.Default) {
@@ -1169,10 +1192,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             })
         }
         val otherState = other?.let { st.copy(product = it.product, level = it.level, color = it.color, since = it.since) }
-        val titleB = otherState?.let { o -> files.firstOrNull()?.let { (i, f) -> fieldFor(o.copy(index = i), f, gridFor(o.sector)).third } }.orEmpty()
+        // a run compare: the lower pane's file is the one of its own run at each frame's valid time
+        val runB = st.otherCycle?.takeIf { otherState != null && it != st.cycle && !st.history }
+        val filesB = if (runB == null) files.map { it.second } else files.map { (_, f) -> fileInRun(runB, f.valid) ?: f }
+        val titleB = otherState?.let { o -> files.firstOrNull()?.let { (i, _) -> fieldFor(o.copy(index = i), filesB[0], gridFor(o.sector)).third + (runB?.let { runTag(it, filesB[0].valid) } ?: "") } }.orEmpty()
         val panes = buildList {
-            add(ExportPane(st.title) { k -> field(st.copy(index = files[k].first), files[k].second) })
-            if (otherState != null) add(ExportPane(titleB) { k -> field(otherState.copy(index = files[k].first), files[k].second, upper = false) })
+            add(ExportPane(st.title + (if (runB != null) st.cycle?.let { runTag(it, files[0].second.valid) } ?: "" else "")) { k -> field(st.copy(index = files[k].first), files[k].second) })
+            if (otherState != null) add(ExportPane(titleB) { k -> field(otherState.copy(index = files[k].first), filesB[k], upper = false) })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (st.globe && globeSize > 0) { k, side ->
             val (i, file) = files[k]
@@ -1210,7 +1236,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             bitmap to PaneField(data.grid, data.values, product)
         } else null
         val frames = files.map { (_, file) ->
-            ExportFrame({ simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.GFS), simplemodelview.ExportCaption.valid(file.valid, if (st.history) "(analysis)" else "(+${file.leadHours} h)"), if (st.history) null else "Run ${st.cycle?.label ?: ""}") })
+            ExportFrame({ simplemodelview.ExportCaption.header(listOf(simplemodelview.ExportCaption.GFS), simplemodelview.ExportCaption.valid(file.valid, if (st.history) "(analysis)" else "(+${file.leadHours} h)"), if (st.history) null else "Run ${st.cycle?.label ?: ""}" + (runB?.let { " / ${it.label}" } ?: "")) })
         }
         return ExportJob(
             frames, panes, { g -> exportWindow(core, area, g, shownView?.takeIf { it.grid === g } ?: View(st.sector.name, 0, 0, g.columns, g.rows, 1, 1, g), port, GFS_MAX_PER_CELL) }, Drawing(st.settings.contours, settings.counties, settings.barbDensity),
