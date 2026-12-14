@@ -141,14 +141,14 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
         val eng = gpu() ?: return no("no engine")
         if (eng.off || eng.mode() != 4) return no("engine off")
-        if (pf.members.isNotEmpty() || extras.underlay != null || extras.overlays.any { it.source == null || it.marker } || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo) return no("extras: members ${pf.members.size} underlay ${extras.underlay != null} overlays ${extras.overlays.count { it.source == null }} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
+        if (extras.underlay != null || extras.overlays.any { it.source == null || it.marker } || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo) return no("extras: underlay ${extras.underlay != null} overlays ${extras.overlays.count { it.source == null }} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
         if (simplemodelview.PaintballLines.isPaintballLines(pf.product.id)) return no("paintball lines")
         val level = simplemodelview.WindProducts.planeLevel(pf.product.id)
         val cells = pf.product.grid.cells
         val windPlanes = level != null && simplemodelview.WindProducts.hasPlanes(pf.values, cells)
         if (level != null && (!windPlanes || WindDraw.streamlines)) return no("wind product without planes, or streamlines")
         if (WindDraw.vorticity && pf.product.grid == simplemodelview.Grid.REFS) return no("vorticity")
-        val field = (if (windPlanes) eng.field(pf.style, pf.values.copyOfRange(0, cells), view) else eng.fieldOn(pf.style, pf.values, pf.grid, view, null, 0, smooth = false)) ?: return no("no GPU field")
+        val field = (if (windPlanes) eng.field(pf.style, pf.values.copyOfRange(0, cells), view) else if (pf.members.isNotEmpty()) eng.field(pf.style, pf.values, view, pf.members) else eng.fieldOn(pf.style, pf.values, pf.grid, view, null, 0, smooth = false)) ?: return no("no GPU field")
         val overlayFields = extras.overlays.map { o -> eng.fieldOn(o.source!!.second, o.source.first, view.grid, view, null, if (o.halo) 1 else 0, smooth = true) ?: return no("no GPU field for an overlay") }
         val lines = eng.layers(view, false, false, d.counties) ?: return no("no GPU lines")
         val k = (view.pixelWidth / android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()).coerceAtLeast(1f)

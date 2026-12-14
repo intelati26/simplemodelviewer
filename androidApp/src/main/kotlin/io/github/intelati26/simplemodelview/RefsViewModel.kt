@@ -1210,7 +1210,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val exporter = Exporter(renderer) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
 
     /**
      * What an export of the forecast times [ts] is, taken from [st]: the extractor of each pane (the product's frame read from the store; in a compare the
