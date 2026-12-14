@@ -121,7 +121,6 @@ object HourlyCatalog {
         val own = GfsCatalog.surface.mapNotNull { p ->
             fun with(message: GfsMessage, id: String = p.id, title: String = p.title) = GfsProduct(id, title, p.group, p.style, p.convert, message)
             when (p.id) {
-                "weasd_gfs", "cpofp_gfs" -> null          // (GFS fields: the hourly files are not known to hold them)
                 "pmsl_gfs" -> with(GfsMessage(if (rrfs) "MSLET" else "MSLMA", "mean sea level"))
                 "refc_gfs" -> with(GfsMessage("REFC", if (rrfs) SINGLE else "entire atmosphere"))
                 // the hour's rain ("5-6 hour acc fcst") and the total since the run began ("0-6 hour acc fcst"), in place of the GFS's 6-hour bucket and day forms
@@ -141,7 +140,10 @@ object HourlyCatalog {
         // the 10 m wind: its speed from the u and v components (along the grid's axes; the speed does not depend on that), drawn with its barbs
         val wind10 = GfsProduct(WIND10, "10-m Wind", GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.upperWind, hideBelow = 5.0, units = "kt", digits = 0), FloatMap { it }, null,
             messages = listOf(WIND10_U, WIND10_V), combine = { (u, v) -> FloatArray(u.size) { i -> kotlin.math.sqrt(u[i] * u[i] + v[i] * v[i]) * GfsCatalog.MS_TO_KNOTS } })
-        return own + gust + wind10 + listOf(
+        // the model's own snowfall: the depth of snow fallen since the run began ("0-6 hour acc fcst", in meters, the same message in both models' files)
+        val snowStyle = own.first { it.id == "snod_gfs" }.style
+        val snowfall = GfsProduct("asnow_hourly", "Snowfall, total since the run began", GfsCatalog.SURFACE, snowStyle, FloatMap { it / 0.0254f }, GfsMessage("ASNOW", "surface", "total") { lead -> "0-$lead hour acc fcst" })
+        return own + gust + wind10 + snowfall + listOf(
             composite,
             uh(UH25, "Updraft Helicity, 2-5 km (max, last hour)", "5000-2000 m above ground"),
             uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", "3000-0 m above ground"),
