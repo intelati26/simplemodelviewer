@@ -182,6 +182,7 @@ data class MrmsState(
     val activePane: Int = 0,                          // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val compare: Boolean = false,                     // the previous product shown under this one (same area, same time), sharing zoom and crosshair
     val paneB: List<Bitmap>? = null,                  // the second product's own field and, over it, the shared lines (null: not ready or no scan near this time)
+    val gpuB: GpuField? = null,                       // the second pane's field when the GPU draws it (paneB then holds only what goes over; the lines and names are the first pane's)
     val titleB: String? = null,
     val styleB: Style? = null,
     val other: PaneSpec? = null,                      // what was shown before this: the A/B button flips back to it, and the compare shows it under this one
@@ -589,14 +590,21 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** What a compare's lower picture holds, for the tapped read-out. */
     private var secondShown: SecondShown? = null
 
-    private suspend fun paneBFor(spec: PaneSpec, validTime: Long, tolerance: Long, sector: Sector, over: Bitmap?): Triple<List<Bitmap>, String, Style>? {
+    private class PaneBDrawn(val bitmaps: List<Bitmap>, val title: String, val style: Style, val gpu: GpuField? = null)
+
+    /** [gpuOver]: the first pane is drawn by the GPU with [v] and this is its picture (what goes over); the second pane's field then goes to the GPU too when it can. */
+    private suspend fun paneBFor(spec: PaneSpec, validTime: Long, tolerance: Long, sector: Sector, over: Bitmap?, v: View? = null, gpuOver: Bitmap? = null): PaneBDrawn? {
         if (over == null) return null
         val f = fieldOf(spec, validTime, tolerance, sector) ?: return null
         val g = f.grid
+        if (v != null && gpuOver != null && WindProducts.planeLevel(f.product.id) == null && !(_state.value.settings.contours && Contours.specFor(f.product.id, f.product.style.units) != null)) {
+            val gf = gpu.fieldOn(f.product.style, f.values, g, v, rectOn(g, v), if (f.halo) 1 else 0, g.id != v.grid.id)
+            if (gf != null) { secondShown = SecondShown(f.product, f.values); return PaneBDrawn(listOf(gpuOver), specTitle(spec), f.product.style, gf) }
+        }
         val bv = View(sector.name, 0, 0, g.columns, g.rows, pixelScale(g), 1, g)
         val field = withMemory { withContext(Dispatchers.Default) { renderer.render(f.product, f.product.style, f.values, emptyList(), bv, dark, halo = f.halo, part = RenderPart.Field) } }
         secondShown = SecondShown(f.product, f.values)
-        return Triple(listOf(field, over), specTitle(spec), f.product.style)
+        return PaneBDrawn(listOf(field, over), specTitle(spec), f.product.style)
     }
 
     /** The A/B button: back to the product shown before this one, at the same time, with the same zoom, crosshair and overlays. */
@@ -1277,7 +1285,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (st.compare && !_state.value.playing && other != null) {
             val over = withMemory { withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), v, dark, counties = _state.value.settings.counties, part = RenderPart.Over) } }
             val b = try { paneBFor(other, System.currentTimeMillis() / 1000, 1800, sector, over) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            update { it.copy(paneB = b?.first, titleB = b?.second, styleB = b?.third, notice = if (b == null) "No ${specTitle(other)} near now to compare." else it.notice) }
+            update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) "No ${specTitle(other)} near now to compare." else it.notice) }
         } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
     }
@@ -1924,8 +1932,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (dirty) {
                 dirty = false
                 // the GPU takes the scan with every layer over and under it when each can be drawn there (a grid layer, strike crosses, the surface fill); else the bitmap keeps them all
-                map.contours = if (cmp == null) withContext(Dispatchers.Default) { map.traceContours(synthetic, synthetic.style, window.values, v, dark, _state.value.settings.contours) } else null
-                val baseGpu = if (cmp == null) gpuFieldFor(synthetic, window.values, v, product) else null
+                map.contours = withContext(Dispatchers.Default) { map.traceContours(synthetic, synthetic.style, window.values, v, dark, _state.value.settings.contours) }
+                val baseGpu = gpuFieldFor(synthetic, window.values, v, product)
                 val gf = if (baseGpu != null && ov.all { it.gpu != null || it.marks != null } && (fill == null || fillGpu != null)) baseGpu else null
                 val fieldsAll = if (gf == null) emptyList() else listOfNotNull(fillGpu) + gf + ov.mapNotNull { it.gpu }
                 lastStorm = AppContainer.extras.of(file.validTime).reports
@@ -1986,10 +1994,21 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         paint(final = true)
         if (cmp != null) {
+            // the first pane on the GPU (its picture then holds only what goes over): the second pane's field goes to the GPU too when it can
+            val gpuFirst = _state.value.takeIf { it.gpuField != null }?.map
+            if (gpuFirst != null) {
+                val b = try { paneBFor(cmp, file.validTime, 600, sector, gpuFirst, v, gpuFirst) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                if (b != null && b.gpu != null) {
+                    update { it.copy(paneB = b.bitmaps, gpuB = b.gpu, titleB = b.title, styleB = b.style) }
+                    _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
+                    scheduleDetail(); scheduleText()
+                    return
+                }
+            }
             over = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, emptyList(), alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), counties = _state.value.settings.counties, surfaceWind = wind, fieldLines = lines, stations = plots, part = RenderPart.Over, extras = AppContainer.extras.of(file.validTime)) } }
             val b = try { paneBFor(cmp, file.validTime, 600, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            update { it.copy(paneB = b?.first, titleB = b?.second, styleB = b?.third, notice = if (b == null) "No ${specTitle(cmp)} near this time to compare." else it.notice) }
-        } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
+            update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) "No ${specTitle(cmp)} near this time to compare." else it.notice) }
+        } else if (_state.value.paneB != null) update { it.copy(paneB = null, gpuB = null, titleB = null, styleB = null) }
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         scheduleDetail()
         scheduleText()
