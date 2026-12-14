@@ -2,7 +2,7 @@
 
 A running list, so an idea survives a crash or a closed session. One or two lines each; a longer sketch gets its own file and a link.
 
-The first part lists what is still open, by size (last sorted 2026-12-10, after 0.6.2). The second keeps each idea's history and details, built parts included. Owner-submitted originals (specs, reports) are kept outside the repository in `docs/originals/` (ignored by git); what they ask for is summarized here.
+The first part lists what is still open, by size (last sorted 2026-12-14, after the compare, difference, snow and WPC work). The second keeps each idea's history and details, built parts included. Owner-submitted originals (specs, reports) are kept outside the repository in `docs/originals/` (ignored by git); what they ask for is summarized here.
 
 # Open ideas, by size
 
@@ -14,9 +14,11 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 
 | Idea | State | Notes |
 |---|---|---|
-| The GPU draws the exports | not started | Pictures match the screen, loops render faster; offscreen surface + `glReadPixels`, bitmap stays as fallback |
+| The GPU draws the exports | globes only (REFS, NBM, GFS, MRMS stills and loops, 2026-12-12/13); the flat maps, compares and differences are still drawn by the CPU renderer | Flat export = `MapRenderer.render` (not GPU). Next: a flat camera through `GpuMapView.snapshot`, then the compare and difference pictures; bitmap stays as fallback |
 | Compare on the GPU | built on REFS, NBM, GFS (2026-12-13) and the MRMS page (2026-12-14); the Compare page's tiles left | A pane per GpuMapView; a pane falls back to its bitmap when it cannot be drawn by the GPU |
 | Compare runs (same product, same valid time) | built on REFS (2026-12-13), GFS and NBM (2026-12-14); HRRR/RRFS has no compare yet | REFS compare's pane B takes the same product from another run (e.g. 00Z under 12Z) at the valid time of pane A |
+| Difference between two panes (A minus B) | built 2026-12-14 on MRMS, REFS (runs and members), GFS and NBM; exports included, no contours | `ModelDifference` (shared); diverging bands sized to the 98th percentile; echo floor for dBZ; not for wind stacks, paintball or categorical fields |
+| WPC rain and winter as their own overlay | owner undecided (a section in the one dialog, or a second independent overlay; second recommended) | WSSI Days 1-3 and the Overview Winter mode are built (2026-12-14); a second overlay would also take the WSSI components |
 | One engine on OpenGL ES | built (screens and exports run on it) | Vulkan declined 2026-12-12; the engine keeps the GL ES backend; [old plan](vulkan-plan.md) |
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
 | Overview: one time bar | owner undecided | Hourly through Day 1, days after; radar fading out as outlooks fade in |
@@ -38,6 +40,8 @@ The first part lists what is still open, by size (last sorted 2026-12-10, after 
 | Storm reports, the rest | Not in exports, loops, rainfall totals or forecast pages; mPING could use the same marks |
 | Model page chrome, the rest | Legend and overlay slots, the shared view-model base |
 | HRRR/RRFS page: compare | The last parity gap besides the globe barbs |
+| WPC winter, the rest | WSSI components (snow amount, ice, blowing snow, snow load: layers 6-9, 11-14, 16-19, 24-27), the probability GeoTIFFs (Web Mercator, Float64: the core decoder cannot read them), PWPF (GRIB1: no reader) |
+| Snow, the rest | GFS snowfall estimate (ratio times the frozen share), HRRR last-hour snowfall and snow cover (SNOWC), particles on the NBM and HRRR pages |
 | City labels: a big city always labeled | Its airport ID where the name has no room; needs a city-to-station mapping |
 | Rivers and lakes in blue | A new line layer; what the owner meant is unconfirmed |
 | Location markers, the rest | Bitmap fallback map, GPS accuracy circle, tap to name |
