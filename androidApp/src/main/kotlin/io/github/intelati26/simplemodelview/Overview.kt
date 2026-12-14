@@ -798,12 +798,12 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             if (s.tab == EXTENDED) {
                 ExtendedDays(s) { vm.pickDay(it) }
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (s.day <= 5) MapModeMenu(s.mode, vm::pickMode)
+                    if (s.day <= 5) MapModeMenu(s.mode, false, vm::pickMode)
                     ShadingMenu(s.shading, vm::pickShading)
                 }
             }
             if (s.tab != 0 && s.tab != EXTENDED) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapModeMenu(s.mode, vm::pickMode)
+                MapModeMenu(s.mode, s.tab <= 3, vm::pickMode)
                 ShadingMenu(s.shading, vm::pickShading)
                 FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
                 if ((s.mode != MapMode.Rain && s.kind != OutlookType.WinterStorm) || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
@@ -916,14 +916,14 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
     }
 }
 
-/** The map choice of Days 1 to 5: convective and rainfall together (the default), or either one. */
+/** The map choice of Days 1 to 5: convective and rainfall together (the default), or either one; Winter (Days 1 to 3 only). */
 @Composable
-private fun MapModeMenu(mode: MapMode, onPick: (MapMode) -> Unit) {
+private fun MapModeMenu(mode: MapMode, winter: Boolean, onPick: (MapMode) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${mode.label} ▾", fontSize = 13.sp) }
+        androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${(if (mode == MapMode.Winter && !winter) MapMode.Convective else mode).label} ▾", fontSize = 13.sp) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in MapMode.entries) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
+            for (m in MapMode.entries.filter { winter || it != MapMode.Winter }) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
         }
     }
 }
