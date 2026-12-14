@@ -83,6 +83,12 @@ object NbmCatalog {
     private const val LOW = "10th percentile (low end)"
     private const val MEDIAN = "Median"
     private const val HIGH = "90th percentile (high end)"
+    private const val P01 = "1st percentile (extreme low)"
+    private const val P05 = "5th percentile"
+    private const val P25 = "25th percentile"
+    private const val P75 = "75th percentile"
+    private const val P95 = "95th percentile"
+    private const val P99 = "99th percentile (extreme high)"
 
     /** Collects the products of one family; [add] is the field id with its first and second choice. */
     private class FamilyBuilder(val id: String, val title: String, val group: String, val style: Style) {
@@ -94,6 +100,12 @@ object NbmCatalog {
         fun spread(blend: String?, a: String = "", percentile: (Int) -> String) {
             if (blend != null) add(blend, a, BLEND)
             add(percentile(10), a, LOW); add(percentile(50), a, MEDIAN); add(percentile(90), a, HIGH)
+        }
+        /** The blend's own field and the whole ladder of percentiles the files hold: 1, 5, 10, 25, 50, 75, 90, 95 and 99 (the spread of a snowfall, from "hardly any" to "a bad storm"). */
+        fun ladder(blend: String?, a: String = "", percentile: (Int) -> String) {
+            if (blend != null) add(blend, a, BLEND)
+            add(percentile(1), a, P01); add(percentile(5), a, P05); add(percentile(10), a, LOW); add(percentile(25), a, P25); add(percentile(50), a, MEDIAN)
+            add(percentile(75), a, P75); add(percentile(90), a, HIGH); add(percentile(95), a, P95); add(percentile(99), a, P99)
         }
         fun build() = NbmFamily(id, title, group, fields)
     }
@@ -120,7 +132,7 @@ object NbmCatalog {
         },
         family("pop", "Chance of precipitation", PRECIP, probability) { add("pop01", "1 h"); add("pop06", "6 h"); add("pop12", "12 h") },
         family("snowamt", "Snowfall", PRECIP, snow) {
-            for (h in listOf(1, 6, 24, 48, 72)) { add("snowamt${two(h)}", "$h h", BLEND); add("snow${two(h)}p10", "$h h", LOW); add("snow${two(h)}p50", "$h h", MEDIAN); add("snow${two(h)}p90", "$h h", HIGH) }
+            for (h in listOf(1, 6, 24, 48, 72)) ladder("snowamt${two(h)}", "$h h") { "snow${two(h)}p${two(it)}" }
             add("snowamt06total", "Total so far", BLEND)
         },
         family("ficeac", "Ice accretion", PRECIP, iceAmount) {
@@ -128,9 +140,9 @@ object NbmCatalog {
             for (h in listOf(6, 24, 48, 72)) { add("ficeac${two(h)}", "$h h", BLEND); add("ice${two(h)}p10", "$h h", LOW); add("ice${two(h)}p50", "$h h", MEDIAN); add("ice${two(h)}p90", "$h h", HIGH) }
         },
         family("ptype", "Precipitation type", PRECIP, probability) { add("prbrain", "Chance of rain"); add("prbsnow", "Chance of snow"); add("prbsleet", "Chance of sleet"); add("prbfzrain", "Chance of freezing rain") },
-        family("snowdepth", "Snow depth", PRECIP, snow) { add("snowdepth") },
-        family("snowlr", "Snow-to-liquid ratio", PRECIP, snowRatio) { add("snowlr") },
-        family("snowlvl", "Snow level", PRECIP, snowLevel) { add("snowlvl") },
+        family("snowdepth", "Snow depth", PRECIP, snow) { add("snowdepth", b = BLEND); add("snowdepthp001", b = P01); add("snowdepthp005", b = P05); add("snowdepthp010", b = LOW) },
+        family("snowlr", "Snow-to-liquid ratio", PRECIP, snowRatio) { ladder("snowlr") { "snowlrp${two(it)}" } },
+        family("snowlvl", "Snow level", PRECIP, snowLevel) { ladder("snowlvl") { "snowlvlp${two(it)}" } },
         family("precipduration", "Hours of precipitation", PRECIP, hours) { add("precipduration") },
 
         family("sky", "Cloud cover", SKY, cloud) { add("sky") },
