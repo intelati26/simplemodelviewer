@@ -731,8 +731,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         }
         val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project) + extra
         // the model's gusts are the picture itself (the outlines go over it); without them the picture is the empty map
-        return if (gust != null) renderer.render(gust.product, gust.style, gust.values, emptyList(), view, dark, alerts = draws, counties = 2)
-        else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2)
+        return if (gust != null) renderer.render(gust.product, gust.style, gust.values, emptyList(), view, dark, alerts = draws, counties = 2, gpu = true)
+        else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2, gpu = true)
     }
 }
 

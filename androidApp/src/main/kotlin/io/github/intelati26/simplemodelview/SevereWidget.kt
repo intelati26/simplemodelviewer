@@ -312,7 +312,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val values = gfs.loadWind(file, WindProducts.STACK, "td2m", grid, {}, region, true)
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
-                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty(), contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id))
+                    val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty(), contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id), gpu = true)
                     val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name}${outlook?.caption ?: ""} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
@@ -381,7 +381,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val view = if (sector.name == "CONUS") View.whole(product.grid) else sector.view(core, product.grid)
                     val alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty()
                     // a glance, not a chart: dense small barbs, no legend or title block
-                    val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id))
+                    val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id), gpu = true)
                     if (storms != null) thunder.draw(map, storms, product.grid, view)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
                     val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${outlook?.caption ?: ""}${if (storms != null) " · \u26A1 to 12Z" else ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")

@@ -79,6 +79,9 @@ class SurfaceWind(val grid: simplemodelview.Grid, val planes: FloatArray, /** Th
 val VORTICITY_STYLE = Style(Kind.Banded, listOf(Stop(14.0, 0xFFF176), Stop(18.0, 0xFFC107), Stop(22.0, 0xFF7043), Stop(26.0, 0xE53935), Stop(31.0, 0xD81B60), Stop(37.0, 0x8E24AA), Stop(45.0, 0x4A148C)), hideBelow = 14.0, units = "10-5 /s", digits = 0, top = 55.0, opacity = 0.75)
 
 class MapRenderer(private val core: Core, private val lines: MapLines) {
+    /** The GPU engine for [render]'s `gpu` option (its own: it keeps the line layers it traced and its own failure switch). */
+    internal val gpuEngine: GpuMapEngine by lazy { GpuMapEngine(core, this) }
+
     /** The distance from the left to the right edge of [view], along its middle row. */
     fun kilometersAcross(view: View): Double {
         val row = view.row0 + view.rows / 2.0
@@ -104,7 +107,19 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                /** Off when the GPU draws the wind barbs (the stack's level key is still drawn). */
                windBarbs: Boolean = true,
                /** Location markers (exports only; the screen's are the GPU's): a dot for a saved place, a dot in a circle for the GPS position. */
-               marks: List<LocationMark> = emptyList()): Bitmap {
+               marks: List<LocationMark> = emptyList(),
+               /** Try the GPU first (the same field, line and text layers the screen draws, into an off-screen surface); the native picture below is the fallback for what it does not draw. Not on the main thread. */
+               gpu: Boolean = false): Bitmap {
+        if (gpu && part == RenderPart.All && borders && symbolWiden == 1f && stationGrowth == 1f && streamlines500 != true && windBarbs &&
+            (extras == null || (extras.cities.isEmpty() && extras.reports.isEmpty())) && android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            val picture = try {
+                kotlinx.coroutines.runBlocking {
+                    gpuPicture(gpuEngine, this@MapRenderer, PaneField(view.grid, values, product, style, memberNames), view, RenderExtras(overlays, alerts, underlay, fieldLines, stations, halo, surfaceWind),
+                        Drawing(contours, counties, barbDensity), dark, background ?: if (dark) 0xFF202428.toInt() else 0xFFEDEFF2.toInt(), marks, extras?.roads == true)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (picture != null) return picture
+        }
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()

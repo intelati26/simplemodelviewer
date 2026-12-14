@@ -323,7 +323,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pane(key: String, prod: Product, style: Style, v: View, cover: FloatArray? = null, values: suspend () -> FloatArray?): Bitmap? {
         cacheGet(key)?.let { return it }
         val data = values() ?: return null
-        val bitmap = withContext(Dispatchers.Default) { renderer.render(prod, style, data, emptyList(), v, dark).let { if (cover == null) it else shadeNoCoverage(it, cover, prod, v) } }
+        val bitmap = withContext(Dispatchers.Default) { renderer.render(prod, style, data, emptyList(), v, dark, gpu = true).let { if (cover == null) it else shadeNoCoverage(it, cover, prod, v) } }
         cachePut(key, bitmap)
         return bitmap
     }
@@ -334,7 +334,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun shadeNoCoverage(picture: Bitmap, radar: FloatArray, prod: Product, v: View): Bitmap {
         val mask = FloatArray(radar.size) { if (radar[it].isNaN()) 1f else Float.NaN }
-        val layer = renderer.render(prod, NO_COVERAGE_STYLE, mask, emptyList(), v, dark = false, background = 0x00FFFFFF)
+        val layer = renderer.render(prod, NO_COVERAGE_STYLE, mask, emptyList(), v, dark = false, background = 0x00FFFFFF, gpu = true)
         val out = if (picture.isMutable) picture else picture.copy(Bitmap.Config.ARGB_8888, true)
         Canvas(out).drawBitmap(layer, 0f, 0f, Paint().apply { alpha = 90 })
         return out
@@ -598,7 +598,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             val rws = (kotlin.math.ceil((1f - vp[1]) * rows).toInt() - row0).coerceIn(2, rows - row0)
             View("Export", col0, row0, cols, rws, (tileW / cols).coerceIn(1, 8), 1)
         }
-        fun draw(prod: Product, style: Style, values: FloatArray, cover: FloatArray? = null) = renderer.render(prod, style, values, emptyList(), v, dark = false, background = 0xFFFFFFFF.toInt())
+        fun draw(prod: Product, style: Style, values: FloatArray, cover: FloatArray? = null) = renderer.render(prod, style, values, emptyList(), v, dark = false, background = 0xFFFFFFFF.toInt(), gpu = true)
             .let { if (cover == null) it else shadeNoCoverage(it, cover, prod, v) }
         fun rank(m: Int): Pair<Int, Double?> { val at = st.ranks.indexOfFirst { it.index == m }; return at to st.ranks.getOrNull(at)?.headline?.takeIf { !it.isNaN() } }
         val notes = (gm + st.member).distinct().associateWith { hourlyLabel(step, it) }
@@ -613,7 +613,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 val out = draw(p, p.style, modelAt(step, st.member) ?: FloatArray(columns * rows) { Float.NaN }).copy(Bitmap.Config.ARGB_8888, true)
                 if (obs != null) {
                     // the radar over the model, on white where there is no echo: drawn on its own transparent layer so only its echoes go over
-                    val layer = renderer.render(p, p.style, obs, emptyList(), v, dark = false, background = 0x00FFFFFF)
+                    val layer = renderer.render(p, p.style, obs, emptyList(), v, dark = false, background = 0x00FFFFFF, gpu = true)
                     Canvas(out).drawBitmap(layer, 0f, 0f, Paint().apply { alpha = (st.opacity * 255).toInt() })
                     shadeNoCoverage(out, obs, p, v)
                 }
