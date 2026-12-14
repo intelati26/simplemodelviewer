@@ -479,7 +479,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             val settings = st.settings
             val syn0 = synthetic(b, fieldB.grid)
             // a difference: the upper field minus this one, on the same grid and in the same units
-            val diffVals = if (!st.diff) null else (if (fieldB.grid == field.grid && simplemodelview.ModelDifference.comparable(product.style, syn0.style) && simplemodelview.WindProducts.planeLevel(syn0.id) == null) simplemodelview.ModelDifference.values(field.values, fieldB.values) else null)
+            val diffVals = if (!st.diff) null else (if (fieldB.grid == field.grid && simplemodelview.ModelDifference.comparable(product.style, syn0.style) && simplemodelview.WindProducts.planeLevel(syn0.id) == null) simplemodelview.ModelDifference.values(field.values, fieldB.values, simplemodelview.ModelDifference.echoFloor(product.style)) else null)
                 ?: throw NoSecondPane("The difference needs two plain fields on one grid and in the same units.")
             val syn = if (diffVals == null) syn0 else syn0.copy(id = "difference", title = (if (product.id == syn0.id) "1 minus 2 \u00B7 ${b.title}" else "${product.title} minus ${b.title}") + (runB?.let { runTag(it, fb.valid) } ?: ""), style = simplemodelview.ModelDifference.style(product.style, diffVals))
             val vals = diffVals ?: fieldB.values
@@ -821,10 +821,12 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val runB = st.otherCycle?.takeIf { other != null && it != cycle }
         val framesB = if (other != null && cycle != null) repo.listFrames(other.id, runB ?: cycle) else emptyList()
         val panes = buildList {
-            add(ExportPane(st.product.title + (if (runB != null && cycle != null) runTag(cycle, frames[0].valid) else "")) { i -> field(st.product, frames[i]) })
-            if (other != null) add(ExportPane(other.title + (runB?.let { runTag(it, frames[0].valid) } ?: "")) { i ->
+            val first = ExportPane(st.product.title + (if (runB != null && cycle != null) runTag(cycle, frames[0].valid) else "")) { i -> field(st.product, frames[i]) }
+            add(first)
+            if (other != null) add(ExportPane((if (st.diff) (if (st.product.id == other.id) "1 minus 2 \u00B7 " else st.product.title + " minus ") else "") + other.title + (runB?.let { runTag(it, frames[0].valid) } ?: "")) { i ->
                 val valid = frames[i].valid
-                framesB.minByOrNull { kotlin.math.abs(it.valid - valid) }?.takeIf { kotlin.math.abs(it.valid - valid) <= 5400 }?.let { field(other, it) }
+                val pb = framesB.minByOrNull { kotlin.math.abs(it.valid - valid) }?.takeIf { kotlin.math.abs(it.valid - valid) <= 5400 }?.let { field(other, it) }
+                if (st.diff && pb != null) first.field(i)?.let { pa -> differencePane(pa, pb) } ?: pb else pb      // (a difference when asked and possible, else the pane itself)
             })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && x.globeW > 0) { i, side ->

@@ -46,6 +46,14 @@ class PaneField(
 /** A pane of the export (a compare has two). [field] extracts the pane's field for the frame at an index; null when it has none near. */
 class ExportPane(val title: String, val field: suspend (frame: Int) -> PaneField?)
 
+/** The difference pane of an export, [a] minus [b] (null when they cannot be subtracted: other grids or units, a wind stack, a member paintball). */
+fun differencePane(a: PaneField, b: PaneField): PaneField? {
+    if (a.grid != b.grid || !simplemodelview.ModelDifference.comparable(a.style, b.style) || simplemodelview.WindProducts.planeLevel(a.product.id) != null || simplemodelview.WindProducts.planeLevel(b.product.id) != null) return null
+    val dv = simplemodelview.ModelDifference.values(a.values, b.values, simplemodelview.ModelDifference.echoFloor(a.style)) ?: return null
+    val dp = b.product.copy(id = "difference", title = simplemodelview.ModelDifference.title(a.product, b.product), hasMembers = false, style = simplemodelview.ModelDifference.style(a.style, dv))
+    return PaneField(b.grid, dv, dp, dp.style, emptyList(), b.extras)
+}
+
 /** The page's drawing choices for an export. */
 class Drawing(val contours: Boolean, val counties: Int, val barbDensity: Int)
 

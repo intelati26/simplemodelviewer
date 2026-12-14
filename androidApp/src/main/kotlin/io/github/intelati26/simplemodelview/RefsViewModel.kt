@@ -538,7 +538,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val settings = st.settings
             val guide = overlayLines(valid, product.grid)
             // a difference: the upper field minus this one, on the same grid and in the same units
-            val diffVals = if (!st.diff) null else (if (b.grid == product.grid && simplemodelview.ModelDifference.comparable(product.style, b.style) && WindProducts.planeLevel(b.id) == null && WindProducts.planeLevel(product.id) == null) simplemodelview.ModelDifference.values(data, frame.values) else null)
+            val diffVals = if (!st.diff) null else (if (b.grid == product.grid && simplemodelview.ModelDifference.comparable(product.style, b.style) && WindProducts.planeLevel(b.id) == null && WindProducts.planeLevel(product.id) == null) simplemodelview.ModelDifference.values(data, frame.values, simplemodelview.ModelDifference.echoFloor(product.style)) else null)
                 ?: throw NoSecondPane("The difference needs two plain fields on one grid and in the same units.")
             val bp = if (diffVals == null) b else b.copy(id = "difference", title = (if (product.id == b.id) "1 minus 2 \u00B7 ${b.title}" else "${product.title} minus ${b.title}") + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: ""), hasMembers = false, style = simplemodelview.ModelDifference.style(product.style, diffVals))
             val bvals = diffVals ?: frame.values
@@ -1233,17 +1233,19 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             RenderExtras(alerts = outlookDraws(core, outlook, v, valid), fieldLines = listOfNotNull(overlayLines(valid, v.grid, st.overlay)?.lines), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
         }
         val panes = buildList {
-            add(ExportPane(product.title + memberTag(st, st.member.takeIf { st.otherMember != null }) + (if (runB != null) runTag(cycle, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
+            val first = ExportPane(product.title + memberTag(st, st.member.takeIf { st.otherMember != null }) + (if (runB != null) runTag(cycle, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val t = ts[i]
                 val data = if (picture) values ?: return@ExportPane null else repo.readFrame(s, product, t, st.member)
                 outlook.ensure(st.times.getOrNull(t))
                 PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t), product))
-            })
-            if (other != null) add(ExportPane(other.title + memberTag(st, st.otherMember) + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
+            }
+            add(first)
+            if (other != null) add(ExportPane((if (st.diff) (if (product.id == other.id) "1 minus 2 \u00B7 " else product.title + " minus ") else "") + other.title + memberTag(st, st.otherMember) + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val valid = st.times.getOrNull(ts[i]) ?: return@ExportPane null
                 val idx = timesB.indices.minByOrNull { kotlin.math.abs(timesB[it] - valid) }?.takeIf { kotlin.math.abs(timesB[it] - valid) <= 1800 } ?: return@ExportPane null
                 val data = repo.readFrameTimed(sB, other, idx, st.otherMember ?: st.member).values
-                PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other))
+                val pb = PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other))
+                if (st.diff) first.field(i)?.let { pa -> differencePane(pa, pb) } ?: pb else pb      // (a difference when asked and possible, else the pane itself)
             })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && globeW > 0) { i, side ->

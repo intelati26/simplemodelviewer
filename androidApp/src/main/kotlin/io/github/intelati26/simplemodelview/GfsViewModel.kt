@@ -904,7 +904,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             val (valuesB0, productB0, titleB0) = fieldFor(st.copy(product = b!!.product, level = b.level, color = b.color, since = b.since), fileB, target)
             val titleB1 = titleB0 + (runB?.let { runTag(it, fileB.valid) } ?: "")
             // a difference: the upper field minus this one, on the same grid and in the same units
-            val diffVals = if (!st.diff) null else (if (valuesB0.size == values.size && simplemodelview.ModelDifference.comparable(product.style, productB0.style) && simplemodelview.WindProducts.planeLevel(productB0.id) == null && simplemodelview.WindProducts.planeLevel(product.id) == null) simplemodelview.ModelDifference.values(values, valuesB0) else null)
+            val diffVals = if (!st.diff) null else (if (valuesB0.size == values.size && simplemodelview.ModelDifference.comparable(product.style, productB0.style) && simplemodelview.WindProducts.planeLevel(productB0.id) == null && simplemodelview.WindProducts.planeLevel(product.id) == null) simplemodelview.ModelDifference.values(values, valuesB0, simplemodelview.ModelDifference.echoFloor(product.style)) else null)
                 ?: throw NoSecondPane("The difference needs two plain fields on one grid and in the same units.")
             val productB = if (diffVals == null) productB0 else productB0.copy(id = "difference", title = (if (product.id == productB0.id) "1 minus 2 \u00B7 $titleB1" else "${st.title} minus $titleB1"), style = simplemodelview.ModelDifference.style(product.style, diffVals))
             val valuesB = diffVals ?: valuesB0
@@ -1211,8 +1211,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val filesB = if (runB == null) files.map { it.second } else files.map { (_, f) -> fileInRun(runB, f.valid) ?: f }
         val titleB = otherState?.let { o -> files.firstOrNull()?.let { (i, _) -> fieldFor(o.copy(index = i), filesB[0], gridFor(o.sector)).third + (runB?.let { runTag(it, filesB[0].valid) } ?: "") } }.orEmpty()
         val panes = buildList {
-            add(ExportPane(st.title + (if (runB != null) st.cycle?.let { runTag(it, files[0].second.valid) } ?: "" else "")) { k -> field(st.copy(index = files[k].first), files[k].second) })
-            if (otherState != null) add(ExportPane(titleB) { k -> field(otherState.copy(index = files[k].first), filesB[k], upper = false) })
+            val first = ExportPane(st.title + (if (runB != null) st.cycle?.let { runTag(it, files[0].second.valid) } ?: "" else "")) { k -> field(st.copy(index = files[k].first), files[k].second) }
+            add(first)
+            if (otherState != null) add(ExportPane((if (st.diff) "${st.title} minus " else "") + titleB) { k ->
+                val pb = field(otherState.copy(index = files[k].first), filesB[k], upper = false)
+                if (st.diff) first.field(k)?.let { pa -> differencePane(pa, pb) } ?: pb else pb      // (a difference when asked and possible, else the pane itself)
+            })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (st.globe && globeSize > 0) { k, side ->
             val (i, file) = files[k]

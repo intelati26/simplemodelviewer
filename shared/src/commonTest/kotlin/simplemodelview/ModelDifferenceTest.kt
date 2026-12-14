@@ -12,6 +12,12 @@ class ModelDifferenceTest {
         assertEquals(2f, d[0]); assertTrue(d[1].isNaN()); assertEquals(-2f, d[2])
     }
 
+    @Test fun quietAirHasNoDifferenceWhenThereIsAnEchoFloor() {
+        val d = assertNotNull(ModelDifference.values(floatArrayOf(5f, 5f, 30f), floatArrayOf(8f, 20f, 25f), echoFloor = 10.0))
+        assertTrue(d[0].isNaN()); assertEquals(-15f, d[1]); assertEquals(5f, d[2])
+        assertEquals(10.0, ModelDifference.echoFloor(Style(units = "dBZ"))); assertNull(ModelDifference.echoFloor(Style(units = "F")))
+    }
+
     @Test fun differentGridsHaveNoDifference() {
         assertNull(ModelDifference.values(FloatArray(3), FloatArray(4)))
     }

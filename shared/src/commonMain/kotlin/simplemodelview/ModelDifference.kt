@@ -10,9 +10,21 @@ import kotlin.math.pow
  * cell, shown on diverging bands (blues where 1 is lower, reds where it is higher, gray near zero) sized to how far the two differ.
  */
 object ModelDifference {
-    /** [a] minus [b]; null when they are not on one grid (their sizes differ). A cell with no value in either has none. */
-    fun values(a: FloatArray, b: FloatArray): FloatArray? =
-        if (a.size != b.size) null else FloatArray(a.size) { val x = a[it]; val y = b[it]; if (x.isNaN() || y.isNaN()) Float.NaN else x - y }
+    /**
+     * [a] minus [b]; null when they are not on one grid (their sizes differ). A cell with no value in either has none, and with an [echoFloor] (reflectivity: the
+     * Compare page's rule) neither has a cell where both are below it: the quiet air is left clear instead of a field of zeros.
+     */
+    fun values(a: FloatArray, b: FloatArray, echoFloor: Double? = null): FloatArray? =
+        if (a.size != b.size) null else FloatArray(a.size) {
+            val x = a[it]; val y = b[it]
+            if (x.isNaN() || y.isNaN() || (echoFloor != null && x < echoFloor && y < echoFloor)) Float.NaN else x - y
+        }
+
+    /** The floor under which a cell is no echo, for a field in dBZ (the Compare page's); null for other quantities. */
+    fun echoFloor(style: Style): Double? = if (style.units == "dBZ") CompareScore.ECHO_DBZ else null
+
+    /** The title of the difference pane. */
+    fun title(a: Product, b: Product): String = if (a.id == b.id) "1 minus 2 \u00B7 ${b.title}" else "${a.title} minus ${b.title}"
 
     /** Whether two styles show the same quantity in the same units (so that their difference means something). */
     fun comparable(a: Style, b: Style): Boolean =
