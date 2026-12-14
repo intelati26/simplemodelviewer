@@ -17,6 +17,8 @@ enum class OutlookType(val label: String) {
     Categorical("Categorical risk"), Tornado("Tornado"), Wind("Damaging wind"), Hail("Hail"), Probability("Severe chance"),
     /** The Weather Prediction Center's Excessive Rainfall Outlook (flash flooding), Days 1 to 5: Marginal, Slight, Moderate, High. */
     Rainfall("Excessive rain"),
+    /** The Weather Prediction Center's Winter Storm Severity Index (impact of snow, ice and blowing snow on the ground), Days 1 to 3: winter weather area, minor, moderate, major, extreme impacts. */
+    WinterStorm("Winter storm severity"),
 }
 
 /** One outlook of the Storm Prediction Center that can be drawn over a map: a [day] (1-8) and what it shows. */
@@ -32,13 +34,17 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
         }
 
     /** The file to read: SPC's current file, or for an [archive] choice the first archived outlook (see [OutlookArchive]). */
-    val url: String get() = archive.firstOrNull()?.let { OutlookArchive.url(it) } ?: if (type == OutlookType.Rainfall) "$WPC_ERO/Day${day}_Latest.geojson" else "$BASE/$fileName.lyr.geojson"
+    val url: String get() = archive.firstOrNull()?.let { OutlookArchive.url(it) } ?: when (type) {
+        OutlookType.Rainfall -> "$WPC_ERO/Day${day}_Latest.geojson"
+        OutlookType.WinterStorm -> Wssi.url(day)
+        else -> "$BASE/$fileName.lyr.geojson"
+    }
 
     /** The key it is saved under (an archived outlook by its date and cycle). */
     val id: String get() = "$day:${type.name}" + (archive.firstOrNull()?.let { "@${it.validDate}/${it.cycle}" } ?: "")
 
     /** "Day 1 tornado" (an archived one says when it was issued) */
-    val label: String get() = if (type == OutlookType.Rainfall) "Day $day excessive rainfall" else (if (day >= 4) "Day $day severe chance" else "Day $day ${type.label.replaceFirstChar { it.lowercase() }}") +
+    val label: String get() = if (type == OutlookType.Rainfall) "Day $day excessive rainfall" else if (type == OutlookType.WinterStorm) "Day $day winter storm severity" else (if (day >= 4) "Day $day severe chance" else "Day $day ${type.label.replaceFirstChar { it.lowercase() }}") +
         (archive.firstOrNull()?.let { " (issued ${formatUtc(it.issued)})" } ?: "")
 
     companion object {
@@ -53,6 +59,7 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
             add(OutlookChoice(3, OutlookType.Probability))
             for (day in 4..8) add(OutlookChoice(day, OutlookType.Probability))
             for (day in 1..5) add(OutlookChoice(day, OutlookType.Rainfall))
+            for (day in 1..3) add(OutlookChoice(day, OutlookType.WinterStorm))
         }
 
         fun byId(id: String?): OutlookChoice? = all.firstOrNull { it.id == id }
@@ -68,6 +75,7 @@ class OutlookShape(
     val hatched: Boolean = false,        // the "significant severe" / intensity area: drawn dashed, in black hatching instead of a color
     val intensity: Int = 1,    // hatched areas: 1 "/" , 2 "\\" , 3 both (SPC's tornado intensity groups CIG1 to CIG3)
     val fill: Int? = null,                // the color SPC fills it with, where the file gives one ([color] is its outline)
+    val shaded: Boolean = false,          // drawn with a faint fill as well as the outline (the winter storm severity areas: many small pieces)
 )
 
 /** A loaded outlook: its areas and times (epoch seconds, any may be unknown). */
@@ -90,6 +98,7 @@ fun convectiveDayStart(epoch: Long): Long = floorDiv(epoch - 12 * 3600L, 86400L)
 fun outlookChoiceFor(type: OutlookType, valid: Long, now: Long): OutlookChoice? {
     val day = ((convectiveDayStart(valid) - convectiveDayStart(now)) / 86400L).toInt() + 1
     if (type == OutlookType.Rainfall) return if (day in 1..5) OutlookChoice(day, OutlookType.Rainfall) else null      // the WPC's outlook covers Days 1 to 5
+    if (type == OutlookType.WinterStorm) return if (day in 1..3) OutlookChoice(day, OutlookType.WinterStorm) else null      // and its winter storm severity Days 1 to 3
     if (day !in 1..8) return null
     val actual = when {
         day >= 4 -> OutlookType.Probability
@@ -209,7 +218,8 @@ fun outlookAt(shapes: List<OutlookShape>, lat: Double, lon: Double): OutlookShap
         .maxByOrNull { it.rank }
 
 /** "Slight Risk" -> "Day 1 categorical risk: Slight Risk", for the tap read-out. */
-fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String = "SPC ${choice.label}: " + (shape?.title ?: "no risk area here")
+fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String =
+    (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else "SPC") + " ${choice.label}: " + (shape?.title ?: if (choice.type == OutlookType.WinterStorm) "no impact area here" else "no risk area here")
 
 /** Loads SPC outlooks from SPC's public GIS data over [http]. */
 class OutlookRepository(private val http: Http) {
@@ -219,6 +229,7 @@ class OutlookRepository(private val http: Http) {
      */
     suspend fun load(choice: OutlookChoice, now: Long = nowSeconds()): OutlookData {
         if (choice.archive.isNotEmpty()) return loadArchived(choice)
+        if (choice.type == OutlookType.WinterStorm) return loadWinter(choice)
         if (choice.day < 4 || choice.type == OutlookType.Rainfall) return read(choice, choice.url)
         val target = convectiveDayStart(now) + (choice.day - 1) * 86400L
         var failure: Exception? = null
@@ -230,6 +241,22 @@ class OutlookRepository(private val http: Http) {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
         }
         throw failure ?: RefsException("SPC has not issued an outlook for Day ${choice.day} yet")
+    }
+
+    /** The Winter Storm Severity Index of a day: the service answers 2000 areas at most, so the pages of 2000 are read until one is short. */
+    private suspend fun loadWinter(choice: OutlookChoice): OutlookData {
+        val parts = ArrayList<OutlookData>()
+        var offset = 0
+        while (offset < Wssi.MAX_AREAS) {
+            val result = http.get(choice.url + "&resultOffset=$offset&resultRecordCount=${Wssi.PAGE}")
+            if (result.status != 200) throw RefsException("the winter storm severity index could not be read (HTTP ${result.status})")
+            val text = result.body.decodeToString()
+            val part = Wssi.parse(text)
+            parts += part
+            if (Wssi.featureCount(text) < Wssi.PAGE) break
+            offset += Wssi.PAGE
+        }
+        return Wssi.merge(parts)
     }
 
     private suspend fun read(choice: OutlookChoice, url: String): OutlookData {
@@ -335,7 +362,7 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
     if (features.isEmpty()) return null
     val wanted = when (type) {
         OutlookType.Categorical -> "CATEGORICAL"; OutlookType.Tornado -> "TORNADO"; OutlookType.Wind -> "WIND"; OutlookType.Hail -> "HAIL"; OutlookType.Probability -> "ANY SEVERE"
-        OutlookType.Rainfall -> return null
+        OutlookType.Rainfall, OutlookType.WinterStorm -> return null
     }
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var expires: Long? = null
@@ -460,6 +487,64 @@ object FireOutlook {
 
     /** The areas of several layers together (the categorical, then the dry thunderstorm ones), lowest first within a layer. */
     fun merge(parts: List<OutlookData>): OutlookData = OutlookData(parts.flatMap { it.shapes }, null, parts.firstNotNullOfOrNull { it.valid }, parts.firstNotNullOfOrNull { it.expires })
+}
+
+/**
+ * The Weather Prediction Center's Winter Storm Severity Index as the NWS map service (`outlooks/wpc_wssi`) serves it: one layer a day (1 to 3) of the overall impact,
+ * the areas (the grid cells of the index joined into pieces) each with an `impact` (WINTER WEATHER AREA, MINOR, MODERATE, MAJOR, EXTREME) and the times of the day
+ * ("12Z 2026/12/14"). The service gives at most [PAGE] areas a request, and a day can have more than one page.
+ */
+object Wssi {
+    private const val SERVICE = "https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/wpc_wssi/MapServer"
+    const val PAGE = 2000
+    const val MAX_AREAS = 12000
+
+    /** The query of [day] (1 to 3, the layer of that overall impact day; a page is asked for by adding `&resultOffset=`). */
+    fun url(day: Int) = "$SERVICE/${day.coerceIn(1, 3)}/query?where=${urlEncode("1=1")}&outFields=impact,issue_time,start_time,end_time&outSR=4326&f=geojson&geometryPrecision=2&maxAllowableOffset=0.02"
+
+    private val impacts = mapOf(
+        "WINTER WEATHER AREA" to Triple(1, "Winter weather area", 0x7C98B3), "MINOR" to Triple(2, "Minor impacts", 0xE0C800), "MODERATE" to Triple(3, "Moderate impacts", 0xF7962F),
+        "MAJOR" to Triple(4, "Major impacts", 0xE61F26), "EXTREME" to Triple(5, "Extreme impacts", 0x7853A1),
+    )
+
+    /** "12Z 2026/12/14" -> epoch seconds, or null. */
+    internal fun time(text: String?): Long? {
+        val g = Regex("""(\d\d)Z (\d{4})/(\d\d)/(\d\d)""").find(text.orEmpty())?.groupValues ?: return null
+        return epochOf(g[2].toInt(), g[3].toInt(), g[4].toInt(), g[1].toInt(), 0, 0)
+    }
+
+    /** How many areas a reply holds (the page is full when it holds [PAGE]). */
+    fun featureCount(text: String): Int = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray?.size ?: 0 } catch (e: Exception) { 0 }
+
+    /** The areas of one reply, joined by level (one shape of all its pieces) and shaded; damaged text gives no areas, never an exception. Lowest level first. */
+    fun parse(text: String): OutlookData {
+        val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val byLevel = HashMap<Int, ArrayList<List<DoubleArray>>>()
+        var issued: Long? = null; var valid: Long? = null; var expires: Long? = null
+        for (feature in features) {
+            try {
+                val obj = feature.jsonObject
+                val props = obj["properties"]?.jsonObject ?: continue
+                fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                issued = issued ?: time(str("issue_time")); valid = valid ?: time(str("start_time")); expires = expires ?: time(str("end_time"))
+                val (rank, _, _) = impacts[str("impact")?.uppercase()] ?: continue
+                val polygons = polygonsOf(obj["geometry"] as? JsonObject)
+                if (polygons.isNotEmpty()) byLevel.getOrPut(rank) { ArrayList() } += polygons
+            } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+        }
+        val shapes = byLevel.entries.sortedBy { it.key }.map { (rank, polygons) ->
+            val (_, title, color) = impacts.values.first { it.first == rank }
+            OutlookShape(title, rank, color, polygons, shaded = true)
+        }
+        return OutlookData(shapes, issued, valid, expires)
+    }
+
+    /** The pages of a day together: the pieces of each level joined. */
+    fun merge(parts: List<OutlookData>): OutlookData {
+        val levels = parts.flatMap { it.shapes }.groupBy { it.rank }
+        val shapes = levels.entries.sortedBy { it.key }.map { (_, list) -> OutlookShape(list.first().title, list.first().rank, list.first().color, list.flatMap { it.polygons }, shaded = true) }
+        return OutlookData(shapes, parts.firstNotNullOfOrNull { it.issued }, parts.firstNotNullOfOrNull { it.valid }, parts.firstNotNullOfOrNull { it.expires })
+    }
 }
 
 /**

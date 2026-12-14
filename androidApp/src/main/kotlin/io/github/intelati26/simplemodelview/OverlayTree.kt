@@ -207,6 +207,7 @@ internal fun OverlayTreeDialog(
                         Choice("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Wind) { onOutlook(OutlookType.Wind) }
                         Choice("Hail chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Hail) { onOutlook(OutlookType.Hail) }
                         Choice("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", outlook.type == OutlookType.Rainfall) { onOutlook(OutlookType.Rainfall) }
+                        Choice("Winter storm severity (WPC)", "Snow, ice and blowing snow impact, Days 1-3: winter weather area, minor, moderate, major, extreme", outlook.type == OutlookType.WinterStorm) { onOutlook(OutlookType.WinterStorm) }
                         val loaded = choice?.let { outlook.loaded[it.id] }
                         loaded?.data?.valid?.let { v -> Note("${choice?.label}: valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "")) }
                         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }

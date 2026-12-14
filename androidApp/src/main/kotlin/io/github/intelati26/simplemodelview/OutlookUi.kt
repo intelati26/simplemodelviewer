@@ -111,6 +111,7 @@ internal fun OutlookChoices(current: OutlookType?, onPick: (OutlookType?) -> Uni
     row("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Wind) { onPick(OutlookType.Wind) }
     row("Hail chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Hail) { onPick(OutlookType.Hail) }
     row("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", current == OutlookType.Rainfall) { onPick(OutlookType.Rainfall) }
+    row("Winter storm severity (WPC)", "Snow, ice and blowing snow impact, Days 1-3: winter weather area, minor, moderate, major, extreme", current == OutlookType.WinterStorm) { onPick(OutlookType.WinterStorm) }
     Text(
         "The Storm Prediction Center's outlook areas for the day the frame on screen falls in (Day 1 is the convective day, 12Z to 12Z, that contains now, up to " +
             "Day 8). In a loop the areas change as the frames move from day to day. Drawn on every page, in exports too. Unofficial copy: use spc.noaa.gov for the real outlooks.",

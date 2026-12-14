@@ -79,6 +79,23 @@ class OutlookTest {
         assertEquals(0, parseOutlookGeoJson("""{"type":"FeatureCollection","features":[]}""").shapes.size)
     }
 
+    @Test fun winterStormSeverityPages() {
+        fun feature(impact: String, lon: Double) = """{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[$lon,35.0],[$lon,36.0],[${lon + 1},36.0],[$lon,35.0]]]},"properties":{"impact":"$impact","issue_time":"12Z 2026/12/14","start_time":"12Z 2026/12/14","end_time":"12Z 2026/12/15"}}"""
+        val one = Wssi.parse("""{"features":[${feature("MINOR", -90.0)},${feature("MAJOR", -95.0)},${feature("MINOR", -91.0)},${feature("NOPE", -80.0)}]}""")
+        assertEquals(listOf("Minor impacts", "Major impacts"), one.shapes.map { it.title })
+        assertEquals(2, one.shapes[0].polygons.size)                  // (the pieces of one level are joined)
+        assertTrue(one.shapes.all { it.shaded })
+        assertEquals(epochOf(2026, 12, 14, 12, 0, 0), one.valid); assertEquals(epochOf(2026, 12, 15, 12, 0, 0), one.expires)
+        val two = Wssi.parse("""{"features":[${feature("MINOR", -70.0)},${feature("EXTREME", -71.0)}]}""")
+        val all = Wssi.merge(listOf(one, two))
+        assertEquals(listOf("Minor impacts", "Major impacts", "Extreme impacts"), all.shapes.map { it.title }); assertEquals(3, all.shapes[0].polygons.size)
+        assertEquals(2, Wssi.featureCount("""{"features":[${feature("MINOR", -90.0)},${feature("MAJOR", -95.0)}]}"""))
+        assertEquals(0, Wssi.parse("not json").shapes.size); assertEquals(0, Wssi.featureCount("not json"))
+        assertTrue(OutlookChoice(2, OutlookType.WinterStorm).url.contains("/wpc_wssi/MapServer/2/query?"))
+        assertEquals("Day 2 winter storm severity", OutlookChoice(2, OutlookType.WinterStorm).label)
+        assertNull(outlookChoiceFor(OutlookType.WinterStorm, convectiveDayStart(1_800_000_000L) + 3 * 86400L, 1_800_000_000L))
+    }
+
     @Test fun choicesAndUrls() {
         assertEquals("https://www.spc.noaa.gov/products/outlook/day1otlk_cat.lyr.geojson", OutlookChoice(1, OutlookType.Categorical).url)
         assertEquals("day2otlk_torn", OutlookChoice(2, OutlookType.Tornado).fileName)
@@ -89,7 +106,7 @@ class OutlookTest {
         assertEquals("day5otlk_prob", OutlookChoice(5, OutlookType.Probability).fileName)
         assertEquals("Day 1 tornado", OutlookChoice(1, OutlookType.Tornado).label)
         assertEquals("Day 6 severe chance", OutlookChoice(6, OutlookType.Probability).label)
-        assertEquals(4 + 4 + 2 + 5 + 5, OutlookChoice.all.size)      // (the last five: the WPC rainfall outlook, Days 1 to 5)
+        assertEquals(4 + 4 + 2 + 5 + 5 + 3, OutlookChoice.all.size)      // (then the WPC rainfall outlook, Days 1 to 5, and its winter storm severity, Days 1 to 3)
         assertEquals(OutlookChoice.all.size, OutlookChoice.all.map { it.id }.toSet().size)
         assertEquals(OutlookChoice(3, OutlookType.Probability), OutlookChoice.byId("3:Probability"))
         assertNull(OutlookChoice.byId("9:Hail"))
