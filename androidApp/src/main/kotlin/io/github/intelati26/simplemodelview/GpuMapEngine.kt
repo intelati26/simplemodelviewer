@@ -198,6 +198,26 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return barbLayers(grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false)
     }
 
+    /**
+     * Wind barbs from a [SurfaceWind] (planes in the wind products' layout, knots) on the picture's own grid, one set in the map's ink. Null when the GPU is off, the wind lies
+     * on another grid than [v]'s, or it has gusts (the red gust barbs are not drawn by the GPU yet).
+     */
+    fun surfaceWindBarbs(w: SurfaceWind, v: View, dark: Boolean, barbDensity: Int): List<GpuLayer>? {
+        if (off || mode() != 4 || w.gust != null || w.grid.id != v.grid.id) return null
+        val cells = w.grid.cells
+        if (w.planes.size < cells * (maxOf(simplemodelview.WindProducts.U, simplemodelview.WindProducts.V) + 1)) return null
+        val set = WindAt { cell, lon, out ->
+            val gu = w.planes[cells * simplemodelview.WindProducts.U + cell]; val gv = w.planes[cells * simplemodelview.WindProducts.V + cell]
+            val speed = simplemodelview.WindProducts.speed(gu, gv)
+            if (speed.isNaN()) Float.NaN else {
+                val from = simplemodelview.WindProducts.fromDegrees(gu, gv)
+                out[0] = if (w.trueFrame) from else simplemodelview.WindProducts.compassDegrees(from, lon)
+                speed
+            }
+        }
+        return barbLayers(w.grid, listOf(set), listOf(if (dark) 0xFFF4F4F4.toInt() else 0xFF101010.toInt()), v, dark, barbDensity, false)
+    }
+
     /** The barbs of [sets] (one color each, [inks]) laid out in tiers over [v]; see [windBarbs]. */
     private fun barbLayers(grid: simplemodelview.Grid, sets: List<WindAt>, inks: List<Int>, v: View, dark: Boolean, barbDensity: Int, stack: Boolean): List<GpuLayer> {
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()

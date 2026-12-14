@@ -125,7 +125,7 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
         val eng = gpu() ?: return no("no engine")
         if (eng.off || eng.mode() != 4) return no("engine off")
-        if (pf.members.isNotEmpty() || extras.underlay != null || extras.overlays.isNotEmpty() || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo || extras.surfaceWind != null) return no("extras: members ${pf.members.size} underlay ${extras.underlay != null} overlays ${extras.overlays.size} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
+        if (pf.members.isNotEmpty() || extras.underlay != null || extras.overlays.isNotEmpty() || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || extras.halo) return no("extras: members ${pf.members.size} underlay ${extras.underlay != null} overlays ${extras.overlays.size} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
         if (simplemodelview.WindProducts.planeLevel(pf.product.id) != null || simplemodelview.PaintballLines.isPaintballLines(pf.product.id)) return no("wind stack or paintball")
         if (WindDraw.vorticity && pf.product.grid == simplemodelview.Grid.REFS) return no("vorticity")
         val field = eng.fieldOn(pf.style, pf.values, pf.grid, view, null, 0, smooth = false) ?: return no("no GPU field")
@@ -135,7 +135,8 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
             if (d.contours) eng.traceContours(pf.product, pf.style, pf.values, view, dark = false).let { it?.layers.orEmpty() to it?.labels } else emptyList<GpuLayer>() to null
         }
         val text = labels?.let { listOf(GpuTextLayer(it.labels, it.sizePx * k * 0.6f, it.ink, it.halo, it.dots, it.dotScale)) }.orEmpty()
-        val layers = lines + contours + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
+        val barbs = extras.surfaceWind?.let { eng.surfaceWindBarbs(it, view, false, d.barbDensity) ?: return no("surface wind barbs") }.orEmpty()
+        val layers = lines + contours + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
         return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), null, GpuExport.widened(layers, k), field, text)
     }
 
