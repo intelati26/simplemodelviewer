@@ -131,6 +131,7 @@ data class UiState(
     val gpuB: GpuPane? = null,                   // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
+    val otherMember: Int? = null,                // the member the lower pane's product is read from (null: the one above's): another member at the same valid time
     val otherCycle: Cycle? = null,               // the run the lower pane's product is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
 ) {
@@ -509,7 +510,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedProduct()?.takeIf { it.id != _state.value.product?.id } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null) }
+        update { it.copy(compare = on, paneB = null, paneBLoading = true, titleB = null, styleB = null, activePane = 0, other = last ?: it.other, otherCycle = if (on) it.otherCycle else null, otherMember = if (on) it.otherMember else null) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) viewModelScope.launch { rerender() }
     }
@@ -530,8 +531,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val times = repo.validTimes(sB, b)
             val idx = times.indices.minByOrNull { kotlin.math.abs(times[it] - valid!!) }?.takeIf { kotlin.math.abs(times[it] - valid!!) <= 1800 }
                 ?: throw NoSecondPane("${b.title} has no time near this one" + (runB?.let { " in the ${it.label} run" } ?: "") + ".")
-            val frame = repo.readFrameTimed(sB, b, idx, st.member)
-            val bTitle = b.title + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: "")
+            val frame = repo.readFrameTimed(sB, b, idx, st.otherMember ?: st.member)
+            val bTitle = b.title + memberTag(st, st.otherMember) + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: "")
             val sector = st.sector
             val settings = st.settings
             val guide = overlayLines(valid, product.grid)
@@ -639,6 +640,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** The member menu: in a compare with the lower pane selected it picks that pane's member (the same product and time from another member), otherwise the page's member. */
+    fun pickMemberActive(index: Int) {
+        val st = _state.value
+        if (st.compare && st.activePane == 1 && st.other != null) {
+            update { it.copy(otherMember = index.takeIf { m -> m != st.member }, paneB = null, paneBLoading = true, titleB = null, styleB = null) }
+            viewModelScope.launch { rerender() }
+        } else pickMember(index)
+    }
+
+    private fun memberTag(st: UiState, index: Int?) = index?.let { st.members.getOrNull(it) }?.let { " \u00B7 " + simplemodelview.Palettes.memberDisplayName(it) }.orEmpty()
 
     fun pickMember(index: Int) {
         _state.value.members.getOrNull(index)?.let { prefs.edit { putString("member_name", it) } }
@@ -1207,16 +1219,16 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             RenderExtras(alerts = outlookDraws(core, outlook, v, valid), fieldLines = listOfNotNull(overlayLines(valid, v.grid, st.overlay)?.lines), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
         }
         val panes = buildList {
-            add(ExportPane(product.title + (if (runB != null) runTag(cycle, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
+            add(ExportPane(product.title + memberTag(st, st.member.takeIf { st.otherMember != null }) + (if (runB != null) runTag(cycle, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val t = ts[i]
                 val data = if (picture) values ?: return@ExportPane null else repo.readFrame(s, product, t, st.member)
                 outlook.ensure(st.times.getOrNull(t))
                 PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t), product))
             })
-            if (other != null) add(ExportPane(other.title + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
+            if (other != null) add(ExportPane(other.title + memberTag(st, st.otherMember) + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val valid = st.times.getOrNull(ts[i]) ?: return@ExportPane null
                 val idx = timesB.indices.minByOrNull { kotlin.math.abs(timesB[it] - valid) }?.takeIf { kotlin.math.abs(timesB[it] - valid) <= 1800 } ?: return@ExportPane null
-                val data = repo.readFrameTimed(sB, other, idx, st.member).values
+                val data = repo.readFrameTimed(sB, other, idx, st.otherMember ?: st.member).values
                 PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other))
             })
         }

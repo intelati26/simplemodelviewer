@@ -330,7 +330,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
             RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
             RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
-            if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, s.member, vm::pickMember)
+            if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
 
@@ -481,7 +481,7 @@ private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBot
     val bitmap = s.map ?: return
     val second = s.paneB
     if (s.compare && (second != null || s.paneBLoading) && s.other != null && !s.playing) {
-        ComparePanes(Modifier.padding(top = insetTop, bottom = insetBottom), bitmap, second, s.product?.title.orEmpty() + (if (s.otherCycle != null) s.cycle?.let { c -> " \u00B7 ${c.hour.toString().padStart(2, '0')}Z f${s.forecastHour}" }.orEmpty() else ""), s.titleB ?: s.other.title, if (isSystemInDarkTheme()) Color(0xFF202428) else Color(0xFFEDEFF2), s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
+        ComparePanes(Modifier.padding(top = insetTop, bottom = insetBottom), bitmap, second, s.product?.title.orEmpty() + (if (s.otherMember != null) " \u00B7 " + simplemodelview.Palettes.memberDisplayName(s.members.getOrElse(s.member) { "?" }) else "") + (if (s.otherCycle != null) s.cycle?.let { c -> " \u00B7 ${c.hour.toString().padStart(2, '0')}Z f${s.forecastHour}" }.orEmpty() else ""), s.titleB ?: s.other.title, if (isSystemInDarkTheme()) Color(0xFF202428) else Color(0xFFEDEFF2), s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
             loadingA = s.product?.title.orEmpty().takeIf { s.busy }, loadingB = s.other.title.takeIf { s.busy || (s.paneBLoading && s.error == null) },
             gpuA = vm.gpuLayers()?.let { GpuPane(it, listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed)
         return
