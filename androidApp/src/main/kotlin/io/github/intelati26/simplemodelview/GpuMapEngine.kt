@@ -457,6 +457,13 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         }
         val grow = textPx / stationTextSize(virtW.toInt())
         val plots = stationPlotsOn(near, virtW.toInt(), virtH.toInt(), celsius, density, project, grow).take(500)
+        val (texts, marks) = plotGraphics(plots, virtW, virtH, textPx, dens, dark)
+        val tap = plots.map { p -> StationPlot(p.metar, p.x / sc, p.y / sc, p.temp, p.dew, p.weather, p.u, p.v, p.speed, p.category) }
+        return Plots(texts, marks, tap)
+    }
+
+    /** The texts and wind barbs of [plots] (in picture pixels of a [virtW] x [virtH] picture), [textPx] tall, in the bitmap's layout; sizes in screen (or picture) pixels as [textPx] is. */
+    fun plotGraphics(plots: List<StationPlot>, virtW: Float, virtH: Float, textPx: Float, dens: Float, dark: Boolean): Pair<List<GpuTextLayer>, List<GpuLayer>> {
         val halo = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
         val ink = if (dark) 0xFFF2F2F2.toInt() else 0xFF111111.toInt()
         val tempInk = if (dark) 0xFFFF7A6E.toInt() else 0xFFC62828.toInt()
@@ -499,8 +506,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             marks += GpuLayer(arr, halo, w + 1.6f * dens, anchored = true)
             marks += GpuLayer(arr, ink, w, anchored = true)
         }
-        val tap = plots.map { p -> StationPlot(p.metar, p.x / sc, p.y / sc, p.temp, p.dew, p.weather, p.u, p.v, p.speed, p.category) }
-        return Plots(texts, marks, tap)
+        return texts to marks
     }
 
     /**

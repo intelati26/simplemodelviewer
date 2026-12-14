@@ -141,7 +141,7 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
         val eng = gpu() ?: return no("no engine")
         if (eng.off || eng.mode() != 4) return no("engine off")
-        if (extras.overlays.any { it.source == null && !it.marker } || extras.underlay?.source == null && extras.underlay != null || extras.fieldLines.isNotEmpty() || extras.stations.isNotEmpty() || false) return no("extras: underlay ${extras.underlay != null} overlays ${extras.overlays.count { it.source == null }} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
+        if (extras.overlays.any { it.source == null && !it.marker } || extras.underlay?.source == null && extras.underlay != null || extras.fieldLines.any { it.dashed } || false) return no("extras: underlay ${extras.underlay != null} overlays ${extras.overlays.count { it.source == null }} lines ${extras.fieldLines.size} stations ${extras.stations.size} halo ${extras.halo} wind ${extras.surfaceWind != null}")
         if (simplemodelview.PaintballLines.isPaintballLines(pf.product.id)) return no("paintball lines")
         val level = simplemodelview.WindProducts.planeLevel(pf.product.id)
         val cells = pf.product.grid.cells
@@ -162,8 +162,20 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         val text = labels?.let { listOf(GpuTextLayer(it.labels, it.sizePx * k * 0.6f, it.ink, it.halo, it.dots, it.dotScale)) }.orEmpty() + stackKey
         val windBarbs = if (windPlanes) eng.windBarbs(pf.product, pf.values, view, false, d.barbDensity) ?: return no("wind barbs") else emptyList()
         val barbs = windBarbs + extras.surfaceWind?.let { eng.surfaceWindBarbs(it, view, false, d.barbDensity) ?: return no("surface wind barbs") }.orEmpty()
-        val layers = lines + markLayers + contours + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
-        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), null, GpuExport.widened(layers, k), listOfNotNull(underField) + field + overlayFields, text)
+        // contour lines of other fields (the surface dewpoint, REFS guidance), solid ones: a layer pair and labels each
+        val fieldLineLayers = ArrayList<GpuLayer>()
+        val fieldLineText = ArrayList<GpuTextLayer>()
+        withContext(Dispatchers.Default) {
+            for (f in extras.fieldLines) {
+                val traced = renderer.fieldLinesFor(f, view)
+                fieldLineLayers += GpuExport.widened(eng.contourLayers(traced, view, f.spec.color, false), f.widthScale)
+                if (f.labeled) eng.contourLabels(traced, view, f.spec.color, false)?.let { l -> fieldLineText += GpuTextLayer(l.labels, l.sizePx * k * 0.6f, l.ink, l.halo, l.dots, l.dotScale) }
+            }
+        }
+        // station plots: made in this picture's own pixels, so they are not scaled again
+        val plotParts = if (extras.stations.isEmpty()) null else eng.plotGraphics(extras.stations, view.pixelWidth.toFloat(), view.pixelHeight.toFloat(), stationTextSize(view.pixelWidth), 1f, false)
+        val layers = lines + markLayers + contours + fieldLineLayers + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(LocationMarks.forExport(), view, false)
+        return GpuExport.flat(view.pixelWidth, view.pixelHeight, 0xFFEDEFF2.toInt(), null, GpuExport.widened(layers, k) + plotParts?.second.orEmpty(), listOfNotNull(underField) + field + overlayFields, text + fieldLineText + plotParts?.first.orEmpty())
     }
 
     /** One finished picture of frame [i]: header, the pane(s), the color key(s). [maxWidth] limits a compare's width. */

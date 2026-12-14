@@ -206,7 +206,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     /** Traces [f]'s lines for [view] ahead of the picture that will draw them. */
     fun prepare(f: FieldLines, view: View) { fieldLinesFor(f, view) }
 
-    private fun fieldLinesFor(f: FieldLines, view: View): List<ContourLine> = synchronized(fieldLineCache) {
+    internal fun fieldLinesFor(f: FieldLines, view: View): List<ContourLine> = synchronized(fieldLineCache) {
         val key = f.key to view
         fieldLineCache[key] ?: traceField(f, view).also {
             fieldLineCache[key] = it
