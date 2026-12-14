@@ -60,7 +60,7 @@ class SevereWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        AppContainer.prefs.edit().apply { for (id in ids) { remove(SevereWidgetArea.key(id)); remove(SevereWidgetSource.key(id)); SevereWidgetPlan.forget(id); WidgetUpdater.forget(context, id); SevereFrames.forget(context, id) } }.apply()
+        AppContainer.prefs.edit { for (id in ids) { remove(SevereWidgetArea.key(id)); remove(SevereWidgetSource.key(id)); SevereWidgetPlan.forget(id); WidgetUpdater.forget(context, id); SevereFrames.forget(context, id) } }
     }
 
     override fun onEnabled(context: Context) {

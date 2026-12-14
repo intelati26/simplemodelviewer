@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -58,7 +59,7 @@ internal object PanLock {
 }
 
 /** The zoom and pan of a map, so that two panes of a compare can share them. */
-internal class ZoomState { var scale by mutableStateOf(1f); var offset by mutableStateOf(Offset.Zero) }
+internal class ZoomState { var scale by mutableFloatStateOf(1f); var offset by mutableStateOf(Offset.Zero) }
 
 /**
  * A map picture with pinch-zoom, pan, double-tap zoom and tap-for-value. Tap positions are converted back through the zoom and pan

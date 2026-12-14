@@ -26,7 +26,7 @@ class SimpleModelViewApp : Application() {
         AppContainer.prefs.let { p ->
             if (p.contains("favourites")) {
                 val old = p.getStringSet("favourites", emptySet()).orEmpty()
-                p.edit().apply { if (!p.contains("favorites")) putStringSet("favorites", old); remove("favourites") }.apply()
+                p.edit { if (!p.contains("favorites")) putStringSet("favorites", old); remove("favourites") }
             }
         }
         // a first launch has no saved places: Norman, OK is the one to start with, so the Extended page has a forecast to show (deleting it, or every place, is kept)

@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -168,7 +169,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
  */
 @Composable
 private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Float) -> Unit) {
-    var scale by remember { mutableStateOf(1f) }
+    var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var pane by remember { mutableStateOf(IntSize.Zero) }
     val mode = s.mode

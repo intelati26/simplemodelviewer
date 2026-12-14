@@ -95,7 +95,7 @@ object MeteogramLook {
     var gridColor by mutableStateOf(saved("meteo_grid")); private set
     var gridPercent by mutableStateOf(saved("meteo_grid_alpha")); private set
 
-    private fun store(key: String, value: Int?) { AppContainer.prefs.edit().apply { if (value == null) remove(key) else putInt(key, value) }.apply() }
+    private fun store(key: String, value: Int?) { AppContainer.prefs.edit { if (value == null) remove(key) else putInt(key, value) } }
     fun setSkyPanel(context: Context, argb: Int?) { store("meteo_sky", argb); skyPanel = argb; MeteogramWidgetProvider.enqueueNow(context) }
     fun setLowPanel(context: Context, argb: Int?) { store("meteo_low", argb); lowPanel = argb; MeteogramWidgetProvider.enqueueNow(context) }
     fun setGridColor(context: Context, argb: Int?) { store("meteo_grid", argb); gridColor = argb; MeteogramWidgetProvider.enqueueNow(context) }
@@ -105,7 +105,7 @@ object MeteogramLook {
 
     /** [argb] null goes back to the defaults. */
     fun setBackground(context: Context, argb: Int?) {
-        AppContainer.prefs.edit().apply { if (argb == null) remove(BG) else putInt(BG, argb) }.apply()
+        AppContainer.prefs.edit { if (argb == null) remove(BG) else putInt(BG, argb) }
         background = argb
         MeteogramWidgetProvider.enqueueNow(context)
     }

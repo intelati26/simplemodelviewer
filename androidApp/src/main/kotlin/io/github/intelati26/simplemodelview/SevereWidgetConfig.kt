@@ -49,8 +49,8 @@ class SevereWidgetConfigActivity : ComponentActivity() {
                             Text(if (mode == which) "\u25CF" else "\u25CB", Modifier.padding(end = 12.dp), fontSize = 18.sp)
                             Text(label, fontSize = 16.sp, fontWeight = if (mode == which) FontWeight.Bold else FontWeight.Normal)
                         }
-                        var slides by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.slides(id)) }
-                        var step by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SevereWidgetPlan.step(id)) }
+                        var slides by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(SevereWidgetPlan.slides(id)) }
+                        var step by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(SevereWidgetPlan.step(id)) }
                         Text("Slides and spacing", Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("How many pictures the widget keeps (the ‹ › arrows step through them both ways; a tap on the picture goes on) and how far apart they are, from now: 10 slides 12 h apart reach +108 h (the REFS reaches about +60 h). Default: the usual set (REFS now, +12, +24 h; GFS now, +12, +18, +24, +36 h).", Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
                         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

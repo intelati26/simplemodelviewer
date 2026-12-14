@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
@@ -93,9 +94,9 @@ internal object LoopBar {
  * the surface maps.
  */
 internal object TimeStep {
-    var upper by mutableStateOf(AppContainer.prefs.getInt("time_step_upper", 1))
+    var upper by mutableIntStateOf(AppContainer.prefs.getInt("time_step_upper", 1))
         private set
-    var surface by mutableStateOf(AppContainer.prefs.getInt("time_step_surface", 1))
+    var surface by mutableIntStateOf(AppContainer.prefs.getInt("time_step_surface", 1))
         private set
     fun hours(upperAir: Boolean): Int = if (upperAir) upper else surface
     fun set(upperAir: Boolean, hours: Int) {

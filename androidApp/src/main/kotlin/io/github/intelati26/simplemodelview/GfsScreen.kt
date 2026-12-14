@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,7 +72,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     var settings by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var pickSince by remember { mutableStateOf(false) }
-    var intoPane by remember { mutableStateOf(0) }          // the product menu's 1 / 2 (set when it opens)
+    var intoPane by remember { mutableIntStateOf(0) }          // the product menu's 1 / 2 (set when it opens)
     var places by remember { mutableStateOf(false) }
     var rendersOpen by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
@@ -96,8 +97,8 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
         (GfsCatalog.levels + WindProducts.STACK).flatMap { l -> WindProducts.colors.mapNotNull { c -> GfsCatalog.windId(l, c.key) } }.map { Product(it, "", "", Style(), false, null, Grid.REFS) }
     }
 
-    var topPx by remember { mutableStateOf(0) }       // the heights of the strips floating over the map: the compare's panes fit between them
-    var bottomPx by remember { mutableStateOf(0) }
+    var topPx by remember { mutableIntStateOf(0) }       // the heights of the strips floating over the map: the compare's panes fit between them
+    var bottomPx by remember { mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(mapBackground)) {
         // landscape and tablets: the controls are a column on the left and the map fills the rest
@@ -185,7 +186,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     sector = s.sector.name,
                     region = {
                     var sectorMenu by remember { mutableStateOf(false) }
-                    var sectorPage by remember { mutableStateOf(0) }
+                    var sectorPage by remember { mutableIntStateOf(0) }
                     var regionPicker by remember { mutableStateOf(false) }
                     // the regions are the same on every page (the shared area chooser with its map)
                     if (regionPicker) SectorPicker(
@@ -283,7 +284,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                 override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in (simplemodelview.GfsHistory.FIRST_RUN * 1000L - 86_400_000L)..now
             },
         )
-        var hour by remember { mutableStateOf(0) }
+        var hour by remember { mutableIntStateOf(0) }
         androidx.compose.material3.DatePickerDialog(
             onDismissRequest = { pickSince = false },
             confirmButton = {

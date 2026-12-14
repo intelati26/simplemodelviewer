@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,7 +123,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             MapLayersRow(PageMapFeatures.HOURLY, s.lead?.let { s.run?.valid(it) }, s.contours, vm::setContours)
             ModelFooterControls(s.style, s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex, HOURLY_DISCLAIMER)
         }
-        var topPx by remember { mutableStateOf(0) }; var bottomPx by remember { mutableStateOf(0) }       // the controls over the map: the globe centers its data between them
+        var topPx by remember { mutableIntStateOf(0) }; var bottomPx by remember { mutableIntStateOf(0) }       // the controls over the map: the globe centers its data between them
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
         ModelLayout(
             wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },

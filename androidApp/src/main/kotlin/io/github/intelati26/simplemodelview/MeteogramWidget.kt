@@ -31,6 +31,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,7 +78,7 @@ class MeteogramWidgetProvider : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle?) { enqueueNow(context) }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        AppContainer.prefs.edit().apply { for (id in ids) { remove(MeteogramWidgetChoice.placeKey(id)); remove(MeteogramWidgetChoice.hoursKey(id)); remove(MeteogramWidgetChoice.styleKey(id)); remove(MeteogramWidgetChoice.opacityKey(id)); WidgetUpdater.forget(context, id) } }.apply()
+        AppContainer.prefs.edit { for (id in ids) { remove(MeteogramWidgetChoice.placeKey(id)); remove(MeteogramWidgetChoice.hoursKey(id)); remove(MeteogramWidgetChoice.styleKey(id)); remove(MeteogramWidgetChoice.opacityKey(id)); WidgetUpdater.forget(context, id) } }
     }
 
     override fun onEnabled(context: Context) {
@@ -188,9 +190,9 @@ class MeteogramWidgetConfigActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 var place by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.place(id)) }
-                var hours by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.hours(id)) }
+                var hours by androidx.compose.runtime.remember { mutableIntStateOf(MeteogramWidgetChoice.hours(id)) }
                 var style by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.style(id)) }
-                var opacity by androidx.compose.runtime.remember { mutableStateOf(MeteogramWidgetChoice.opacity(id).toFloat()) }
+                var opacity by androidx.compose.runtime.remember { mutableFloatStateOf(MeteogramWidgetChoice.opacity(id).toFloat()) }
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.statusBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Forecast graph", fontSize = 20.sp, fontWeight = FontWeight.Bold)

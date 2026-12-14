@@ -34,9 +34,9 @@ object PageSettings {
 
     fun save(prefs: SharedPreferences, settings: Settings) {
         MinimalUi.on = settings.minimalUi
-        prefs.edit().putBoolean("wifi_only", settings.wifiOnlyLoop)
+        prefs.edit { putBoolean("wifi_only", settings.wifiOnlyLoop)
             .putInt("cache_mb", settings.cacheMegabytes).putString("contact_email", settings.contactEmail.trim()).putBoolean("contours", settings.contours)
-            .putBoolean("minimal_ui", settings.minimalUi).putDisplay(settings).apply()
+            .putBoolean("minimal_ui", settings.minimalUi).putDisplay(settings) }
     }
 
     /** What a settings file holds: the settings, favorites and places, the page's product and sector (default: the saved ones), and the display and source choices. */

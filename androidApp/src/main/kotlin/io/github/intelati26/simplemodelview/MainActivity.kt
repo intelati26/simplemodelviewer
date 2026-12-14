@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import android.content.Intent
 import android.os.Bundle
@@ -307,8 +308,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
 
     // The map fills the whole screen (under the system bars); the controls are two thin translucent strips floating over the empty
     // bands above and below it. Tablets / landscape: controls in a column on the left, the map filling the rest.
-    var topPx by remember { mutableStateOf(0) }       // the heights of the strips floating over the map: the compare's panes fit between them
-    var bottomPx by remember { mutableStateOf(0) }
+    var topPx by remember { mutableIntStateOf(0) }       // the heights of the strips floating over the map: the compare's panes fit between them
+    var bottomPx by remember { mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(mapBackground)) {
         val wide = maxWidth >= 720.dp && maxWidth > maxHeight
@@ -420,7 +421,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
 
     if (s.contactPrompt) ContactDialog(onSave = { vm.setSettings(s.settings.copy(contactEmail = it)); vm.dismissContactPrompt() }, onNotNow = vm::dismissContactPrompt,
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
-    var intoPane by remember(picker) { mutableStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
+    var intoPane by remember(picker) { mutableIntStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
     val paneRow: (@Composable () -> Unit)? = if (AppMode.simple || s.globe) null else ({ PaneNumbers(intoPane) { intoPane = it } })
     if (picker) ProductPicker(simplemodelview.Catalog.forPicker(s.products), pickerCurrent(s.products, vm.activeProduct(s)), s.favorites, onToggle = vm::toggleFavorite, onPick = { picker = false; vm.usePane(intoPane); vm.pickProduct(it) }, onDismiss = { picker = false }, simpleIds = simplemodelview.SimpleProducts.refs, topItem = paneRow)
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->

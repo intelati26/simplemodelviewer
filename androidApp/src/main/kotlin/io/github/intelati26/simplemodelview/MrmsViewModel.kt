@@ -443,9 +443,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun showWidgetView(sector: Sector, valid: Long) {
         val composite = MrmsCatalog.byId("MergedReflectivityQCComposite_00.50") ?: return
         stopPlaying()
-        prefs.edit().putString("mrms_product", composite.id).putString("mrms_sector", sector.name)
+        prefs.edit { putString("mrms_product", composite.id).putString("mrms_sector", sector.name)
             .putBoolean("mrms_under_t", true).putString("mrms_under_field", Underlay.DEFAULT_FILL).putBoolean("mrms_under_z500", true)
-            .putBoolean("mrms_under_td", false).putBoolean("mrms_under_tl", false).putBoolean("mrms_under_rh", false).apply()
+            .putBoolean("mrms_under_td", false).putBoolean("mrms_under_tl", false).putBoolean("mrms_under_rh", false) }
         update {
             it.copy(
                 product = composite, sector = sector, globe = false, history = null, rainSince = null, rainInfo = null, compare = false, paneB = null, files = emptyList(), index = 0,
@@ -2782,13 +2782,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
  */
 private fun takeAnalysisChoices(prefs: android.content.SharedPreferences): Boolean {
     if (prefs.getBoolean("analysis_choices_taken", false)) return true
-    val edit = prefs.edit().putBoolean("analysis_choices_taken", true)
+    prefs.edit {
+        putBoolean("analysis_choices_taken", true)
     val lines = prefs.getString("analysis_lines", null)?.split(',').orEmpty()
     if (lines.isNotEmpty() && listOf("mrms_under_tl", "mrms_under_td", "mrms_under_rh").none { prefs.contains(it) }) {
-        edit.putBoolean("mrms_under_tl", "t" in lines).putBoolean("mrms_under_td", "td" in lines).putBoolean("mrms_under_rh", "rh" in lines)
+        putBoolean("mrms_under_tl", "t" in lines).putBoolean("mrms_under_td", "td" in lines).putBoolean("mrms_under_rh", "rh" in lines)
     }
     val second = prefs.getString("analysis_compare", null)
-    if (second != null && !prefs.contains("mrms_compare") && AnalysisCatalog.byId(second) != null) edit.putString("mrms_compare", "ANL_$second")
-    edit.apply()
+    if (second != null && !prefs.contains("mrms_compare") && AnalysisCatalog.byId(second) != null) putString("mrms_compare", "ANL_$second")
+    }
     return true
 }

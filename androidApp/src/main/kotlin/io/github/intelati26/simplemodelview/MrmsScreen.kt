@@ -1,6 +1,7 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,7 +97,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     var settings by remember { mutableStateOf(false) }
     var pickDates by remember { mutableStateOf(false) }
     var timePicker by remember { mutableStateOf(false) }
-    var bigLoop by remember { mutableStateOf(0) }          // the frames of a history loop waiting for a yes
+    var bigLoop by remember { mutableIntStateOf(0) }          // the frames of a history loop waiting for a yes
     var savingPlace by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     val outlookState by AppContainer.outlook.state.collectAsStateWithLifecycle()
@@ -124,8 +125,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     val products = remember { MrmsCatalog.all.map { Product(it.id, it.title, it.group, it.style, false, null, Grid.REFS) } }
 
     // the heights of the strips floating over the map: the compare's two panes fit between them
-    var topPx by remember { mutableStateOf(0) }
-    var bottomPx by remember { mutableStateOf(0) }
+    var topPx by remember { mutableIntStateOf(0) }
+    var bottomPx by remember { mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(mapBackground)) {
         // landscape and tablets: the controls are a column on the left and the map fills the rest; otherwise the map fills the screen
@@ -354,7 +355,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         confirmButton = { TextButton(onClick = { bigLoop = 0; vm.togglePlay() }) { Text("Play") } },
         dismissButton = { TextButton(onClick = { bigLoop = 0 }) { Text("Cancel") } },
     )
-    var intoPane by remember(picker) { mutableStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
+    var intoPane by remember(picker) { mutableIntStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
     val paneRow: (@Composable () -> Unit)? = if (AppMode.simple || s.globe) null else ({ PaneNumbers(intoPane) { intoPane = it } })
     if (picker) ProductPicker(
         products, products.firstOrNull { it.id == vm.activeProduct(s).id }, s.favorites, onToggle = vm::toggleFavorite,
@@ -390,8 +391,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in (now - 400L * 86_400_000L)..now
             },
         )
-        var hour by remember { mutableStateOf(((now / 3_600_000L) % 24).toInt().let { (it - 6 + 24) % 24 }) }
-        var minute by remember { mutableStateOf(0) }
+        var hour by remember { mutableIntStateOf(((now / 3_600_000L) % 24).toInt().let { (it - 6 + 24) % 24 }) }
+        var minute by remember { mutableIntStateOf(0) }
         var hourMenu by remember { mutableStateOf(false) }
         androidx.compose.material3.DatePickerDialog(
             onDismissRequest = { pickRain = false },

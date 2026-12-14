@@ -1,5 +1,6 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.core.graphics.createBitmap
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
@@ -467,7 +468,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         capture?.let { cb ->
             val buf = ByteBuffer.allocateDirect(surfW * surfH * 4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, 0, surfW, surfH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
-            val raw = Bitmap.createBitmap(surfW, surfH, Bitmap.Config.ARGB_8888)
+            val raw = createBitmap(surfW, surfH)
             raw.copyPixelsFromBuffer(buf)
             val flip = android.graphics.Matrix().apply { postScale(1f, -1f, surfW / 2f, surfH / 2f) }
             cb(Bitmap.createBitmap(raw, 0, 0, surfW, surfH, flip, false).also { raw.recycle() })

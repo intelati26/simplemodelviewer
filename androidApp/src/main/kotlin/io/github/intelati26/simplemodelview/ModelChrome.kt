@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -153,8 +154,8 @@ internal fun modelTimeShort(valid: Long, leadHours: Int, position: String): List
  */
 @Composable
 internal fun FitText(options: List<String>, modifier: Modifier, style: androidx.compose.ui.text.TextStyle) {
-    var step by remember { mutableStateOf(0) }
-    var width by remember { mutableStateOf(0) }
+    var step by remember { mutableIntStateOf(0) }
+    var width by remember { mutableIntStateOf(0) }
     val shown = options[step.coerceAtMost(options.lastIndex)]
     Text(
         shown, modifier.onSizeChanged { if (it.width != width) { width = it.width; step = 0 } }, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
