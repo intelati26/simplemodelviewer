@@ -38,14 +38,33 @@ internal object GpuExport {
         if (AppContainer.gpuFallbackReason != null && AppContainer.prefs.getInt("gpu_lines_test", 4) != 4) return null
         val v = view ?: withContext(Dispatchers.Main) { GpuMapView(AppContainer.context) { } }.also { view = it }
         if (v.failed) return null
-        val snap = suspendCancellableCoroutine<Bitmap?> { c -> v.snapshot(w, h, layers, fields, null, text) { c.resume(it) } } ?: return null
+        if (v.maxSide == 0) suspendCancellableCoroutine<Int> { c -> v.probe { c.resume(it) } }
+        if (v.failed) return null
+        // a picture bigger than the GPU's surface (or than the developer switch "gpu_tile_side" says) is drawn in tiles and put together
+        val dev = AppContainer.prefs.getInt("gpu_tile_side", 0)
+        val side = (if (dev > 0) dev else minOf(v.maxSide.coerceAtLeast(1024), 4096)).coerceAtLeast(64)
         val out = createBitmap(w, h)
         val canvas = Canvas(out)
         canvas.drawColor(background)
-        canvas.drawBitmap(snap, 0f, 0f, null)
+        // (every tile is drawn on a surface of the same size, so the GPU's surface is made once; the picture's edge tiles run over its edge, which the canvas cuts off)
+        val tw = minOf(side, w); val th = minOf(side, h)
+        var tiles = 0
+        var ty = 0
+        while (ty < h) {
+            var tx = 0
+            while (tx < w) {
+                val crop = if (tw == w && th == h) null else intArrayOf(w, h, tx, ty)
+                val snap = suspendCancellableCoroutine<Bitmap?> { c -> v.snapshot(tw, th, layers, fields, null, text, crop) { c.resume(it) } }
+                if (snap == null) { out.recycle(); return null }
+                canvas.drawBitmap(snap, tx.toFloat(), ty.toFloat(), null)
+                snap.recycle()
+                tiles++
+                tx += tw
+            }
+            ty += th
+        }
         over?.let { canvas.drawBitmap(it, 0f, 0f, null) }
-        snap.recycle()
-        android.util.Log.d("GpuExport", "a flat picture of $w x $h px drawn by the GPU")
+        android.util.Log.d("GpuExport", "a flat picture of $w x $h px drawn by the GPU" + if (tiles > 1) " in $tiles tiles of up to $side px" else "")
         return out
     }
 

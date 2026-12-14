@@ -51,3 +51,6 @@ Per page: every product of the page loaded once, the `part = All` counter must s
 
 ### Tests
 Unit: tile layout (rectangles cover the picture with overlap, no gaps). Emulator: force `maxSide = 1024` with a developer switch and export the same picture whole and in tiles; the pixel difference must be near zero outside the seams. Pixel: the largest sizes, a loop, memory.
+
+## Built (2026-12-14): big exports
+`GpuMapView.probe` starts the context on a 16 px surface and reads the limits (the emulator: 4096 px, texture 16384), so a first big picture cannot take the context down; `snapshot` takes a crop (the picture's size and the tile's origin; the existing transform places the picture, no new shader); `GpuExport.flat` draws any picture bigger than the limit (at most 4096 px) as tiles on one fixed-size surface and puts them together; a surface the GPU refuses returns null (no crash). Developer switch: preference `gpu_tile_side` (an int, edit the preferences file) forces a tile size. Tested on the emulator: an NBM CONUS still 2248 x 1570 whole against 6 tiles of 1000 px: 72 of 3.5 million pixels differ (thin lines and barbs by a sub-pixel), none along the seams. Not done: the globe (sphere) pictures still draw on one surface; a message when even a small surface fails; a unit test of the tile layout; the Pixel.

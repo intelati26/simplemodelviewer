@@ -324,20 +324,56 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
      * One picture of [layers], [fields] and [globe] at [w] x [h], drawn off screen (a pixel buffer; the view need not be on screen: make one with [offscreen] and never attach it). Premultiplied
      * ARGB on transparent, the sphere and the picture over it are the caller's. [done] gets null when the phone cannot draw it.
      */
-    fun snapshot(w: Int, h: Int, layers: List<GpuLayer>, fields: List<GpuField>, globe: GpuGlobe?, text: List<GpuTextLayer> = emptyList(), done: (Bitmap?) -> Unit) {
+    /** The largest side of an off-screen surface this GPU gives (0 until [probe] or the first [snapshot] has run): the smaller of its texture, renderbuffer and pbuffer limits. */
+    @Volatile var maxSide = 0
+        private set
+
+    /** Starts the GL context on a small surface and reads the GPU's size limits into [maxSide], so a first big picture cannot take the whole context down. */
+    fun probe(done: (Int) -> Unit) {
+        offscreen = true
+        handler.post {
+            try { startSmall() } catch (e: Throwable) { android.util.Log.w("GpuMap", "probe failed: $e") }
+            done(maxSide)
+        }
+    }
+
+    private fun startSmall() {
+        if (!ready && !failed) startGl { cfg -> pbufW = 16; pbufH = 16; EGL14.eglCreatePbufferSurface(display, cfg, intArrayOf(EGL14.EGL_WIDTH, 16, EGL14.EGL_HEIGHT, 16, EGL14.EGL_NONE), 0) }
+        if (ready && maxSide == 0) {
+            val t = IntArray(1); val r = IntArray(1)
+            GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, t, 0); GLES30.glGetIntegerv(GLES30.GL_MAX_RENDERBUFFER_SIZE, r, 0)
+            val pw = IntArray(1); val ph = IntArray(1)
+            val okW = EGL14.eglGetConfigAttrib(display, eglConfig, EGL14.EGL_MAX_PBUFFER_WIDTH, pw, 0); val okH = EGL14.eglGetConfigAttrib(display, eglConfig, EGL14.EGL_MAX_PBUFFER_HEIGHT, ph, 0)
+            maxSide = minOf(t[0].takeIf { it > 0 } ?: 2048, r[0].takeIf { it > 0 } ?: 2048, if (okW && pw[0] > 0) pw[0] else Int.MAX_VALUE, if (okH && ph[0] > 0) ph[0] else Int.MAX_VALUE)
+            android.util.Log.d("GpuMap", "off-screen limit: $maxSide px a side (texture ${t[0]}, renderbuffer ${r[0]})")
+        }
+    }
+
+    /** A part of a bigger picture: the picture is [fullW] x [fullH], this snapshot is the [w] x [h] piece from ([tx], [ty]). */
+    fun snapshot(w: Int, h: Int, layers: List<GpuLayer>, fields: List<GpuField>, globe: GpuGlobe?, text: List<GpuTextLayer> = emptyList(), crop: IntArray? = null, done: (Bitmap?) -> Unit) {
         offscreen = true
         handler.post {
             var out: Bitmap? = null
             try {
-                if (!ready && !failed) startGl { cfg -> pbufW = w; pbufH = h; EGL14.eglCreatePbufferSurface(display, cfg, intArrayOf(EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE), 0) }
+                startSmall()
                 if (ready && (pbufW != w || pbufH != h)) {
                     EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, eglContext)
                     if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
                     eglSurface = EGL14.eglCreatePbufferSurface(display, eglConfig, intArrayOf(EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE), 0)
+                    if (eglSurface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) {
+                        // (too big for this GPU: keep a small surface so the context stays usable, and say nothing was drawn)
+                        eglSurface = EGL14.eglCreatePbufferSurface(display, eglConfig, intArrayOf(EGL14.EGL_WIDTH, 16, EGL14.EGL_HEIGHT, 16, EGL14.EGL_NONE), 0)
+                        EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)
+                        pbufW = 16; pbufH = 16
+                        android.util.Log.w("GpuMap", "no off-screen surface of $w x $h")
+                        done(null); return@post
+                    }
                     pbufW = w; pbufH = h
                 }
                 if (ready) {
-                    scene = Scene(layers, fields, text, GpuTransform(w.toFloat(), h.toFloat(), w.toFloat(), h.toFloat(), 1f, 0f, 0f), null, globe)
+                    val t = if (crop == null) GpuTransform(w.toFloat(), h.toFloat(), w.toFloat(), h.toFloat(), 1f, 0f, 0f)
+                        else GpuTransform(w.toFloat(), h.toFloat(), crop[0].toFloat(), crop[1].toFloat(), 1f, crop[0] / 2f - crop[2] - w / 2f, crop[1] / 2f - crop[3] - h / 2f)
+                    scene = Scene(layers, fields, text, t, null, globe)
                     surfW = w; surfH = h
                     capture = { out = it }
                     drawNow()
