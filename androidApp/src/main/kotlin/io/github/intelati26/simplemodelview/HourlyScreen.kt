@@ -86,9 +86,10 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 product = {
                     Box(Modifier.fillMaxWidth()) {
                         AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
-                        DropdownMenu(productMenu, { productMenu = false }) {
-                            for (p in s.products) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.pickProduct(p) })
-                        }
+                        if (productMenu) ModelProductPicker(
+                            s.products, current = s.product.id, favorites = s.favorites, onToggle = vm::toggleFavorite, onDismiss = { productMenu = false },
+                            onPick = { id -> productMenu = false; s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) },
+                        )
                     }
                 },
                 timeText = if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",

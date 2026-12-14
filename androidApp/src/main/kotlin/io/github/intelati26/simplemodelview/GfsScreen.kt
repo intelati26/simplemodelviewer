@@ -129,12 +129,15 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     var productMenu by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
                         AssistChip(onClick = { intoPane = if (s.compare) s.activePane else 0; productMenu = true }, label = { Text((if (s.compare && s.activePane == 1) s.titleB.orEmpty().ifEmpty { s.title } else s.title).ifEmpty { "Product" }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                        DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
-                            if (!AppMode.simple && !s.globe) PaneNumbers(intoPane) { intoPane = it }
-                            DropdownMenuItem(text = { Text("Heights and winds (250 to 850 mb)") }, onClick = { productMenu = false; vm.usePane(intoPane); vm.pickHeightsAndWinds() })
-                            for (p in GfsCatalog.surface) DropdownMenuItem(text = { Text(p.title) }, onClick = { productMenu = false; vm.usePane(intoPane); vm.pickSurface(p.id) })
-                            DropdownMenuItem(text = { Text("Precipitation since a date and time…") }, onClick = { productMenu = false; pickSince = true })
-                        }
+                        if (productMenu) ModelProductPicker(
+                            GfsCatalog.surface, extra = listOf("hw" to "Heights and winds (250 to 850 mb)"), current = if (vm.activePick(s).product == "hw") "hw" else vm.activePick(s).product,
+                            favorites = s.favorites, onToggle = vm::toggleFavorite, onDismiss = { productMenu = false },
+                            onPick = { id -> productMenu = false; vm.usePane(intoPane); if (id == "hw") vm.pickHeightsAndWinds() else vm.pickSurface(id) },
+                            topItem = {
+                                if (!AppMode.simple && !s.globe) PaneNumbers(intoPane) { intoPane = it }
+                                TextButton(onClick = { productMenu = false; pickSince = true }) { Text("Precipitation since a date and time\u2026") }
+                            },
+                        )
                     }
                     },
                     product = {

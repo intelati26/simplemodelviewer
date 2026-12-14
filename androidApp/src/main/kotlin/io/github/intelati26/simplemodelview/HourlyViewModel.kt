@@ -33,6 +33,7 @@ data class HourlyState(
     val run: HourlyRun? = null,
     val leads: List<Int> = emptyList(),          // the forecast hours the run has so far, within the 1 to 18 the page shows
     val index: Int = 0,
+    val favorites: Set<String> = emptySet(),     // the starred products of the picker
     val products: List<GfsProduct> = HourlyCatalog.products(HourlyModel.HRRR),
     val product: GfsProduct = HourlyCatalog.products(HourlyModel.HRRR).first(),
     val sector: Sector = Sector.all[0],
@@ -67,6 +68,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = HourlyRepository()
     private val renderer = MapRenderer(core, AppContainer.lines)
     private val prefs = AppContainer.prefs
+
+    /** Stars or unstars a product of the picker. */
+    fun toggleFavorite(id: String) { val favorites = toggleFavorite(prefs, _state.value.favorites, id); update { it.copy(favorites = favorites) } }
     private val _state = MutableStateFlow(initial())
     val state: StateFlow<HourlyState> = _state
     private var dark = systemDark(app)
@@ -470,6 +474,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private val outlook = AppContainer.outlook
 
     init {
+        update { it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()) }
         viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } }
         // a newly read (or changed) SPC outlook, or the highways turned on or off, is drawn at once
         viewModelScope.launch { overlayChanges(lightning = false).collect { if (shown != null && !_state.value.playing) { job?.cancel(); job = viewModelScope.launch { showFrame() } } } }

@@ -110,6 +110,7 @@ data class GfsState(
     val paneBLoading: Boolean = false,         // that picture is being made (the pane says so)
     val titleB: String? = null,
     val diff: Boolean = false,                // the lower pane shows the upper one minus the lower one (same grid and units)
+    val favorites: Set<String> = emptySet(),   // the starred products of the picker
     val otherCycle: NbmCycle? = null,         // the run the lower pane is read from (null: the run above's): the same valid time from another run
     val styleB: Style? = null,
 ) {
@@ -293,6 +294,10 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     init { compareMemory.follow(viewModelScope, _state) { s -> s.other?.takeIf { s.compare && it.since == null }?.let { "${it.product}|${it.level}|${it.color}" } } }
 
     init { rememberedPick()?.let { last -> update { it.copy(other = last) } } }
+    init { update { it.copy(favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()) } }
+
+    /** Stars or unstars a product of the picker. */
+    fun toggleFavorite(id: String) { val favorites = toggleFavorite(prefs, _state.value.favorites, id); update { it.copy(favorites = favorites) } }
 
     private fun rememberedPick(): GfsPick? {
         val parts = compareMemory.saved?.split('|') ?: return null
