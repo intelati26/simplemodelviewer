@@ -724,6 +724,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
 
         fun label(stop: Stop, style: Style): String {
             val v = stop.value
+            if (v.isNaN()) return ""      // a stop without a value (a style built from a missing level) has no label; fixed() throws on NaN
             // a whole number as it is; otherwise two places with the trailing zero dropped (1.25 and 1.75 are not 1.3 and 1.8)
             return if (v == v.toLong().toDouble()) v.toLong().toString() else fixed(v, 2).let { t -> if (t.endsWith("0")) t.dropLast(1) else t }
         }
