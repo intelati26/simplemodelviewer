@@ -19,6 +19,8 @@ enum class OutlookType(val label: String) {
     Rainfall("Excessive rain"),
     /** The Weather Prediction Center's Winter Storm Severity Index (impact of snow, ice and blowing snow on the ground), Days 1 to 3: winter weather area, minor, moderate, major, extreme impacts. */
     WinterStorm("Winter storm severity"),
+    /** SPC's experimental machine-learning chance of severe weather from GEFS (the NOMADS `gefs_mlp` files, see [SpcPostMl]), Days 4 to 8 (and 3 when the 12Z run is out), as shaded levels from 1%. */
+    MlSevere("GEFS ML probability"),
 }
 
 /** One outlook of the Storm Prediction Center that can be drawn over a map: a [day] (1-8) and what it shows. */
@@ -37,6 +39,7 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
     val url: String get() = archive.firstOrNull()?.let { OutlookArchive.url(it) } ?: when (type) {
         OutlookType.Rainfall -> "$WPC_ERO/Day${day}_Latest.geojson"
         OutlookType.WinterStorm -> Wssi.url(day)
+        OutlookType.MlSevere -> SpcPostMl.directory("")      // (read by the repository: the files are found in the day's listing)
         else -> "$BASE/$fileName.lyr.geojson"
     }
 
@@ -44,7 +47,7 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
     val id: String get() = "$day:${type.name}" + (archive.firstOrNull()?.let { "@${it.validDate}/${it.cycle}" } ?: "")
 
     /** "Day 1 tornado" (an archived one says when it was issued) */
-    val label: String get() = if (type == OutlookType.Rainfall) "Day $day excessive rainfall" else if (type == OutlookType.WinterStorm) "Day $day winter storm severity" else (if (day >= 4) "Day $day severe chance" else "Day $day ${type.label.replaceFirstChar { it.lowercase() }}") +
+    val label: String get() = if (type == OutlookType.Rainfall) "Day $day excessive rainfall" else if (type == OutlookType.WinterStorm) "Day $day winter storm severity" else if (type == OutlookType.MlSevere) "Day $day GEFS ML probability" else (if (day >= 4) "Day $day severe chance" else "Day $day ${type.label.replaceFirstChar { it.lowercase() }}") +
         (archive.firstOrNull()?.let { " (issued ${formatUtc(it.issued)})" } ?: "")
 
     companion object {
@@ -60,6 +63,7 @@ data class OutlookChoice(val day: Int, val type: OutlookType, val archive: List<
             for (day in 4..8) add(OutlookChoice(day, OutlookType.Probability))
             for (day in 1..5) add(OutlookChoice(day, OutlookType.Rainfall))
             for (day in 1..3) add(OutlookChoice(day, OutlookType.WinterStorm))
+            for (day in 3..8) add(OutlookChoice(day, OutlookType.MlSevere))
         }
 
         fun byId(id: String?): OutlookChoice? = all.firstOrNull { it.id == id }
@@ -99,6 +103,7 @@ fun outlookChoiceFor(type: OutlookType, valid: Long, now: Long): OutlookChoice? 
     val day = ((convectiveDayStart(valid) - convectiveDayStart(now)) / 86400L).toInt() + 1
     if (type == OutlookType.Rainfall) return if (day in 1..5) OutlookChoice(day, OutlookType.Rainfall) else null      // the WPC's outlook covers Days 1 to 5
     if (type == OutlookType.WinterStorm) return if (day in 1..3) OutlookChoice(day, OutlookType.WinterStorm) else null      // and its winter storm severity Days 1 to 3
+    if (type == OutlookType.MlSevere) return if (day in 3..8) OutlookChoice(day, OutlookType.MlSevere) else null      // the machine-learning probabilities: Days 4 to 8 (3 with the 12Z run)
     if (day !in 1..8) return null
     val actual = when {
         day >= 4 -> OutlookType.Probability
@@ -219,10 +224,11 @@ fun outlookAt(shapes: List<OutlookShape>, lat: Double, lon: Double): OutlookShap
 
 /** "Slight Risk" -> "Day 1 categorical risk: Slight Risk", for the tap read-out. */
 fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String =
-    (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else "SPC") + " ${choice.label}: " + (shape?.title ?: if (choice.type == OutlookType.WinterStorm) "no impact area here" else "no risk area here")
+    (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else "SPC") + " ${choice.label}: " +
+        (shape?.title ?: when (choice.type) { OutlookType.WinterStorm -> "no impact area here"; OutlookType.MlSevere -> "under 1% here"; else -> "no risk area here" })
 
 /** Loads SPC outlooks from SPC's public GIS data over [http]. */
-class OutlookRepository(private val http: Http) {
+class OutlookRepository(private val http: Http, private val core: Core? = null) {
     /**
      * The outlook of [choice] as of [now]. A file that cannot be had throws: it is never taken to mean "no area". Days 4 to 8 are picked by the date each file is
      * valid for, not by its number: SPC issues them twice a day (about 10Z, with a new window of days, and about 21Z, an update of the same window), so after 12Z of the next day (or when an issue is late) "day 5" in the files is today's Day 4.
@@ -230,6 +236,7 @@ class OutlookRepository(private val http: Http) {
     suspend fun load(choice: OutlookChoice, now: Long = nowSeconds()): OutlookData {
         if (choice.archive.isNotEmpty()) return loadArchived(choice)
         if (choice.type == OutlookType.WinterStorm) return loadWinter(choice)
+        if (choice.type == OutlookType.MlSevere) return loadMl(choice, now)
         if (choice.day < 4 || choice.type == OutlookType.Rainfall) return read(choice, choice.url)
         val target = convectiveDayStart(now) + (choice.day - 1) * 86400L
         var failure: Exception? = null
@@ -241,6 +248,25 @@ class OutlookRepository(private val http: Http) {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
         }
         throw failure ?: RefsException("SPC has not issued an outlook for Day ${choice.day} yet")
+    }
+
+    /** The machine-learning chance of severe weather for a day: the newest run's file whose 24 hours are the day's (12Z to 12Z), decoded and drawn as levels from 1%. */
+    private suspend fun loadMl(choice: OutlookChoice, now: Long): OutlookData {
+        val decoder = core ?: throw RefsException("the machine-learning probabilities need the GRIB decoder")
+        val dayEnd = convectiveDayStart(now) + choice.day * 86400L
+        val files = ArrayList<SpcPostFile>()
+        for (back in 0..1) {
+            val c = civilFromEpoch(now - back * 86400L)
+            val date = c[0].toString().padStart(4, '0') + c[1].toString().padStart(2, '0') + c[2].toString().padStart(2, '0')
+            val listing = http.get(SpcPostMl.directory(date))
+            if (listing.status == 200) files += SpcPostMl.parse(listing.body.decodeToString(), date, "severe_std")
+        }
+        val file = SpcPostMl.pick(files, dayEnd) ?: throw RefsException("SPC's machine-learning probabilities do not reach Day ${choice.day} yet")
+        val got = http.get(file.url)
+        if (got.status != 200 || got.body.isEmpty()) throw RefsException("the machine-learning probabilities could not be read (HTTP ${got.status})")
+        val field = try { decoder.decodeGrib(got.body) } catch (e: Exception) { throw RefsException("the machine-learning probabilities could not be decoded: ${e.message}") }
+        val first = decoder.gridToLatLon(field.grid, 0.0, 0.0); val step = decoder.gridToLatLon(field.grid, 1.0, 1.0)
+        return SpcPostMl.outlook(field.values, field.grid.columns, field.grid.rows, first[0], step[0] - first[0], first[1], step[1] - first[1], file.run, file.end)
     }
 
     /** The Winter Storm Severity Index of a day: the service answers 2000 areas at most, so the pages of 2000 are read until one is short. */
@@ -341,7 +367,7 @@ object OutlookArchive {
 
 /** The outlook of [type] for a frame valid at [valid] as it stood at [asOf] (the run's start, or the frame's own time), from the archive; null when none had been issued. */
 fun outlookArchiveFor(type: OutlookType, valid: Long, asOf: Long): OutlookChoice? {
-    if (type == OutlookType.Rainfall) return null          // the Mesonet's archive holds SPC's outlooks only
+    if (type == OutlookType.Rainfall || type == OutlookType.MlSevere) return null          // the Mesonet's archive holds SPC's outlooks only (none of the machine-learning files)
     val list = OutlookArchive.candidates(type, valid, asOf)
     val first = list.firstOrNull() ?: return null
     return OutlookChoice(first.day, first.type, list)
@@ -362,7 +388,7 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
     if (features.isEmpty()) return null
     val wanted = when (type) {
         OutlookType.Categorical -> "CATEGORICAL"; OutlookType.Tornado -> "TORNADO"; OutlookType.Wind -> "WIND"; OutlookType.Hail -> "HAIL"; OutlookType.Probability -> "ANY SEVERE"
-        OutlookType.Rainfall, OutlookType.WinterStorm -> return null
+        OutlookType.Rainfall, OutlookType.WinterStorm, OutlookType.MlSevere -> return null
     }
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var expires: Long? = null

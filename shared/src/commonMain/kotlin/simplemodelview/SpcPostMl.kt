@@ -31,4 +31,87 @@ object SpcPostMl {
 
     /** The scale of the probabilities (percent, from, color): SPC's usual outlook colors, with two light first bands (1 and 2%: the owner finds 2% interesting): the chances run low (a December day tops out near 2%). */
     val scale = listOf(1 to 0xDCEFDC, 2 to 0xA8D5A8, 5 to 0x8B4726, 10 to 0xFFC800, 15 to 0xFF0000, 30 to 0xFF00FF, 45 to 0x912CEE)
+
+    /** The outline colors of the overlay's levels (the 1% line is a soft green; the rest are SPC's probability colors). */
+    fun lineColor(percent: Int): Int = if (percent < 2) 0x66BB6A else OutlookColors.probability(percent)
+
+    /**
+     * The areas of a probability grid as an outlook: one shape per level of [scale] (the region where the chance is at least that), shaded, so the shades add up toward the
+     * high centers. [values] is [columns] x [rows], row 0 at latitude [lat0] and column 0 at longitude [lon0], [dLat] and [dLon] apart.
+     */
+    fun outlook(values: FloatArray, columns: Int, rows: Int, lat0: Double, dLat: Double, lon0: Double, dLon: Double, run: Long, end: Long): OutlookData {
+        val shapes = scale.mapNotNull { (percent, _) ->
+            val polygons = regions(values, columns, rows, percent.toFloat(), lat0, dLat, lon0, dLon)
+            if (polygons.isEmpty()) null else OutlookShape("$percent%", percent, lineColor(percent), polygons, shaded = true)
+        }
+        return OutlookData(shapes, run, end - 86400L, end)
+    }
+
+    /**
+     * The regions of a grid where the value is at least [threshold], as polygons (the outer ring, then the rings of its holes; every ring lat0, lon0, lat1, lon1, ... and closed):
+     * marching squares over the cell centers, with a ring of "nothing" around the grid so every region closes. Cells with no value (NaN) count as below.
+     */
+    fun regions(values: FloatArray, columns: Int, rows: Int, threshold: Float, lat0: Double, dLat: Double, lon0: Double, dLon: Double): List<List<DoubleArray>> {
+        fun at(x: Int, y: Int): Float = if (x in 0 until columns && y in 0 until rows) values[y * columns + x] else Float.NEGATIVE_INFINITY
+        fun inside(x: Int, y: Int) = at(x, y) >= threshold
+        val width = columns + 3
+        // an edge crossing is named by its edge: horizontal (x, y) to (x + 1, y) is 2 * key, vertical (x, y) to (x, y + 1) is 2 * key + 1
+        fun h(x: Int, y: Int) = 2 * ((y + 1) * width + (x + 1))
+        fun v(x: Int, y: Int) = 2 * ((y + 1) * width + (x + 1)) + 1
+        val next = HashMap<Int, Int>()
+        for (cy in -1 until rows) for (cx in -1 until columns) {
+            val a = inside(cx, cy); val b = inside(cx + 1, cy); val c = inside(cx + 1, cy + 1); val d = inside(cx, cy + 1)
+            val bits = (if (a) 1 else 0) or (if (b) 2 else 0) or (if (c) 4 else 0) or (if (d) 8 else 0)
+            if (bits == 0 || bits == 15) continue
+            val e0 = h(cx, cy); val e2 = h(cx, cy + 1); val e3 = v(cx, cy); val e1 = v(cx + 1, cy)       // bottom, top, left, right (the inside lies on the left of each segment)
+            fun seg(from: Int, to: Int) { next[from] = to }
+            when (bits) {
+                1 -> seg(e0, e3); 14 -> seg(e3, e0)
+                2 -> seg(e1, e0); 13 -> seg(e0, e1)
+                4 -> seg(e2, e1); 11 -> seg(e1, e2)
+                8 -> seg(e3, e2); 7 -> seg(e2, e3)
+                3 -> seg(e1, e3); 12 -> seg(e3, e1)
+                6 -> seg(e2, e0); 9 -> seg(e0, e2)
+                5, 10 -> {
+                    val center = (at(cx, cy).coerceAtLeast(-1e9f) + at(cx + 1, cy).coerceAtLeast(-1e9f) + at(cx + 1, cy + 1).coerceAtLeast(-1e9f) + at(cx, cy + 1).coerceAtLeast(-1e9f)) / 4f >= threshold
+                    if (bits == 5) { if (center) { seg(e0, e1); seg(e2, e3) } else { seg(e0, e3); seg(e2, e1) } }
+                    else { if (center) { seg(e3, e0); seg(e1, e2) } else { seg(e1, e0); seg(e3, e2) } }
+                }
+            }
+        }
+        // where an edge is crossed: in proportion to the two values, in the middle where one is the border's "nothing"
+        fun point(edge: Int): DoubleArray {
+            val vertical = edge % 2 == 1
+            val key = edge / 2
+            val x = key % width - 1; val y = key / width - 1
+            val (x2, y2) = if (vertical) x to y + 1 else x + 1 to y
+            val va = at(x, y); val vb = at(x2, y2)
+            val f = if (va.isInfinite() || vb.isInfinite() || va == vb) 0.5 else ((threshold - va) / (vb - va)).toDouble().coerceIn(0.0, 1.0)
+            val px = x + (x2 - x) * f; val py = y + (y2 - y) * f
+            return doubleArrayOf(lat0 + py * dLat, lon0 + px * dLon)
+        }
+        val seen = HashSet<Int>()
+        val rings = ArrayList<DoubleArray>()
+        for (start in next.keys) {
+            if (start in seen) continue
+            val chain = ArrayList<Int>()
+            var at = start
+            while (at !in seen) { seen += at; chain += at; at = next[at] ?: break }
+            if (chain.size < 3 || next[chain.last()] != start) continue
+            val ring = DoubleArray((chain.size + 1) * 2)
+            chain.forEachIndexed { i, e -> val p = point(e); ring[2 * i] = p[0]; ring[2 * i + 1] = p[1] }
+            ring[ring.size - 2] = ring[0]; ring[ring.size - 1] = ring[1]
+            rings += ring
+        }
+        // inside on the left: an outer ring runs counterclockwise (positive area in lon, lat), a hole clockwise
+        fun area(r: DoubleArray): Double { var s = 0.0; var i = 0; while (i + 3 < r.size) { s += r[i + 1] * r[i + 2] - r[i + 3] * r[i]; i += 2 }; return s / 2 }
+        val outers = rings.filter { area(it) > 0 }
+        val holes = rings.filter { area(it) < 0 }
+        val polygons = outers.map { arrayListOf(it) }
+        for (hole in holes) {
+            val owner = outers.indices.filter { pointInRing(hole[0], hole[1], outers[it]) }.minByOrNull { area(outers[it]) } ?: continue
+            polygons[owner] += hole
+        }
+        return polygons
+    }
 }
