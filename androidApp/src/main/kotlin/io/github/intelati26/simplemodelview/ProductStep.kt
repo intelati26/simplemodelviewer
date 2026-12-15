@@ -99,8 +99,10 @@ internal fun CompactSlider(
     steps: Int = 0, onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    // A range of no width (one frame, one level) makes the thumb position NaN and the layout throws "Cannot round NaN value": widen it and keep the value inside
+    val range = if (valueRange.endInclusive > valueRange.start) valueRange else valueRange.start..(valueRange.start + 1f)
     androidx.compose.material3.Slider(
-        value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, onValueChangeFinished = onValueChangeFinished,
+        value = value.coerceIn(range.start, range.endInclusive), onValueChange = onValueChange, valueRange = range, steps = if (range === valueRange) steps else 0, onValueChangeFinished = onValueChangeFinished,
         modifier = modifier.compactSlider(),
         interactionSource = source,
         thumb = { androidx.compose.material3.SliderDefaults.Thumb(source, thumbSize = androidx.compose.ui.unit.DpSize(5.dp, 20.dp)) },
