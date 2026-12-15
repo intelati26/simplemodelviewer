@@ -109,7 +109,7 @@ object AppContainer {
     val nbmText by lazy { NbmTextRepository(http) }
     val nws by lazy { NwsPointClient(http) }
     val bufkit by lazy { simplemodelview.BufkitStations(http, nws) { System.currentTimeMillis() / 1000 } }
-    val outlook by lazy { OutlookModel(OutlookRepository(http), prefs) }
+    val outlook by lazy { OutlookModel(OutlookRepository(http, core), prefs) }
     val probSevere by lazy { ProbSevereModel(ProbSevereRepository(http) { prefs.getString("probsevere_url", null)?.takeIf { it.isNotBlank() } }, prefs) }
     val extras by lazy { MapExtrasModel(app, simplemodelview.StormReportRepository(http), prefs) }
     val stormMotion by lazy { StormMotionModel(simplemodelview.StormMotionRepository(http), prefs) }
