@@ -6,6 +6,21 @@ The first part lists what is still open, by size (last sorted 2026-12-14, after 
 
 # Open ideas, by size
 
+## Pending (written 2026-12-15, what was agreed or floated and not yet built)
+
+| Item | State | Next step |
+|---|---|---|
+| Two-parallel Lambert in the core | owner agreed it serves both `gefsct` and RRFS | `grib_decode.cpp` refuses two standard parallels; the grid registry (`lambert_grid.h`, REFS projection) needs a grid with two |
+| GEFS thunder (`gefsct`) as a Shading choice | blocked on the item above | same fetch as `MlUnderlay`; 40 km, 281 x 161 grid; reaches f204 |
+| 2% contour line on the ML severe shading | owner interested (2026-12-15) | a contour layer over the shading, in `MlUnderlay` |
+| ML severe: significant (`severe_sig`) and the Pixel | built, not seen | check both on the emulator and the Pixel after the alpha |
+| GEFS ML / thunder as a GFS overlay; GEFS spread and mean | owner thinking (labels: GEFS, own group, never bare "Spread") | after the Overview version is judged |
+| CPC 6-10 and 8-14 day outlooks on Days 4-8 | scope given 2026-12-14, awaiting "go" | `Cpc` object in Outlooks.kt, four Map choices |
+| BUFR reader for GFS soundings past +180 h | owner: "possible not free", awaiting "go" | NCEP BUFR station files (hourly to 120 h, then 3-hourly to 384 h) |
+| Pages off the old renderer | plan accepted ([sketch](gpu-pages-and-big-exports.md)) | step 1: count the `part = All` calls and styles the GPU cannot draw |
+| Retiring `MapRenderer.render` | gaps listed in the GPU exports row | dashed GPU lines, cities/reports, paintball probability lines, context recreation, globe tiling, Pixel testing |
+| WPC overlay (a section or a second overlay) | owner undecided, second recommended | owner's call |
+
 ## Next big one (owner)
 
 - **Animated wind particles**: first version built 2026-12-10 on REFS Heights and winds (a port of webgl-wind; Settings > Map > Wind drawn as: Moving). Color by speed built 2026-12-14 (below). Next: the other model pages' winds, timing on the Pixel.
