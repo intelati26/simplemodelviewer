@@ -86,7 +86,7 @@ fun withAutoStops(style: Style, values: FloatArray): Style {
     var lo = Double.MAX_VALUE
     var hi = -Double.MAX_VALUE
     for (v in values) {
-        if (v.isNaN()) continue
+        if (!v.isFinite()) continue
         val shown = v * style.factor + style.offset
         if (shown < lo) lo = shown
         if (shown > hi) hi = shown
@@ -107,7 +107,7 @@ fun fitToData(style: Style, values: FloatArray): Style {
     val bottom = style.stops.first().value
     val top = style.top ?: style.stops.last().value
     var hi = -Double.MAX_VALUE
-    for (v in values) { if (v.isNaN()) continue; val shown = v * style.factor + style.offset; if (shown > hi) hi = shown }
+    for (v in values) { if (!v.isFinite()) continue; val shown = v * style.factor + style.offset; if (shown > hi) hi = shown }
     if (hi <= bottom || top <= bottom) return style
     val reach = FIT_TOPS.firstOrNull { it >= hi } ?: hi
     if (reach <= bottom) return style

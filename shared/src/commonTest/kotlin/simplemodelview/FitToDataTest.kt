@@ -21,5 +21,11 @@ class FitToDataTest {
         assert(s.stops.last().value < 12.0)
     }
 
+    @Test fun anInfiniteCellDoesNotMakeNaNStops() {
+        val s = withAutoStops(style, floatArrayOf(0.2f, Float.POSITIVE_INFINITY, 2.4f))
+        assertEquals(3.0, s.top)
+        assert(s.stops.none { it.value.isNaN() })
+    }
+
     @Test fun noFitFlagKeepsTheTable() { val plain = style.copy(fit = false); assertSame(plain, withAutoStops(plain, floatArrayOf(50f))) }
 }
