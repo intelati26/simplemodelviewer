@@ -44,12 +44,12 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
      * contours, the outlines, the wind barbs, [extra] (a page's own), then the place marks on top. Null when the GPU does not draw lines (it then draws nothing: the
      * bitmap has it all, see [bitmapExtras]).
      */
-    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList(), contoursOf: GpuContours? = contours): List<GpuLayer>? {
+    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList(), contoursOf: GpuContours? = contours, barbsOf: Pair<View, List<GpuLayer>>? = barbs): List<GpuLayer>? {
         if (v == null) return null
         val lines = gpu.layers(v, dark, roads, counties) ?: return null
         val c = contoursOf?.takeIf { it.view === v }?.layers ?: emptyList()
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        val b = barbs?.takeIf { it.first === v }?.second ?: emptyList()
+        val b = barbsOf?.takeIf { it.first === v }?.second ?: emptyList()
         return lines + c + o + b + extra + gpu.markLayers(LocationMarks.current(), v, dark)
     }
 

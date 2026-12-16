@@ -54,6 +54,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     val colorsAtStart = remember { colorsVersion }
     LaunchedEffect(colorsVersion) { if (colorsVersion != colorsAtStart) vm.colorsChanged() }
     val mapBackground = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var topPx by remember { mutableIntStateOf(0) }; var bottomPx by remember { mutableIntStateOf(0) }       // the controls over the map: the globe centers its data between them, a compare fits its panes
     var productMenu by remember { mutableStateOf(false) }
     var runMenu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
@@ -70,6 +72,13 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
             }
             s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "HRRR and RRFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField), under = s.globeUnder, mapCam = s.mapCam)
+            bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && !s.playing ->
+                ComparePanes(
+                    Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })),
+                    bitmap, s.paneB, "${s.model.title} \u00B7 ${s.product.title}", s.titleB ?: (if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR).title, mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied,
+                    loadingA = s.product.title.takeIf { s.busy }, loadingB = (if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR).title.takeIf { s.busy || (s.paneBLoading && s.error == null) },
+                    gpuA = vm.gpuLayers()?.let { layers -> GpuPane(layers, if (s.gpuFields.isNotEmpty()) s.gpuFields else listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed,
+                )
             bitmap != null -> {
                 ZoomableMap(bitmap, s.crosshair, "HRRR and RRFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuFields = s.gpuFields, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
                 LoadingCover(s.product.title.takeIf { s.busy })
@@ -118,6 +127,9 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 onReload = vm::load, status = s.status,
                 menu = {
                     SettingsMenuButton(onChange = vm::setSettings) { close ->
+                        val otherModel = if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR
+                        DropdownMenuItem(text = { Text(if (s.compare) "One picture" else "Compare with ${otherModel.title}") }, onClick = { close(); vm.setCompare(!s.compare) })
+                        if (s.compare) DropdownMenuItem(text = { Text(if (s.diff) "Show ${otherModel.title} itself" else "Show ${s.model.title} minus ${otherModel.title}") }, onClick = { close(); vm.setDifference(!s.diff) })
                         DropdownMenuItem(text = { Text("Places") }, onClick = { close(); places = true })
                         DropdownMenuItem(text = { Text("About") }, onClick = { close(); about = true })
                     }
@@ -140,7 +152,6 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 Text(HOURLY_DISCLAIMER, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        var topPx by remember { mutableIntStateOf(0) }; var bottomPx by remember { mutableIntStateOf(0) }       // the controls over the map: the globe centers its data between them
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
         ModelLayout(
             wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },

@@ -224,6 +224,15 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
         return parseHourlyLeads(result.body.decodeToString()).filter { it.second > 0 }.map { it.first }
     }
 
+    /** Whether the file of [run]'s hour [lead] is in the bucket yet: the surface file, or the pressure-level one (a run writes its files hour by hour, and an RRFS run may list an hour before its pressure file). */
+    suspend fun hasFile(run: HourlyRun, lead: Int, pressure: Boolean): Boolean {
+        val key = (if (pressure) run.pressureKey(lead) else run.key(lead)) ?: return false
+        return try {
+            val head = http.get("${run.model.bucket}/?list-type=2&max-keys=1&prefix=$key")
+            head.status == 200 && head.body.decodeToString().contains("<Key>")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
     /** The newest runs ([count] of them, newest first) of [model] that have at least their first hour, looking back up to [lookBackHours] hours from [nowEpochSeconds]. */
     suspend fun listRuns(model: HourlyModel, nowEpochSeconds: Long, count: Int = 12, lookBackHours: Int = 36): List<HourlyRun> {
         val start = HourlyRun.atOrBefore(model, nowEpochSeconds)
