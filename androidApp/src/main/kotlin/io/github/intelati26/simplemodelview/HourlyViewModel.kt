@@ -305,8 +305,18 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight + window.pixelWidth / 6, _state.value.leads.size, frameMillis = 250)
     }
 
+    /** The heights and winds of the level last used (500 mb at first), as the GFS page's entry of that name. */
+    fun pickHeightsAndWinds() {
+        val winds = _state.value.products.filter { it.pressureFile }
+        (winds.firstOrNull { it.id == simplemodelview.WindProducts.id(prefs.getInt("hourly_level", 500)) } ?: winds.firstOrNull())?.let(::pickProduct)
+    }
+
+    /** Another pressure level for the heights and winds. */
+    fun pickLevel(level: Int) { _state.value.products.firstOrNull { it.id == simplemodelview.WindProducts.id(level) }?.let(::pickProduct) }
+
     fun pickProduct(product: GfsProduct) {
         stopPlaying()
+        simplemodelview.WindProducts.level(product.id)?.let { level -> prefs.edit { putInt("hourly_level", level) } }
         prefs.edit { putString("hourly_product", product.id) }
         update { it.copy(product = product) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }

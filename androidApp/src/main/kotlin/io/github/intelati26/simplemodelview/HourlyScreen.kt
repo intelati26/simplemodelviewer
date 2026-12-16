@@ -85,11 +85,19 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                     Box(Modifier.weight(1f))
                 },
                 product = {
-                    Box(Modifier.fillMaxWidth()) {
-                        AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
-                        if (productMenu) ModelProductPicker(
-                            s.products, current = s.product.id, favorites = s.favorites, onToggle = vm::toggleFavorite, onDismiss = { productMenu = false },
-                            onPick = { id -> productMenu = false; s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) },
+                    // the same picker as the GFS page: the heights and winds are one entry ("hw") and its level and color choices are the shared WindChooser's
+                    val windProducts = s.products.filter { it.pressureFile }
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth()) {
+                            AssistChip(onClick = { productMenu = true }, label = { Text(s.product.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.fillMaxWidth())
+                            if (productMenu) ModelProductPicker(
+                                s.products.filter { !it.pressureFile }, extra = if (windProducts.isEmpty()) emptyList() else listOf("hw" to "Heights and winds (pressure levels)"),
+                                current = if (s.product.pressureFile) "hw" else s.product.id, favorites = s.favorites, onToggle = vm::toggleFavorite, onDismiss = { productMenu = false },
+                                onPick = { id -> productMenu = false; if (id == "hw") vm.pickHeightsAndWinds() else s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) },
+                            )
+                        }
+                        if (s.product.pressureFile) WindChooser(
+                            windProducts.map { simplemodelview.Product(it.id, it.title, it.group, it.style, false, null, simplemodelview.Grid.REFS) }, simplemodelview.WindProducts.level(s.product.id) ?: 500, "speed", vm::pickLevel, {},
                         )
                     }
                 },

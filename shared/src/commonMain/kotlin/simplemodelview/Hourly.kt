@@ -110,6 +110,25 @@ object HourlyCatalog {
     val WIND10_U = GfsMessage("UGRD", "10 m above ground")
     val WIND10_V = GfsMessage("VGRD", "10 m above ground")
 
+    /** The pressure levels (mb) of the heights-and-winds products: the GFS page's levels that the pressure-level files carry (1000 to 50 mb every 25 mb; the stack and the 10 to 30 mb levels are not offered). */
+    val windLevels: List<Int> = listOf(925, 850, 700, 500, 300, 250, 200, 100)
+
+    /**
+     * The height and wind of a pressure level (the GFS page's "Heights and Winds", the same virtual ids so the same renderer draws the height's lines and the barbs): the
+     * height, u and v from the run's pressure-level file (about 2 MB a frame), the wind in knots along the grid's axes (these files keep it grid-relative, as the 10 m wind),
+     * colored by the speed.
+     */
+    fun windProducts(): List<GfsProduct> = windLevels.map { level ->
+        val at = "$level mb"
+        GfsProduct(WindProducts.id(level), "$level mb Height and Wind Barbs", GfsCatalog.HEIGHTS_AND_WINDS, GfsCatalog.colorStyle("speed", level), FloatMap { it }, null,
+            messages = listOf(GfsMessage("HGT", at), GfsMessage("UGRD", at), GfsMessage("VGRD", at)),
+            combine = { (height, u, v) ->
+                val k = GfsCatalog.MS_TO_KNOTS
+                WindProducts.pack(height.size, height, FloatArray(u.size) { u[it] * k }, FloatArray(v.size) { v[it] * k })
+            },
+            pressureFile = true)
+    }
+
     /** The products drawn with the 10 m wind's barbs: the wind itself and the gust. */
     fun hasBarbs(id: String) = id == WIND10 || id == "gust_hourly"
 
@@ -143,7 +162,7 @@ object HourlyCatalog {
         // the model's own snowfall: the depth of snow fallen since the run began ("0-6 hour acc fcst", in meters, the same message in both models' files)
         val snowStyle = own.first { it.id == "snod_gfs" }.style
         val snowfall = GfsProduct("asnow_hourly", "Snowfall, total since the run began", GfsCatalog.SURFACE, snowStyle, FloatMap { it / 0.0254f }, GfsMessage("ASNOW", "surface", "total") { lead -> "0-$lead hour acc fcst" })
-        return own + gust + wind10 + snowfall + listOf(
+        return own + gust + wind10 + snowfall + windProducts() + listOf(
             composite,
             uh(UH25, "Updraft Helicity, 2-5 km (max, last hour)", "5000-2000 m above ground"),
             uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", "3000-0 m above ground"),
@@ -157,7 +176,7 @@ object HourlyCatalog {
      * and no storm-relative helicity, and its 2-5 km updraft helicity is the value at the hour (UPHL), not the hour's maximum.
      */
     fun products(run: HourlyRun): List<GfsProduct> {
-        val all = products(run.model)
+        val all = products(run.model).filter { !it.pressureFile || run.hasPressureFiles }
         if (run.model != HourlyModel.RRFS || run.hasHourlyFiles) return all
         val missing = setOf("apcp1_hourly", "uh03_hourly", "srh3_hourly", "srh1_hourly")
         return all.filter { it.id !in missing }.map { p ->
@@ -206,7 +225,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** [product] of [run] at forecast hour [lead], on the model's own Lambert grid, in the units its style shows (several messages are made into one, as the GFS page does). */
     suspend fun loadProduct(run: HourlyRun, lead: Int, product: GfsProduct, status: (String) -> Unit = {}): GridField {
-        val planes = product.wanted.map { m -> val bytes = message(run, lead, m, status); status("Decoding ${m.variable}\u2026"); decode(run, bytes) }
+        val planes = product.wanted.map { m -> val bytes = message(run, lead, m, product.pressureFile, status); status("Decoding ${m.variable}\u2026"); decode(run, bytes) }
         val first = planes.firstOrNull() ?: throw RefsException("that product has no message")
         product.combine?.let { combine -> return GridField(first.grid, combine(planes.map { it.values })) }
         val values = first.values
@@ -228,8 +247,8 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
         try { core.decodeGrib(bytes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw RefsException("could not decode the ${run.model.title} message: ${e.message}") }
 
     /** The message's bytes: from the cache, or the file's index and then just its byte range. */
-    private suspend fun message(run: HourlyRun, lead: Int, message: GfsMessage, status: (String) -> Unit): ByteArray {
-        val url = run.url(lead)
+    private suspend fun message(run: HourlyRun, lead: Int, message: GfsMessage, pressure: Boolean = false, status: (String) -> Unit): ByteArray {
+        val url = if (pressure) "${run.model.bucket}/${run.pressureKey(lead) ?: throw RefsException("${run.label} has no pressure-level files")}" else run.url(lead)
         store.get(url, message.key)?.let { return it }
         val index = indexes[url] ?: run {
             status("Reading the GRIB index\u2026")

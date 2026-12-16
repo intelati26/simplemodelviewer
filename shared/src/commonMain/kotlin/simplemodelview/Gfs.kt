@@ -41,6 +41,8 @@ class GfsProduct(
     val id: String, val title: String, val group: String, val style: Style, val convert: FloatMap = FloatMap { it }, val message: GfsMessage?,
     /** A product made of several messages (the flags of the precipitation type): their planes on the grid asked for, in this order, are made into one by [combine]. */
     val messages: List<GfsMessage> = emptyList(), val combine: ((List<FloatArray>) -> FloatArray)? = null,
+    /** The hourly models (HRRR, RRFS): the messages are in the run's pressure-level file, not the surface one. */
+    val pressureFile: Boolean = false,
 ) {
     /** Every message the product needs. */
     val wanted: List<GfsMessage> get() = if (combine != null) messages else listOfNotNull(message)

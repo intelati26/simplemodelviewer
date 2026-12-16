@@ -98,4 +98,24 @@ class HourlyTest {
         assertEquals("MXUPHL", main.first { it.id == HourlyCatalog.UH25 }.message!!.variable)
         assertTrue(main.any { it.id == "srh3_hourly" })
     }
+
+    @Test fun heightsAndWindsComeFromThePressureFile() {
+        val products = HourlyCatalog.products(HourlyModel.HRRR)
+        val wind = products.filter { it.pressureFile }
+        assertEquals(HourlyCatalog.windLevels.map { WindProducts.id(it) }, wind.map { it.id })
+        val p925 = wind.first { it.id == WindProducts.id(925) }
+        assertEquals(listOf("HGT", "UGRD", "VGRD"), p925.wanted.map { it.variable })
+        assertTrue(p925.wanted.all { it.level == "925 mb" })
+        // the planes of a wind product: speed, height, u, v (knots from m/s)
+        val cells = 4
+        val out = p925.combine!!(listOf(FloatArray(cells) { 3000f }, FloatArray(cells) { 10f }, FloatArray(cells) { 0f }))
+        assertEquals(cells * WindProducts.PLANES, out.size)
+        assertEquals(10f * GfsCatalog.MS_TO_KNOTS, out[WindProducts.SPEED * cells], 1e-4f)
+        assertEquals(3000f, out[WindProducts.HEIGHT * cells])
+        assertEquals(10f * GfsCatalog.MS_TO_KNOTS, out[WindProducts.U * cells], 1e-4f)
+        // a run with no pressure-level files (an RRFS run with sub-hourly files only) has none of them
+        val off = HourlyRun(HourlyModel.RRFS, 1797292800L + 3 * 3600L)
+        if (!off.hasPressureFiles) assertTrue(HourlyCatalog.products(off).none { it.pressureFile })
+        assertTrue(HourlyCatalog.products(HourlyRun(HourlyModel.HRRR, 1797292800L)).any { it.pressureFile })
+    }
 }
