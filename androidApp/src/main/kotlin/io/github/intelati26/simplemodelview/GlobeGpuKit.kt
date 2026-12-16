@@ -277,14 +277,14 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private val fieldCache = ArrayList<Triple<FloatArray, Style, GpuField>>()
 
     /** The field of a frame for the GPU (the first plane of [values]); null when the style is one the shader does not draw or the grid has no table. */
-    fun field(grid: Grid, style: Style, values: FloatArray): GpuField? {
+    fun field(grid: Grid, style: Style, values: FloatArray, effect: Int = 0): GpuField? {
         if (mode() != 3 || values.size < grid.cells) return null
-        fieldCache.firstOrNull { it.first === values && it.second == style }?.let { return it.third }
+        fieldCache.firstOrNull { it.first === values && it.second == style && it.third.effect == effect }?.let { return it.third }
         val plane = if (values.size == grid.cells) values else values.copyOfRange(0, grid.cells)
         val o = core.gridToLatLon(grid, 0.0, 0.0); val x = core.gridToLatLon(grid, 1.0, 0.0); val y = core.gridToLatLon(grid, 0.0, 1.0)
         val plain = Math.abs(x[0] - o[0]) < 1e-6 && Math.abs(y[1] - o[1]) < 1e-6
         val view = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
-        val base = engine().fieldOn(style, plane, grid, view, null, 0, true) ?: return null
+        val base = engine().fieldOn(style, plane, grid, view, null, effect, true) ?: return null
         val f = if (plain) base.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat()))
             else base.onSphere(floatArrayOf(0f, 0f, 1f, 1f), tableOf(grid) ?: return null)
         fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 4) fieldCache.removeAt(0)
@@ -322,10 +322,10 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     fun plan(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, dark: Boolean,
         contoursOn: Boolean, barbDensity: Int, surfaceWind: SurfaceWind?, trueFrame: Boolean = false, frameKey: String? = null, barbsOn: Boolean = true,
-        polar: simplemodelview.PolarCamera? = null,
+        polar: simplemodelview.PolarCamera? = null, effect: Int = 0,
     ): Plan? {
         if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
-        val gf = field(grid, style, values) ?: return null
+        val gf = field(grid, style, values, effect) ?: return null
         val contours = if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
         val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame, polar) else emptyList()
         return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar))
@@ -337,9 +337,9 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
      */
     suspend fun picture(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, contoursOn: Boolean, barbDensity: Int,
-        surfaceWind: SurfaceWind?, trueFrame: Boolean = false, beneath: GpuField? = null, over: suspend (Flags) -> android.graphics.Bitmap,
+        surfaceWind: SurfaceWind?, trueFrame: Boolean = false, beneath: GpuField? = null, effect: Int = 0, over: suspend (Flags) -> android.graphics.Bitmap,
     ): android.graphics.Bitmap? {
-        val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { plan(grid, values, style, product, cam, w, h, false, contoursOn, barbDensity, surfaceWind, trueFrame) } ?: return null
+        val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { plan(grid, values, style, product, cam, w, h, false, contoursOn, barbDensity, surfaceWind, trueFrame, effect = effect) } ?: return null
         val long = maxOf(w, h)
         val borders = borders(long, long, cam.radius, false)         // (sized by the picture's longer side, as the lines are)
         val picture = over(plan.flags)

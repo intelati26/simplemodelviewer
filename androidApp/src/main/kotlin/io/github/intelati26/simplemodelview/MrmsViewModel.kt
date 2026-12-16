@@ -2311,9 +2311,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun requestGlobe(coarse: Boolean) = globe.request(coarse)
 
-    /** Whether the GPU draws the radar field, on the screen and in a shared picture alike: the temperature fill under it is a field of its own on the GPU; the swath halo edging it is still in the picture (so it keeps the radar there too). */
+    /** Whether the GPU draws the radar field, on the screen and in a shared picture alike: the temperature fill under it is a field of its own on the GPU, and the swath halo is the field's own edge effect. */
     private fun gpuDrawsRadar(underlay: GlobeOverlay?, product: MrmsProduct): Boolean =
-        GLOBE_ON_GPU && !mrmsHasHalo(product) && (underlay == null || globeKit.field(underlay.grid, underlay.style, underlay.values) != null)
+        GLOBE_ON_GPU && (underlay == null || globeKit.field(underlay.grid, underlay.style, underlay.values) != null)
 
     /** The temperature fill under the radar as a GPU field of its own (null: there is none, or the GPU cannot draw it and the picture has it). */
     private fun underField(underlay: GlobeOverlay?): GpuField? = underlay?.let { globeKit.field(it.grid, it.style, it.values) }
@@ -2339,9 +2339,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val amounts = st.rainSince != null || st.product.id.startsWith("MultiSensor_QPE") || st.product.id.startsWith("RadarOnly_QPE")
             val smooth = amounts && stride == 1 && st.cam.radius >= GLOBE_SMOOTH_ZOOM * 0.3 * minOf(width, height)
             val style = if (smooth) product.style.copy(cubic = true) else product.style
-            // the GPU draws the radar field unless something is drawn under it (the temperature fill) or edges it (the swath halo)
+            // the GPU draws the radar field (the temperature fill under it is a field of its own, the swath halo an effect of the field) unless it is the zoomed-in detail frame
             // (the zoomed-in detail frame stays on the picture until the crash seen on the Pixel with it is found)
-            val plan = if (detail == null && gpuDrawsRadar(globeUnder, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind) else null
+            val plan = if (detail == null && gpuDrawsRadar(globeUnder, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind, effect = if (mrmsHasHalo(st.product)) 1 else 0) else null
             val gf = plan?.field
             val fillGpu = if (gf != null) underField(globeUnder) else null          // (the fill under the radar: a GPU field too, so a pinch turns both at once)
             val windGpu = plan?.wind ?: emptyList()
@@ -2653,8 +2653,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 gpuField = f?.field ?: false, gpuContours = f?.contours ?: false, gpuBarbs = f?.barbs ?: false, gpuSurfaceWind = f?.surfaceWind ?: false, gpuStates = f != null,
             )
         }
-        // the same renderer as the screen when it draws this picture (the temperature fill under the radar is a GPU field of its own; not with the swath halo, which is in the picture)
-        val gpuPicture = if (gpuDrawsRadar(underlay, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, w, h, st.settings.contours, settings.barbDensity, wind, beneath = underField(underlay)) { f -> draw(f) } else null
+        // the same renderer as the screen when it draws this picture (the temperature fill under the radar is a GPU field of its own and the swath halo an effect of the field)
+        val gpuPicture = if (gpuDrawsRadar(underlay, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, w, h, st.settings.contours, settings.barbDensity, wind, beneath = underField(underlay), effect = if (mrmsHasHalo(product)) 1 else 0) { f -> draw(f) } else null
         val bitmap = gpuPicture ?: draw(null)
         return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines, globeKeys = LineKey.alerts(exportAlerts, null))
     }
