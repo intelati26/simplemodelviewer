@@ -307,18 +307,34 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight + window.pixelWidth / 6, _state.value.leads.size, frameMillis = 250)
     }
 
-    /** The heights and winds of the level last used (500 mb at first), as the GFS page's entry of that name. */
-    fun pickHeightsAndWinds() {
-        val winds = _state.value.products.filter { it.pressureFile }
-        (winds.firstOrNull { it.id == simplemodelview.WindProducts.id(prefs.getInt("hourly_level", 500)) } ?: winds.firstOrNull())?.let(::pickProduct)
+    private fun windColorOf(id: String): String? = simplemodelview.WindProducts.parse(id)?.second?.key
+
+    private fun windProductOf(level: Int, colorKey: String): GfsProduct? {
+        val color = simplemodelview.WindProducts.colors.firstOrNull { it.key == colorKey } ?: return null
+        return _state.value.products.firstOrNull { it.id == simplemodelview.WindProducts.id(level, color) }
     }
 
-    /** Another pressure level for the heights and winds. */
-    fun pickLevel(level: Int) { _state.value.products.firstOrNull { it.id == simplemodelview.WindProducts.id(level) }?.let(::pickProduct) }
+    /** The heights and winds of the level and color last used (500 mb over the wind speed at first), as the GFS page's entry of that name. */
+    fun pickHeightsAndWinds() {
+        val winds = _state.value.products.filter { it.pressureFile }
+        (windProductOf(prefs.getInt("hourly_level", 500), prefs.getString("hourly_color", "speed") ?: "speed") ?: winds.firstOrNull())?.let(::pickProduct)
+    }
+
+    /** Another pressure level for the heights and winds (the color stays). */
+    fun pickLevel(level: Int) {
+        val color = windColorOf(_state.value.product.id) ?: prefs.getString("hourly_color", "speed") ?: "speed"
+        (windProductOf(level, color) ?: windProductOf(level, "speed"))?.let(::pickProduct)
+    }
+
+    /** Another color under the heights and winds (the level stays). */
+    fun pickColor(key: String) {
+        val level = simplemodelview.WindProducts.parse(_state.value.product.id)?.first ?: prefs.getInt("hourly_level", 500)
+        windProductOf(level, key)?.let(::pickProduct)
+    }
 
     fun pickProduct(product: GfsProduct) {
         stopPlaying()
-        simplemodelview.WindProducts.level(product.id)?.let { level -> prefs.edit { putInt("hourly_level", level) } }
+        simplemodelview.WindProducts.parse(product.id)?.let { (level, color) -> prefs.edit { putInt("hourly_level", level).putString("hourly_color", color.key) } }
         prefs.edit { putString("hourly_product", product.id) }
         update { it.copy(product = product) }
         job?.cancel(); job = viewModelScope.launch { showFrame() }

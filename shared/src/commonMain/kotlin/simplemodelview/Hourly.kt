@@ -110,21 +110,28 @@ object HourlyCatalog {
     val WIND10_U = GfsMessage("UGRD", "10 m above ground")
     val WIND10_V = GfsMessage("VGRD", "10 m above ground")
 
-    /** The pressure levels (mb) of the heights-and-winds products: the GFS page's levels that the pressure-level files carry (1000 to 50 mb every 25 mb; the stack and the 10 to 30 mb levels are not offered). */
+    /** The pressure levels (mb) of the heights-and-winds products: the GFS page's levels that the pressure-level files carry (1000 to 50 mb every 25 mb; the stack and the 10 to 30 mb levels are not offered). The product is `pressureFile`: its messages at a level are in that file, a 2 m color's in the surface one. */
     val windLevels: List<Int> = listOf(925, 850, 700, 500, 300, 250, 200, 100)
 
     /**
-     * The height and wind of a pressure level (the GFS page's "Heights and Winds", the same virtual ids so the same renderer draws the height's lines and the barbs): the
-     * height, u and v from the run's pressure-level file (about 2 MB a frame), the wind in knots along the grid's axes (these files keep it grid-relative, as the 10 m wind),
-     * colored by the speed.
+     * The height and wind of a pressure level over each color the GFS page offers ([WindProducts.colors]; the GFS page's "Heights and Winds", the same virtual ids so the
+     * same renderer draws the height's lines and the barbs): the height, u and v from the run's pressure-level file (about 2 MB a frame), the wind in knots along the grid's
+     * axes (these files keep it grid-relative, as the 10 m wind), and the color's field: the speed made from u and v, the temperature, humidity or absolute vorticity of the
+     * level (the same file), or the 2 m temperature, dewpoint or humidity (the surface file).
      */
-    fun windProducts(): List<GfsProduct> = windLevels.map { level ->
+    fun windProducts(): List<GfsProduct> = windLevels.flatMap { level -> WindProducts.colors.map { color -> windProduct(level, color) } }
+
+    private fun windProduct(level: Int, color: WindProducts.Color): GfsProduct {
         val at = "$level mb"
-        GfsProduct(WindProducts.id(level), "$level mb Height and Wind Barbs", GfsCatalog.HEIGHTS_AND_WINDS, GfsCatalog.colorStyle("speed", level), FloatMap { it }, null,
-            messages = listOf(GfsMessage("HGT", at), GfsMessage("UGRD", at), GfsMessage("VGRD", at)),
-            combine = { (height, u, v) ->
+        val convert = GfsCatalog.colorConvert(color.key)
+        val title = "$at Height and Wind Barbs" + if (color.source == null) "" else " over " + (if (color.key == "tlev" || color.key == "rhlev") color.title.replace("the level", at) else color.title)
+        return GfsProduct(WindProducts.id(level, color), title, GfsCatalog.HEIGHTS_AND_WINDS, GfsCatalog.colorStyle(color.key, level), FloatMap { it }, null,
+            messages = listOf(GfsMessage("HGT", at), GfsMessage("UGRD", at), GfsMessage("VGRD", at)) + listOfNotNull(GfsCatalog.colorMessage(level, color.key)),
+            combine = { planes ->
+                val height = planes[0]; val u = planes[1]; val v = planes[2]
                 val k = GfsCatalog.MS_TO_KNOTS
-                WindProducts.pack(height.size, height, FloatArray(u.size) { u[it] * k }, FloatArray(v.size) { v[it] * k })
+                val field = planes.getOrNull(3)?.let { p -> FloatArray(p.size) { convert(p[it]) } }
+                WindProducts.pack(height.size, height, FloatArray(u.size) { u[it] * k }, FloatArray(v.size) { v[it] * k }, field)
             },
             pressureFile = true)
     }
@@ -225,7 +232,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** [product] of [run] at forecast hour [lead], on the model's own Lambert grid, in the units its style shows (several messages are made into one, as the GFS page does). */
     suspend fun loadProduct(run: HourlyRun, lead: Int, product: GfsProduct, status: (String) -> Unit = {}): GridField {
-        val planes = product.wanted.map { m -> val bytes = message(run, lead, m, product.pressureFile, status); status("Decoding ${m.variable}\u2026"); decode(run, bytes) }
+        val planes = product.wanted.map { m -> val bytes = message(run, lead, m, product.pressureFile && m.level.endsWith(" mb"), status); status("Decoding ${m.variable}\u2026"); decode(run, bytes) }
         val first = planes.firstOrNull() ?: throw RefsException("that product has no message")
         product.combine?.let { combine -> return GridField(first.grid, combine(planes.map { it.values })) }
         val values = first.values

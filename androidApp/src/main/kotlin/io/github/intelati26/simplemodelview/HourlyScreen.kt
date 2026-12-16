@@ -97,7 +97,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                             )
                         }
                         if (s.product.pressureFile) WindChooser(
-                            windProducts.map { simplemodelview.Product(it.id, it.title, it.group, it.style, false, null, simplemodelview.Grid.REFS) }, simplemodelview.WindProducts.level(s.product.id) ?: 500, "speed", vm::pickLevel, {},
+                            windProducts.map { simplemodelview.Product(it.id, it.title, it.group, it.style, false, null, simplemodelview.Grid.REFS) }, simplemodelview.WindProducts.parse(s.product.id)?.first ?: 500, simplemodelview.WindProducts.parse(s.product.id)?.second?.key ?: "speed", vm::pickLevel, vm::pickColor,
                         )
                     }
                 },

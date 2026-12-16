@@ -102,7 +102,16 @@ class HourlyTest {
     @Test fun heightsAndWindsComeFromThePressureFile() {
         val products = HourlyCatalog.products(HourlyModel.HRRR)
         val wind = products.filter { it.pressureFile }
-        assertEquals(HourlyCatalog.windLevels.map { WindProducts.id(it) }, wind.map { it.id })
+        assertEquals(HourlyCatalog.windLevels.flatMap { l -> WindProducts.colors.map { c -> WindProducts.id(l, c) } }, wind.map { it.id })
+        // a color from the level's own file, one from the surface file
+        val temp = wind.first { it.id == WindProducts.id(850, WindProducts.colors.first { c -> c.key == "tlev" }) }
+        assertEquals(listOf("HGT", "UGRD", "VGRD", "TMP"), temp.wanted.map { it.variable })
+        assertEquals("850 mb", temp.wanted.last().level)
+        val t2m = wind.first { it.id == WindProducts.id(850, WindProducts.colors.first { c -> c.key == "t2m" }) }
+        assertEquals("2 m above ground", t2m.wanted.last().level)
+        val absv = wind.first { it.id == WindProducts.id(500, WindProducts.colors.first { c -> c.key == "absv" }) }
+        assertEquals("ABSV", absv.wanted.last().variable)
+        assertEquals("500 mb Height and Wind Barbs over Absolute vorticity", absv.title)
         val p925 = wind.first { it.id == WindProducts.id(925) }
         assertEquals(listOf("HGT", "UGRD", "VGRD"), p925.wanted.map { it.variable })
         assertTrue(p925.wanted.all { it.level == "925 mb" })
