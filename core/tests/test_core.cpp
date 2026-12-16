@@ -570,7 +570,7 @@ static void testGribFile(const char * name, bool hasValues) {
 }
 
 // SPC's GEFS-based thunder file (fixtures/spcpost): a Lambert conformal grid with TWO standard parallels (30 and 60), 281 x 161 cells of 40 km, first point 10.458903 N 201.111633 E,
-// central meridian 245 E. No outside tool was at hand to give the far corner, so the projection is checked by what only a right one has: the scale is 1 at both parallels
+// central meridian 245 E. The projection is checked against GDAL's corner coordinates of the file, and by what only a right one has: the scale is 1 at both parallels
 // (neighbors are 40 km apart on the ground there, a little less between them), and cells map to places and back. The file's data is JPEG 2000 packed (template 5.40, not read
 // yet), so the decode must now get past the grid and stop at the packing.
 static double greatCircleMeters(double lat1, double lon1, double lat2, double lon2) {
@@ -592,6 +592,14 @@ static void testTwoParallelLambert() {
         g.toLatLon(c, r, la, lo);
         g.toGrid(la, lo, col, row);
         CHECK(std::fabs(col - c) < 1e-6 && std::fabs(row - r) < 1e-6);
+    }
+    // GDAL's corner coordinates of the same file (gdalinfo, 2026-12-16; corners of the corner cells, the center cell's middle), to 0.002 degrees (about 200 m: GDAL's sphere differs a little)
+    struct Corner { double c, r, lat, lon; };
+    for (const Corner& k : {Corner{-0.5, 160.5, 48.943631, 150.140256}, Corner{-0.5, -0.5, 10.243017, -158.941361}, Corner{280.5, 160.5, 42.330631, -16.539831},
+                            Corner{280.5, -0.5, 7.026836, -66.092769}, Corner{140, 80, 51.661692, -109.322333}}) {
+        double la, lo;
+        g.toLatLon(k.c, k.r, la, lo);
+        CHECK(std::fabs(la - k.lat) < 0.002 && std::fabs(lo - k.lon) < 0.002);
     }
     // the scale at the two standard parallels: the east neighbor of a cell on the parallel is 40 km away
     for (double target : {30.0, 60.0}) {
