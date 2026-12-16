@@ -30,20 +30,17 @@ Context: exports (flat), the Overview map, the Compare tiles and the widgets alr
 ### Tests
 Per page: every product of the page loaded once, the `part = All` counter must stay at 0; a screenshot per product family on the emulator; the Pixel for drag, zoom, loops and a long run for memory.
 
-## 1a. Found 2026-12-15: stretched state lines on the MRMS page (owner's Pixel screenshot; kept in docs/originals)
+## 1a. The MRMS page's stretched state lines (owner's Pixel screenshot 2026-12-15, kept in docs/originals): first reading was wrong
 
-The owner saw state and county lines stretched, doubled and soft when zoomed (the surface layer's stair-stepped edge and the blocky radar cells are the data's own cells, not this). The cause, read from the code (not yet reproduced on the emulator):
+**Correction, 2026-12-16.** The first reading (written 2026-12-15) said the page's bitmap still draws borders under the GPU's lines because the main picture's call leaves `borders` at its default. That is not so: every main picture already leaves them out when the GPU owns the lines. MRMS passes `borders = !over` ([MrmsViewModel.kt:1947](../androidApp/src/main/kotlin/io/github/intelati26/simplemodelview/MrmsViewModel.kt), `over` true with a GPU field), REFS, NBM and GFS pass `borders = !gpu.linesOwned()` and so does the hourly page, and the MRMS detail redraw passes `!gpuDetail` / `false`. So the "pass borders = false" fix was already in; nothing was changed. The two calls that still use the default are the compare paths (MrmsViewModel.kt:1286 and 2008, the bitmap pane of a compare), and the detail redraws of GFS, NBM, REFS and hourly, which only run when the GPU does not draw the field.
 
-- The flat MRMS page is a hybrid: `ZoomableMap(bitmap, gpuLayers, gpuField, ...)` ([MrmsScreen.kt:151](../androidApp/src/main/kotlin/io/github/intelati26/simplemodelview/MrmsScreen.kt)). The field, lines (`map.layers`: borders, counties, highways), alerts and text are GPU layers, sharp at any zoom.
-- Under them the page still shows a bitmap, drawn with `part = RenderPart.Over` ([MrmsViewModel.kt:2008](../androidApp/src/main/kotlin/io/github/intelati26/simplemodelview/MrmsViewModel.kt)). That call leaves `borders` at its default `true`, so the bitmap holds borders and counties too (`MapRenderer.kt:161`, `overPart && borders`).
-- The detail redraw, which would sharpen the bitmap on a zoom, returns early when the GPU field is on (`MrmsViewModel.kt:2179`: "the GPU field is sharp at any zoom"). So the bitmap's lines are only stretched, while the GPU's are redrawn: two sets of lines, one sharp and one stretched, which is the doubled soft line seen near the coast.
-- The detail call (line 2261) already passes `borders = false`; the main picture's call does not.
+What is still open: why the lines look stretched on the Pixel. Not reproduced (the emulator's MRMS page showed no field at the time and a pinch cannot be scripted with adb). Candidates, to check on the Pixel with a screenshot at a known zoom:
+- **The lines' own vertices.** The GPU lines come from `AppContainer.lines.fractions(name, view)` ([MapLines.kt:137](../androidApp/src/main/kotlin/io/github/intelati26/simplemodelview/MapLines.kt)): the line files projected once into the grid's cell units, then only a transform. At high zoom a coast or a state line is straight pieces between the source's vertices, which can read as stretched or polygonal. That is the line data's resolution, not a bitmap.
+- **The over-bitmap's other content** (names, plots, marks) is stretched between redraws, but it holds no lines.
+- **A compare or a non-GPU product** (the compare paths above draw borders in the bitmap).
+- The stair-stepped surface edge and the blocky radar cells are the data's own cells.
 
-**Smallest fix (not applied; the owner asked to hold off a day):** pass `borders = false` on the `Over` calls of the pages whose GPU layers draw the lines (MRMS first; check REFS, NBM, GFS, HRRR/RRFS for the same default). Verify on the emulator by zooming to a county, with and without the change, then by the pixel difference.
-
-**The migration (section 1) then removes the bitmap altogether:** step 2 moves the rest of `Over` (names, station plots, marks) onto layers, so the page has no bitmap to stretch, and steps 4 and 5 delete the detail redraws and the CPU body.
-
-**Order proposed:** the one-argument fix, then step 1's counter of `part = All` calls over every MRMS product, then step 2 for MRMS, then the other pages. Owner: sketch and document now, hold off building for a day (until 2026-12-16).
+**The migration (section 1) stays as planned** (it removes the bitmap altogether, so nothing can be stretched), held until the owner says go. A better line source (finer vertices for the zoomed-in view) is a separate question, to settle once the Pixel shows which of these it is.
 
 ## 2. Big exports
 
