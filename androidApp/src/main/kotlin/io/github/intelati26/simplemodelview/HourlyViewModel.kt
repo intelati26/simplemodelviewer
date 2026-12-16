@@ -64,6 +64,7 @@ data class HourlyState(
     val loopSpanHours: Int = 6,                  // how many hours of the run Play and a loop video show (0: all of them)
     val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the span)
     val prefetch: Float? = null,                 // the share of a loop's hours read so far, while Play loads them
+    val layersTick: Int = 0,                     // counts the changes of the GPU line layers that are not in the state (the barbs laid out again for a zoom)
     val settings: Settings = PageSettings.read(AppContainer.prefs),     // the display settings every model page shares (contours, barbs, counties, timings, wind drawing)
 ) {
     val lead: Int? get() = leads.getOrNull(index)
@@ -430,6 +431,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             // the barbs, drawn by the GPU: a wind product's (from its planes), or the 10 m wind's on the wind and the gust (the files' u and v, turned from the grid's axes to the compass)
             map.barbs = if (windFields != null) withContext(Dispatchers.Default) { map.gpu.windBarbs(product, field.values, v, dark, settings.barbDensity) }?.let { v to it }
                 else if (uv != null && !map.gpu.off) withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, uv.first, uv.second, v, dark, settings.barbDensity) }?.let { v to it } else null
+            baseBarbs = map.barbs?.second
             val bitmapWind = shownWind.takeIf { map.barbs == null }
             // the SPC outlook of the day the hour falls in, as on the other model pages (the GPU draws its outlines with the field)
             val valid = run.valid(lead)
@@ -485,9 +487,26 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
-        val windOver = st.gpuFields.isNotEmpty()        // (a wind product: the GPU draws the color and the lines, the finer redraw is only the part that is not: here nothing but the bitmap's own layers)
+        val windOver = st.gpuFields.isNotEmpty()        // (a wind product: the GPU draws the color and the lines; only the barbs are laid out again for a zoom, below)
         if ((st.gpuField != null && !windOver) || st.globe) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
-        if (windOver) { if (st.detail != null) update { it.copy(detail = null) }; return }
+        if (windOver) {
+            if (st.detail != null) update { it.copy(detail = null) }
+            if (base == null) return
+            // the GPU barbs of the whole view get finer levels at 2 and 4 times the zoom; from about 5 times they thin out, so once the zoom has rested the barbs are laid out
+            // again for the part on screen (placed in the whole picture's fractions), and the whole view's come back when the zoom is back to a small one
+            val zoom = 1f / (map.viewport[2] - map.viewport[0]).coerceAtLeast(0.01f)
+            val window = if (st.playing || zoom < 5f) null else map.detailWindowOf(base)
+            if (window == null) { restoreBaseBarbs(base); return }
+            val settings = PageSettings.read(prefs)
+            map.detail.schedule(250) {
+                val laid = withContext(Dispatchers.Default) { map.gpu.windBarbs(product, values, window.view, dark, settings.barbDensity) } ?: return@schedule
+                if (view === base && shown?.second === values && !_state.value.playing) {
+                    map.barbs = base to barbsInPicture(laid, window, zoom)
+                    update { it.copy(layersTick = it.layersTick + 1) }
+                }
+            }
+            return
+        }
         val window = if (base == null || st.playing) null else map.detailWindowOf(base)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         val lines = shownLines
@@ -506,6 +525,33 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             }
             show(detailParts(window, 3.0, dark, field, listOf(over)))
         }
+    }
+
+    private var baseBarbs: List<GpuLayer>? = null       // the barbs of the whole view, laid out with the frame
+
+    /** The whole view's barbs back (the zoom is small again, or a new frame was laid out). */
+    private fun restoreBaseBarbs(base: View) {
+        val whole = baseBarbs ?: return
+        if (map.barbs?.second === whole) return
+        map.barbs = base to whole
+        update { it.copy(layersTick = it.layersTick + 1) }
+    }
+
+    /**
+     * Barbs laid out for the window of a zoom ([laid]: in the fractions of that window's picture) placed in the fractions of the whole picture, whose x and y it covers
+     * ([window] left to right and top to bottom). The finer levels show from the zoom the layout was made at ([zoom]) times 2 and 4, as the whole view's do from 2 and 4.
+     */
+    private fun barbsInPicture(laid: List<GpuLayer>, window: DetailWindow, zoom: Float): List<GpuLayer> = laid.map { layer ->
+        val src = layer.segments
+        val out = FloatArray(src.size)
+        var i = 0
+        while (i + 7 < src.size) {
+            out[i] = window.left + src[i] * (window.right - window.left); out[i + 1] = window.top + src[i + 1] * (window.bottom - window.top)
+            out[i + 2] = window.left + src[i + 2] * (window.right - window.left); out[i + 3] = window.top + src[i + 3] * (window.bottom - window.top)
+            for (k in 4..7) out[i + k] = src[i + k]          // (the glyph's pixel offsets keep their size)
+            i += 8
+        }
+        GpuLayer(out, layer.argb, layer.widthPx, if (layer.showFromScale <= 0f) 0f else zoom * layer.showFromScale, anchored = true)
     }
 
     /** The updraft helicity lines (50 thin, 100 heavy) of an hour, for the composite reflectivity; none when they cannot be read. */
