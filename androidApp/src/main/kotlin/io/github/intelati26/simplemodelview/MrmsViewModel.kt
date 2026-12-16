@@ -119,7 +119,7 @@ data class MrmsState(
     val files: List<MrmsFile> = emptyList(),
     val index: Int = 0,
     val map: Bitmap? = null,
-    val globeField: GpuField? = null,           // the globe's field drawn by the GPU, with the sphere under it
+    val globeFields: List<GpuField> = emptyList(),           // the globe's fields drawn by the GPU, the temperature fill (when on) under the radar, with the sphere under them
     val globeUnder: Bitmap? = null,
     val globeBarbs: List<GpuLayer> = emptyList(),
     val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
@@ -312,7 +312,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * Null when off.
      */
     fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, _state.value.settings.counties, roads = AppContainer.extras.state.value.roads)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) }, { _state.value.globeField != null })
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) }, { _state.value.globeFields.isNotEmpty() })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     private var lastLoad = 0L
@@ -2311,8 +2311,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun requestGlobe(coarse: Boolean) = globe.request(coarse)
 
-    /** Whether the GPU draws the radar field, on the screen and in a shared picture alike: not with something drawn under it (the temperature fill) or edging it (the swath halo). */
-    private fun gpuDrawsRadar(hasUnderlay: Boolean, product: MrmsProduct): Boolean = GLOBE_ON_GPU && !hasUnderlay && !mrmsHasHalo(product)
+    /** Whether the GPU draws the radar field, on the screen and in a shared picture alike: the temperature fill under it is a field of its own on the GPU; the swath halo edging it is still in the picture (so it keeps the radar there too). */
+    private fun gpuDrawsRadar(underlay: GlobeOverlay?, product: MrmsProduct): Boolean =
+        GLOBE_ON_GPU && !mrmsHasHalo(product) && (underlay == null || globeKit.field(underlay.grid, underlay.style, underlay.values) != null)
+
+    /** The temperature fill under the radar as a GPU field of its own (null: there is none, or the GPU cannot draw it and the picture has it). */
+    private fun underField(underlay: GlobeOverlay?): GpuField? = underlay?.let { globeKit.field(it.grid, it.style, it.values) }
 
     private suspend fun renderGlobeNow(stride: Int, busy: Boolean = false) {
         val (base, baseValues) = shown ?: return
@@ -2326,7 +2330,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val alertShapes = if (file == null) emptyList() else alertShapesFor(file)
         val reports = if (st.stations) globeReports else emptyList()
         val width = globeW; val height = globeH
-        class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?, val barbs: List<GpuLayer>)
+        class Drawn(val bitmap: Bitmap, val fields: List<GpuField>, val under: Bitmap?, val barbs: List<GpuLayer>)
         val shownOverlays = detail?.overlays ?: globeLayers
         val gpuMarks = GLOBE_ON_GPU && globeKit.mode() >= 2 && shownOverlays.any { it.marker }
         val drawn = withContext(Dispatchers.Default) {
@@ -2337,21 +2341,22 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val style = if (smooth) product.style.copy(cubic = true) else product.style
             // the GPU draws the radar field unless something is drawn under it (the temperature fill) or edges it (the swath halo)
             // (the zoomed-in detail frame stays on the picture until the crash seen on the Pixel with it is found)
-            val plan = if (detail == null && gpuDrawsRadar(globeUnder != null, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind) else null
+            val plan = if (detail == null && gpuDrawsRadar(globeUnder, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind) else null
             val gf = plan?.field
+            val fillGpu = if (gf != null) underField(globeUnder) else null          // (the fill under the radar: a GPU field too, so a pinch turns both at once)
             val windGpu = plan?.wind ?: emptyList()
             // (what the GPU draws with the field - warnings, watches, outlooks, LightningCast and ProbSevere outlines - is left off the picture; the storm motion marks stay on it)
             val alertGpu = if (file == null || gf == null) emptyList() else globeKit.alertLayers(width, st.cam.radius) { p ->
                 alertDrawsWith(alertShapes, p) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p)
             }
             val alerts = if (file == null) emptyList() else (if (gf != null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project)) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = shownOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
-            Drawn(bitmap, gf, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu)
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = shownOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
+            Drawn(bitmap, listOfNotNull(fillGpu, gf), if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu)
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeField = drawn.field, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
+        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeFields = drawn.fields, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }
 
@@ -2643,13 +2648,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun draw(f: GlobeGpuKit.Flags?) = withContext(Dispatchers.Default) {
             globeRenderer.render(
                 frame.window.grid, frame.window.values, style, emptyList(), cam, w, h, 1, dark = false, product = syn, contours = st.settings.contours, barbDensity = settings.barbDensity,
-                alerts = alerts, counties = settings.counties, overlays = layers, baseHalo = mrmsHasHalo(product), underlay = underlay, fieldLines = fieldLines,
+                alerts = alerts, counties = settings.counties, overlays = layers, baseHalo = mrmsHasHalo(product), underlay = if (f?.field == true) null else underlay, fieldLines = fieldLines,
                 surfaceWind = wind, stations = plots,
                 gpuField = f?.field ?: false, gpuContours = f?.contours ?: false, gpuBarbs = f?.barbs ?: false, gpuSurfaceWind = f?.surfaceWind ?: false, gpuStates = f != null,
             )
         }
-        // the same renderer as the screen when it draws this picture (not with the temperature fill under the radar or the swath halo, which are in the picture)
-        val gpuPicture = if (gpuDrawsRadar(underlay != null, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, w, h, st.settings.contours, settings.barbDensity, wind) { f -> draw(f) } else null
+        // the same renderer as the screen when it draws this picture (the temperature fill under the radar is a GPU field of its own; not with the swath halo, which is in the picture)
+        val gpuPicture = if (gpuDrawsRadar(underlay, product)) globeKit.picture(frame.window.grid, frame.window.values, style, null, cam, w, h, st.settings.contours, settings.barbDensity, wind, beneath = underField(underlay)) { f -> draw(f) } else null
         val bitmap = gpuPicture ?: draw(null)
         return bitmap to PaneField(frame.window.grid, frame.window.values, synthetic(product, frame.window.grid), style, keys = overlayKeys(st) + listOfNotNull(fillKey), globeLines = fieldLines, globeKeys = LineKey.alerts(exportAlerts, null))
     }

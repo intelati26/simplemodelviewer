@@ -273,12 +273,13 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         return GlobeLut(cells, nLon, nLat, la0.toFloat(), lo0.toFloat(), step.toFloat())
     }
 
-    private var fieldCache: Triple<FloatArray, Style, GpuField>? = null
+    // a few fields at once (the MRMS globe draws the temperature fill and the radar), kept by the identity of their values: one slot would rebuild a texture every frame
+    private val fieldCache = ArrayList<Triple<FloatArray, Style, GpuField>>()
 
     /** The field of a frame for the GPU (the first plane of [values]); null when the style is one the shader does not draw or the grid has no table. */
     fun field(grid: Grid, style: Style, values: FloatArray): GpuField? {
         if (mode() != 3 || values.size < grid.cells) return null
-        fieldCache?.let { if (it.first === values && it.second == style) return it.third }
+        fieldCache.firstOrNull { it.first === values && it.second == style }?.let { return it.third }
         val plane = if (values.size == grid.cells) values else values.copyOfRange(0, grid.cells)
         val o = core.gridToLatLon(grid, 0.0, 0.0); val x = core.gridToLatLon(grid, 1.0, 0.0); val y = core.gridToLatLon(grid, 0.0, 1.0)
         val plain = Math.abs(x[0] - o[0]) < 1e-6 && Math.abs(y[1] - o[1]) < 1e-6
@@ -286,7 +287,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         val base = engine().fieldOn(style, plane, grid, view, null, 0, true) ?: return null
         val f = if (plain) base.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat()))
             else base.onSphere(floatArrayOf(0f, 0f, 1f, 1f), tableOf(grid) ?: return null)
-        fieldCache = Triple(values, style, f)
+        fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 4) fieldCache.removeAt(0)
         return f
     }
 
@@ -336,13 +337,13 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
      */
     suspend fun picture(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, contoursOn: Boolean, barbDensity: Int,
-        surfaceWind: SurfaceWind?, trueFrame: Boolean = false, over: suspend (Flags) -> android.graphics.Bitmap,
+        surfaceWind: SurfaceWind?, trueFrame: Boolean = false, beneath: GpuField? = null, over: suspend (Flags) -> android.graphics.Bitmap,
     ): android.graphics.Bitmap? {
         val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { plan(grid, values, style, product, cam, w, h, false, contoursOn, barbDensity, surfaceWind, trueFrame) } ?: return null
         val long = maxOf(w, h)
         val borders = borders(long, long, cam.radius, false)         // (sized by the picture's longer side, as the lines are)
         val picture = over(plan.flags)
-        return GpuExport.composite(w, h, renderer.splitUnder, picture, borders + plan.contours + plan.barbs, listOf(plan.field), cam)
+        return GpuExport.composite(w, h, renderer.splitUnder, picture, borders + plan.contours + plan.barbs, listOfNotNull(beneath, plan.field), cam)
     }
 
     companion object {
