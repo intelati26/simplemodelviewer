@@ -13,6 +13,7 @@
 #include "chunk_decode.h"
 #include "geotiff_decode.h"
 #include "grids.h"
+#include "lambert_grid.h"
 #include "mrms_decode.h"
 #include "spcrefs_core.h"
 #ifdef HAVE_LIBBLOSC
@@ -568,6 +569,65 @@ static void testGribFile(const char * name, bool hasValues) {
     spc_free(values);
 }
 
+// SPC's GEFS-based thunder file (fixtures/spcpost): a Lambert conformal grid with TWO standard parallels (30 and 60), 281 x 161 cells of 40 km, first point 10.458903 N 201.111633 E,
+// central meridian 245 E. No outside tool was at hand to give the far corner, so the projection is checked by what only a right one has: the scale is 1 at both parallels
+// (neighbors are 40 km apart on the ground there, a little less between them), and cells map to places and back. The file's data is JPEG 2000 packed (template 5.40, not read
+// yet), so the decode must now get past the grid and stop at the packing.
+static double greatCircleMeters(double lat1, double lon1, double lat2, double lon2) {
+    const double rad = 3.14159265358979323846 / 180.0;
+    const double a = std::sin((lat2 - lat1) * rad / 2), b = std::sin((lon2 - lon1) * rad / 2);
+    const double h = a * a + std::cos(lat1 * rad) * std::cos(lat2 * rad) * b * b;
+    return 2.0 * 6371229.0 * std::asin(std::sqrt(h));
+}
+
+static void testTwoParallelLambert() {
+    const LambertGrid g{281, 161, 40000.0, 30.0, 245.0, 10.458903, 201.111633, 60.0};
+    CHECK(g.parallel2 == 60.0);
+    double lat, lon;
+    g.toLatLon(0, 0, lat, lon);
+    CHECK(std::fabs(lat - 10.458903) < 1e-6 && std::fabs(lon - (201.111633 - 360.0)) < 1e-6);
+    // places and cells agree both ways, across the grid
+    for (double c : {0.0, 140.0, 280.0}) for (double r : {0.0, 80.0, 160.0}) {
+        double la, lo, col, row;
+        g.toLatLon(c, r, la, lo);
+        g.toGrid(la, lo, col, row);
+        CHECK(std::fabs(col - c) < 1e-6 && std::fabs(row - r) < 1e-6);
+    }
+    // the scale at the two standard parallels: the east neighbor of a cell on the parallel is 40 km away
+    for (double target : {30.0, 60.0}) {
+        int best = 0; double bestGap = 1e9;
+        for (int r = 0; r < 161; r += 1) {
+            g.toLatLon(140, r, lat, lon);
+            if (std::fabs(lat - target) < bestGap) { bestGap = std::fabs(lat - target); best = r; }
+        }
+        double la1, lo1, la2, lo2;
+        g.toLatLon(140, best, la1, lo1); g.toLatLon(141, best, la2, lo2);
+        const double d = greatCircleMeters(la1, lo1, la2, lo2);
+        CHECK(bestGap < 0.2 && std::fabs(d - 40000.0) < 250.0);        // (the cell may sit up to 0.2 degrees off the parallel)
+    }
+    // a cell is 40 km in the projection: on the ground it is a little wider between the parallels (the scale is under 1 there) and narrower outside them
+    double la1, lo1, la2, lo2;
+    g.toLatLon(140, 80, la1, lo1); g.toLatLon(141, 80, la2, lo2);
+    const double mid = greatCircleMeters(la1, lo1, la2, lo2);
+    g.toLatLon(140, 0, la1, lo1); g.toLatLon(141, 0, la2, lo2);
+    const double south = greatCircleMeters(la1, lo1, la2, lo2);
+    CHECK(mid > 40500.0 && mid < 42000.0 && south < 39000.0 && south > 37000.0);       // (41.2 km at 51.7 N, 38.4 km at 22.5 N)
+    // one parallel stays what it was (REFS's definition twice gives the same grid as once)
+    const LambertGrid once{1799, 1059, 3000.0, 38.5, 262.5, 21.138123, 237.280472};
+    const LambertGrid twice{1799, 1059, 3000.0, 38.5, 262.5, 21.138123, 237.280472, 38.5};
+    double a, b, c2, d2;
+    once.toLatLon(900, 530, a, b); twice.toLatLon(900, 530, c2, d2);
+    CHECK(a == c2 && b == d2);
+    // the decode of the file now gets past the grid (it was refused as "two different standard parallels") and stops at the packing
+    const std::vector<uint8_t> grib = readFile(std::string(SPCPOST_FIXTURE_DIR) + "/gefsct_f084.grib2");
+    CHECK(!grib.empty());
+    float * values = nullptr;
+    spc_grib_result result{};
+    char error[200] = {0};
+    CHECK(spc_grib_decode(grib.data(), grib.size(), &values, &result, error, sizeof error) != 0);
+    CHECK(std::string(error).find("data packing") != std::string::npos);
+}
+
 static void testGrib() {
     for (const char * name : {"nbm_temp.grib2", "nbm_apcp.grib2", "nbm_vis.grib2"}) testGribFile(name, true);
     // damaged or cut-off input fails cleanly
@@ -766,6 +826,7 @@ int main() {
     testMrms();
     testGeotiff();
     testGrib();
+    testTwoParallelLambert();
     testGfs();
     testGfsPrefix();
     testCategorical();

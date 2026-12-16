@@ -290,7 +290,6 @@ namespace Grib {
         const double dx = be32(s3 + 55) * 1e-3, dy = be32(s3 + 59) * 1e-3;
         const int scan = s3[64];
         const double latin1 = sm32(s3 + 65) * 1e-6, latin2 = sm32(s3 + 69) * 1e-6;
-        if (std::fabs(latin1 - latin2) > 1e-6) { error = "unsupported projection (two different standard parallels)"; return false; }
         if (std::fabs(dx - dy) > 1.0 || dx <= 0) { error = "unsupported grid spacing (need square cells)"; return false; }
         if (be32(s3 + 6) != static_cast<uint32_t>(nx) * static_cast<uint32_t>(ny)) { error = "the grid size does not match its point count"; return false; }
 
@@ -298,7 +297,10 @@ namespace Grib {
         const double lovWest = (lov > 180.0) ? lov - 360.0 : lov;
         const double lo1West = (lo1 > 180.0) ? lo1 - 360.0 : lo1;
         const double phi1 = latin1 * pi / 180.0;
-        const double n = std::sin(phi1);
+        const double phi2 = latin2 * pi / 180.0;
+        // one standard parallel: the cone constant is its sine; two: from both (Lambert conformal conic, as in grid.lambert_grid's setup)
+        const double n = std::fabs(latin1 - latin2) < 1e-6 ? std::sin(phi1)
+            : std::log(std::cos(phi1) / std::cos(phi2)) / std::log(std::tan(pi / 4.0 + phi2 / 2.0) / std::tan(pi / 4.0 + phi1 / 2.0));
         const double f = std::cos(phi1) * std::pow(std::tan(pi / 4.0 + phi1 / 2.0), n) / n;
         auto rho = [&](double phi) { return radius * f / std::pow(std::tan(pi / 4.0 + phi / 2.0), n); };
         const double rho0 = rho(phi1);
@@ -313,7 +315,7 @@ namespace Grib {
         info.valuesDecoded = decoded;
         const bool iNegative = (scan & 0x80) != 0, jPositive = (scan & 0x40) != 0;
         info.columns = nx; info.rows = ny;
-        info.parallel = latin1; info.centralMeridian = lovWest; info.radius = radius; info.cellMeters = dx;
+        info.parallel = latin1; info.parallel2 = latin2; info.centralMeridian = lovWest; info.radius = radius; info.cellMeters = dx;
         info.firstX = firstX; info.firstY = firstY;
         // the grid is aligned with the projection's axes: when the file starts at the east or north edge, the south-west cell is the rest of the row / column away
         if (iNegative) info.firstX = firstX - (nx - 1) * dx;

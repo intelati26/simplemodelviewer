@@ -16,6 +16,7 @@ namespace Grib {
     struct Info {
         int columns = 0, rows = 0;
         double parallel = 0, centralMeridian = 0;       // degrees (west-negative longitude)
+        double parallel2 = 0;                           // the second standard parallel (Latin2; the same as [parallel] for most grids)
         double radius = 6371229.0;                      // sphere, meters
         double cellMeters = 0;
         double firstX = 0, firstY = 0;                  // projected position of the south-west cell's center

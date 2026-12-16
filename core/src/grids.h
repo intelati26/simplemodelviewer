@@ -4,6 +4,7 @@
 #ifndef GRIDS_H
 #define GRIDS_H
 
+#include <limits>
 #include "grid_base.h"
 #include "lambert_grid.h"
 #include "spcrefs_core.h"
@@ -17,7 +18,9 @@ namespace Grids {
 
     // registers a Lambert conformal grid with one standard parallel (= the origin's latitude) on a sphere of `radius` meters, given by the projected
     // position (meters from the projection origin) of its first (south-west) cell center; the same definition returns the same id (GeoTIFF files)
-    int defineLambertProjected(int columns, int rows, double cellMeters, double parallel, double centralMeridian, double firstX, double firstY, double radius);
+    // (with `parallel2` a second standard parallel, as NCEP's two-parallel grids have; NaN: only the one)
+    int defineLambertProjected(int columns, int rows, double cellMeters, double parallel, double centralMeridian, double firstX, double firstY, double radius,
+                               double parallel2 = std::numeric_limits<double>::quiet_NaN());
 
     // registers a Lambert conformal grid (REFS's projection and sphere) covering the lat / lon box with square cells of `cellMeters`
     // (window edges follow the box in the projection, so the cut is a curved quadrilateral). Returns its id.

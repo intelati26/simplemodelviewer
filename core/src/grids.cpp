@@ -57,10 +57,11 @@ namespace Grids {
             return Window{latMin - 0.5, latMax + 0.5, lonMin - 0.5, lonMax + 0.5};
         }
 
-        int defineLambert(int cols, int rows, double cell, double parallel, double central, double firstLat, double firstLon) {
-            auto grid = std::make_unique<LambertGrid>(cols, rows, cell, parallel, central, firstLat, firstLon);
+        int defineLambert(int cols, int rows, double cell, double parallel, double central, double firstLat, double firstLon, double parallel2) {
+            auto grid = std::make_unique<LambertGrid>(cols, rows, cell, parallel, central, firstLat, firstLon, parallel2);
             const Window win = boundsOf(*grid);
-            return addEntry(std::move(grid), win, {2.0, static_cast<double>(cols), static_cast<double>(rows), cell, parallel, central, firstLat, firstLon});
+            const double second = grid->parallel2;      // (resolved: the first when there is no other)
+            return addEntry(std::move(grid), win, {2.0, static_cast<double>(cols), static_cast<double>(rows), cell, parallel, central, firstLat, firstLon, second});
         }
     }
 
@@ -73,10 +74,11 @@ namespace Grids {
         return id == SPC_GRID_GREFS ? grefs : refs;
     }
 
-    int defineLambertProjected(int columns, int rows, double cellMeters, double parallel, double centralMeridian, double firstX, double firstY, double radius) {
-        auto grid = std::make_unique<LambertGrid>(columns, rows, cellMeters, parallel, centralMeridian, LambertGrid::Projected{firstX, firstY}, radius);
+    int defineLambertProjected(int columns, int rows, double cellMeters, double parallel, double centralMeridian, double firstX, double firstY, double radius, double parallel2) {
+        auto grid = std::make_unique<LambertGrid>(columns, rows, cellMeters, parallel, centralMeridian, LambertGrid::Projected{firstX, firstY}, radius, parallel2);
         const Window win = boundsOf(*grid);
-        return addEntry(std::move(grid), win, {3.0, static_cast<double>(columns), static_cast<double>(rows), cellMeters, parallel, centralMeridian, firstX, firstY, radius});
+        const double second = grid->parallel2;
+        return addEntry(std::move(grid), win, {3.0, static_cast<double>(columns), static_cast<double>(rows), cellMeters, parallel, centralMeridian, firstX, firstY, radius, second});
     }
 
     int defineLatLon(int columns, int rows, double southLat, double westLon, double dLat, double dLon) {
@@ -103,7 +105,7 @@ namespace Grids {
         ref.toLatLon(cMin, rMin, lat, lon);
         *columns = std::max(2, static_cast<int>(std::ceil(cMax - cMin)) + 1);
         *rows = std::max(2, static_cast<int>(std::ceil(rMax - rMin)) + 1);
-        return defineLambert(*columns, *rows, cellMeters, kParallel, kCentral, lat, lon);
+        return defineLambert(*columns, *rows, cellMeters, kParallel, kCentral, lat, lon, kParallel);
     }
 
     int planLambertCrop(int baseId, double colMin, double rowMin, double colMax, double rowMax, double cellMeters, int * columns, int * rows) {
@@ -117,7 +119,7 @@ namespace Grids {
         const double half = 0.5 * cellMeters / base->cell;      // in base cells
         double lat, lon;
         base->toLatLon(c0 + half, r0 + half, lat, lon);
-        return defineLambert(*columns, *rows, cellMeters, base->parallel, base->centralMeridian, lat, lon);
+        return defineLambert(*columns, *rows, cellMeters, base->parallel, base->centralMeridian, lat, lon, base->parallel2);
     }
 
     Window window(int id) {

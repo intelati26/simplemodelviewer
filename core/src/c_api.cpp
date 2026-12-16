@@ -298,7 +298,7 @@ static int gribDecode(const uint8_t * data, size_t size, float ** out, spc_grib_
     std::memcpy(copy, values.data(), values.size() * sizeof(float));
     *out = copy;
     result->grid = info.latLon ? Grids::defineLatLon(info.columns, info.rows, info.southLat, info.westLon, info.dLat, info.dLon)
-                               : Grids::defineLambertProjected(info.columns, info.rows, info.cellMeters, info.parallel, info.centralMeridian, info.firstX, info.firstY, info.radius);
+                               : Grids::defineLambertProjected(info.columns, info.rows, info.cellMeters, info.parallel, info.centralMeridian, info.firstX, info.firstY, info.radius, info.parallel2);
     result->columns = info.columns;
     result->rows = info.rows;
     result->reference_time = info.referenceTime;
