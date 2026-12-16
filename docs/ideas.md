@@ -10,8 +10,8 @@ The first part lists what is still open, by size (last sorted 2026-12-14, after 
 
 | Item | State | Next step |
 |---|---|---|
-| Two-parallel Lambert in the core | owner agreed it serves both `gefsct` and RRFS | `grib_decode.cpp` refuses two standard parallels; the grid registry (`lambert_grid.h`, REFS projection) needs a grid with two |
-| GEFS thunder (`gefsct`) as a Shading choice | blocked on the item above | same fetch as `MlUnderlay`; 40 km, 281 x 161 grid; reaches f204 |
+| Two-parallel Lambert in the core | **built 2026-12-16**; core tests pass (scale 1 at both parallels, round trips, one parallel unchanged) | `LambertGrid` takes a second parallel, the GRIB reader no longer refuses it, the registry carries it. Not run on a phone (nothing in the app uses a two-parallel grid yet) |
+| GEFS thunder (`gefsct`) as a Shading choice | **blocked on JPEG 2000**: its data is packed with template 5.40 (the grid was only the first of two refusals; the reader takes 5.0, 5.2, 5.3) | needs a JPEG 2000 decoder (OpenJPEG, vendored; the notes in nomads-spc-post.md say the same of GREFS/REFSCT/HREF files); then the fetch is as `MlUnderlay`; 40 km, 281 x 161; reaches f204 |
 | 2% line on the Overview ML shading | owner interested (2026-12-15); the overlay version draws a line at every level | an outline layer over the Overview shading, in `MlUnderlay` |
 | ML severe: significant (`severe_sig`) and the Pixel | built, not seen | check both on the emulator and the Pixel after the alpha |
 | GEFS ML / thunder as a GFS overlay; GEFS spread and mean | owner thinking (labels: GEFS, own group, never bare "Spread") | after the Overview version is judged |
