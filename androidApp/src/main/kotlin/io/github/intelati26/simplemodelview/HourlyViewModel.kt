@@ -22,6 +22,7 @@ import simplemodelview.Sector
 import simplemodelview.VideoSize
 import simplemodelview.Style
 import simplemodelview.View
+import simplemodelview.WindProducts
 import simplemodelview.readout
 import kotlin.math.floor
 import androidx.core.content.edit
@@ -50,6 +51,7 @@ data class HourlyState(
     val tapLatLon: Pair<Double, Double>? = null,
     val detail: DetailLayer? = null,             // a finer picture of the zoomed-in part, drawn after the zoom settles
     val gpuField: GpuField? = null,
+    val gpuFields: List<GpuField> = emptyList(),    // a wind product: its color plane drawn by the GPU (its height lines and barbs are GPU layers too)
     val globe: Boolean = false,                  // the field on a globe that turns, in place of the flat map
     val globeField: GpuField? = null,             // the globe's field, contour lines and barbs drawn by the GPU (see GlobeGpuKit), with the sphere under the field
     val globeUnder: android.graphics.Bitmap? = null,
@@ -365,9 +367,14 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             // The contours and counties follow the settings every model page shares.
             val settings = PageSettings.read(prefs)
             map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, settings.contours) }
-            val gf = map.field(product, product.style, field.values, v, allows = true)
-            // the 10 m wind's barbs on the wind and the gust, drawn by the GPU (the files' u and v, turned from the grid's axes to the compass)
-            map.barbs = if (uv != null && !map.gpu.off) withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, uv.first, uv.second, v, dark, settings.barbDensity) }?.let { v to it } else null
+            // a heights-and-winds product (four planes): its color plane is a GPU field, its height lines and barbs GPU layers, as on the GFS page
+            val cells = field.grid.cells
+            val windFields = if (WindProducts.planeLevel(product.id) != null && WindProducts.hasPlanes(field.values, cells) && map.contoursOwned() && !map.gpu.off && map.gpu.mode() == 4)
+                map.gpu.field(product.style, field.values.copyOfRange(0, cells), v)?.let { listOf(it) } else null
+            val gf = map.field(product, product.style, field.values, v, allows = true) ?: windFields?.firstOrNull()
+            // the barbs, drawn by the GPU: a wind product's (from its planes), or the 10 m wind's on the wind and the gust (the files' u and v, turned from the grid's axes to the compass)
+            map.barbs = if (windFields != null) withContext(Dispatchers.Default) { map.gpu.windBarbs(product, field.values, v, dark, settings.barbDensity) }?.let { v to it }
+                else if (uv != null && !map.gpu.off) withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, uv.first, uv.second, v, dark, settings.barbDensity) }?.let { v to it } else null
             val bitmapWind = shownWind.takeIf { map.barbs == null }
             // the SPC outlook of the day the hour falls in, as on the other model pages (the GPU draws its outlines with the field)
             val valid = run.valid(lead)
@@ -375,10 +382,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val alerts = map.outlines(v, gf, outlookDraws(core, outlook, v, valid, run.epoch))
             val bitmap = withContext(Dispatchers.Default) {
                 renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), surfaceWind = bitmapWind, alerts = alerts, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
-                    part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned())
+                    part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned(), barbDensity = settings.barbDensity, windBarbs = map.barbs == null)
             }
             shownLines = lines
-            update { it.copy(map = bitmap, gpuField = gf, style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null, focus = handoff.takeFocus(v)) }
+            update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null, focus = handoff.takeFocus(v)) }
             scheduleDetail()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             update { it.copy(busy = false, status = null, error = e.message ?: "Something went wrong") }
@@ -406,7 +413,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     fun gpuFailed() {
         if (map.gpu.off) return
         map.fail()
-        update { it.copy(gpuField = null) }
+        update { it.copy(gpuField = null, gpuFields = emptyList()) }
         if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
     }
 
@@ -423,7 +430,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
-        if (st.gpuField != null || st.globe) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
+        val windOver = st.gpuFields.isNotEmpty()        // (a wind product: the GPU draws the color and the lines, the finer redraw is only the part that is not: here nothing but the bitmap's own layers)
+        if ((st.gpuField != null && !windOver) || st.globe) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
+        if (windOver) { if (st.detail != null) update { it.copy(detail = null) }; return }
         val window = if (base == null || st.playing) null else map.detailWindowOf(base)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         val lines = shownLines
