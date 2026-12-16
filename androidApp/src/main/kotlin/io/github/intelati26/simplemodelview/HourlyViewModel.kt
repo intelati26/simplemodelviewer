@@ -61,8 +61,15 @@ data class HourlyState(
     val cam: simplemodelview.GlobeCamera = simplemodelview.GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null, // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val contours: Boolean = AppContainer.prefs.getBoolean("contours", true),      // the shared contours setting, for the map layers row              // the field drawn by the GPU under the picture (the bitmap then holds only what goes over it)
+    val loopSpanHours: Int = 6,                  // how many hours of the run Play and a loop video show (0: all of them)
+    val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the span)
+    val prefetch: Float? = null,                 // the share of a loop's hours read so far, while Play loads them
+    val settings: Settings = PageSettings.read(AppContainer.prefs),     // the display settings every model page shares (contours, barbs, counties, timings, wind drawing)
 ) {
     val lead: Int? get() = leads.getOrNull(index)
+
+    /** The hours as the files the shared time controls take (only their times and run matter). */
+    val frames: List<simplemodelview.NbmFile> get() = run?.let { r -> leads.map { simplemodelview.NbmFile(r.key(it), r.epoch, r.valid(it), null, 0L) } }.orEmpty()
 }
 
 class HourlyViewModel(app: Application) : AndroidViewModel(app) {
@@ -90,7 +97,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == prefs.getString("hourly_product", null) } ?: HourlyCatalog.default(products)
         val sector = Sector.all.firstOrNull { it.name == prefs.getString("hourly_sector", null) } ?: Sector.all[0]
-        return HourlyState(model = model, products = products, product = product, sector = sector, globe = AppContainer.alphaGlobe)
+        return HourlyState(model = model, products = products, product = product, sector = sector, globe = AppContainer.alphaGlobe, loopSpanHours = prefs.getInt("hourly_loop_hours", 6))
     }
 
     /** The color bar's range or colors changed: the same picture drawn again. */
@@ -230,31 +237,62 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() { if (_state.value.playing) stopPlaying() else startPlaying() }
 
-    private fun stopPlaying() { playJob?.cancel(); playJob = null; if (_state.value.playing) update { it.copy(playing = false, status = null) } }
+    private fun stopPlaying() { playJob?.cancel(); playJob = null; if (_state.value.playing) update { it.copy(playing = false, status = null, prefetch = null) } }
 
-    /** Reads every hour of the run first (kept on the disk, so each is fast the second time), then steps through them, round and round, until stopped. */
+    // ---- loop (the shared time controls: the span, a range on the time bar, the step menu) ----
+    /** The hours of every run are hourly (the pressure files too), so the heights and winds have no coarser time step here. */
+    fun upperAir(@Suppress("UNUSED_PARAMETER") st: HourlyState): Boolean = false
+
+    /** The hours Play and a loop video show: within the range chosen on the time bar, else the span from the start or from the hour shown. */
+    fun loopFramesFor(st: HourlyState): List<Int> = modelLoopFrames(st.frames, upperAir(st), st.loopTimes, st.loopSpanHours, st.index, false, AppContainer.loopFromShown.value)
+
+    /** From the first to the last of [loopFramesFor], for the range bar. */
+    fun loopWindowFor(st: HourlyState): IntRange = modelLoopWindow(loopFramesFor(st))
+
+    fun setLoopSpan(hours: Int) {
+        prefs.edit { putInt("hourly_loop_hours", hours) }
+        val wasPlaying = _state.value.playing
+        if (wasPlaying) stopPlaying()
+        update { it.copy(loopSpanHours = hours, loopTimes = null) }
+        if (wasPlaying) startPlaying()
+    }
+
+    /** The loop as a range of valid times chosen on the time bar (null: the usual span). It follows the times, so a new run does not shift it. */
+    fun setLoopTimes(range: Pair<Long, Long>?) {
+        val wasPlaying = _state.value.playing
+        if (wasPlaying) stopPlaying()
+        update { it.copy(loopTimes = range) }
+        if (wasPlaying) startPlaying()
+    }
+
+    /** A running loop starts over. */
+    fun restartLoop() { if (_state.value.playing) { stopPlaying(); startPlaying() } }
+
+    /** Reads the hours of the loop first (kept on the disk, so each is fast the second time), then steps through them, round and round, until stopped. */
     private fun startPlaying() {
         val st = _state.value
         val run = st.run ?: return
-        if (st.leads.size < 2) return
+        val window = loopFramesFor(st)
+        if (window.size < 2) return
         job?.cancel()
+        outlook.wantAllAs(window.map { run.valid(st.leads[it]) to run.epoch })
         update { it.copy(playing = true) }
         playJob = viewModelScope.launch {
             try {
-                for ((n, lead) in st.leads.withIndex()) {
-                    update { it.copy(status = "Loading hour ${n + 1} of ${st.leads.size}…") }
-                    repo.loadProduct(run, lead, st.product)
+                for ((n, i) in window.withIndex()) {
+                    update { it.copy(status = "Loading hour ${n + 1} of ${window.size}…", prefetch = n / window.size.toFloat()) }
+                    repo.loadProduct(run, st.leads[i], st.product)
                 }
-                update { it.copy(status = null) }
-                var i = _state.value.index
+                update { it.copy(status = null, prefetch = null) }
                 while (true) {
-                    i = (i + 1) % st.leads.size
-                    update { it.copy(index = i) }
-                    showFrame()
-                    kotlinx.coroutines.delay(if (i == st.leads.size - 1) 1200L else 350L)
+                    for (i in window) {
+                        update { it.copy(index = i) }
+                        showFrame()
+                        kotlinx.coroutines.delay(if (i == window.last()) 1200L else 350L)
+                    }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                update { it.copy(playing = false, busy = false, status = null, error = e.message ?: "Something went wrong") }
+                update { it.copy(playing = false, busy = false, status = null, prefetch = null, error = e.message ?: "Something went wrong") }
             }
         }
     }
@@ -297,14 +335,15 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun buildLoopFile(area: ShareArea, size: VideoSize, onProgress: (Int, Int) -> Unit): java.io.File? {
         val st = _state.value
-        if (st.leads.size < 2) return null
-        return exporter.loop(exportJob(area, st.leads.indices.toList()), size, onProgress)
+        val window = loopFramesFor(st).ifEmpty { st.leads.indices.toList() }
+        if (window.size < 2) return null
+        return exporter.loop(exportJob(area, window), size, onProgress)
     }
 
     fun estimateLoopMegabytes(area: ShareArea, size: VideoSize): Double {
         val grid = shown?.first?.grid ?: return 0.0
         val window = areaView(area, grid)
-        return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight + window.pixelWidth / 6, _state.value.leads.size, frameMillis = 250)
+        return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight + window.pixelWidth / 6, loopFramesFor(_state.value).size.coerceAtLeast(1), frameMillis = 250)
     }
 
     private fun windColorOf(id: String): String? = simplemodelview.WindProducts.parse(id)?.second?.key
@@ -516,11 +555,18 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The contours on or off (the setting every model page shares), and the picture drawn again with it. */
-    fun setContours(on: Boolean) {
-        PageSettings.save(prefs, PageSettings.read(prefs).copy(contours = on))
-        update { it.copy(contours = on) }
-        if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
+    fun setContours(on: Boolean) = setSettings(_state.value.settings.copy(contours = on))
+
+    /** The shared display settings changed (the settings dialog, a map layers switch): saved, and the picture drawn again when what it shows differs. */
+    fun setSettings(settings: Settings) {
+        PageSettings.save(prefs, settings)
+        val redraw = settings.contours != _state.value.settings.contours || settings.displayDiffers(_state.value.settings)
+        update { it.copy(settings = settings, contours = settings.contours) }
+        if (redraw && shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
     }
+
+    /** The settings were changed elsewhere (another page, an import): read again. */
+    fun reloadFromPrefs() = setSettings(PageSettings.read(prefs))
 
     /** What the field reads at a position, for the places list. */
     fun readAt(lat: Double, lon: Double): String {

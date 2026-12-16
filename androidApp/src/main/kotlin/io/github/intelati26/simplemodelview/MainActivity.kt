@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
                         if (name.substringBefore(':') == "outlook") overviewViewModel.pickTab(name.substringAfter(':', "1").toIntOrNull()?.coerceIn(1, 3) ?: 1)       // a link to the outlook opens the Overview on the tab of its day
                         open(p)
                         if (link != null) when (p) { "spc" -> viewModel.linkIn(link); "gfs" -> gfsViewModel.linkIn(link); "nbm" -> nbmViewModel.linkIn(link); else -> hourlyViewModel.linkIn(link) }
-                        when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs() }
+                        when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs(); "hourly" -> hourlyViewModel.reloadFromPrefs() }
                     }
                     // the extended point view opens the synoptic set up of a time on the REFS page, or on the GFS page beyond its range
                     val toSynoptic: (Long, Cycle?) -> Unit = { valid, run ->

@@ -63,7 +63,7 @@ internal fun AppSettingsDialog(onDismiss: () -> Unit, onChange: ((Settings) -> U
 
 /** The three-dot menu for a page that has none: Settings (and what the page adds in [extra]). The button owns its menu and its dialog. */
 @Composable
-internal fun SettingsMenuButton(extra: @Composable (close: () -> Unit) -> Unit = {}) {
+internal fun SettingsMenuButton(onChange: ((Settings) -> Unit)? = null, extra: @Composable (close: () -> Unit) -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
     Box {
@@ -73,5 +73,5 @@ internal fun SettingsMenuButton(extra: @Composable (close: () -> Unit) -> Unit =
             DropdownMenuItem(text = { Text("Settings") }, onClick = { open = false; dialog = true })
         }
     }
-    if (dialog) AppSettingsDialog(onDismiss = { dialog = false })
+    if (dialog) AppSettingsDialog(onDismiss = { dialog = false }, onChange = onChange)
 }

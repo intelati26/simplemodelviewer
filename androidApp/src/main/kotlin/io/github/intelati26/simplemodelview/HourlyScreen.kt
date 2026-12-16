@@ -117,7 +117,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
                 onReload = vm::load, status = s.status,
                 menu = {
-                    SettingsMenuButton { close ->
+                    SettingsMenuButton(onChange = vm::setSettings) { close ->
                         DropdownMenuItem(text = { Text("Places") }, onClick = { close(); places = true })
                         DropdownMenuItem(text = { Text("About") }, onClick = { close(); about = true })
                     }
@@ -129,7 +129,16 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.HOURLY, s.lead?.let { s.run?.valid(it) }, s.contours, vm::setContours)
-            ModelFooterControls(s.style, s.index, s.leads.size, s.playing, vm::togglePlay, vm::pickIndex, HOURLY_DISCLAIMER)
+            TimingsLine(s.settings.showTimings)
+            Column {
+                s.style?.let { Legend(it, emptyList()) }
+                // the same time controls as the GFS page: the time list and slider, the loop span and range, Play and the steps
+                if (s.leads.size > 1) ModelTimeControls(
+                    s.frames, s.index, s.playing, s.loopSpanHours, s.loopTimes != null, vm.upperAir(s), vm::pickIndex, vm::togglePlay, vm::setLoopSpan, vm::setLoopTimes, { vm.loopWindowFor(s) }, vm::restartLoop,
+                )
+                s.prefetch?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+                Text(HOURLY_DISCLAIMER, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         var topPx by remember { mutableIntStateOf(0) }; var bottomPx by remember { mutableIntStateOf(0) }       // the controls over the map: the globe centers its data between them
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)

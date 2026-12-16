@@ -102,7 +102,7 @@ class HourlyTest {
     @Test fun heightsAndWindsComeFromThePressureFile() {
         val products = HourlyCatalog.products(HourlyModel.HRRR)
         val wind = products.filter { it.pressureFile }
-        assertEquals(HourlyCatalog.windLevels.flatMap { l -> WindProducts.colors.map { c -> WindProducts.id(l, c) } }, wind.map { it.id })
+        assertEquals((HourlyCatalog.windLevels + WindProducts.STACK).flatMap { l -> WindProducts.colors.map { c -> WindProducts.id(l, c) } }, wind.map { it.id })
         // a color from the level's own file, one from the surface file
         val temp = wind.first { it.id == WindProducts.id(850, WindProducts.colors.first { c -> c.key == "tlev" }) }
         assertEquals(listOf("HGT", "UGRD", "VGRD", "TMP"), temp.wanted.map { it.variable })
@@ -112,6 +112,16 @@ class HourlyTest {
         val absv = wind.first { it.id == WindProducts.id(500, WindProducts.colors.first { c -> c.key == "absv" }) }
         assertEquals("ABSV", absv.wanted.last().variable)
         assertEquals("500 mb Height and Wind Barbs over Absolute vorticity", absv.title)
+        // the stack: the 500 mb height, the u and v of 850, 700 and 500 mb, then the color (here the speed has none)
+        val stack = wind.first { it.id == WindProducts.id(WindProducts.STACK) }
+        assertEquals(listOf("HGT", "UGRD", "VGRD", "UGRD", "VGRD", "UGRD", "VGRD"), stack.wanted.map { it.variable })
+        assertEquals(listOf("500 mb", "850 mb", "850 mb", "700 mb", "700 mb", "500 mb", "500 mb"), stack.wanted.map { it.level })
+        val cellsS = 3
+        val packed = stack.combine!!(listOf(FloatArray(cellsS) { 5500f }) + (1..6).map { j -> FloatArray(cellsS) { j.toFloat() } })
+        assertEquals(cellsS * WindProducts.STACK_PLANES, packed.size)
+        assertEquals(5500f, packed[WindProducts.HEIGHT * cellsS])
+        assertEquals(1f * GfsCatalog.MS_TO_KNOTS, packed[WindProducts.stackU(0) * cellsS], 1e-4f)
+        assertEquals(6f * GfsCatalog.MS_TO_KNOTS, packed[WindProducts.stackV(2) * cellsS], 1e-4f)
         val p925 = wind.first { it.id == WindProducts.id(925) }
         assertEquals(listOf("HGT", "UGRD", "VGRD"), p925.wanted.map { it.variable })
         assertTrue(p925.wanted.all { it.level == "925 mb" })

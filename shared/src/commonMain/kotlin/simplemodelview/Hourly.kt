@@ -119,7 +119,26 @@ object HourlyCatalog {
      * axes (these files keep it grid-relative, as the 10 m wind), and the color's field: the speed made from u and v, the temperature, humidity or absolute vorticity of the
      * level (the same file), or the 2 m temperature, dewpoint or humidity (the surface file).
      */
-    fun windProducts(): List<GfsProduct> = windLevels.flatMap { level -> WindProducts.colors.map { color -> windProduct(level, color) } }
+    fun windProducts(): List<GfsProduct> = (windLevels + WindProducts.STACK).flatMap { level -> WindProducts.colors.map { color -> if (level == WindProducts.STACK) stackProduct(color) else windProduct(level, color) } }
+
+    /**
+     * The GFS page's stack: the 500 mb height with the 850, 700 and 500 mb winds as barbs of three colors (about 4.5 MB a frame: the height and six wind messages), over a
+     * color of the 500 mb level (or a 2 m field).
+     */
+    private fun stackProduct(color: WindProducts.Color): GfsProduct {
+        val convert = GfsCatalog.colorConvert(color.key)
+        val title = "500 mb Height with 850 / 700 / 500 mb Wind Barbs" + if (color.source == null) "" else " over " + (if (color.key == "tlev" || color.key == "rhlev") color.title.replace("the level", "500 mb") else color.title)
+        val winds = WindProducts.stackLevels.flatMap { listOf(GfsMessage("UGRD", "$it mb"), GfsMessage("VGRD", "$it mb")) }
+        return GfsProduct(WindProducts.id(WindProducts.STACK, color), title, GfsCatalog.HEIGHTS_AND_WINDS, GfsCatalog.colorStyle(color.key, 500), FloatMap { it }, null,
+            messages = listOf(GfsMessage("HGT", "500 mb")) + winds + listOfNotNull(GfsCatalog.colorMessage(500, color.key)),
+            combine = { planes ->
+                val k = GfsCatalog.MS_TO_KNOTS
+                val knots = (1..6).map { j -> FloatArray(planes[j].size) { planes[j][it] * k } }
+                val field = planes.getOrNull(7)?.let { p -> FloatArray(p.size) { convert(p[it]) } }
+                WindProducts.packStack(planes[0].size, planes[0], knots, field)
+            },
+            pressureFile = true)
+    }
 
     private fun windProduct(level: Int, color: WindProducts.Color): GfsProduct {
         val at = "$level mb"
