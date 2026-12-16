@@ -70,17 +70,21 @@ The first part lists what is still open, by size (last sorted 2026-12-14, after 
 
 ## Small (hours)
 
-- Vorticity in the native code (about 145 ms of the wind stack); globe barbs (about 50 ms) and contour drawing.
-- Download counts on the MRMS page for a single frame (a loop and a rainfall total already show progress; the single-frame cover is built, see Dec 2026 note under "Show what is downloading").
-- Range lines for dewpoint and humidity on the MRMS temperature bar.
-- The MRMS page's one-line time bar on the model pages.
-- Forecast graph: the card and the widget set up separately ([sketch](forecast-graph-settings.md)).
-- Globe locked to the model's domain (owner, 2026-12-11; the globe is far more useful on the Pixel, and SPC's web viewer, whose gray and empty ocean margins waste the screen, is the example to avoid): on REFS, NBM and HRRR/RRFS (not the global GFS) a drag or zoom out stops where the screen would show past the grid's edge, so the data always fills the screen. No setting. Built 2026-12-11 (owner chose "fit the width"): the farthest zoom-out shows the grid's whole width; where the grid is smaller than the screen along a side it is centered between the controls (a portrait phone: an empty band above and below with the Canada and Mexico outlines in it), where larger it always covers the screen. Seen on the emulator on REFS (zoomed out); the zoomed-in edge, the NBM, HRRR/RRFS and radar globes and landscape are checked by unit tests only.
-- **Built 2026-12-12 (the data half; in 0.6.3):** the GFS globe takes the cropped NOMADS box of the page's area (CONUS by default, with its margin) when the GFS crop setting is on, instead of whole fields; the polar maps and a crop-off setting still take whole fields. The globe still spins freely; data is only where the box is (as on the NBM and REFS globes). Not done: the locked region view below.
-- A CONUS globe for the GFS (owner, 2026-12-11): the globe on cropped data (the NOMADS box the flat CONUS sector already asks for) and locked to it, instead of the whole world's fields (the GFS globe takes whole fields, no crop). New, so not built; it falls out of the one-engine work (a flat sector is the globe view locked to its data), where it would cost no extra menu entry. Until then the CONUS flat map is the cheap-data view.
-- Globe / regional parity leftovers: globe compare, warnings over a rainfall total on the regional map.
-- Zoomed radar drawn wider than the screen, so a pan does not redraw.
-- The 8 multi-line preference writes lint still flags.
+Cleaned 2026-12-16 (the owner: "a lot of already done features"): every line below was checked against the code and is still open; the built ones moved to the note at the end of this section.
+
+- Vorticity in the native code (about 145 ms of the wind stack; it is Kotlin today, `shared/.../Vorticity.kt`); globe barbs (about 50 ms) and contour drawing.
+- Range lines for dewpoint and humidity on the MRMS temperature bar (the RH lines themselves are built: `underRh`).
+- Forecast graph: the card and the widget set up separately ([sketch](forecast-graph-settings.md): "sketch, nothing built").
+- A CONUS globe for the GFS (owner, 2026-12-11): the data half is built (0.6.3: the cropped NOMADS box of the page's area, CONUS by default, when the GFS crop setting is on; polar maps and a crop-off setting still take whole fields). Left: the globe locked to that box, as the REFS, NBM and MRMS globes are to their grids; it falls out of the one-engine work (a flat sector is the globe view locked to its data), where it would cost no extra menu entry. Until then the CONUS flat map is the cheap-data view.
+- Globe / regional parity leftovers: globe compare, warnings over a rainfall total on the regional map; HRRR/RRFS compare.
+
+Built, moved out of this list (2026-12-16, with the evidence):
+- Download counts on the MRMS page for a single frame: the single-frame cover is built (`LoadingCover`, MrmsScreen).
+- The MRMS page's one-line time bar on the model pages: REFS has "Now | time menu | slider" in one row, NBM and the GFS globe the time menu and slider in one row.
+- Globe locked to the model's domain (REFS, NBM, HRRR/RRFS, MRMS; not the global GFS): `GlobeDomains` and `limitedTo` in `GlobeDriver`, built 2026-12-11 ("fit the width"); the full text of the decision stays under "Combine pages" and the dated notes below.
+- Zoomed radar drawn wider than the screen, so a pan does not redraw: the zoomed-in redraw is cut with a screen's width and height of margin on every side (`around` in MrmsViewModel), and on a GPU field the zoom needs no redraw at all.
+- The multi-line preference writes lint flagged: moved to the KTX `edit { }` form on 2026-12-14; the one `edit()` left (SettingsTransfer) writes many keys in a loop by design.
+
 
 ## On hold, parked or declined
 
