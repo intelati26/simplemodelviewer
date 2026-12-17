@@ -472,7 +472,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 confirmButton = { TextButton(onClick = { AppMode.set(true) }) { Text("Simple") } },
                 dismissButton = { TextButton(onClick = { AppMode.set(false) }) { Text("Advanced") } },
             )
-            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (s.dayRisksRead) "no area here" else null)
+            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (s.dayRisksRead) "no area here" else null, onOpen)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f)) { vm.pickDay(d) }
             }
@@ -534,7 +534,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 PrecipCard(s.precip, s.precipNote, s.precipBusy, s.place?.name, s.point) { onOpen("point") }
 
                 // ---- thunder chance and timing
-                ThunderCard(s.thunder, s.thunderNote, s.thunderBusy, s.place?.name, s.line, vm::setLine, next12 = s.day != 1)       // (the model part is always the next 12 hours, whichever day is picked)
+                ThunderCard(s.thunder, s.thunderNote, s.thunderBusy, s.place?.name, s.line, vm::setLine, next12 = s.day != 1, onOpen = onOpen)       // (the model part is always the next 12 hours, whichever day is picked)
 
                 // ---- wind
                 WindCard(s.wind, s.windNote, s.windBusy, s.place?.name, s.gustLine, vm::setGustLine, s.outlook, s.day, s.thunder)
@@ -568,6 +568,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { mcdUri.openUri("https://www.spc.noaa.gov/products/md/md${m.number.toString().padStart(4, '0')}.html") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Open MD ${m.number} on SPC") }
                     }
                     if (s.covering.isEmpty() && s.nearby.isEmpty() && s.mesoNote == null) Text("Nothing to read: no mesoscale discussion is active.", fontSize = 13.sp)
+                    TextButton(onClick = { onOpen("alerts") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("See them on the Overview map") }
                 }
 
                 // ---- the forecasters' words

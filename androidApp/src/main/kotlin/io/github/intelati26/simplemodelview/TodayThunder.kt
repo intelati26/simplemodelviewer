@@ -1,5 +1,7 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
@@ -225,7 +227,7 @@ private fun shortHeadline(s: simplemodelview.ThunderSummary): String = when {
 
 /** The thunder chance at the place: folded, a symbol, one line against the user's line and the next 12 hours as blocks; opened, the periods, the severe types and the line. */
 @Composable
-internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, placeName: String?, line: Int, onLine: (Int) -> Unit, next12: Boolean = false) {
+internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, placeName: String?, line: Int, onLine: (Int) -> Unit, next12: Boolean = false, onOpen: (String) -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
     val summary = data?.let { ThunderTiming.summarize(it.hours, line) }
     val over = summary?.firstOver != null
@@ -304,6 +306,7 @@ internal fun ThunderCard(data: ThunderData?, note: String?, busy: Boolean, place
             }
             if (top != null && top.percent >= 1.0) Text("Highest at your place: ${top.name.lowercase()}", fontSize = 12.sp)
         }
+        TextButton(onClick = { onOpen("mrms") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Lightning and radar now") }
         Text(if (data.source == "NBM") "NBM hourly bulletin (${data.run}, thunder chance of the hour), not a warning. Used when the NWS grid has none; the SPC REFS model is the last fallback."
             else if (data.source == "NWS") "NWS gridded forecast (api.weather.gov, ${data.run}), not a warning. Falls back to the SPC REFS model when the NWS has none." else "Model guidance (SPC REFS thunder probability, ${data.run} run), not a forecast.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -1,5 +1,7 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.getValue
@@ -188,7 +190,7 @@ class NowReader(private val thunderReader: ThunderReader) {
  * carries no percentages.
  */
 @Composable
-internal fun NowCard(data: NowData?, placeName: String?, outlook: String?) {
+internal fun NowCard(data: NowData?, placeName: String?, outlook: String?, onOpen: (String) -> Unit = {}) {
     if (placeName == null) return
     var open by rememberSaveable { mutableStateOf(false) }
     val now = System.currentTimeMillis() / 1000
@@ -202,7 +204,11 @@ internal fun NowCard(data: NowData?, placeName: String?, outlook: String?) {
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text("Now at $placeName" + (data?.let { " · ${formatClock(it.read, now)}" } ?: "") + if (open) "  ▴" else "  ▾", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Now at $placeName" + (data?.let { " · ${formatClock(it.read, now)}" } ?: "") + if (open) "  ▴" else "  ▾", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            // the way to the radar (warnings, lightning), one tap from the card that says what is happening now
+            Text("Radar ›", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { onOpen("mrms") }.padding(start = 12.dp, top = 2.dp, bottom = 2.dp))
+        }
         // a warning is said as soon as it is known; anything lower waits for the warnings
         Text(if (reading && !alarm) "Reading…" else result?.summary.orEmpty(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (alarm) red else MaterialTheme.colorScheme.onSurface)
         if (!open || data == null || result == null) return@Column

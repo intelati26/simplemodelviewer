@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
                         val link = if (page in PageLink.pages && p in PageLink.pages && p != page && name == p) when (page) {
                             "spc" -> viewModel.linkOut(); "gfs" -> gfsViewModel.linkOut(); "nbm" -> nbmViewModel.linkOut(); else -> hourlyViewModel.linkOut()
                         } else null
+                        if (name == "alerts") overviewViewModel.pickTab(0)
                         if (name.substringBefore(':') == "outlook") overviewViewModel.openOutlookDay(name.substringAfter(':', "1").toIntOrNull()?.coerceIn(1, 8) ?: 1)       // a link to the outlook opens the Overview on the tab of its day (Days 4 to 8: a day of the last tab)
                         open(p)
                         if (link != null) when (p) { "spc" -> viewModel.linkIn(link); "gfs" -> gfsViewModel.linkIn(link); "nbm" -> nbmViewModel.linkIn(link); else -> hourlyViewModel.linkIn(link) }
@@ -1477,4 +1478,4 @@ internal fun Intent.stateConfig(): simplemodelview.StateConfig? {
 }
 
 /** The page a saved or requested name means: the old Analysis page is the radar page, and the Outlook page was folded into the Overview. */
-private fun pageNamed(name: String?): String? = when (name) { "analysis" -> "mrms"; "outlook" -> "overview"; else -> name }
+private fun pageNamed(name: String?): String? = when (name) { "analysis" -> "mrms"; "outlook", "alerts" -> "overview"; else -> name }
