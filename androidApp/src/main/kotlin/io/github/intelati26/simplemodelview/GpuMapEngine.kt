@@ -46,7 +46,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
      * Contour lines (traced in the picture's pixels by the core, as the bitmap draws them) as GPU layers: the ordinary levels and the bold ones, each a halo under its ink
      * (the same colors and relative weights as [drawContourLines]), so they stay sharp however far the map is zoomed. The labels are not drawn yet.
      */
-    fun contourLayers(lines: List<ContourLine>, v: View, color: Int, dark: Boolean): List<GpuLayer> {
+    fun contourLayers(lines: List<ContourLine>, v: View, color: Int, dark: Boolean, dashed: Boolean = false, dashScale: Float = 1f): List<GpuLayer> {
         if (lines.isEmpty()) return emptyList()
         val unit = android.content.res.Resources.getSystem().displayMetrics.density
         fun segments(bold: Boolean): FloatArray {
@@ -54,8 +54,23 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             for (c in lines) if (c.bold == bold && c.points.size >= 4) {
                 val p = c.points
                 var i = 0
-                while (i + 3 < p.size) { out += p[i] / v.pixelWidth; out += p[i + 1] / v.pixelHeight; out += p[i + 2] / v.pixelWidth; out += p[i + 3] / v.pixelHeight; i += 2 }
-                if (c.closed && (p[0] != p[p.size - 2] || p[1] != p[p.size - 1])) { out += p[p.size - 2] / v.pixelWidth; out += p[p.size - 1] / v.pixelHeight; out += p[0] / v.pixelWidth; out += p[1] / v.pixelHeight }
+                fun piece(x1: Float, y1: Float, x2: Float, y2: Float) { out += x1 / v.pixelWidth; out += y1 / v.pixelHeight; out += x2 / v.pixelWidth; out += y2 / v.pixelHeight }
+                // dashed: each piece cut into dashes along the line (5 widths on, 3.5 off, as the picture's own dash), the pattern running on from one piece to the next
+                val on = 5f * unit * dashScale; val off = 3.5f * unit * dashScale
+                var left = on; var drawing = true
+                fun seg(x1: Float, y1: Float, x2: Float, y2: Float) {
+                    if (!dashed) { piece(x1, y1, x2, y2); return }
+                    val len = Math.hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()).toFloat()
+                    var at = 0f
+                    while (at < len) {
+                        val take = minOf(left, len - at)
+                        if (drawing) piece(x1 + (x2 - x1) * at / len, y1 + (y2 - y1) * at / len, x1 + (x2 - x1) * (at + take) / len, y1 + (y2 - y1) * (at + take) / len)
+                        at += take; left -= take
+                        if (left <= 0.0001f) { drawing = !drawing; left = if (drawing) on else off }
+                    }
+                }
+                while (i + 3 < p.size) { seg(p[i], p[i + 1], p[i + 2], p[i + 3]); i += 2 }
+                if (c.closed && (p[0] != p[p.size - 2] || p[1] != p[p.size - 1])) seg(p[p.size - 2], p[p.size - 1], p[0], p[1])
             }
             return out.toFloatArray()
         }
@@ -86,6 +101,38 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
     }
 
     /** The contours' labels (the level's number, centered on its line), the same size as the place names so the two share one glyph atlas. */
+    /**
+     * The member-probability lines of a paintball-lines product (10 / 30 / 50 / 70 / 90 %) as layers: in each level's color with a pale halo, the 50 % line heavier, one label a level
+     * in the same color (as [drawPaintballContourLines] draws them). The layers are the lines, the text layers the labels.
+     */
+    fun paintballLayers(lines: List<ContourLine>, v: View, dark: Boolean, k: Float = 1f): Pair<List<GpuLayer>, List<GpuTextLayer>> {
+        val unit = android.content.res.Resources.getSystem().displayMetrics.density
+        val halo = if (dark) 0xDD000000.toInt() else 0xEEFFFFFF.toInt()
+        val layers = ArrayList<GpuLayer>(); val texts = ArrayList<GpuTextLayer>()
+        for (level in simplemodelview.PaintballLines.levels) for (bold in listOf(false, true)) {
+            val out = ArrayList<Float>()
+            for (c in lines) if (c.level == level && c.bold == bold && c.points.size >= 4) {
+                val p = c.points
+                var i = 0
+                while (i + 3 < p.size) { out += p[i] / v.pixelWidth; out += p[i + 1] / v.pixelHeight; out += p[i + 2] / v.pixelWidth; out += p[i + 3] / v.pixelHeight; i += 2 }
+            }
+            if (out.isEmpty()) continue
+            val w = maxOf(2.2f, v.pixelWidth / 600f) / k * (if (bold) 1.8f else 1f)      // (the picture's own widths; the picture scales layers by k)
+            val segs = out.toFloatArray()
+            layers += GpuLayer(segs, halo, w + 4f / k)
+            layers += GpuLayer(segs, 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(level), w)
+        }
+        for (level in simplemodelview.PaintballLines.levels) {
+            val labels = ArrayList<GpuLabel>()
+            for (c in lines) if (c.level == level && c.labelAt >= 0 && c.labelAt + 1 < c.points.size) {
+                val x = c.points[c.labelAt] / v.pixelWidth; val y = c.points[c.labelAt + 1] / v.pixelHeight
+                if (x in 0f..1f && y in 0f..1f) labels += GpuLabel(c.label, x, y)
+            }
+            if (labels.isNotEmpty()) texts += GpuTextLayer(labels, maxOf(11f, v.pixelWidth / 90f), 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(level), halo, dots = false)
+        }
+        return layers to texts
+    }
+
     fun contourLabels(lines: List<ContourLine>, v: View, color: Int, dark: Boolean): GpuTextLayer? {
         val out = ArrayList<GpuLabel>()
         for (c in lines) if (c.labelAt >= 0 && c.labelAt + 1 < c.points.size) {
