@@ -130,18 +130,7 @@ internal fun TemperatureChart(table: PointTable, colW: Dp, height: Dp, selected:
             if (idx >= cols.size - 1) return x(c, cols.size - 1)
             return x(c, idx) + (t - cols[idx].valid).toFloat() / (cols[idx + 1].valid - cols[idx].valid) * c.colPx
         }
-        fun typicalTime(end: Long, high: Boolean): Long {
-            val target = if (high) 15 * 60 else 6 * 60 + 30                       // minutes into the local day
-            var best = end; var bestGap = Int.MAX_VALUE
-            var t = end - 18 * 3600L
-            while (t <= end) {
-                val local = java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(t), zone)
-                val gap = kotlin.math.abs(local.hour * 60 + local.minute - target)
-                if (gap < bestGap) { bestGap = gap; best = t }
-                t += 900L
-            }
-            return best
-        }
+        fun typicalTime(end: Long, high: Boolean): Long = bulletinExtremeTime(end, high, zone)
         val extremes = table.columns.mapNotNull { col ->
             val v = col.value(NbmTextElements.MAX_MIN) ?: return@mapNotNull null
             val label = pointHourLabel(col)

@@ -10,6 +10,9 @@ class MeteoPoint(
     val pop: Float? = null,           // the chance of precipitation (%)
 )
 
+/** A day's highest or lowest temperature (F) as the National Blend's bulletin gives it: the 00Z column's 18-hour maximum and the 12Z column's minimum ([valid] is that column's time). */
+class MeteoExtreme(val valid: Long, val value: Int, val high: Boolean)
+
 /** Rain (or the liquid of snow) that fell in (start, end], in inches: an hour from the NWS grid, 12 or 24 hours from the extended bulletins. */
 class MeteoRain(val start: Long, val end: Long, val inches: Float)
 
@@ -25,9 +28,11 @@ class Meteogram(
     val clouds: List<CloudLayers> = emptyList(),
     /** The left edge of the graph: local midnight when the station's observations fill the hours since then (they are the first points, temperature only), else [from]. */
     val start: Long = from,
+    /** The bulletin's own daily highs and lows (all its columns, also those the hourly grid covers): what the Extended page shows in its Hi / Lo row. */
+    val extremes: List<MeteoExtreme> = emptyList(),
 ) {
     /** The same series with the cloud layers of the GFS added. */
-    fun withClouds(layers: List<CloudLayers>) = Meteogram(from, until, points, rain, past, layers.sortedBy { it.t }, start)
+    fun withClouds(layers: List<CloudLayers>) = Meteogram(from, until, points, rain, past, layers.sortedBy { it.t }, start, extremes)
 
     /** The layers at [t], between the two readings around it (the nearest one when [t] is past an end by less than [slack] seconds); null when there are none. */
     fun cloudsAt(t: Long, slack: Long = 5 * 3600L): CloudLayers? {
@@ -176,6 +181,11 @@ class Meteogram(
                 NwsPrecip.per(grid, "quantitativePrecipitation", mid)?.let { mm -> rain += MeteoRain(t, t + 3600, (mm / 25.4).toFloat()) }
                 t += 3600
             }
+            // the bulletin's highs (00Z columns) and lows (12Z), from every column, also the ones before the grid's end
+            val extremes = extended?.columns.orEmpty().mapNotNull { c ->
+                val value = c.value(NbmTextElements.MAX_MIN) ?: return@mapNotNull null
+                when (pointHourLabel(c)) { "00Z" -> MeteoExtreme(c.valid, value, true); "12Z" -> MeteoExtreme(c.valid, value, false); else -> null }
+            }
             var until = gridEnd
             for (c in extended?.columns.orEmpty()) {
                 if (c.valid <= until) continue
@@ -193,7 +203,7 @@ class Meteogram(
             // the day so far: the observed temperatures from local midnight to the first forecast hour lead the series (nothing else is known for them)
             val today = if (dayStart == null || dayStart >= from) emptyList() else observed.filter { it.first in dayStart until from }.sortedBy { it.first }.map { MeteoPoint(it.first, it.second, null, null, null, null) }
             val series = today + withSmoothedTail(points, gridEnd)
-            return Meteogram(from, until, series, rain, observed, start = if (today.isEmpty()) from else dayStart!!)
+            return Meteogram(from, until, series, rain, observed, start = if (today.isEmpty()) from else dayStart!!, extremes = extremes)
         }
     }
 }
