@@ -106,7 +106,7 @@ class OutlookTest {
         assertEquals("day5otlk_prob", OutlookChoice(5, OutlookType.Probability).fileName)
         assertEquals("Day 1 tornado", OutlookChoice(1, OutlookType.Tornado).label)
         assertEquals("Day 6 severe chance", OutlookChoice(6, OutlookType.Probability).label)
-        assertEquals(4 + 4 + 2 + 5 + 5 + 3 + 6, OutlookChoice.all.size)      // (then the WPC rainfall outlook, Days 1 to 5, its winter storm severity, Days 1 to 3, and the machine-learning probabilities, Days 3 to 8)
+        assertEquals(4 + 4 + 2 + 5 + 5 + 3 + 6 + 7, OutlookChoice.all.size)      // (then the WPC rainfall outlook, Days 1 to 5, its winter storm severity, Days 1 to 3, the machine-learning probabilities, Days 3 to 8, and the thunder probabilities, Days 2 to 8)
         assertEquals(OutlookChoice.all.size, OutlookChoice.all.map { it.id }.toSet().size)
         assertEquals(OutlookChoice(3, OutlookType.Probability), OutlookChoice.byId("3:Probability"))
         assertNull(OutlookChoice.byId("9:Hail"))

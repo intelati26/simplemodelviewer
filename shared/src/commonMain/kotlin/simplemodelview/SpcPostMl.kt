@@ -14,14 +14,21 @@ class SpcPostFile(val url: String, val run: Long, val lead: Int, val product: St
 object SpcPostMl {
     const val BASE = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/spc_post/prod"
 
-    fun directory(date: String) = "$BASE/spc_post.$date/gefs_mlp/"
+    /** The product of the GEFS thunder files (`gefsct`: the chance of a thunderstorm in 24 hours, f036 to f204 of the 00Z run, f024 to f192 of the 12Z), in place of the machine-learning ones. */
+    const val THUNDER = "thunder"
+
+    /** The folder of a product's files: the machine-learning probabilities are in `gefs_mlp`, the thunder chance in `gefsct`. */
+    fun folder(product: String) = if (product == THUNDER) "gefsct" else "gefs_mlp"
+
+    fun directory(date: String, product: String = "severe_std") = "$BASE/spc_post.$date/${folder(product)}/"
 
     /** The files of [product] in the listing (HTML) of a day's directory, [date] as yyyymmdd. */
     fun parse(listing: String, date: String, product: String): List<SpcPostFile> {
         val year = date.substring(0, 4).toInt(); val month = date.substring(4, 6).toInt(); val day = date.substring(6, 8).toInt()
-        val pattern = Regex("""spc_post\.t(\d\d)z\.gefsmlp_${Regex.escape(product)}\.f(\d{3})\.grib2""")
-        return pattern.findAll(listing).map { it.groupValues }.distinct().map { (name, hour, lead) ->
-            SpcPostFile(directory(date) + name, epochOf(year, month, day, hour.toInt(), 0, 0), lead.toInt(), product)
+        val name = if (product == THUNDER) "gefsct" else "gefsmlp_" + Regex.escape(product)
+        val pattern = Regex("""spc_post\.t(\d\d)z\.$name\.f(\d{3})\.grib2""")
+        return pattern.findAll(listing).map { it.groupValues }.distinct().map { (file, hour, lead) ->
+            SpcPostFile(directory(date, product) + file, epochOf(year, month, day, hour.toInt(), 0, 0), lead.toInt(), product)
         }.toList()
     }
 
@@ -29,29 +36,43 @@ object SpcPostMl {
     fun pick(files: List<SpcPostFile>, dayEnd: Long): SpcPostFile? =
         files.filter { kotlin.math.abs(it.end - dayEnd) <= 3600L }.maxByOrNull { it.run }
 
-    /** The scale of the probabilities (percent, from, color): SPC's usual outlook colors, with two light first bands (1 and 2%: the owner finds 2% interesting): the chances run low (a December day tops out near 2%). */
+    /** The scale of the machine-learning probabilities (percent, from, color): SPC's usual outlook colors, with two light first bands (1 and 2%: the owner finds 2% interesting): the chances run low (a December day tops out near 2%). */
     val scale = listOf(1 to 0xDCEFDC, 2 to 0xA8D5A8, 5 to 0x8B4726, 10 to 0xFFC800, 15 to 0xFF0000, 30 to 0xFF00FF, 45 to 0x912CEE)
 
-    /** The outline colors of the overlay's levels (the 1% line is a soft green; the rest are SPC's probability colors). */
-    fun lineColor(percent: Int): Int = if (percent < 2) 0x66BB6A else OutlookColors.probability(percent)
+    /** The scale of the thunder chance (percent, from, color): yellow through orange and red to purple, every 10%. */
+    val thunderScale = listOf(10 to 0xFFF176, 20 to 0xFFC107, 30 to 0xFF9800, 40 to 0xFF5722, 50 to 0xE53935, 60 to 0xD81B60, 70 to 0x8E24AA)
+
+    fun scaleOf(product: String) = if (product == THUNDER) thunderScale else scale
+
+    /** The outline colors of the overlay's levels (the machine-learning 1% line is a soft green; the rest are SPC's probability colors; the thunder levels use their own). */
+    fun lineColor(percent: Int, product: String = "severe_std"): Int =
+        if (product == THUNDER) thunderScale.lastOrNull { it.first <= percent }?.second ?: thunderScale.first().second else if (percent < 2) 0x66BB6A else OutlookColors.probability(percent)
 
     /**
-     * The areas of a probability grid as an outlook: one shape per level of [scale] (the region where the chance is at least that), shaded, so the shades add up toward the
-     * high centers. [values] is [columns] x [rows], row 0 at latitude [lat0] and column 0 at longitude [lon0], [dLat] and [dLon] apart.
+     * The areas of a probability grid as an outlook: one shape per level of the product's scale (the region where the chance is at least that), shaded, so the shades add up toward
+     * the high centers. [values] is [columns] x [rows]; [place] gives the (latitude, longitude) of a fractional column and row.
      */
-    fun outlook(values: FloatArray, columns: Int, rows: Int, lat0: Double, dLat: Double, lon0: Double, dLon: Double, run: Long, end: Long): OutlookData {
-        val shapes = scale.mapNotNull { (percent, _) ->
-            val polygons = regions(values, columns, rows, percent.toFloat(), lat0, dLat, lon0, dLon)
-            if (polygons.isEmpty()) null else OutlookShape("$percent%", percent, lineColor(percent), polygons, shaded = true)
+    fun outlookAt(product: String, values: FloatArray, columns: Int, rows: Int, run: Long, end: Long, place: (Double, Double) -> DoubleArray): OutlookData {
+        val shapes = scaleOf(product).mapNotNull { (percent, _) ->
+            val polygons = regionsAt(values, columns, rows, percent.toFloat(), place)
+            if (polygons.isEmpty()) null else OutlookShape("$percent%", percent, lineColor(percent, product), polygons, shaded = true)
         }
         return OutlookData(shapes, run, end - 86400L, end)
     }
+
+    /** [outlookAt] for a grid of regular latitude and longitude: row 0 at latitude [lat0] and column 0 at longitude [lon0], [dLat] and [dLon] apart. */
+    fun outlook(values: FloatArray, columns: Int, rows: Int, lat0: Double, dLat: Double, lon0: Double, dLon: Double, run: Long, end: Long): OutlookData =
+        outlookAt("severe_std", values, columns, rows, run, end) { x, y -> doubleArrayOf(lat0 + y * dLat, lon0 + x * dLon) }
 
     /**
      * The regions of a grid where the value is at least [threshold], as polygons (the outer ring, then the rings of its holes; every ring lat0, lon0, lat1, lon1, ... and closed):
      * marching squares over the cell centers, with a ring of "nothing" around the grid so every region closes. Cells with no value (NaN) count as below.
      */
-    fun regions(values: FloatArray, columns: Int, rows: Int, threshold: Float, lat0: Double, dLat: Double, lon0: Double, dLon: Double): List<List<DoubleArray>> {
+    fun regions(values: FloatArray, columns: Int, rows: Int, threshold: Float, lat0: Double, dLat: Double, lon0: Double, dLon: Double): List<List<DoubleArray>> =
+        regionsAt(values, columns, rows, threshold) { x, y -> doubleArrayOf(lat0 + y * dLat, lon0 + x * dLon) }
+
+    /** [regions] for any grid: [place] gives the (latitude, longitude) of a fractional column and row (a Lambert grid's cells are not evenly spaced in latitude and longitude). */
+    fun regionsAt(values: FloatArray, columns: Int, rows: Int, threshold: Float, place: (Double, Double) -> DoubleArray): List<List<DoubleArray>> {
         fun at(x: Int, y: Int): Float = if (x in 0 until columns && y in 0 until rows) values[y * columns + x] else Float.NEGATIVE_INFINITY
         fun inside(x: Int, y: Int) = at(x, y) >= threshold
         val width = columns + 3
@@ -88,7 +109,7 @@ object SpcPostMl {
             val va = at(x, y); val vb = at(x2, y2)
             val f = if (va.isInfinite() || vb.isInfinite() || va == vb) 0.5 else ((threshold - va) / (vb - va)).toDouble().coerceIn(0.0, 1.0)
             val px = x + (x2 - x) * f; val py = y + (y2 - y) * f
-            return doubleArrayOf(lat0 + py * dLat, lon0 + px * dLon)
+            return place(px, py)
         }
         val seen = HashSet<Int>()
         val rings = ArrayList<DoubleArray>()

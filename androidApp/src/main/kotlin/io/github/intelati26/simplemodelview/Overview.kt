@@ -145,7 +145,7 @@ internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Day
 private const val EXTENDED = 4
 
 /** What a day map is shaded with under the outlook outlines: REFS's storm gusts (Days 1 to 3, the default), NBM's chance of 1 in of rain or of 34 kt gusts in the day, or nothing. */
-enum class Shading(val label: String) { Gusts("REFS storm gusts"), Rain("NBM: 1 in of rain"), Wind("NBM: gusts of 34 kt"), Severe("GEFS ML: severe chance"), SevereSig("GEFS ML: significant severe"), None("None") }
+enum class Shading(val label: String) { Gusts("REFS storm gusts"), Rain("NBM: 1 in of rain"), Wind("NBM: gusts of 34 kt"), Severe("GEFS ML: severe chance"), SevereSig("GEFS ML: significant severe"), Thunder("GEFS: thunder chance"), None("None") }
 
 /** The shading under a day map: a product on the REFS grid, its values, the style it is drawn in, its key and the line that says what it is. */
 class GustField(val product: Product, val values: FloatArray, val style: Style = GustUnderlay.styleOf(product), val legend: List<Pair<String, Int>> = GustUnderlay.legend,
@@ -190,13 +190,13 @@ internal object NbmUnderlay {
  */
 internal object MlUnderlay {
     suspend fun at(shading: Shading, dayEnd: Long, now: Long): GustField? {
-        val product = if (shading == Shading.SevereSig) "severe_sig" else "severe_std"
-        val name = if (shading == Shading.SevereSig) "significant severe weather" else "severe weather"
+        val product = when (shading) { Shading.SevereSig -> "severe_sig"; Shading.Thunder -> SpcPostMl.THUNDER; else -> "severe_std" }
+        val name = when (shading) { Shading.SevereSig -> "significant severe weather"; Shading.Thunder -> "a thunderstorm"; else -> "severe weather" }
         val http = AppContainer.http
         val files = ArrayList<SpcPostFile>()
         for (back in 0..1) {
             val date = java.time.Instant.ofEpochSecond(now - back * 86400L).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
-            val listing = try { http.get(SpcPostMl.directory(date)) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val listing = try { http.get(SpcPostMl.directory(date, product)) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
             if (listing.status == 200) files += SpcPostMl.parse(listing.body.decodeToString(), date, product)
         }
         val file = SpcPostMl.pick(files, dayEnd) ?: return null
@@ -204,11 +204,13 @@ internal object MlUnderlay {
         if (got.status != 200 || got.body.isEmpty()) return null
         val field = try { AppContainer.core.decodeGrib(got.body) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
         val values = AppContainer.core.reproject(field.values, field.grid, Grid.REFS)
-        val stops = SpcPostMl.scale
+        val stops = SpcPostMl.scaleOf(product)
         val style = Style(Kind.Banded, stops.map { (p, rgb) -> Stop(p.toDouble(), rgb) }, hideBelow = stops.first().first.toDouble(), units = "%", digits = 0, opacity = 0.6)
-        val legend = stops.mapIndexed { i, (p, rgb) -> (if (i == 0) "ML chance of $name " else "") + (stops.getOrNull(i + 1)?.let { "$p-${it.first}%" } ?: "$p%+") to rgb }
-        return GustField(Product("gefs_mlp_$product", name, "", style, false, null, Grid.REFS), values, style, legend,
-            "Under the outlines: SPC's experimental machine-learning chance of $name (GEFS) in the 24 hours to %02dZ %s (its %02dZ run), shaded from 1%%${if (values.none { it >= 1f }) ": nowhere reaches 1% that day" else ""}.".format((file.end % 86400 / 3600).toInt(),
+        val label = if (shading == Shading.Thunder) "Chance of a thunderstorm " else "ML chance of $name "
+        val legend = stops.mapIndexed { i, (p, rgb) -> (if (i == 0) label else "") + (stops.getOrNull(i + 1)?.let { "$p-${it.first}%" } ?: "$p%+") to rgb }
+        val experimental = if (shading == Shading.Thunder) "SPC's chance of $name (GEFS)" else "SPC's experimental machine-learning chance of $name (GEFS)"
+        return GustField(Product("spc_post_$product", name, "", style, false, null, Grid.REFS), values, style, legend,
+            "Under the outlines: $experimental in the 24 hours to %02dZ %s (its %02dZ run), shaded from ${stops.first().first}%%${if (values.none { it >= stops.first().first.toFloat() }) ": nowhere reaches ${stops.first().first}%% that day" else ""}.".format((file.end % 86400 / 3600).toInt(),
                 java.time.Instant.ofEpochSecond(file.end).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("EEE d")), (file.run % 86400 / 3600).toInt()))
     }
 }
@@ -276,7 +278,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val key = shading to day
         unders[key]?.takeIf { now - it.second < 900 }?.let { return it.first }
         val dayEnd = convectiveDayStart(now) + day * 86400L
-        val field = tryRead { when (shading) { Shading.Gusts -> GustUnderlay.at(dayEnd, now); Shading.Severe, Shading.SevereSig -> MlUnderlay.at(shading, dayEnd, now); else -> NbmUnderlay.at(shading, dayEnd, now) } }
+        val field = tryRead { when (shading) { Shading.Gusts -> GustUnderlay.at(dayEnd, now); Shading.Severe, Shading.SevereSig, Shading.Thunder -> MlUnderlay.at(shading, dayEnd, now); else -> NbmUnderlay.at(shading, dayEnd, now) } }
         unders[key] = field to now
         return field
     }
