@@ -273,7 +273,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         return GlobeLut(cells, nLon, nLat, la0.toFloat(), lo0.toFloat(), step.toFloat())
     }
 
-    // a few fields at once (the MRMS globe draws the temperature fill and the radar), kept by the identity of their values: one slot would rebuild a texture every frame
+    // a few fields at once (the MRMS globe draws the temperature fill, the radar and up to two overlay fields), kept by the identity of their values: one slot would rebuild a texture every frame
     private val fieldCache = ArrayList<Triple<FloatArray, Style, GpuField>>()
 
     /** The field of a frame for the GPU (the first plane of [values]); null when the style is one the shader does not draw or the grid has no table. */
@@ -287,7 +287,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         val base = engine().fieldOn(style, plane, grid, view, null, effect, true) ?: return null
         val f = if (plain) base.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat()))
             else base.onSphere(floatArrayOf(0f, 0f, 1f, 1f), tableOf(grid) ?: return null)
-        fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 4) fieldCache.removeAt(0)
+        fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 6) fieldCache.removeAt(0)
         return f
     }
 

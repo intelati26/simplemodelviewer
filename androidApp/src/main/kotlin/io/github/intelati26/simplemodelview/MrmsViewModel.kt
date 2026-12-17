@@ -2345,13 +2345,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val gf = plan?.field
             val fillGpu = if (gf != null) underField(globeUnder) else null          // (the fill under the radar: a GPU field too, so a pinch turns both at once)
             val windGpu = plan?.wind ?: emptyList()
+            // the overlays that are fields (a hail swath, a rotation track: with their halo) are GPU fields over the radar too, the first two; markers and the rest stay on the picture
+            val overlayGpu = if (gf == null) emptyList() else shownOverlays.filter { !it.marker }.take(2).mapNotNull { o -> globeKit.field(o.grid, o.style, o.values, if (o.halo) 1 else 0)?.let { o to it } }
+            val pictureOverlays = if (overlayGpu.isEmpty()) shownOverlays else shownOverlays.filter { o -> overlayGpu.none { it.first === o } }
             // (what the GPU draws with the field - warnings, watches, outlooks, LightningCast and ProbSevere outlines - is left off the picture; the storm motion marks stay on it)
             val alertGpu = if (file == null || gf == null) emptyList() else globeKit.alertLayers(width, st.cam.radius) { p ->
                 alertDrawsWith(alertShapes, p) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p)
             }
             val alerts = if (file == null) emptyList() else (if (gf != null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project)) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = shownOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
-            Drawn(bitmap, listOfNotNull(fillGpu, gf), if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu)
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = pictureOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
+            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu)
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
