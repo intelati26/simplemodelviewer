@@ -335,6 +335,13 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
     private var extendedDay: Int? = null       // the day and kind last looked at on the Days 4-8 tab
 
+    /** A link to the outlook of a day: Days 1 to 3 their own tabs, 4 to 8 a day of the Days 4-8 tab. */
+    fun openOutlookDay(day: Int) {
+        if (day !in 4..8) { pickTab(day.coerceIn(1, 3)); return }
+        extendedDay = day
+        if (_state.value.tab == EXTENDED) pickDay(day) else pickTab(EXTENDED)
+    }
+
     /** The large map of the Days 4-8 tab: one day's severe chance, or on Days 4 and 5 the excessive rain. */
     fun pickDay(day: Int) {
         extendedDay = day

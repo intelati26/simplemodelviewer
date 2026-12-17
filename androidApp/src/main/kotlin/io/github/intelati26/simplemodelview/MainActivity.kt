@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
                         val link = if (page in PageLink.pages && p in PageLink.pages && p != page && name == p) when (page) {
                             "spc" -> viewModel.linkOut(); "gfs" -> gfsViewModel.linkOut(); "nbm" -> nbmViewModel.linkOut(); else -> hourlyViewModel.linkOut()
                         } else null
-                        if (name.substringBefore(':') == "outlook") overviewViewModel.pickTab(name.substringAfter(':', "1").toIntOrNull()?.coerceIn(1, 3) ?: 1)       // a link to the outlook opens the Overview on the tab of its day
+                        if (name.substringBefore(':') == "outlook") overviewViewModel.openOutlookDay(name.substringAfter(':', "1").toIntOrNull()?.coerceIn(1, 8) ?: 1)       // a link to the outlook opens the Overview on the tab of its day (Days 4 to 8: a day of the last tab)
                         open(p)
                         if (link != null) when (p) { "spc" -> viewModel.linkIn(link); "gfs" -> gfsViewModel.linkIn(link); "nbm" -> nbmViewModel.linkIn(link); else -> hourlyViewModel.linkIn(link) }
                         when (p) { "spc" -> viewModel.reloadFromPrefs(); "mrms" -> mrmsViewModel.reloadFromPrefs(); "nbm" -> nbmViewModel.reloadFromPrefs(); "gfs" -> gfsViewModel.reloadFromPrefs(); "hourly" -> hourlyViewModel.reloadFromPrefs() }
