@@ -121,6 +121,8 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             if (picture != null) return picture
         }
+        // counted for retiring this path: which pages still reach the CPU picture, for which product and part (adb logcat -s CpuRender)
+        android.util.Log.d("CpuRender", "part=$part product=${product.id} gpuTried=$gpu caller=" + Throwable().stackTrace.firstOrNull { !it.className.contains("MapRenderer") && !it.className.startsWith("kotlin") && !it.className.startsWith("java") }?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         val fieldPart = part != RenderPart.Over
         val overPart = part != RenderPart.Field
         val pictureStart = System.nanoTime()
