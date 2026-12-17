@@ -53,7 +53,8 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
     Column(Modifier.fillMaxWidth()) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = onClick, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             val validText = loaded?.data?.valid?.let { v -> "valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "") }
-            val head = if (layers != null) "$layers \u00B7 SPC " else "SPC outlook: "
+            val source = if (type == simplemodelview.OutlookType.CpcTemp || type == simplemodelview.OutlookType.CpcPrecip) "CPC" else "SPC"
+            val head = if (layers != null) "$layers \u00B7 $source " else "$source outlook: "
             Text(
                 when {
                     type == null -> head + "off"
@@ -114,9 +115,11 @@ internal fun OutlookChoices(current: OutlookType?, onPick: (OutlookType?) -> Uni
     row("Winter storm severity (WPC)", "Snow, ice and blowing snow impact, Days 1-3: winter weather area, minor, moderate, major, extreme", current == OutlookType.WinterStorm) { onPick(OutlookType.WinterStorm) }
     row("GEFS ML probability (SPC)", "Experimental machine-learning chance of severe weather from GEFS, Days 4-8: shaded from 1%, darker toward the highest chances", current == OutlookType.MlSevere) { onPick(OutlookType.MlSevere) }
     row("GEFS thunder probability (SPC)", "Chance of a thunderstorm in 24 hours from GEFS, Days 2-8: shaded from 10%, darker toward the highest chances", current == OutlookType.MlThunder) { onPick(OutlookType.MlThunder) }
+    row("Temperature outlook (CPC)", "Chance of above or below normal temperature, 6-10 day and 8-14 day (frames 6 to 14 days out): shaded by how strongly the odds lean", current == OutlookType.CpcTemp) { onPick(OutlookType.CpcTemp) }
+    row("Precipitation outlook (CPC)", "Chance of above or below normal precipitation, 6-10 day and 8-14 day (frames 6 to 14 days out): shaded by how strongly the odds lean", current == OutlookType.CpcPrecip) { onPick(OutlookType.CpcPrecip) }
     Text(
         "The Storm Prediction Center's outlook areas for the day the frame on screen falls in (Day 1 is the convective day, 12Z to 12Z, that contains now, up to " +
-            "Day 8). In a loop the areas change as the frames move from day to day. Drawn on every page, in exports too. Unofficial copy: use spc.noaa.gov for the real outlooks.",
+            "Day 8; the Climate Prediction Center's 6-10 and 8-14 day outlooks cover frames 6 to 14 days out). In a loop the areas change as the frames move from day to day. Drawn on every page, in exports too. Unofficial copy: use spc.noaa.gov for the real outlooks.",
         Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

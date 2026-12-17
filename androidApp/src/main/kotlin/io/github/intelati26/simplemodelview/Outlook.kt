@@ -70,7 +70,9 @@ class OutlookModel(private val repo: OutlookRepository, private val prefs: Share
         // [asOf] is the start of the model run the frame belongs to (the outlook as it stood when the run was made); without it the frame's own time is the one
         val anchor = asOf ?: v
         val current = anchor > at - (if (asOf == null) 3600L else 8 * 3600L)       // a recent time or run: SPC's current files; an older one: the archive's outlook of that time
+        // (the files of the CPC and the machine-learning probabilities are not in the archive: the current ones serve a run that is older than the window, for a time still ahead)
         return if (current) outlookChoiceFor(type, v, at) else outlookArchiveFor(type, v, anchor)
+            ?: if (type == OutlookType.CpcTemp || type == OutlookType.CpcPrecip || type == OutlookType.MlSevere || type == OutlookType.MlThunder) outlookChoiceFor(type, v, at) else null
     }
 
     /** Makes sure the outlook for a frame valid at [valid] is read (or being read); the page redraws when it arrives. */
