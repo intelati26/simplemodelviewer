@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +44,14 @@ internal object AppMode {
     fun pages() = APP_PAGES.filter { offers(it.first) }
 }
 
+/** The page menu's sections, in order: where a page looks (your place, what is happening now, the models by how far out they go). A section with no page on offer (Simple mode) is not shown. */
+internal val PAGE_SECTIONS = listOf(
+    "My place" to listOf("today", "point"),
+    "Now" to listOf("mrms", "overview"),
+    "Models, next 2 days" to listOf("spc", "hourly", "compare"),
+    "Models, days out" to listOf("nbm", "gfs"),
+)
+
 /** One button with the name of the page on show; it opens a list of the pages (all of them, the current one marked). */
 @Composable
 internal fun PageMenu(current: String, onOpen: (String) -> Unit) {
@@ -51,10 +61,16 @@ internal fun PageMenu(current: String, onOpen: (String) -> Unit) {
             Text((APP_PAGES.firstOrNull { it.first == current }?.second ?: "Pages") + " ▾")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for ((id, name) in AppMode.pages()) DropdownMenuItem(
-                text = { Text(pageLabel(id, name).let { if (id == current) "$it  ✓" else it }) },
-                onClick = { open = false; if (id != current) onOpen(id) },
-            )
+            val names = APP_PAGES.toMap()
+            for ((section, ids) in PAGE_SECTIONS) {
+                val offered = ids.filter { AppMode.offers(it) }
+                if (offered.isEmpty()) continue
+                Text(section, Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                for (id in offered) DropdownMenuItem(
+                    text = { Text((names[id] ?: id).let { if (id == current) "$it  ✓" else it }) },
+                    onClick = { open = false; if (id != current) onOpen(id) },
+                )
+            }
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text(if (AppMode.simple) "Show all pages (Advanced)" else "Fewer pages (Simple)") },
