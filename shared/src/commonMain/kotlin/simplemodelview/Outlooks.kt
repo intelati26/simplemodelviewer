@@ -287,7 +287,8 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
 
     /** The Climate Prediction Center's latest 6-10 day or 8-14 day outlook of temperature or precipitation. */
     private suspend fun loadCpc(choice: OutlookChoice): OutlookData {
-        val result = http.get(choice.url)
+        var result = http.get(choice.url)
+        if (result.status >= 500) { kotlinx.coroutines.delay(2000); result = http.get(choice.url) }      // (the map service answers 504 now and then: once more)
         if (result.status != 200) throw RefsException("the CPC outlook could not be read (HTTP ${result.status})")
         val data = Cpc.parse(result.body.decodeToString(), choice.type)
         if (data.shapes.isEmpty() && data.issued == null) throw RefsException("the CPC outlook could not be read")
