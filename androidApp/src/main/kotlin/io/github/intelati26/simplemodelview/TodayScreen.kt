@@ -389,7 +389,9 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
+private fun LaterDaysCard(s: TodayState, now: Long) {
+    // the card is its own: a day tapped here opens in the card (the cards above stay on Today, Tomorrow and Day 3)
+    var shown by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     val zone = s.meteo?.zone ?: java.time.ZoneId.systemDefault()
     val names = (4..8).map { d -> java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.US).format(java.time.Instant.ofEpochSecond(simplemodelview.convectiveDayStart(now) + (d - 1) * 86400L + 6 * 3600L).atZone(zone)) }
     ExpandCard(
@@ -417,16 +419,22 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
                 })
             }
             Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            if (s.day >= 4) Text("Above, the outlook cards are for ${names[s.day - 4]}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (d in 4..8) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val map = s.dayMaps.getOrNull(d - 1)
-                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null) { pickDay(d) }
-                map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { pickDay(d) }, filled = true) }
+                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, shown == d, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null) { shown = if (shown == d) 0 else d }
+                map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { shown = if (shown == d) 0 else d }, filled = true) }
                 map?.note?.let { Text(it, fontSize = 9.sp, lineHeight = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+        }
+        // the day tapped, larger, with what SPC says of it where it draws no area
+        val big = if (shown in 4..8) s.dayMaps.getOrNull(shown - 1) else null
+        if (shown in 4..8) {
+            Text(names[shown - 4] + (s.dayRisks.getOrNull(shown - 1)?.let { " · $it" } ?: ""), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            big?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.6f), filled = true) }
+            Text(big?.note ?: (if (big != null && big.shapes.none { !it.hatched }) "SPC draws no area for this day." else if (big == null) "No outlook for this day has been read." else "The shaded area is where SPC expects 15% or more."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text("The number is the chance at your place; SPC draws an area only for 15% or more.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -593,7 +601,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 }
 
                 // ---- days 4 to 8 in one card, below everything nearer in time: the chance of severe weather within 25 miles of the place, closed to a line, opening to the day buttons and their maps
-                LaterDaysCard(s, now, vm::pickDay)
+                LaterDaysCard(s, now)
 
                 // ---- the way into everything else
                 Card {
