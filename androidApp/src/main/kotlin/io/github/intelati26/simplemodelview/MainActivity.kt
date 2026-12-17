@@ -1151,7 +1151,7 @@ internal fun SettingsDialog(
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 }
-                CollapsibleSection("Developer", "GPU redraws, timings") {
+                CollapsibleSection("Developer", "GPU redraws, timings, CPU pictures") {
                 run {
                     var reports by remember { mutableStateOf(CrashReport.enabled()) }
                     SwitchRow("Offer crash reports", "After the app closes unexpectedly, the next start offers to open a GitHub issue with the error, the app version and your phone model. You read it and send it; nothing is sent by itself, and it has no places or location.", reports) {
@@ -1171,6 +1171,21 @@ internal fun SettingsDialog(
                     SwitchRow("GPU globe", "The GFS globe's color field, state borders, contour lines and wind barbs drawn by the GPU with the live camera, so they turn at once and stay sharp when you zoom. On unless the phone's GPU cannot do it; turn it off to get the old picture back. Not used for loops, the polar maps or the other pages' globes. Reopen the globe after changing it.", globeGpu) {
                         globeGpu = it
                         AppContainer.prefs.edit { putInt("gpu_globe_lines", if (it) 3 else 0) }
+                    }
+                }
+                run {
+                    // the old CPU picture's draws since the app started: what keeps a page off the GPU (the part, product and calling line; empty is the goal)
+                    var shown by remember { mutableStateOf(CpuRenderStats.lines()) }
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Column {
+                        Text("CPU pictures")
+                        Text(if (shown.isEmpty()) "None drawn since the app started: the GPU drew every picture." else "Pictures the old CPU drawing made since the app started (count, part, product, where from). Use the pages, then refresh.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for (line in shown.take(40)) Text(line, style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { shown = CpuRenderStats.lines() }) { Text("Refresh") }
+                            TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(CpuRenderStats.lines().joinToString("\n").ifEmpty { "none" })) }) { Text("Copy") }
+                            TextButton(onClick = { CpuRenderStats.reset(); shown = emptyList() }) { Text("Reset") }
+                        }
                     }
                 }
                 var logTimings by remember { mutableStateOf(AppContainer.prefs.getBoolean("log_timings", false)) }
