@@ -417,7 +417,7 @@ private fun LaterDaysCard(s: TodayState, now: Long, pickDay: (Int) -> Unit) {
                 })
             }
             Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            if (s.day >= 4) Text("Further down the page, the outlook is for ${names[s.day - 4]}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.day >= 4) Text("Above, the outlook cards are for ${names[s.day - 4]}.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -477,8 +477,6 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f)) { vm.pickDay(d) }
             }
-            // days 4 to 8 in one card: the chance of severe weather within 25 miles of the place, closed to a line, opening to the day buttons and their maps
-            Box(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) { LaterDaysCard(s, now, vm::pickDay) }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
 
@@ -593,6 +591,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { onOpen("outlook:${s.day}") }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Read the full discussion") }
                     }
                 }
+
+                // ---- days 4 to 8 in one card, below everything nearer in time: the chance of severe weather within 25 miles of the place, closed to a line, opening to the day buttons and their maps
+                LaterDaysCard(s, now, vm::pickDay)
 
                 // ---- the way into everything else
                 Card {
