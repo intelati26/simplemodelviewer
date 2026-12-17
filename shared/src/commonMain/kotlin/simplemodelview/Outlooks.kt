@@ -24,9 +24,9 @@ enum class OutlookType(val label: String) {
     /** SPC's chance of a thunderstorm in 24 hours from GEFS (the NOMADS `gefsct` files, JPEG 2000 packed, on a Lambert grid), Days 2 to 8, as shaded levels every 10% from 10%. */
     MlThunder("GEFS thunder probability"),
     /** The Climate Prediction Center's 6-10 day and 8-14 day temperature outlooks (see [Cpc]); the choice's day is the period's first day (6 or 8). */
-    CpcTemp("CPC temperature outlook"),
+    CpcTemp("Temperature outlook"),
     /** The same for precipitation. */
-    CpcPrecip("CPC precipitation outlook"),
+    CpcPrecip("Precipitation outlook"),
 }
 
 /** One outlook of the Storm Prediction Center that can be drawn over a map: a [day] (1-8) and what it shows. */
