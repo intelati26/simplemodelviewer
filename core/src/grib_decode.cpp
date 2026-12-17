@@ -2,6 +2,7 @@
 // * This file is part of simplemodelview.  Licensed under the GNU General Public License v3.
 // *****************************************************************************
 #include "grib_decode.h"
+#include "openjpeg.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -52,12 +53,72 @@ namespace Grib {
             void align() { bit = (bit + 7) & ~size_t(7); }
         };
 
+        // ---- JPEG 2000 (data representation template 5.40): the values are the samples of a JPEG 2000 codestream, decoded by OpenJPEG from memory ----
+        struct J2kMemory { const uint8_t * data; size_t size; size_t pos; };
+        OPJ_SIZE_T j2kRead(void * buffer, OPJ_SIZE_T count, void * user) {
+            J2kMemory * m = static_cast<J2kMemory *>(user);
+            if (m->pos >= m->size) return static_cast<OPJ_SIZE_T>(-1);
+            const size_t n = std::min<size_t>(count, m->size - m->pos);
+            std::memcpy(buffer, m->data + m->pos, n);
+            m->pos += n;
+            return n;
+        }
+        OPJ_OFF_T j2kSkip(OPJ_OFF_T count, void * user) {
+            J2kMemory * m = static_cast<J2kMemory *>(user);
+            const int64_t target = static_cast<int64_t>(m->pos) + count;
+            if (target < 0 || target > static_cast<int64_t>(m->size)) return -1;
+            m->pos = static_cast<size_t>(target);
+            return count;
+        }
+        OPJ_BOOL j2kSeek(OPJ_OFF_T position, void * user) {
+            J2kMemory * m = static_cast<J2kMemory *>(user);
+            if (position < 0 || position > static_cast<OPJ_OFF_T>(m->size)) return OPJ_FALSE;
+            m->pos = static_cast<size_t>(position);
+            return OPJ_TRUE;
+        }
+        void j2kQuiet(const char * msg, void * user) { if (user != nullptr && msg != nullptr) *static_cast<std::string *>(user) = msg; }
+        void j2kIgnore(const char *, void *) {}
+
+        // The first component's samples of the codestream [data, data + size), in image order. False (with [error]) when OpenJPEG cannot read it.
+        bool decodeJ2k(const uint8_t * data, size_t size, std::vector<int32_t>& out, std::string& error) {
+            std::string said;
+            opj_codec_t * codec = opj_create_decompress(OPJ_CODEC_J2K);
+            if (codec == nullptr) { error = "could not start the JPEG 2000 reader"; return false; }
+            opj_set_info_handler(codec, j2kIgnore, nullptr);
+            opj_set_warning_handler(codec, j2kIgnore, nullptr);
+            opj_set_error_handler(codec, j2kQuiet, &said);
+            opj_dparameters_t parameters;
+            opj_set_default_decoder_parameters(&parameters);
+            opj_image_t * image = nullptr;
+            J2kMemory memory{data, size, 0};
+            opj_stream_t * stream = opj_stream_default_create(OPJ_TRUE);
+            bool ok = false;
+            if (stream != nullptr && opj_setup_decoder(codec, &parameters)) {
+                opj_stream_set_user_data(stream, &memory, nullptr);
+                opj_stream_set_user_data_length(stream, size);
+                opj_stream_set_read_function(stream, j2kRead);
+                opj_stream_set_skip_function(stream, j2kSkip);
+                opj_stream_set_seek_function(stream, j2kSeek);
+                if (opj_read_header(stream, codec, &image) && opj_decode(codec, stream, image) && opj_end_decompress(codec, stream) &&
+                    image != nullptr && image->numcomps >= 1 && image->comps[0].data != nullptr) {
+                    const size_t n = static_cast<size_t>(image->comps[0].w) * static_cast<size_t>(image->comps[0].h);
+                    out.assign(image->comps[0].data, image->comps[0].data + n);
+                    ok = true;
+                }
+            }
+            if (!ok) error = said.empty() ? "the JPEG 2000 data could not be decoded" : "JPEG 2000: " + said;
+            if (stream != nullptr) opj_stream_destroy(stream);
+            if (image != nullptr) opj_image_destroy(image);
+            opj_destroy_codec(codec);
+            return ok;
+        }
+
         // Unpacks sections 5-7 into floats laid out row 0 = south, columns west to east (whatever the scan order of the file was).
         bool unpack(const uint8_t * s5, size_t l5, const uint8_t * s6, size_t l6, const uint8_t * s7, size_t l7, int nx, int ny, int scan, std::vector<float>& out, std::string& error, bool partial, int64_t & decoded) {
         // ---- the packing (section 5) ----
         const uint32_t npoints = be32(s5 + 5);                         // the values stored (the grid's points that are in the bitmap)
         const int tmpl = be16(s5 + 9);
-        if ((tmpl != 0 && tmpl != 2 && tmpl != 3) || l5 < 21) { error = "unsupported data packing (need 5.0, 5.2 or 5.3)"; return false; }
+        if ((tmpl != 0 && tmpl != 2 && tmpl != 3 && tmpl != 40) || l5 < 21) { error = "unsupported data packing (need 5.0, 5.2, 5.3 or 5.40)"; return false; }
         const double reference = ieee32(s5 + 11);
         const int e = sm16(s5 + 15), d = sm16(s5 + 17);
         const int bitsPerValue = s5[19];
@@ -88,6 +149,17 @@ namespace Grib {
                 values.push_back((reference + x * scale) * decimal);
             }
             if (!b.ok) { error = "damaged GRIB data"; return false; }
+        } else if (tmpl == 40) {
+            // JPEG 2000: the integers are the codestream's samples (a field with no bits is the reference value everywhere, and has no codestream)
+            if (partial) { error = "a partial read does not work with JPEG 2000 packing"; return false; }
+            if (bitsPerValue == 0) {
+                for (uint32_t i = 0; i < npoints; i += 1) values.push_back(reference * decimal);
+            } else {
+                std::vector<int32_t> samples;
+                if (!decodeJ2k(data7, size7, samples, error)) return false;
+                if (samples.size() < npoints) { error = "the JPEG 2000 image holds fewer values than the GRIB says"; return false; }
+                for (uint32_t i = 0; i < npoints; i += 1) values.push_back((reference + static_cast<double>(static_cast<uint32_t>(samples[i])) * scale) * decimal);
+            }
         } else {
             if (l5 < 47) { error = "damaged GRIB packing section"; return false; }
             const int missing = s5[22];

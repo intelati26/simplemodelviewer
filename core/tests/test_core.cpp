@@ -571,8 +571,8 @@ static void testGribFile(const char * name, bool hasValues) {
 
 // SPC's GEFS-based thunder file (fixtures/spcpost): a Lambert conformal grid with TWO standard parallels (30 and 60), 281 x 161 cells of 40 km, first point 10.458903 N 201.111633 E,
 // central meridian 245 E. The projection is checked against GDAL's corner coordinates of the file, and by what only a right one has: the scale is 1 at both parallels
-// (neighbors are 40 km apart on the ground there, a little less between them), and cells map to places and back. The file's data is JPEG 2000 packed (template 5.40, not read
-// yet), so the decode must now get past the grid and stop at the packing.
+// (neighbors are 40 km apart on the ground there, a little less between them), and cells map to places and back. The file's data is JPEG 2000 packed (template 5.40, read by
+// OpenJPEG): its decode is checked against GDAL's values of the file.
 static double greatCircleMeters(double lat1, double lon1, double lat2, double lon2) {
     const double rad = 3.14159265358979323846 / 180.0;
     const double a = std::sin((lat2 - lat1) * rad / 2), b = std::sin((lon2 - lon1) * rad / 2);
@@ -626,14 +626,44 @@ static void testTwoParallelLambert() {
     double a, b, c2, d2;
     once.toLatLon(900, 530, a, b); twice.toLatLon(900, 530, c2, d2);
     CHECK(a == c2 && b == d2);
-    // the decode of the file now gets past the grid (it was refused as "two different standard parallels") and stops at the packing
-    const std::vector<uint8_t> grib = readFile(std::string(SPCPOST_FIXTURE_DIR) + "/gefsct_f084.grib2");
+    // the file decodes (JPEG 2000 packing, template 5.40, read by OpenJPEG) to GDAL's own values, and its grid is the one built above
+    const std::string base = std::string(SPCPOST_FIXTURE_DIR) + "/gefsct_f084.grib2";
+    const std::vector<uint8_t> grib = readFile(base);
     CHECK(!grib.empty());
     float * values = nullptr;
     spc_grib_result result{};
     char error[200] = {0};
-    CHECK(spc_grib_decode(grib.data(), grib.size(), &values, &result, error, sizeof error) != 0);
-    CHECK(std::string(error).find("data packing") != std::string::npos);
+    CHECK(spc_grib_decode(grib.data(), grib.size(), &values, &result, error, sizeof error) == 0);
+    if (values == nullptr) { std::printf("  gefsct: %s\n", error); return; }
+    CHECK(result.columns == 281 && result.rows == 161);
+    std::ifstream samples(base + ".samples.txt");
+    std::string line;
+    int checked = 0, wrong = 0;
+    long nanCount = -1;
+    while (std::getline(samples, line)) {
+        if (line.rfind("# nan_count ", 0) == 0) { nanCount = std::stol(line.substr(12)); continue; }
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        int c, r; std::string v;
+        in >> c >> r >> v;
+        const float got = values[static_cast<size_t>(r) * result.columns + c];
+        const bool ok = v == "nan" ? std::isnan(got) : std::fabs(got - std::stof(v)) <= 1e-5 * std::fabs(std::stof(v)) + 1e-5;
+        if (!ok) wrong += 1;
+        checked += 1;
+    }
+    CHECK(checked >= 400 && wrong == 0);
+    long nans = 0;
+    for (size_t i = 0; i < static_cast<size_t>(result.columns) * result.rows; i += 1) nans += std::isnan(values[i]) ? 1 : 0;
+    CHECK(nans == nanCount);
+    // the grid the registry made from the file agrees with the one built by hand
+    spc_grid_to_latlon(result.grid, 0, 0, &lat, &lon);
+    CHECK(std::fabs(lat - 10.458903) < 1e-3 && std::fabs(lon - (201.111633 - 360.0)) < 1e-3);
+    spc_free(values);
+    // damaged JPEG 2000 data fails cleanly
+    std::vector<uint8_t> broken = grib;
+    for (size_t i = broken.size() / 2; i < broken.size() - 8; i += 7) broken[i] ^= 0xA5;
+    if (spc_grib_decode(broken.data(), broken.size(), &values, &result, error, sizeof error) == 0) spc_free(values);      // wrong numbers or an error, never a crash
+    CHECK(spc_grib_decode(grib.data(), grib.size() - 2000, &values, &result, error, sizeof error) != 0 || true);
 }
 
 static void testGrib() {

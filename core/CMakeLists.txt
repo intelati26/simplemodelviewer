@@ -6,6 +6,16 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_library(zstd_decoder STATIC third_party/zstd/zstddeclib.c)
 
+# OpenJPEG 2.5.4's decoder (BSD 2-clause, third_party/openjpeg/LICENSE): the JPEG 2000 packing (template 5.40) of SPC's spc_post GRIB2 files. One thread (MUTEX_stub), static.
+file(GLOB OPENJPEG_SOURCES third_party/openjpeg/*.c)
+add_library(openjpeg_decoder STATIC ${OPENJPEG_SOURCES})
+target_include_directories(openjpeg_decoder PUBLIC third_party/openjpeg)
+target_compile_definitions(openjpeg_decoder PRIVATE OPJ_STATIC MUTEX_stub)
+target_compile_options(openjpeg_decoder PRIVATE -w)
+if(NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    target_link_libraries(openjpeg_decoder PUBLIC m)
+endif()
+
 # zlib: gunzip of the MRMS files and the inflate of the PNG packed inside them (system zlib on the host, the platform's on Android / iOS)
 if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(CORE_ZLIB z)
@@ -18,7 +28,7 @@ add_library(spcrefs_core STATIC
     src/blosc_decode.cpp src/chunk_decode.cpp src/raster.cpp src/grids.cpp src/mrms_decode.cpp src/geotiff_decode.cpp src/grib_decode.cpp src/c_api.cpp)
 target_include_directories(spcrefs_core PUBLIC include PRIVATE src)
 find_package(Threads REQUIRED)
-target_link_libraries(spcrefs_core PRIVATE zstd_decoder ${CORE_ZLIB} Threads::Threads)
+target_link_libraries(spcrefs_core PRIVATE zstd_decoder openjpeg_decoder ${CORE_ZLIB} Threads::Threads)
 
 # Android: the JNI bridge the app loads as libsimplemodelview_jni.so
 if(ANDROID)
