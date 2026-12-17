@@ -43,7 +43,8 @@ class OverlaySource(val values: FloatArray, val style: Style, val grid: simplemo
  * [open]: the rings are lines, not outlines (LightningCast contours): not closed, not filled, a little thinner.
  * [combined]: the rings are one polygon (the outer ring, then its holes), filled together by the even-odd rule so a hole stays empty (SPC outlooks).
  */
-class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean, val fill: Boolean, val combined: Boolean = false, val open: Boolean = false, val hatch: Int = 1, val strong: Boolean = false, val shade: Boolean = false, val heavy: Boolean = false, val weight: Float = 1f)   // 1 = "/", 2 = "\\", 3 = both
+class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean, val fill: Boolean, val combined: Boolean = false, val open: Boolean = false, val hatch: Int = 1, val strong: Boolean = false, val shade: Boolean = false, val heavy: Boolean = false, val weight: Float = 1f,
+    /** Shaded: the rings after the first are holes, cut out of the shade (and outlined) instead of being one more piece of a patchwork. */ val holes: Boolean = false)   // 1 = "/", 2 = "\\", 3 = both
 
 /**
  * Contour lines of a second field (the dewpoint under the MRMS radar): [values] on [grid] (the picture's own grid), shown in [style]'s units at [spec]'s levels.
@@ -336,8 +337,19 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             }
             // a watch is a patchwork of counties: shade and hatch each, but outline only the outer edge of the union, not the county lines inside it
             var outer: android.graphics.Path? = null
-            if (a.shade && a.rings.size > 1) {
+            if (a.shade && !a.holes && a.rings.size > 1) {
                 outer = unionOf(a.rings)
+            }
+            if (a.shade && a.holes && a.fill && !a.combined) {          // one piece with holes: filled once, the even-odd rule leaves the holes out
+                val whole = android.graphics.Path().apply { fillType = android.graphics.Path.FillType.EVEN_ODD }
+                for (ring in a.rings) {
+                    if (ring.size < 6) continue
+                    whole.moveTo(ring[0], ring[1])
+                    var i = 2
+                    while (i + 1 < ring.size) { whole.lineTo(ring[i], ring[i + 1]); i += 2 }
+                    whole.close()
+                }
+                canvas.drawPath(whole, shadeFill)
             }
             for (ring in a.rings) {
                 if (ring.size < 6) continue
@@ -346,7 +358,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
                 var i = 2
                 while (i + 1 < ring.size) { path.lineTo(ring[i], ring[i + 1]); i += 2 }
                 if (!a.open) path.close()
-                if (a.fill && !a.combined) { if (a.shade) canvas.drawPath(path, shadeFill); if (a.strong) hatchInside(canvas, path, hatch, gap, a.hatch) }
+                if (a.fill && !a.combined) { if (a.shade && !a.holes) canvas.drawPath(path, shadeFill); if (a.strong) hatchInside(canvas, path, hatch, gap, a.hatch) }
                 if (outer == null) { canvas.drawPath(path, casing); canvas.drawPath(path, line) }
             }
             outer?.let { canvas.drawPath(it, casing); canvas.drawPath(it, line) }

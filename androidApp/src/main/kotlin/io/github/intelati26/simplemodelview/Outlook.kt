@@ -173,8 +173,8 @@ internal fun outlookDrawsOfData(core: Core, data: OutlookData, view: View): List
                 }
                 out
             }
-            // the winter storm severity areas: many small pieces, each shaded faintly inside its thin outline (a hole is not cut out of the shade)
-            if (shape.shaded) return@map AlertDraw(rings.take(1), shape.color, dashed = false, fill = true, shade = true, weight = 0.9f)
+            // the winter storm severity areas: many small pieces, each shaded faintly inside its thin outline (a hole is cut out of the shade, as the areas are drawn: CPC bands and the machine-learning levels have holes where a lower level lies inside)
+            if (shape.shaded) return@map AlertDraw(rings, shape.color, dashed = false, fill = true, shade = true, weight = 0.9f, holes = true)
             AlertDraw(rings, shape.color, dashed = shape.hatched, fill = shape.hatched, combined = true, hatch = if (shape.hatched) shape.intensity else 1, strong = shape.hatched, heavy = !shape.hatched)   // outlook areas are outlines, as RadarScope draws them
         }
     }

@@ -567,7 +567,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             // outline
             val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed)
             val out = groups.getOrPut(key) { ArrayList() }
-            val outer = if (a.shade && rings.size > 1) renderer.unionOf(rings) else null
+            val outer = if (a.shade && !a.holes && rings.size > 1) renderer.unionOf(rings) else null
             if (outer != null) {
                 val pm = android.graphics.PathMeasure(outer, false)
                 do {

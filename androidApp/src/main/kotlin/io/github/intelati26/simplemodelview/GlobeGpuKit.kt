@@ -132,7 +132,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         var fp = 1469598103934665603L
         fun mix(v: Long) { fp = (fp xor v) * 1099511628211L }
         for (a in draws) {
-            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0)).toLong())
+            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0) + (if (a.holes) 128 else 0)).toLong())
             if (a.dashed) mix(dashStep)
             for (r in a.rings) { mix(r.size.toLong()); if (r.size >= 2) { mix(r[0].toRawBits().toLong()); mix(r[1].toRawBits().toLong()); mix(r[r.size - 2].toRawBits().toLong()); mix(r[r.size / 2].toRawBits().toLong()) } }
         }
@@ -214,7 +214,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
             }
             val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed)
             val out = groups.getOrPut(key) { ArrayList() }
-            val outer = if (a.shade && rings.size > 1) alertUnion(rings) else null
+            val outer = if (a.shade && !a.holes && rings.size > 1) alertUnion(rings) else null
             if (outer != null) for (ring in outer) walk(out, ringUnits(ring, true), true, a.dashed)
             else for (r in rings) walk(out, ringUnits(r, !a.open), !a.open, a.dashed)
         }
