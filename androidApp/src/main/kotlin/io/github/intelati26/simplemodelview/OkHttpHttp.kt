@@ -72,9 +72,11 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
                 val cached = response.networkResponse == null && response.cacheResponse != null
                 val body = response.body
                 val total = body?.contentLength() ?: -1L
+                // a body is held whole in memory (the heap is 512 MB): one that claims more than any file the app reads is refused before a byte of it is kept
+                if (total > MAX_BODY) throw IOException("the response claims $total bytes")
                 DownloadMonitor.update(id) { it.copy(state = DownloadEntry.State.Downloading, total = total, status = response.code) }
                 val bytes = if (body == null) ByteArray(0) else {
-                    val out = java.io.ByteArrayOutputStream(if (total in 1..Int.MAX_VALUE.toLong()) total.toInt() else 64 * 1024)
+                    val out = java.io.ByteArrayOutputStream(if (total in 1..PREALLOCATE) total.toInt() else 64 * 1024)          // (the claimed length is not trusted to size memory beyond a few MB)
                     val buffer = ByteArray(64 * 1024)
                     val input = body.byteStream()
                     var received = 0L
@@ -84,6 +86,7 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
                         if (n < 0) break
                         out.write(buffer, 0, n)
                         received += n
+                        if (received > MAX_BODY) throw IOException("the response is larger than $MAX_BODY bytes")
                         val t = System.currentTimeMillis()
                         if (t - shown > 250) { shown = t; val r = received; DownloadMonitor.update(id) { it.copy(received = r) } }
                     }
@@ -111,6 +114,10 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
     }
 
     companion object {
+        /** The most one response may hold (kept in memory whole): well over the biggest file the app reads, well under the heap. */
+        const val MAX_BODY = 256L * 1024 * 1024
+        /** What a claimed length may pre-size the buffer to. */
+        const val PREALLOCATE = 16L * 1024 * 1024
         // the contact address is set by the user in Settings and appended to this per request (see simplemodelview.userAgent)
         const val USER_AGENT = "simplemodelview/0.1 (unofficial viewer; +https://github.com/intelati26/simplemodelviewer;)"
     }

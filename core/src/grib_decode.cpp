@@ -99,7 +99,10 @@ namespace Grib {
                 opj_stream_set_read_function(stream, j2kRead);
                 opj_stream_set_skip_function(stream, j2kSkip);
                 opj_stream_set_seek_function(stream, j2kSeek);
-                if (opj_read_header(stream, codec, &image) && opj_decode(codec, stream, image) && opj_end_decompress(codec, stream) &&
+                // (the image's size is in its header: one larger than any grid the app reads is refused before OpenJPEG makes memory for it)
+                const bool headerOk = opj_read_header(stream, codec, &image) && image != nullptr && image->numcomps >= 1 &&
+                    static_cast<unsigned long long>(image->comps[0].w) * image->comps[0].h <= 60000000ULL;
+                if (headerOk && opj_decode(codec, stream, image) && opj_end_decompress(codec, stream) &&
                     image != nullptr && image->numcomps >= 1 && image->comps[0].data != nullptr) {
                     const size_t n = static_cast<size_t>(image->comps[0].w) * static_cast<size_t>(image->comps[0].h);
                     out.assign(image->comps[0].data, image->comps[0].data + n);
@@ -126,6 +129,8 @@ namespace Grib {
 
         // ---- the bitmap (section 6) ----
         const size_t cells = static_cast<size_t>(nx) * static_cast<size_t>(ny);
+        // the values stored can be no more than the grid's points: a header that says otherwise (damaged, or made to) must not size the vectors below from its own number
+        if (npoints > cells) { error = "the GRIB holds more values than its grid has points"; return false; }
         std::vector<uint8_t> present;                                   // empty: every cell has a value
         if (l6 < 6) { error = "damaged GRIB bitmap section"; return false; }
         if (s6[5] == 0) {

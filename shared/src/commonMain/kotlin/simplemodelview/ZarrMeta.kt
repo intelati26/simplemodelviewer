@@ -78,13 +78,17 @@ fun parseZMetadata(text: String, kind: StoreKind = StoreKind.REFS): Map<String, 
         val compressor = z["compressor"]
         val compressorId = (compressor as? JsonObject)?.get("id")?.jsonPrimitive?.content
         if (compressor is JsonObject && compressorId != "blosc") error("array $path uses an unsupported compressor ($compressorId)")
+        val shape = z["shape"]?.jsonArray?.ints() ?: continue
+        val chunks = z["chunks"]?.jsonArray?.ints() ?: continue
+        // the store is the server's own claim: an array with an absurd shape or chunk size is left out, not allowed to size a loop or an array further on
+        if (!saneZarrShape(shape, chunks)) continue
         val fill = z["fill_value"] as? JsonPrimitive
         val attrs = metadata["$path/.zattrs"] as? JsonObject
         out[name] = ArrayInfo(
             name = name,
             kind = kind,
-            shape = z["shape"]!!.jsonArray.ints(),
-            chunks = z["chunks"]!!.jsonArray.ints(),
+            shape = shape,
+            chunks = chunks,
             dtype = z["dtype"]!!.jsonPrimitive.content,
             compressed = compressorId == "blosc",
             fillValue = when {
@@ -98,6 +102,12 @@ fun parseZMetadata(text: String, kind: StoreKind = StoreKind.REFS): Map<String, 
     }
     return out
 }
+
+/** At most a few dimensions, none longer than any real axis (the REFS grid is 1799 wide; the longest time axis is a few hundred), chunks at least one: the numbers the page's loops and arrays are sized from. */
+internal fun saneZarrShape(shape: List<Int>, chunks: List<Int>): Boolean =
+    shape.size <= 6 && shape.size == chunks.size && shape.all { it in 0..ZARR_MAX_AXIS } && chunks.all { it in 1..ZARR_MAX_AXIS }
+
+internal const val ZARR_MAX_AXIS = 100_000
 
 private fun JsonArray.ints() = map { it.jsonPrimitive.intOrNull ?: 0 }
 

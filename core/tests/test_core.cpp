@@ -73,6 +73,19 @@ static void testBloscRoundTrip(const char * codec, int typesize) {
 }
 #endif
 
+// a blosc header is the file's own claim: one that says 3 GB must be refused, not sized from
+static void testBloscRefusesAnUnreasonableSize() {
+    unsigned char header[32] = {2, 1, 0, 1};
+    const uint32_t huge = 3u << 30;
+    std::memcpy(header + 4, &huge, 4);          // nbytes (little endian on the hosts that run these tests)
+    const uint32_t block = 1u << 16, total = 32;
+    std::memcpy(header + 8, &block, 4);
+    std::memcpy(header + 12, &total, 4);
+    std::vector<unsigned char> out; std::string err;
+    CHECK(!Blosc::decompress(header, sizeof header, out, err));
+    CHECK(out.size() < (1u << 20));
+}
+
 static void testLambert() {
     const GridBase& g = Grids::get(SPC_GRID_REFS);
     double col = 0, row = 0;
@@ -874,6 +887,7 @@ int main() {
 #ifdef HAVE_LIBBLOSC
     for (const char * codec : {"lz4", "zstd"}) {
         testBloscRoundTrip(codec, 2);
+        testBloscRefusesAnUnreasonableSize();
         testBloscRoundTrip(codec, 4);
     }
 #else

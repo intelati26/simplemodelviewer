@@ -143,3 +143,26 @@ internal object StubCore : Core {
     override fun renderGlobe(grid: Grid, values: FloatArray, width: Int, height: Int, radius: Double, centerLat: Double, centerLon: Double, stride: Int,
                              domainArgb: Int, style: Style, memberRgb: IntArray, argb: IntArray) {}
 }
+
+class ZarrMetaSanityTest {
+    private fun meta(vararg arrays: String) = """{"metadata":{${arrays.joinToString(",")}},"zarr_consolidated_format":1}"""
+    private fun array(path: String, shape: String, chunks: String) =
+        """"$path/.zarray":{"shape":$shape,"chunks":$chunks,"dtype":"<f4","compressor":{"id":"blosc"},"fill_value":"NaN"}"""
+
+    @Test fun anArrayWithAnAbsurdShapeOrChunkIsLeftOutAndTheRestStay() {
+        val parsed = parseZMetadata(meta(
+            array("good", "[10,60,1059,1799]", "[1,1,1059,1799]"),
+            array("huge_time", "[2000000000]", "[1]"),
+            array("zero_chunk", "[60]", "[0]"),
+            array("negative", "[-5]", "[1]"),
+            array("too_many_dims", "[1,1,1,1,1,1,1]", "[1,1,1,1,1,1,1]"),
+            array("mismatch", "[60,10]", "[1]"),
+        ))
+        assertEquals(listOf("good"), parsed.keys.toList())
+    }
+
+    @Test fun anArrayWithNoShapeIsLeftOutNotAnError() {
+        val parsed = parseZMetadata(meta(""""x/.zarray":{"chunks":[1],"dtype":"<f4","compressor":null}""", array("ok", "[60]", "[60]")))
+        assertEquals(listOf("ok"), parsed.keys.toList())
+    }
+}

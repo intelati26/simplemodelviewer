@@ -87,6 +87,11 @@ namespace Blosc {
             error = "blosc: not a version 2 buffer";
             return false;
         }
+        // a chunk is a few megabytes (a whole-country grid is 7.6 MB): the size in the header is the file's own claim, so a bigger one is refused before it sizes memory
+        if (nbytes > (static_cast<size_t>(256) << 20)) {
+            error = "blosc: the buffer claims an unreasonable size";
+            return false;
+        }
         out.assign(nbytes, 0);
         if (nbytes == 0) {
             return true;

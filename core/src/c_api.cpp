@@ -21,11 +21,21 @@
 #include "mrms_decode.h"
 #include "parallel.h"
 #include "raster.h"
+#include <new>
+#include <exception>
+
+// What an exception inside a decoder becomes: an error string for the caller (a C++ exception that leaves an extern "C" function aborts the process, which no Kotlin code can catch).
+static void spcSay(char * error, size_t error_cap, const char * text) {
+    if (error && error_cap > 0) { std::strncpy(error, text, error_cap - 1); error[error_cap - 1] = 0; }
+}
+#define SPC_GUARD_BEGIN try {
+#define SPC_GUARD_END(ERR, CAP, RESULT) } catch (const std::bad_alloc &) { spcSay(ERR, CAP, "out of memory"); return RESULT; } catch (const std::exception & e) { spcSay(ERR, CAP, e.what()); return RESULT; } catch (...) { spcSay(ERR, CAP, "the data could not be decoded"); return RESULT; }
 
 extern "C" {
 
 int spc_decode_chunk(const uint8_t * data, size_t size, const char * dtype, int compressed, float * out, size_t count,
                      char * error, size_t error_cap) {
+    SPC_GUARD_BEGIN
     std::vector<float> values;
     std::string message;
     if (!ChunkDecode::toFloats(data, size, dtype ? dtype : "", compressed != 0, count, values, message)) {
@@ -37,9 +47,11 @@ int spc_decode_chunk(const uint8_t * data, size_t size, const char * dtype, int 
     }
     std::memcpy(out, values.data(), count * sizeof(float));
     return 0;
+    SPC_GUARD_END(error, error_cap, -1)
 }
 
 long spc_blosc_inflate(const uint8_t * data, size_t size, uint8_t * out, size_t out_cap, char * error, size_t error_cap) {
+    SPC_GUARD_BEGIN
     std::vector<unsigned char> bytes;
     std::string message;
     if (!Blosc::decompress(data, size, bytes, message)) {
@@ -53,6 +65,7 @@ long spc_blosc_inflate(const uint8_t * data, size_t size, uint8_t * out, size_t 
         std::memcpy(out, bytes.data(), bytes.size());
     }
     return static_cast<long>(bytes.size());
+    SPC_GUARD_END(error, error_cap, -1)
 }
 
 int spc_grid_columns(int grid) { return Grids::get(grid).columns; }
@@ -234,6 +247,7 @@ int spc_define_latlon_grid(int columns, int rows, double south_lat, double west_
 
 int spc_mrms_decode(const uint8_t * data, size_t size, const spc_mrms_request * request, float ** out, spc_mrms_result * result,
                     char * error, size_t error_cap) {
+    SPC_GUARD_BEGIN
     std::vector<float> values;
     std::string message;
     if (!Mrms::decode(data, size, *request, values, *result, message)) {
@@ -251,9 +265,11 @@ int spc_mrms_decode(const uint8_t * data, size_t size, const spc_mrms_request * 
     std::memcpy(copy, values.data(), values.size() * sizeof(float));
     *out = copy;
     return 0;
+    SPC_GUARD_END(error, error_cap, -1)
 }
 
 int spc_geotiff_decode(const uint8_t * data, size_t size, float ** out, spc_geotiff_result * result, char * error, size_t error_cap) {
+    SPC_GUARD_BEGIN
     std::vector<float> values;
     Geotiff::Info info;
     std::string message;
@@ -277,9 +293,11 @@ int spc_geotiff_decode(const uint8_t * data, size_t size, float ** out, spc_geot
     result->has_nodata = info.hasNodata ? 1 : 0;
     result->nodata = info.nodata;
     return 0;
+    SPC_GUARD_END(error, error_cap, -1)
 }
 
 static int gribDecode(const uint8_t * data, size_t size, float ** out, spc_grib_result * result, char * error, size_t error_cap, bool partial) {
+    SPC_GUARD_BEGIN
     std::vector<float> values;
     Grib::Info info;
     std::string message;
@@ -309,6 +327,7 @@ static int gribDecode(const uint8_t * data, size_t size, float ** out, spc_grib_
     result->level_value = info.levelValue;
     result->values_decoded = info.valuesDecoded;
     return 0;
+    SPC_GUARD_END(error, error_cap, -1)
 }
 
 int spc_grib_decode(const uint8_t * data, size_t size, float ** out, spc_grib_result * result, char * error, size_t error_cap) {
