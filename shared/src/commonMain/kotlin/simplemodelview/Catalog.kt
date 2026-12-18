@@ -60,8 +60,8 @@ object Groups {
         WindProducts.isWind(id) || id == WindProducts.CHOOSER_ID -> SYNOPTIC
         PaintballLines.isPaintballLines(id) -> STORM
         listOf("z500", "z700", "z850", "t500", "t700", "t850", "t2m", "td2m", "pmsl", "cld_", "pwat").any { id.startsWith(it) } -> SYNOPTIC
-        listOf("sbcape", "mucape", "sbcinh", "srh", "shrmag", "stp").any { id.startsWith(it) } -> SEVERE
-        id.startsWith("snow") || id.startsWith("frzr") -> WINTER
+        listOf("sbcape", "mucape", "sbcinh", "srh", "shrmag", "stp", "lr75").any { id.startsWith(it) } -> SEVERE
+        id.startsWith("snow") || id.startsWith("frzr") || id.startsWith("bliz") -> WINTER
         id.startsWith("qpf") -> PRECIP
         listOf("cref", "maxref", "uh25", "uh03", "wmax", "s10m").any { id.startsWith(it) } -> STORM
         else -> OTHER
@@ -128,6 +128,7 @@ object Catalog {
                     Style(Kind.Blended, Palettes.component, units = "kt")
                 else banded.copy(stops = Palettes.windSpeed(1.0), hideBelow = 10.0, units = "kt")
             "mile / hour" -> banded.copy(stops = Palettes.windSpeed(1.15), hideBelow = 11.5, units = "mph")
+            "kelvin / kilometer" -> Style(Kind.Blended, Palettes.rainbow(4.0, 10.0), units = "C/km", digits = 1)
             "meter / second" -> banded.copy(stops = Palettes.updraftSpeed, hideBelow = 10.0, units = "m/s")
             "joule / kilogram" ->
                 if ("cinh" in id) banded.copy(stops = Palettes.cin, factor = -1.0, hideBelow = 25.0, units = "J/kg", digits = 0)

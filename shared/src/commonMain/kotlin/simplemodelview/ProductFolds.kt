@@ -31,8 +31,11 @@ object Folds {
     private fun hours(v: String) = "$v h"
     private fun clean(v: String): String = v.removeSuffix("p").replace('p', '.').toDoubleOrNull()?.let { d -> if (d == d.toLong().toDouble()) d.toLong().toString() else d.toString().trimEnd('0') } ?: v
 
-    private val stats = FoldAxis(listOf("member", "mean", "pmmean", "max", "min", "prob", "pb", "nmep")) { v ->
-        when (v) { "member" -> "Member"; "mean" -> "Mean"; "pmmean" -> "PM mean"; "max" -> "Max"; "min" -> "Min"; "prob" -> "Probability"; "pb" -> "Paintball"; "nmep" -> "Probability"; else -> v }
+    private val stats = FoldAxis(listOf("member", "mean", "smooth", "pmmean", "max", "max24", "min", "prob", "pb", "nmep", "lines")) { v ->
+        when (v) {
+            "member" -> "Member"; "mean" -> "Mean"; "smooth" -> "Smoothed mean"; "pmmean" -> "PM mean"; "max" -> "Max"; "max24" -> "24-h Max (mean)"; "min" -> "Min"
+            "prob" -> "Probability"; "pb" -> "Paintball"; "nmep" -> "Probability"; "lines" -> "Lines"; else -> v
+        }
     }
     private fun hoursAxis() = FoldAxis(null, ::hours)
     private fun valueAxis(unit: String, sign: String = ">") = FoldAxis(null) { v -> if (v.isEmpty()) "" else "$sign ${clean(v)}$unit" }
@@ -49,11 +52,11 @@ object Folds {
     }
 
     /** One statistic (mean, max, min and perhaps a probability of a value): `prefix_(mean|max|min|prob_t>value)`. */
-    private fun statistic(id: String, title: String, prefix: String, unit: String, default: String, withProbability: Boolean = false): FoldEntry {
-        val re = Regex("^${Regex.escape(prefix)}_(mean|max|min|prob_t>(.+))$")
+    private fun statistic(id: String, title: String, prefix: String, unit: String, default: String, withProbability: Boolean = false, variants: Map<String, String> = emptyMap()): FoldEntry {
+        val re = Regex("^${Regex.escape(prefix)}_(mean|max|min|prob_t>(.+)${variants.keys.joinToString("") { "|" + Regex.escape(it) }})$")
         return FoldEntry(id, title, if (withProbability) listOf(stats, valueAxis(unit)) else listOf(stats), listOf(default)) { s ->
             val m = re.matchEntire(s) ?: return@FoldEntry null
-            val stat = if (m.groupValues[1].startsWith("prob")) "prob" else m.groupValues[1]
+            val stat = variants[m.groupValues[1]] ?: if (m.groupValues[1].startsWith("prob")) "prob" else m.groupValues[1]
             if (withProbability) listOf(stat, m.groupValues[2]) else if (stat == "prob") null else listOf(stat)
         }
     }
@@ -81,7 +84,12 @@ object Folds {
             val m = Regex("^maxref1km(?:_mucape)?_(04h_max_overlap|24h_max_overlap12h)_(max|pb_t>040|nmep_r013_t>040)$").matchEntire(s) ?: return@FoldEntry null
             listOf(when { m.groupValues[2] == "max" -> "max"; m.groupValues[2].startsWith("pb") -> "pb"; else -> "nmep" }, m.groupValues[1].substring(0, 2).trimStart('0'))
         },
-        windowed("fold-uh25", "2-5 km Updraft Helicity", "uh25", " pct", "uh25_04h_max_overlap_max", memberToo = true),
+        windowed("fold-uh25", "2-5 km Updraft Helicity", "uh25", " pct", "uh25_04h_max_overlap_max", memberToo = true).let { base ->
+            // (the app's member-probability lines of the 4-hour maximum at 75 m2/s2 are one more kind of this entry)
+            FoldEntry(base.id, base.title, listOf(stats, hoursAxis(), FoldAxis(null) { v -> if (v.isEmpty()) "" else if (v == "75") "> 75 m\u00B2/s\u00B2" else "> ${clean(v)} pct" }), base.defaults) { s ->
+                if (s == "pbl_uh25") listOf("lines", "4", "75") else base.parse(s)
+            }
+        },
         windowed("fold-uh25min", "2-5 km Min Updraft Helicity", "uh25min", " m²/s²", "uh25min_04h_min_overlap_min", memberToo = true, below = true, longHour = "24h_min_overlap12h", shortHour = "04h_min_overlap"),
         windowed("fold-wmax", "Max Updraft Speed", "wmax", " m/s", "wmax_04h_max_overlap_max"),
         windowed("fold-s10m", "Max 10-m Wind where Reflectivity > 20 dBZ", "s10m", " kt", "s10m_04h_max_overlap_max"),
@@ -89,10 +97,13 @@ object Folds {
         statistic("fold-s10m-1h", "1-h Max 10-m Wind", "s10m_01h_max", "", "s10m_01h_max_max"),
         statistic("fold-rh", "2-m Relative Humidity", "rh2m", "", "rh2m_min"),
         statistic("fold-fosberg", "Fosberg Index", "fosberg", "", "fosberg_max", withProbability = true),
-        statistic("fold-sbcape", "Surface-Based CAPE", "sbcape", " J/kg", "sbcape_mean", withProbability = true),
-        statistic("fold-stp", "Fixed-Layer Significant Tornado Parameter", "stp_fixed", "", "stp_fixed_mean", withProbability = true),
+        statistic("fold-sbcape", "Surface-Based CAPE", "sbcape", " J/kg", "sbcape_mean", withProbability = true, variants = mapOf("smooth_mean" to "smooth")),
+        statistic("fold-stp", "Fixed-Layer Significant Tornado Parameter", "stp_fixed", "", "stp_fixed_mean", withProbability = true, variants = mapOf("24h_max_overlap12h_mean" to "max24")),
         FoldEntry("fold-rhwind", "Wind and Humidity Probability", listOf(FoldAxis(null) { "RH < $it%" }, FoldAxis(null) { "Wind > $it mph" }), listOf("rh2m_s10m_prob_t<020_t>015")) { s ->
             Regex("^rh2m_s10m_prob_t<(\\d+)_t>(\\d+)$").matchEntire(s)?.let { listOf(it.groupValues[1].trimStart('0'), it.groupValues[2].trimStart('0')) }
+        },
+        FoldEntry("fold-bliz", "Blizzard Probability", listOf(FoldAxis(null) { v -> v.split("|").let { (a, b, c) -> "< ${clean(a)} \u00B7 > ${clean(b)} \u00B7 > ${clean(c)}" } }), listOf("bliz_prob_t<0p250_t>035_t>0p010")) { s ->
+            Regex("^bliz_prob_t<(.+?)_t>(.+?)_t>(.+)$").matchEntire(s)?.let { listOf("${it.groupValues[1]}|${it.groupValues[2]}|${it.groupValues[3]}") }
         },
         FoldEntry("fold-cloud", "Cloud Cover",
             listOf(FoldAxis(listOf("low", "mid", "high", "total")) { when (it) { "low" -> "Low"; "mid" -> "Mid"; "high" -> "High"; else -> "Total (approx.)" } }), listOf("cld_total_mean", "cld_low_mean")) { s ->

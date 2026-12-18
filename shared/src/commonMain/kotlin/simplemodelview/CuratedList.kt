@@ -44,6 +44,7 @@ internal val curatedList: List<Pair<String, String>> = listOf(
     "sbcape_prob_t>1000" to "SBCAPE > 1000 J/kg (ensemble probability)",
     "sbcape_prob_t>2000" to "SBCAPE > 2000 J/kg (ensemble probability)",
     "mucape_mean" to "Most-Unstable CAPE (ensemble mean)",
+    "lr75_mean" to "700-500 mb Lapse Rate (ensemble mean)",
     "sbcinh_mean" to "Surface-Based CIN (ensemble mean, shown as magnitude)",
     "srh01_mean" to "0-1 km Storm-Relative Helicity (ensemble mean)",
     "srh03_mean" to "0-3 km Storm-Relative Helicity (ensemble mean)",
