@@ -209,7 +209,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             else core.renderGlobe(grid, values, width, height, cam.radius, cam.lat, cam.lon, stride, baseDomain, rasterStyle, memberRgb, buffer)
         }
         if (baseHalo && !gpuField) alertPainter.haloPixels(buffer, width, height)
-        if (paintLines) Timings.timed("contours") { drawPaintball(canvas, grid, values, members.size, cam, polar, width, height, dark) }
+        if (paintLines) Timings.timed("contours") { drawPaintball(canvas, grid, values, members.size, cam, polar, width, height, dark, labelsOnly = gpuContours) }
         if (!gpuField) canvas.drawBitmap(buffer, 0, width, 0, 0, width, height, true, if (paintLines) Paint().apply { alpha = 0x90 } else null)
         for (overlay in overlays) if (!(gpuMarkers && overlay.marker)) Timings.timed("overlay") { drawOverlay(canvas, overlay, cam, polar, width, height, stride) }
 
@@ -478,8 +478,28 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     private var paintGeo: List<GeoLine> = emptyList()
 
     /** Lines of the share of members at or above the threshold: traced once per frame on the whole grid (the neighborhood and blur are the costly part), then projected. */
-    private fun drawPaintball(canvas: Canvas, grid: Grid, mask: FloatArray, memberCount: Int, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean) {
+    private fun drawPaintball(canvas: Canvas, grid: Grid, mask: FloatArray, memberCount: Int, cam: GlobeCamera, polar: PolarCamera?, width: Int, height: Int, dark: Boolean, labelsOnly: Boolean = false) {
         if (mask.size < grid.cells) return
+        ensurePaint(grid, mask, memberCount)
+        drawPaintballContourLines(canvas, projectedContours(paintGeo, cam, polar, width, height), dark, width, linesToo = !labelsOnly)
+    }
+
+    /** One level's lines on the sphere for the GPU ([SpherePoints] pairs, six numbers each): the share-of-members lines of the paintball-lines products. */
+    class PaintSegments(val level: Double, val bold: Boolean, val segments: FloatArray)
+
+    @Synchronized
+    fun paintballSegments(grid: Grid, mask: FloatArray, memberCount: Int): List<PaintSegments> {
+        if (mask.size < grid.cells) return emptyList()
+        ensurePaint(grid, mask, memberCount)
+        return paintGeo.groupBy { it.level to it.bold }.map { (k, of) ->
+            val out = FloatArray(of.sumOf { maxOf(0, it.points.size / 3 - 1) } * 6)
+            var n = 0
+            for (l in of) { var i = 0; while (i + 5 < l.points.size) { System.arraycopy(l.points, i, out, n, 6); n += 6; i += 3 } }
+            PaintSegments(k.first, k.second, out)
+        }
+    }
+
+    private fun ensurePaint(grid: Grid, mask: FloatArray, memberCount: Int) {
         val key = Triple(mask, grid, memberCount)
         if (paintKey != key) {
             val share = PaintballLines.blur(PaintballLines.neighborhoodPercent(mask, grid.columns, grid.rows, memberCount.takeIf { it > 0 } ?: 10, PaintballLines.NEIGHBORHOOD), grid.columns, grid.rows, PaintballLines.BLUR_RADIUS)
@@ -488,7 +508,6 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             paintGeo = Contours.lines(share, grid, whole, Style(), spec, smoothing = 1, levelsOverride = PaintballLines.levels).map { GeoLine(it.level, it.bold, it.label, toLatLon(grid, whole, it)) }
             paintKey = key
         }
-        drawPaintballContourLines(canvas, projectedContours(paintGeo, cam, polar, width, height), dark, width)
     }
 }
 

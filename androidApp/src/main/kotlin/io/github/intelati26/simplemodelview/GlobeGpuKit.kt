@@ -277,17 +277,18 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private val fieldCache = ArrayList<Triple<FloatArray, Style, GpuField>>()
 
     /** The field of a frame for the GPU (the first plane of [values]); null when the style is one the shader does not draw or the grid has no table. */
-    fun field(grid: Grid, style: Style, values: FloatArray, effect: Int = 0): GpuField? {
+    fun field(grid: Grid, style: Style, values: FloatArray, effect: Int = 0, members: List<String> = emptyList()): GpuField? {
         if (mode() != 3 || values.size < grid.cells) return null
-        fieldCache.firstOrNull { it.first === values && it.second == style && it.third.effect == effect }?.let { return it.third }
+        fieldCache.firstOrNull { style.kind != simplemodelview.Kind.Paintball && it.first === values && it.second == style && it.third.effect == effect }?.let { return it.third }
+
         val plane = if (values.size == grid.cells) values else values.copyOfRange(0, grid.cells)
         val o = core.gridToLatLon(grid, 0.0, 0.0); val x = core.gridToLatLon(grid, 1.0, 0.0); val y = core.gridToLatLon(grid, 0.0, 1.0)
         val plain = Math.abs(x[0] - o[0]) < 1e-6 && Math.abs(y[1] - o[1]) < 1e-6
         val view = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
-        val base = engine().fieldOn(style, plane, grid, view, null, effect, true) ?: return null
+        val base = (if (style.kind == simplemodelview.Kind.Paintball) engine().paintballField(plane, view, members, style.opacity) else engine().fieldOn(style, plane, grid, view, null, effect, true)) ?: return null
         val f = if (plain) base.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat()))
             else base.onSphere(floatArrayOf(0f, 0f, 1f, 1f), tableOf(grid) ?: return null)
-        fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 6) fieldCache.removeAt(0)
+        if (style.kind != simplemodelview.Kind.Paintball) fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 6) fieldCache.removeAt(0)
         return f
     }
 
@@ -302,6 +303,17 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         if (c.bold.isNotEmpty()) out += GpuLayer(c.bold, halo, w * 2.3f + 2f, sphere = true)
         if (c.normal.isNotEmpty()) out += GpuLayer(c.normal, (ink and 0x00FFFFFF) or 0xE0000000.toInt(), w * 1.3f, sphere = true)
         if (c.bold.isNotEmpty()) out += GpuLayer(c.bold, ink, w * 2.3f, sphere = true)
+        return out
+    }
+
+    /** The share-of-members lines of a paintball-lines product on the sphere: a halo under each level's line, in the level's own color, as the picture draws them. */
+    fun paintballLines(grid: Grid, mask: FloatArray, memberCount: Int, width: Int, dark: Boolean): List<GpuLayer> {
+        val w = maxOf(2.2f, width / 600f)
+        val halo = if (dark) 0xDD000000.toInt() else 0xEEFFFFFF.toInt()
+        val levels = renderer.paintballSegments(grid, mask, memberCount).filter { it.segments.isNotEmpty() }.sortedBy { it.level }
+        val out = ArrayList<GpuLayer>()
+        for (l in levels) out += GpuLayer(l.segments, halo, (if (l.bold) w * 1.8f else w) + 4f, sphere = true)
+        for (l in levels) out += GpuLayer(l.segments, 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(l.level), if (l.bold) w * 1.8f else w, sphere = true)
         return out
     }
 
@@ -322,11 +334,15 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     fun plan(
         grid: Grid, values: FloatArray, style: Style, product: Product?, cam: simplemodelview.GlobeCamera, w: Int, h: Int, dark: Boolean,
         contoursOn: Boolean, barbDensity: Int, surfaceWind: SurfaceWind?, trueFrame: Boolean = false, frameKey: String? = null, barbsOn: Boolean = true,
-        polar: simplemodelview.PolarCamera? = null, effect: Int = 0,
+        polar: simplemodelview.PolarCamera? = null, effect: Int = 0, members: List<String> = emptyList(),
     ): Plan? {
-        if (mode() < 3 || (product != null && simplemodelview.PaintballLines.isPaintballLines(product.id))) return null
-        val gf = field(grid, style, values, effect) ?: return null
-        val contours = if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
+        if (mode() < 3) return null
+        val paint = product != null && simplemodelview.PaintballLines.isPaintballLines(product.id)
+        // (a member-probability product: the members' cells, then the share-of-members lines as sphere layers; the labels stay in the picture)
+        if (paint && (!AppContainer.prefs.getBoolean("gpu_globe_paintball", true) || polar != null)) return null
+        val gf = (if (paint) field(grid, Style(simplemodelview.Kind.Paintball, units = "members", opacity = 0.56), values, effect, members) else field(grid, style, values, effect)) ?: return null
+        val contours = if (paint) paintballLines(grid, values, members.size, maxOf(w, h), dark)
+            else if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
         val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame, polar) else emptyList()
         return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar))
     }

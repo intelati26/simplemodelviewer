@@ -875,7 +875,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val drawn = withContext(Dispatchers.Default) {
             val style = withAutoStops(product.style, data)
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
-            val plan = globeKit.plan(product.grid, data, style, product, st.cam, globeW, globeH, dark, st.settings.contours, st.settings.barbDensity, null)
+            val plan = globeKit.plan(product.grid, data, style, product, st.cam, globeW, globeH, dark, st.settings.contours, st.settings.barbDensity, null, members = st.members)
             val f = plan?.flags
             // (what the GPU draws with the field - the outlook shapes too - is left off the picture)
             val alertGpu = if (plan != null) globeKit.alertLayers(globeW, st.cam.radius) { outlookDrawsOn(outlook, valid, it) } else emptyList()

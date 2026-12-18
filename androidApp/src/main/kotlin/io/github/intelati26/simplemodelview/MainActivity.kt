@@ -1188,6 +1188,13 @@ internal fun SettingsDialog(
                     }
                 }
                 run {
+                    var paintGpu by remember { mutableStateOf(AppContainer.prefs.getBoolean("gpu_globe_paintball", true)) }
+                    SwitchRow("GPU member-probability globe (REFS)", "The globe of the member-probability products (the members' cells and the share-of-members lines) drawn by the GPU, so turning it is smooth. Off puts it back on the picture.", paintGpu) {
+                        paintGpu = it
+                        AppContainer.prefs.edit { putBoolean("gpu_globe_paintball", it) }
+                    }
+                }
+                run {
                     // a lost GL context is made again from what the page holds (see GpuMapView.recover): this loses it on purpose, the next frame shows whether the map came back
                     var again by remember { mutableStateOf(AppContainer.glRecoveries) }
                     Column {
