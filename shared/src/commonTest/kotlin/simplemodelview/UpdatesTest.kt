@@ -11,10 +11,15 @@ import kotlin.test.assertTrue
 
 class UpdatesTest {
     @Test fun versionCodes() {
-        assertEquals(50_299, UpdateVersion.code("0.5.2"))
-        assertEquals(50_299, UpdateVersion.code("v0.5.2"))
-        assertEquals(1_000_099, UpdateVersion.code("1.0.0"))
-        assertEquals(1_010_001, UpdateVersion.code("1.1.0-beta.1"))
+        assertEquals(502_990, UpdateVersion.code("0.5.2"))
+        assertEquals(502_990, UpdateVersion.code("v0.5.2"))
+        assertEquals(10_000_990, UpdateVersion.code("1.0.0"))
+        assertEquals(10_100_010, UpdateVersion.code("1.1.0-beta.1"))
+        assertEquals(610_990, UpdateVersion.code("0.6.10"))
+        assertEquals(610_991, UpdateVersion.code("v0.6.10.1"))
+        assertTrue(UpdateVersion.code("0.6.10.1")!! > UpdateVersion.code("0.6.10")!! && UpdateVersion.code("0.6.10.1")!! < UpdateVersion.code("0.6.11-beta.1")!!)
+        assertTrue(61_099 < UpdateVersion.code("0.6.10")!!)          // the code 0.6.10 shipped with, before the hotfix digit
+        assertNull(UpdateVersion.code("0.6.10.10"))
         assertNull(UpdateVersion.code("alpha"))
         // a beta is above the stable before it and below its own stable; an old installed code (21) is below everything the sum gives
         assertTrue(UpdateVersion.code("1.1.0-beta.1")!! > UpdateVersion.code("1.0.0")!!)

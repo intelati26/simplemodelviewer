@@ -11,15 +11,16 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The version code of a release name, worked out the way the build does it (androidApp/build.gradle.kts, `versionCodeOf`; keep them alike, the test pins values):
- * major * 1,000,000 + minor * 10,000 + patch * 100 + stage, the stage being 99 for a plain release and N for "-beta.N". 0.5.2 is 50,299; 1.1.0-beta.1 is 1,010,001.
+ * (major * 1,000,000 + minor * 10,000 + patch * 100 + stage) * 10 + hotfix, the stage being 99 for a plain release and N for "-beta.N", the hotfix the fourth number ("0.6.10.1": 1; none is 0).
+ * 0.6.10 is 610,990; 0.6.10.1 is 610,991; 1.1.0-beta.1 is 10,100,010.
  */
 object UpdateVersion {
     fun code(name: String): Int? {
         val clean = name.removePrefix("v")
         val nums = clean.substringBefore('-').split('.').map { it.toIntOrNull() ?: return null }
-        if (nums.size != 3) return null
+        if (nums.size !in 3..4 || (nums.getOrElse(3) { 0 }) !in 0..9) return null
         val stage = Regex("""-beta\.(\d+)""").find(clean)?.groupValues?.get(1)?.toIntOrNull() ?: 99
-        return nums[0] * 1_000_000 + nums[1] * 10_000 + nums[2] * 100 + stage
+        return (nums[0] * 1_000_000 + nums[1] * 10_000 + nums[2] * 100 + stage) * 10 + nums.getOrElse(3) { 0 }
     }
 }
 

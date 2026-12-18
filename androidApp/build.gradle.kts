@@ -8,12 +8,13 @@ plugins {
 base { archivesName.set("simplemodelview") }
 
 // The version code is worked out from the version name (never typed), so a beta is above the last stable and below its own stable, and Android never refuses an update:
-// major * 1,000,000 + minor * 10,000 + patch * 100 + stage, where the stage is 99 for a plain release and N for "-beta.N" (1 to 98). 0.5.2 is 50,299, 1.1.0-beta.1 is 1,010,001.
+// (major * 1,000,000 + minor * 10,000 + patch * 100 + stage) * 10 + hotfix, where the stage is 99 for a plain release and N for "-beta.N" (1 to 98), and the hotfix is the fourth number of
+// "0.6.10.1" (0 to 9). 0.6.10 is 610,990, 0.6.10.1 is 610,991, 1.1.0-beta.1 is 10,100,010. (Until 0.6.10 the sum had no "* 10 + hotfix": 61,099 for 0.6.10, below every code the sum gives now.)
 // (UpdateVersion in the shared module does the same sum for the updater: keep them alike; its test pins the values.)
 fun versionCodeOf(name: String): Int {
     val parts = name.substringBefore('-').split('.').map { it.toInt() }
     val stage = Regex("""-beta\.(\d+)""").find(name)?.groupValues?.get(1)?.toInt() ?: 99
-    return parts[0] * 1_000_000 + parts[1] * 10_000 + parts[2] * 100 + stage
+    return (parts[0] * 1_000_000 + parts[1] * 10_000 + parts[2] * 100 + stage) * 10 + parts.getOrElse(3) { 0 }
 }
 
 android {
@@ -24,7 +25,7 @@ android {
         applicationId = "io.github.intelati26.simplemodelview"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.6.10"
+        versionName = "0.6.10.1"
         versionCode = versionCodeOf(versionName!!)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
