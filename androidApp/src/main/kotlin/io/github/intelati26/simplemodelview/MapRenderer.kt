@@ -258,7 +258,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val share = PaintballLines.blur(PaintballLines.neighborhoodPercent(mask, grid.columns, grid.rows, memberNames.size.takeIf { it > 0 } ?: 10, PaintballLines.NEIGHBORHOOD), grid.columns, grid.rows, PaintballLines.BLUR_RADIUS)
         val spec = ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%")
         val lines = Contours.lines(share, product.grid, view, Style(), spec, smoothing = 1, levelsOverride = PaintballLines.levels)
-        drawPaintballContourLines(canvas, lines, dark, pictureWidth)
+        drawPaintballContourLines(canvas, lines + PaintballLines.outlines(mask, grid, view), dark, pictureWidth)
     }
 
     /** A wind product's height contours (from its height plane) and barbs (from its u / v planes), over the speed colors. */

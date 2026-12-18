@@ -79,7 +79,7 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
         if (gpu.off || !contoursOwned() || mask.size < product.grid.cells) { fieldLines = null; return false }
         val grid = product.grid
         val share = simplemodelview.PaintballLines.blur(simplemodelview.PaintballLines.neighborhoodPercent(mask, grid.columns, grid.rows, members.takeIf { it > 0 } ?: 10, simplemodelview.PaintballLines.NEIGHBORHOOD), grid.columns, grid.rows, simplemodelview.PaintballLines.BLUR_RADIUS)
-        val lines = Contours.lines(share, grid, v, Style(), simplemodelview.ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%"), smoothing = 1, levelsOverride = simplemodelview.PaintballLines.levels)
+        val lines = Contours.lines(share, grid, v, Style(), simplemodelview.ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%"), smoothing = 1, levelsOverride = simplemodelview.PaintballLines.levels) + simplemodelview.PaintballLines.outlines(mask, grid, v)
         val k = (v.pixelWidth / android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()).coerceAtLeast(0.35f)
         val (layers, labels) = gpu.paintballLayers(lines, v, dark, k)
         fieldLines = v to (layers to labels)

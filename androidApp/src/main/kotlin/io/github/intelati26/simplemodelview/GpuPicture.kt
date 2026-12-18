@@ -58,7 +58,7 @@ internal suspend fun gpuPicture(eng: GpuMapEngine, renderer: MapRenderer, pf: Pa
         val paintParts = if (!paintLines) null else withContext(Dispatchers.Default) {
             val grid = pf.product.grid
             val share = simplemodelview.PaintballLines.blur(simplemodelview.PaintballLines.neighborhoodPercent(pf.values, grid.columns, grid.rows, pf.members.size.takeIf { it > 0 } ?: 10, simplemodelview.PaintballLines.NEIGHBORHOOD), grid.columns, grid.rows, simplemodelview.PaintballLines.BLUR_RADIUS)
-            eng.paintballLayers(Contours.lines(share, grid, view, simplemodelview.Style(), ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%"), smoothing = 1, levelsOverride = simplemodelview.PaintballLines.levels), view, dark, k)
+            eng.paintballLayers(Contours.lines(share, grid, view, simplemodelview.Style(), ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%"), smoothing = 1, levelsOverride = simplemodelview.PaintballLines.levels) + simplemodelview.PaintballLines.outlines(pf.values, grid, view), view, dark, k)
         }
         val text = (paintParts?.second.orEmpty()) + labels?.let { listOf(GpuTextLayer(it.labels, it.sizePx * k * 0.6f, it.ink, it.halo, it.dots, it.dotScale)) }.orEmpty() + stackKey
         val windBarbs = if (windPlanes) eng.windBarbs(pf.product, pf.values, view, dark, d.barbDensity) ?: return no("wind barbs") else emptyList()

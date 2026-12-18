@@ -29,7 +29,8 @@ object PaintballLines {
     /** The share is then blurred a little: three box blurs of this half-width, so the lines are smooth curves. */
     const val BLUR_RADIUS = 5
 
-    fun levelColor(level: Double): Int = colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
+    /** The MPAS outline colors: those of the members' cells (see Palettes.memberColors). */
+    fun levelColor(level: Double): Int = if (level < 0) Palettes.memberColors[extraNames.getOrNull((-level).toInt() - 1)] ?: 0 else colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
 
     /** The members of the store (bits 0 to 9); NSSL's MPAS runs follow as bits 10 (MPAS-RN) and 11 (MPAS-HT2), and bits 12 and 13 say on every cell that the run's field was there. */
     const val STORE_MEMBERS = 10
@@ -41,11 +42,43 @@ object PaintballLines {
     /** The bits of the members that count in [mask]: the store's [base] members and the extra ones whose presence bit is on the first cell that has data. */
     fun memberBits(mask: FloatArray, base: Int = STORE_MEMBERS): List<Int> {
         val first = mask.firstOrNull { !it.isNaN() }?.toInt() ?: 0
-        return (0 until base.coerceIn(1, STORE_MEMBERS)) + extraNames.indices.filter { first and (1 shl (PRESENT_FIRST + it)) != 0 }.map { STORE_MEMBERS + it }
+        return (0 until (if (first and NO_STORE != 0) 0 else base.coerceIn(1, STORE_MEMBERS))) + extraNames.indices.filter { first and (1 shl (PRESENT_FIRST + it)) != 0 }.map { STORE_MEMBERS + it }
     }
 
-    /** How many members count in [mask] (see [memberBits]). */
-    fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size
+    /** Set on every cell when only the MPAS runs are looked at (the store's members are dropped). */
+    const val NO_STORE = 1 shl 14
+
+    /** How many members count in [mask] (see [memberBits]); at least one, so a share is never a division by nothing. */
+    fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size.coerceAtLeast(1)
+
+    /** Which members to look at: both, the store's (REFS) only, or the MPAS runs only. */
+    const val BOTH = 0
+    const val REFS_ONLY = 1
+    const val MPAS_ONLY = 2
+
+    /** [mask] with only the members of [which] left in it (the same mask when [which] is [BOTH]). */
+    fun select(mask: FloatArray, which: Int): FloatArray = when (which) {
+        REFS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and MEMBER_BITS and ((1 shl STORE_MEMBERS) - 1)).toFloat() }
+        MPAS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else ((m.toInt() and (MEMBER_BITS and ((1 shl STORE_MEMBERS) - 1).inv())) or (m.toInt() and (3 shl PRESENT_FIRST)) or NO_STORE).toFloat() }
+        else -> mask
+    }
+
+    /**
+     * The edge of each MPAS run's cells (a line around where the member reaches the threshold), as lines of level -1 (MPAS-RN) and -2 (MPAS-HT2) in [view]'s pixels, so the painters
+     * can draw them over the paintball in the run's color.
+     */
+    fun outlines(mask: FloatArray, grid: Grid, view: View): List<ContourLine> {
+        if (mask.size < grid.cells) return emptyList()
+        val out = ArrayList<ContourLine>()
+        for (k in extraNames.indices) {
+            val bit = 1 shl (STORE_MEMBERS + k)
+            if (mask.none { !it.isNaN() && it.toInt() and bit != 0 }) continue
+            val cells = FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) Float.NaN else if (m.toInt() and bit != 0) 1f else 0f }
+            for (c in Contours.lines(cells, grid, view, Style(), ContourSpec(1.0), smoothing = 1, levelsOverride = listOf(0.5)))
+                out += ContourLine(-1.0 - k, false, c.points, "", -1, c.closed)
+        }
+        return out
+    }
 
     /**
      * Folds the members' fields into the bit mask: bit k set where member k is at or above [threshold]; NaN where no member has data. [extra] are the MPAS runs' fields
@@ -82,7 +115,7 @@ object PaintballLines {
      */
     fun neighborhoodPercent(mask: FloatArray, cols: Int, rows: Int, members: Int, radius: Int): FloatArray {
         val bits = memberBits(mask, members)
-        val n = bits.size
+        val n = bits.size.coerceAtLeast(1)
         val total = IntArray(mask.size)
         val flag = IntArray(mask.size)
         val tmp = IntArray(mask.size)

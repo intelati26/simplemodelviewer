@@ -193,4 +193,19 @@ class NsslMpasTest {
         val both = PaintballLines.mask(store, 40f, listOf(rn, floatArrayOf(0f, 0f, 0f)))
         assertEquals(4, PaintballLines.memberTotal(both, 2))
     }
+
+    @Test fun theViewKeepsBothTheStoresMembersOrTheMpasRunsAlone() {
+        val store = listOf(floatArrayOf(50f, 10f), floatArrayOf(10f, 50f))
+        val mask = PaintballLines.mask(store, 40f, listOf(floatArrayOf(45f, 45f), floatArrayOf(0f, 0f)))
+        assertEquals(4, PaintballLines.memberTotal(mask, 2))
+        val refs = PaintballLines.select(mask, PaintballLines.REFS_ONLY)
+        assertEquals(2, PaintballLines.memberTotal(refs, 2)); assertEquals(50f, PaintballLines.percent(refs, 2)[0])
+        val mpas = PaintballLines.select(mask, PaintballLines.MPAS_ONLY)
+        assertEquals(2, PaintballLines.memberTotal(mpas, 2))
+        assertEquals(50f, PaintballLines.percent(mpas, 2)[0]); assertEquals(50f, PaintballLines.percent(mpas, 2)[1])
+        assertTrue(mask === PaintballLines.select(mask, PaintballLines.BOTH))
+        // MPAS alone with no MPAS there: no share, but no division by nothing
+        val none = PaintballLines.select(PaintballLines.mask(store, 40f), PaintballLines.MPAS_ONLY)
+        assertEquals(0f, PaintballLines.percent(none, 2)[0])
+    }
 }

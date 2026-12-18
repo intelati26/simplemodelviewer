@@ -329,13 +329,13 @@ internal fun drawPaintballContourLines(canvas: Canvas, lines: List<ContourLine>,
     val halo = if (dark) 0xDD000000.toInt() else 0xEEFFFFFF.toInt()
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = maxOf(11f, pictureWidth / 90f); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-    if (linesToo) for (c in lines.sortedBy { it.level }) {
+    if (linesToo) for (c in lines.sortedBy { if (it.level < 0) 1000.0 else it.level }) {
         if (c.points.size < 4) continue
         val path = Path()
         path.moveTo(c.points[0], c.points[1])
         var i = 2
         while (i + 1 < c.points.size) { path.lineTo(c.points[i], c.points[i + 1]); i += 2 }
-        val w = if (c.bold) width * 1.8f else width
+        val w = if (c.bold) width * 1.8f else if (c.level < 0) width * 0.7f else width
         line.strokeWidth = w + 4f; line.color = halo; canvas.drawPath(path, line)
         line.strokeWidth = w; line.color = 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(c.level); canvas.drawPath(path, line)
     }

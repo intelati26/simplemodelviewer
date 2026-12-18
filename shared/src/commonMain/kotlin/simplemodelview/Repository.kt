@@ -35,6 +35,9 @@ private const val QUIET = 30 * 60L
 /** Reads SPC's REFS Zarr stores over [http], decoding with [core]. No state beyond small per-cycle caches. */
 class RefsRepository(private val http: Http, private val core: Core) {
     /** Other models' fields at one valid time for the member-probability reflectivity product (NSSL's MPAS runs: see [PaintballLines.extraNames]); set by the app. */
+    /** Which members of the reflectivity member probability to look at: [PaintballLines.BOTH], [PaintballLines.REFS_ONLY] or [PaintballLines.MPAS_ONLY]; set by the app. */
+    var paintballWhich: () -> Int = { PaintballLines.BOTH }
+
     var paintballExtras: (suspend (Cycle, Long) -> List<FloatArray?>)? = null
 
     private val validTimes = SyncCache<String, List<Long>>()          // (the pages' coroutines run on several threads: SyncCache takes the reads and writes one at a time)
@@ -140,7 +143,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             throw RefsException("could not decode ${product.id}: ${e.message}")
         }
         val extra = if (spec.id == "pbl_cref") extrasAt(store, product, timeIndex) else emptyList()
-        return Frame(PaintballLines.mask(fields, spec.threshold, extra), chunks.firstNotNullOfOrNull { it?.lastModified })
+        return Frame(PaintballLines.mask(fields, spec.threshold, extra).let { if (spec.id == "pbl_cref") PaintballLines.select(it, paintballWhich()) else it }, chunks.firstNotNullOfOrNull { it?.lastModified })
     }
 
     /** Downloads a frame's chunk without decoding it, so an HTTP cache has it for the loop. */

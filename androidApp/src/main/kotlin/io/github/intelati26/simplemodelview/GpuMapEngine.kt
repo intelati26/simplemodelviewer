@@ -109,7 +109,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val unit = android.content.res.Resources.getSystem().displayMetrics.density
         val halo = if (dark) 0xDD000000.toInt() else 0xEEFFFFFF.toInt()
         val layers = ArrayList<GpuLayer>(); val texts = ArrayList<GpuTextLayer>()
-        for (level in simplemodelview.PaintballLines.levels) for (bold in listOf(false, true)) {
+        for (level in simplemodelview.PaintballLines.levels + listOf(-1.0, -2.0)) for (bold in listOf(false, true)) {
             val out = ArrayList<Float>()
             for (c in lines) if (c.level == level && c.bold == bold && c.points.size >= 4) {
                 val p = c.points
@@ -117,7 +117,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 while (i + 3 < p.size) { out += p[i] / v.pixelWidth; out += p[i + 1] / v.pixelHeight; out += p[i + 2] / v.pixelWidth; out += p[i + 3] / v.pixelHeight; i += 2 }
             }
             if (out.isEmpty()) continue
-            val w = maxOf(2.2f, v.pixelWidth / 600f) / k * (if (bold) 1.8f else 1f)      // (the picture's own widths; the picture scales layers by k)
+            val w = maxOf(2.2f, v.pixelWidth / 600f) / k * (if (bold) 1.8f else if (level < 0) 0.7f else 1f)      // (the picture's own widths; the picture scales layers by k)
             val segs = out.toFloatArray()
             layers += GpuLayer(segs, halo, w + 4f / k)
             layers += GpuLayer(segs, 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(level), w)

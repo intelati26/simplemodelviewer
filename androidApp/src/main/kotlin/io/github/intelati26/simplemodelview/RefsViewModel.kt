@@ -660,6 +660,12 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The member menu: in a compare with the lower pane selected it picks that pane's member (the same product and time from another member), otherwise the page's member. */
+    /** Which members the reflectivity member probability looks at (see [PaintballLines.BOTH]): kept, and the frame made again. */
+    fun setMemberView(which: Int) {
+        prefs.edit { putInt("mpas_which", which) }
+        viewModelScope.launch { loadFrame() }
+    }
+
     fun pickMemberActive(index: Int) {
         val st = _state.value
         if (st.compare && st.activePane == 1 && st.other != null) {

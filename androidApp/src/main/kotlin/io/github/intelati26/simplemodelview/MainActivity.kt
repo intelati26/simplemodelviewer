@@ -394,6 +394,13 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true, withMpas = s.product?.id == "pbl_cref" && AppContainer.prefs.getBoolean("mpas_paintball", false)) }
+            if (s.product?.id == "pbl_cref" && AppContainer.prefs.getBoolean("mpas_paintball", false)) {
+                var which by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_which", 0)) }
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Members", style = MaterialTheme.typography.labelSmall)
+                    for ((i, name) in listOf("Both", "REFS", "MPAS").withIndex()) FilterChip(which == i, { which = i; vm.setMemberView(i) }, label = { Text(name, fontSize = 12.sp) }, modifier = Modifier.height(28.dp))
+                }
+            }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, s.members) }
             if (s.times.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
