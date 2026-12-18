@@ -308,11 +308,11 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
 
     /** The share-of-members lines of a paintball-lines product on the sphere: a halo under each level's line, in the level's own color, as the picture draws them. */
     fun paintballLines(grid: Grid, mask: FloatArray, memberCount: Int, width: Int, dark: Boolean): List<GpuLayer> {
-        val w = maxOf(2.2f, width / 600f)
+        val w = maxOf(1.0f, width / 1100f)          // (the GPU's line widths are screen pixels: the picture's 2.2 came out two and a half times as heavy)
         val halo = if (dark) 0xDD000000.toInt() else 0xEEFFFFFF.toInt()
         val levels = renderer.paintballSegments(grid, mask, memberCount).filter { it.segments.isNotEmpty() }.sortedBy { it.level }
         val out = ArrayList<GpuLayer>()
-        for (l in levels) out += GpuLayer(l.segments, halo, (if (l.bold) w * 1.8f else w) + 4f, sphere = true)
+        for (l in levels) out += GpuLayer(l.segments, halo, (if (l.bold) w * 1.8f else w) + 1.6f, sphere = true)
         for (l in levels) out += GpuLayer(l.segments, 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(l.level), if (l.bold) w * 1.8f else w, sphere = true)
         return out
     }
