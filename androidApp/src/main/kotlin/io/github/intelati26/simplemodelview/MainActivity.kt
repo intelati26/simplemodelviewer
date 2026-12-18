@@ -1235,7 +1235,7 @@ internal fun SettingsDialog(
                 }
                 run {
                     var mpasOn by remember { mutableStateOf(AppContainer.prefs.getBoolean("mpas_record", false)) }
-                    SwitchRow("NSSL MPAS in the Compare record", "\"Score the earlier runs\" on the Compare page also scores NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z) against the radar and adds them to the record, about 7 MB a tar. They are posted about 15 hours after the run, so this is a record, not a live comparison.", mpasOn) {
+                    SwitchRow("NSSL MPAS in the Compare record", "\"Score the earlier runs\" on the Compare page also scores NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z) against the radar and adds them to the record, about 7 MB a tar. They are posted about 15 hours after the run, so the live Compare page also lists the newest posted run of each (\"latest posted\") as two more entries, set against the radar at its hour.", mpasOn) {
                         mpasOn = it
                         AppContainer.prefs.edit { putBoolean("mpas_record", it) }
                     }

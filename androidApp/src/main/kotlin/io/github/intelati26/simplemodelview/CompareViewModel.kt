@@ -146,6 +146,36 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private class HourlySource(val model: simplemodelview.HourlyModel, val run: simplemodelview.HourlyRun, val leads: Set<Int>)
     private val hourly = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
     private var hourlySources: List<HourlySource> = emptyList()
+
+    /** NSSL's MPAS runs as entries of the live comparison: the newest posted run of each model (see [mpasEntries]); they follow the hourly entries. */
+    private class MpasEntry(val model: simplemodelview.MpasModel, val run: Cycle)
+    private var mpasEntries: List<MpasEntry> = emptyList()
+
+    /** The entry after the REFS members and the hourly ones: [hourlySources] first, then [mpasEntries]. */
+    private suspend fun extraAt(step: Int, index: Int): FloatArray? =
+        if (index < hourlySources.size) hourlyAt(step, hourlySources.getOrNull(index)) else mpasAt(step, mpasEntries.getOrNull(index - hourlySources.size))
+
+    /** The forecast hour of an MPAS run at [valid]: whole hours from its start, up to 84. */
+    private fun mpasHour(entry: MpasEntry, valid: Long): Int? {
+        val offset = valid - cycleStart(entry.run)
+        return if (offset < 0 || offset % 3600 != 0L || offset > 84 * 3600) null else (offset / 3600).toInt()
+    }
+
+    private suspend fun mpasAt(step: Int, entry: MpasEntry?): FloatArray? {
+        entry ?: return null
+        val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
+        val hour = mpasHour(entry, valid) ?: return null
+        return AppContainer.mpas.compositeReflectivity(entry.model, entry.run, hour)
+    }
+
+    /** The newest posted MPAS run of each model that began before the REFS run [start] (they are posted about 15 hours late, so this is the lagged run the REFS run is set against). */
+    private suspend fun findMpas(start: Long, now: Long): List<MpasEntry> {
+        if (!AppContainer.prefs.getBoolean("mpas_record", false)) return emptyList()
+        val runs = simplemodelview.NsslMpas.lastRuns(now, 6).filter { cycleStart(it) <= start }
+        return simplemodelview.MpasModel.values().mapNotNull { model ->
+            try { runs.firstOrNull { AppContainer.mpas.isPosted(model, it, now) }?.let { MpasEntry(model, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        }
+    }
     private var refsCount = 0
     private var availableSteps: List<Int> = emptyList()   // every time step of the run the radar covers: where a comparison can start
     private var nowStep = 0
@@ -231,7 +261,10 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             }.awaitAll().filterNotNull()
         }
         refsCount = refsMembers.size
-        val members = refsMembers + hourlySources.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z (next REFS run's, early)" }
+        update { it.copy(status = "Looking for the NSSL MPAS runs…") }
+        mpasEntries = findMpas(start, now)
+        val members = refsMembers + hourlySources.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z (next REFS run's, early)" } +
+            mpasEntries.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z ${it.run.label.substringBefore(' ').substring(5)} (latest posted)" }
         val shown = members.indexOf("RRFS Ctl").takeIf { it >= 0 } ?: 0
         // in the gap the comparison starts at the early runs' first hour (F01), so they are not scored 0 for hours before they began; Start at still goes earlier
         val startIndex = if (hourlySources.isEmpty()) 0 else availableSteps.indexOfFirst { times[it] == next + 3600 }.coerceAtLeast(0)
@@ -272,7 +305,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun modelAt(step: Int, member: Int): FloatArray? =
-        if (member < refsCount) repo.readFrameTimed(store!!, product!!, step, member).values else hourlyAt(step, hourlySources.getOrNull(member - refsCount))
+        if (member < refsCount) repo.readFrameTimed(store!!, product!!, step, member).values else extraAt(step, member - refsCount)
 
     /** The forecast hour of [source]'s run at [valid]; null before the run starts, or an hour it has not written. */
     private fun hourlyLead(source: HourlySource, valid: Long): Int? {
@@ -284,7 +317,14 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     /** "HRRR 12Z F03" for an hourly entry at a time step ("HRRR 12Z: not started" before its run); null for a REFS member. */
     private suspend fun hourlyLabel(step: Int, member: Int): String? {
         if (member < refsCount) return null
-        val source = hourlySources.getOrNull(member - refsCount) ?: return null
+        val index = member - refsCount
+        if (index >= hourlySources.size) {
+            val entry = mpasEntries.getOrNull(index - hourlySources.size) ?: return null
+            val at = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
+            val name = "${entry.model.title} ${"%02d".format(entry.run.hour)}Z"
+            return mpasHour(entry, at)?.let { "$name F%02d".format(it) } ?: "$name: no frame (0)"
+        }
+        val source = hourlySources.getOrNull(index) ?: return null
         val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
         val name = "${source.model.title} ${"%02d".format(source.run.hour)}Z"
         return hourlyLead(source, valid)?.let { "$name F%02d".format(it) } ?: if (valid <= source.run.epoch) "$name: not started (0)" else "$name: no frame yet (0)"
@@ -447,7 +487,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                     async(Dispatchers.Default) {
                         gate.withPermit {
                             val values = try {
-                                if (m < refsCount) repo.readFrameTimed(s, p, step, m).takeIf { it.fileTime != null }?.values else hourlyAt(step, hourlySources.getOrNull(m - refsCount))
+                                if (m < refsCount) repo.readFrameTimed(s, p, step, m).takeIf { it.fileTime != null }?.values else extraAt(step, m - refsCount)
                             } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                             scores[m][k] = if (values != null) CompareScore.score(values, obs, columns, rows, area) else CompareScore.missing()
                         }
