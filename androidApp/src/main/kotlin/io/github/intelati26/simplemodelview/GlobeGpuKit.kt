@@ -19,6 +19,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private var borderLayers: List<GpuLayer> = emptyList()
 
     /** The state borders, sized as the picture's own, for a globe picture [w] x [h] with a camera [radius] pixels across. */
+    @Synchronized
     fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         val mode = mode()
         if (mode < 2 || w == 0) return emptyList()
@@ -69,6 +70,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     }
 
     /** The graticule (a line every 20 degrees) for a globe picture [w] x [h], drawn under the field: what the sphere picture used to hold. */
+    @Synchronized
     fun graticule(w: Int, h: Int, dark: Boolean, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         if (mode() < 2 || w == 0) return emptyList()
         val width = maxOf(1f, minOf(w, h) / 1100f)
@@ -124,6 +126,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
      * outlines with their dark casing, in [GlobeRenderer]'s look (its sizes, for a picture [w] wide). The outlines are built on a latitude / longitude plane, so they do not depend on the camera
      * (a turn only moves them) and are kept while they do not change; [radius] sets the dashes' length (kept in a steps of a zoom).
      */
+    @Synchronized
     fun alertLayers(w: Int, radius: Double, build: (PlaceProjection) -> List<AlertDraw>): List<GpuLayer> {
         if (mode() < 2 || w == 0) return emptyList()
         val draws = build(GEO_PLANE)
@@ -277,6 +280,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private val fieldCache = ArrayList<Triple<FloatArray, Style, GpuField>>()
 
     /** The field of a frame for the GPU (the first plane of [values]); null when the style is one the shader does not draw or the grid has no table. */
+    @Synchronized
     fun field(grid: Grid, style: Style, values: FloatArray, effect: Int = 0, members: List<String> = emptyList()): GpuField? {
         if (mode() != 3 || values.size < grid.cells) return null
         fieldCache.firstOrNull { style.kind != simplemodelview.Kind.Paintball && it.first === values && it.second == style && it.third.effect == effect }?.let { return it.third }
