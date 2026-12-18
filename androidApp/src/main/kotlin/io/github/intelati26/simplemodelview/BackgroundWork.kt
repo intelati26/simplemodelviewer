@@ -42,8 +42,13 @@ data class BackgroundItem(
 class BackgroundWork {
     val items = MutableStateFlow<List<BackgroundItem>>(emptyList())
 
-    fun show(id: String, title: String, detail: String, total: Int = 0, onStop: (() -> Unit)? = null) =
+    /** Called when a task is shown: the app starts [WorkService] here, so the work goes on, with a notification, when the app is put away. */
+    @Volatile var onShown: (() -> Unit)? = null
+
+    fun show(id: String, title: String, detail: String, total: Int = 0, onStop: (() -> Unit)? = null) {
         items.update { l -> l.filter { it.id != id } + BackgroundItem(id, title, detail, 0, total, false, onStop) }
+        onShown?.invoke()
+    }
 
     fun update(id: String, detail: String? = null, done: Int? = null, total: Int? = null) =
         items.update { l -> l.map { if (it.id == id) it.copy(detail = detail ?: it.detail, done = done ?: it.done, total = total ?: it.total) else it } }

@@ -94,7 +94,7 @@ object AppContainer {
     /** The loop videos being made in the background (see [RenderManager]). */
     val renders by lazy { RenderManager(app) }
     /** What else the app is doing off the page in view (Compare scoring the earlier runs): the standard progress line shows it ([BackgroundWorkLine]). */
-    val work = BackgroundWork()
+    val work = BackgroundWork().also { w -> w.onShown = { WorkService.start(app) } }
     val lines by lazy { MapLines(app, core) }
     val places by lazy { PlacesStore(prefs) }
     val placeSearch by lazy { simplemodelview.PlaceSearch(SearchHttp()) }

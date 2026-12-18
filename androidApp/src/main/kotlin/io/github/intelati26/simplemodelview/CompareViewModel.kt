@@ -555,7 +555,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     fun backfill() {
         if (backfillJob?.isActive == true) { backfillJob?.cancel(); update { it.copy(backfill = null) }; return }
         backfillJob = viewModelScope.launch {
-            var scored = 0; var total = 0; var mpasTars = 0; var ended: String? = null
+            val scoredRuns = HashSet<String>(); var total = 0; var mpasTars = 0; var ended: String? = null
             try {
                 val now = System.currentTimeMillis() / 1000
                 update { it.copy(backfill = "Finding the earlier runs…") }
@@ -588,13 +588,13 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                             } }
                             catch (e: CancellationException) { throw e } catch (_: Exception) { }
                             catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; ended = "Stopped: the phone ran short of memory"; break }
-                            if (recordOf(window).size > before) scored++
+                            if (recordOf(window).size > before) scoredRuns += cycle.label
                         }
                         if (cycle in mpasCycles) mpasTars += scoreMpasRun(cycle, now, window) { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) }
                     }
                     if (ended != null) break
                 }
-                if (ended == null) ended = "Scored $scored of $total earlier runs" + (if (mpasTars > 0) " and $mpasTars MPAS tars" else "") + (if (windows.size < simplemodelview.CompareWindow.values().size) " (0-24 h left out: metered connection)" else "")
+                if (ended == null) ended = "Scored ${scoredRuns.size} of $total earlier runs" + (if (mpasTars > 0) " and $mpasTars MPAS tars" else "") + (if (windows.size < simplemodelview.CompareWindow.values().size) " (0-24 h left out: metered connection)" else "")
             } catch (e: CancellationException) { AppContainer.work.clear("compare-backfill"); throw e
             } finally {
                 update { it.copy(backfill = null) }
