@@ -317,7 +317,7 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
                     FilterChip(selected = all, onClick = { all = true }, label = { Text("All ${record.size}") })
                 }
                 Text(if (record.isEmpty()) (if (dayWindow) "No runs yet in the 0-24 h record: \"Score the earlier runs\" fills it (off a metered connection only; about 8 times a run)." else "No runs yet. A run is kept when its first four hours are scored over the whole map from its first hour (open the page about four hours after a run's time).")
-                    else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's ${if (dayWindow) "first day, every third hour (f03 to f24)" else "first four hours"} (20/35/45 dBZ); 1st and top 3 count the runs it ranked there.",
+                    else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's ${if (dayWindow) "first day, every third hour (f03 to f24)" else "first four hours"} (10/20/30/35/45 dBZ, weighted 1:1:1:2:1); 1st and top 3 count the runs it ranked there.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBackfill, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (backfill != null) "Stop" else "Score the earlier runs") }
