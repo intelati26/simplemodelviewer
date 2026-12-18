@@ -47,6 +47,8 @@ object AppContainer {
     /** How many times a lost GL context was made again since the app started (Settings → Developer), and a request to lose it on purpose to see that. */
     @Volatile var glRecoveries = 0
     @Volatile var forceContextLoss = false
+    /** Draws a frame of the map on screen now (the Developer "Lose it now" needs a frame to act on: a still map draws none); null when no GPU map is shown. */
+    @Volatile var gpuRedraw: (() -> Unit)? = null
 
     private lateinit var app: Application
 

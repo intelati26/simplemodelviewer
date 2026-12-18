@@ -245,9 +245,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         else handler.post { android.view.Choreographer.getInstance().postFrameCallback { synchronized(this) { queued = false }; draw() } }
     }
 
-    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = st; handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = st; if (!offscreen) AppContainer.gpuRedraw = { handler.post { draw() } }; handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { render() }
-    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { surface = null; handler.post { stop() }; return true }
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { surface = null; if (!offscreen) AppContainer.gpuRedraw = null; handler.post { stop() }; return true }
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) { swapped?.let { onPresented?.invoke(it) } }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
