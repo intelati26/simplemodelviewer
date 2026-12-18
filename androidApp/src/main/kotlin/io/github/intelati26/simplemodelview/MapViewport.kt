@@ -73,7 +73,7 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
      * the contours are off ([on]), the GPU does not draw lines, or the product has none.
      */
     fun traceContours(product: Product, style: Style, values: FloatArray, v: View, dark: Boolean, on: Boolean): GpuContours? =
-        if (!on) null else gpu.traceContours(product, style, values, v, dark)
+        if (!on) GpuContours(v, emptyList(), null).takeIf { gpu.linesOwned() } else gpu.traceContours(product, style, values, v, dark)          // (contours off: none to draw, the GPU still draws the field)
 
     /**
      * True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on). A failing GPU turns it off for good
