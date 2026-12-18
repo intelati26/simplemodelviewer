@@ -201,6 +201,23 @@ internal fun dailyHighLows(points: List<simplemodelview.MeteoPoint>, zone: ZoneI
 }
 
 /**
+ * The temperature curve pulled through the bulletin's highs and lows: past the hourly grid the curve is 12-hourly samples (6 pm, 6 am), which never reach a day's afternoon
+ * high or morning low, so a point with the bulletin's number is put at its typical hour (3 pm, 6:30 am) and the smoothed points within 2.5 hours of it are dropped.
+ */
+internal fun withBulletinExtremes(points: List<simplemodelview.MeteoPoint>, extremes: List<simplemodelview.MeteoExtreme>, zone: ZoneId): List<simplemodelview.MeteoPoint> {
+    if (extremes.isEmpty() || points.size < 2) return points
+    var out = points
+    for (e in extremes) {
+        val t = bulletinExtremeTime(e.valid, e.high, zone)
+        if (t <= out.first().t || t >= out.last().t) continue
+        val before = out.lastOrNull { it.t <= t }; val after = out.firstOrNull { it.t >= t }
+        if (before == null || after == null || after.t - before.t <= 2 * 3600L) continue          // the hourly grid has its own highs and lows
+        out = (out.filter { kotlin.math.abs(it.t - t) > 9000L } + simplemodelview.MeteoPoint(t, e.value.toFloat(), null, null, null, null)).sortedBy { it.t }
+    }
+    return out
+}
+
+/**
  * Each local day's highest and lowest point on the curve in [t0, t1] (true: the high), for the one-row strip's marks: a day the graph shows for under three hours,
  * or whose high and low are within 3 °F, has none, and an extreme within 90 minutes of the day's edge is left out.
  */
@@ -448,7 +465,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
             val labelStep = if (lowH < 70.dp.toPx()) 20f else 10f
             while (!compact && lv <= hi) { drawLine(faintLow, Offset(0f, yt(lv)), Offset(w, yt(lv)), 1f); if (lowH >= 45.dp.toPx() && (lv - lo) % labelStep == 0f) label("${lv.roundToInt()}", Offset(w - 20.dp.toPx(), yt(lv) - 12.dp.toPx()), mutedLow); lv += 10f }
             if (32f in lo..hi) drawLine(if (classic) Color(0xFF8888FF) else pal.freeze, Offset(0f, yt(32f)), Offset(w, yt(32f)), 1.5f.dp.toPx() / 1.5f)
-            val warm = shown.filter { it.tempF != null }
+            val warm = withBulletinExtremes(shown.filter { it.tempF != null }, m.extremes, data.zone)
             for (i in 0 until warm.size - 1) {
                 val a = warm[i]; val b = warm[i + 1]
                 val ba = m.tempDayBefore(a.t) ?: continue; val bb = m.tempDayBefore(b.t) ?: continue
@@ -466,7 +483,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 val hiInk = if (onLight) Color(0xFFD84315) else Color(0xFFFF9E64); val loInk = if (onLight) Color(0xFF1565C0) else Color(0xFF8AB4FF)
                 val labels = ArrayList<Rect>()
                 for ((markT, markF, above) in dailyExtremes(warm, data.zone, t0, t1, data.meteogram.extremes)) {
-                    val cx = x(markT); val cy = yt(m.tempAt(markT) ?: markF)          // (on the curve, whatever the bulletin's number says)
+                    val cx = x(markT); val cy = yt(markF)          // (the curve passes through it: see withBulletinExtremes)
                     drawCircle(if (classic) lowPanel else Color.Black.copy(alpha = 0.6f), 3.5f.dp.toPx(), Offset(cx, cy))
                     drawCircle(Color.White, 2.dp.toPx(), Offset(cx, cy))
                     val tl = measurer.measure("${markF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (above) hiInk else loInk, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
