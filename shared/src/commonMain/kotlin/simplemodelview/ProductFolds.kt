@@ -76,7 +76,7 @@ object Folds {
             when (s) { "cref" -> listOf("member"); "cref_max" -> listOf("max"); else -> null }
         },
         FoldEntry("fold-cref-prob", "Reflectivity > 40 dBZ Probability",
-            listOf(FoldAxis(listOf("pb", "nmep", "lines")) { when (it) { "pb" -> "Ensemble"; "nmep" -> "Neighborhood"; else -> "Members (lines)" } }),
+            listOf(FoldAxis(listOf("pb", "nmep", "lines")) { when (it) { "pb" -> "Ensemble"; "nmep" -> "Neighborhood"; else -> "Paintball + neighborhood" } }),
             listOf("pbl_cref", "cref_nmep_r013_t040", "cref_pb_t040")) { s ->
             when (s) { "cref_pb_t040" -> listOf("pb"); "cref_nmep_r013_t040" -> listOf("nmep"); "pbl_cref" -> listOf("lines"); else -> null }
         },
