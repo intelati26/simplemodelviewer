@@ -40,7 +40,7 @@ import simplemodelview.HourlyModel
 import simplemodelview.Sector
 import simplemodelview.formatUtc
 
-private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs). Experimental viewer, not a warning or decision-support tool."
+private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs), and HRRRCast (NOAA GSL's experimental neural-network model: its ensemble mean, not a dynamical forecast). Experimental viewer, not a warning or decision-support tool."
 
 /** The hourly models page: HRRR or RRFS, the newest runs, hours 1 to 18, and the GFS page's surface products, over the same map as the other pages. */
 @Composable

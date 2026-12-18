@@ -69,6 +69,35 @@ class HourlyTest {
         assertEquals("entire atmosphere", product(HourlyModel.HRRR, "refc_gfs").message!!.level)
     }
 
+    @Test fun hrrrcastFilesAreOneEnsembleMeanFilePerHour() {
+        val run = HourlyRun(HourlyModel.HRRRCAST, 1_796_774_400L + 6 * 3600)          // 2026-12-09 06Z
+        assertEquals("HRRRCast/20261209/06/hrrrcast.avg.t06z.pgrb2.f06", run.key(6))
+        assertEquals(run.key(6), run.pressureKey(6))                                  // (the pressure levels are in the same file)
+        assertEquals(48, run.maxLead)
+        assertEquals("https://noaa-gsl-experimental-pds.s3.amazonaws.com/HRRRCast/20261209/06/hrrrcast.avg.t06z.pgrb2.f", run.url(6).dropLast(2))
+        val xml = "<Contents><Key>HRRRCast/20261209/06/hrrrcast.avg.t06z.pgrb2.f05</Key><Size>364000000</Size></Contents><Contents><Key>HRRRCast/20261209/06/hrrrcast.avg.t06z.pgrb2.f05.idx</Key><Size>9295</Size></Contents>" +
+            "<Contents><Key>HRRRCast/20261209/06/hrrrcast.avg.t06z.pgrb2.f06</Key><Size>365000000</Size></Contents>"
+        assertEquals(listOf(5 to 364000000L, 6 to 365000000L), parseHourlyLeads(xml))
+    }
+
+    @Test fun hrrrcastProductsAreFoundByItsIndexWords() {
+        val entries = parseGribIndex("""
+            1:0:d=2026120906:APCP:surface:5-6 hour acc fcst:
+            43:90731864:d=2026120906:MXUPHL:2000-0 m above ground:6 hour fcst:
+            44:91290241:d=2026120906:MXUPHL:3000-0 m above ground:6 hour fcst:
+            45:91993424:d=2026120906:MXUPHL:5000-2000 m above ground:6 hour fcst:
+            51:106255377:d=2026120906:REFC:entire atmosphere:6 hour fcst:
+            77:201727646:d=2026120906:TMP:2 m above ground:6 hour fcst:
+            99:210000000:d=2026120906:PWAT:entire atmosphere:6 hour fcst:
+            100:211000000:d=2026120906:LAND:surface:6 hour fcst:
+        """.trimIndent())
+        for (id in listOf("refc_gfs", "t2m_gfs", "pwat_gfs", "apcp1_hourly", HourlyCatalog.UH25, "uh03_hourly")) assertNotNull(findGfsMessage(entries, product(HourlyModel.HRRRCAST, id).wanted.first(), 6), id)
+        // what its files do not have is not offered
+        val ids = HourlyCatalog.products(HourlyModel.HRRRCAST).map { it.id }
+        for (gone in listOf("snod_gfs", "ptype_gfs", "mlcape_gfs", "asnow_hourly")) assertTrue(gone !in ids, gone)
+        assertTrue("wind500_mean" in ids && "wind250_mean" !in ids && "wind500_rhlev_mean" !in ids)
+    }
+
     @Test fun listingGivesTheHoursOfARun() {
         val xml = "<ListBucketResult><Contents><Key>hrrr.20261209/conus/hrrr.t00z.wrfsfcf00.grib2</Key><Size>140000000</Size></Contents>" +
             "<Contents><Key>hrrr.20261209/conus/hrrr.t00z.wrfsfcf00.grib2.idx</Key><Size>20000</Size></Contents>" +

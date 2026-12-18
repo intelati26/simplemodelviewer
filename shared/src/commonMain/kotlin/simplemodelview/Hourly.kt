@@ -9,10 +9,15 @@ import kotlinx.coroutines.async
  *  - RRFS, bucket `noaa-rrfs-ops-pds`: a run every hour too, but only some write the hourly files (`rrfs.<day>/<HH>/rrfs.t<HH>z.2dfld.3km.f<FFF>.conus.grib2`): 00, 06, 12
  *    and 18Z to 84 hours, 03, 09, 15 and 21Z to 18; the other runs write only the sub-hourly files (`...2dfld.3km.subh.f<FFF>.conus.grib2`), whose hour FFF holds the
  *    messages at 15, 30, 45 and 60 minutes later than hour FFF-1 (the one at the full hour has the same words as an hourly file's).
+ *  - HRRRCast, bucket `noaa-gsl-experimental-pds` (NOAA GSL's experimental neural-network regional model, the HRRR's own grid and the same GRIB2 packing, grid-relative winds): a
+ *    run every hour (`HRRRCast/<day>/<HH>/hrrrcast.avg.t<HH>z.pgrb2.f<FF>`, the ensemble mean; the members are `hrrrcast.m<NN>...`), to 48 hours, one file for the surface and the
+ *    pressure levels, each with an `.idx`; the files are 260 to 400 MB, so only a field's byte range is read. Its time text is "N hour fcst" for everything (also the
+ *    helicity), and it has no snow depth, no precipitation type, no mixed-layer or most-unstable CAPE.
  */
 enum class HourlyModel(val id: String, val title: String, val bucket: String) {
     HRRR("hrrr", "HRRR", "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"),
-    RRFS("rrfs", "RRFS", "https://noaa-rrfs-ops-pds.s3.amazonaws.com");
+    RRFS("rrfs", "RRFS", "https://noaa-rrfs-ops-pds.s3.amazonaws.com"),
+    HRRRCAST("hrrrcast", "HRRRCast", "https://noaa-gsl-experimental-pds.s3.amazonaws.com");
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
@@ -27,12 +32,13 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
     val label: String get() = "${model.title} $day ${two(hour)}Z"
 
     /** Whether the run writes the hourly files (every HRRR run; for RRFS the runs at 00, 03, 06 ... Z) and not only the sub-hourly ones. */
-    val hasHourlyFiles: Boolean get() = model == HourlyModel.HRRR || hour % 3 == 0
+    val hasHourlyFiles: Boolean get() = model != HourlyModel.RRFS || hour % 3 == 0
 
     /** The last forecast hour the run has when it is finished. */
     val maxLead: Int get() = when (model) {
         HourlyModel.HRRR -> if (hour % 6 == 0) 48 else 18
         HourlyModel.RRFS -> if (hour % 6 == 0) 84 else 18
+        HourlyModel.HRRRCAST -> 48
     }
 
     /** The hours the page shows: 1 to the run's last (18; the full 48 or 84 for the runs that go that far). */
@@ -44,6 +50,7 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
     fun key(lead: Int): String = when (model) {
         HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfsfcf${two(lead)}.grib2"
         HourlyModel.RRFS -> "rrfs.$day/${two(hour)}/rrfs.t${two(hour)}z.2dfld.3km.${if (hasHourlyFiles) "" else "subh."}f${three(lead)}.conus.grib2"
+        HourlyModel.HRRRCAST -> "HRRRCast/$day/${two(hour)}/hrrrcast.avg.t${two(hour)}z.pgrb2.f${two(lead)}"
     }
     /**
      * Whether the run has pressure-level files (heights, winds, temperature at 45 levels from 1000 to 2 mb, on the same grid): every HRRR run (`wrfprsf`) and the RRFS runs
@@ -54,6 +61,7 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
     fun pressureKey(lead: Int): String? = if (!hasPressureFiles) null else when (model) {
         HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfprsf${two(lead)}.grib2"
         HourlyModel.RRFS -> "rrfs.$day/${two(hour)}/rrfs.t${two(hour)}z.prslev.3km.f${three(lead)}.conus.grib2"
+        HourlyModel.HRRRCAST -> key(lead)          // (one file holds the surface and the pressure levels)
     }
 
     fun url(lead: Int): String = "${model.bucket}/${key(lead)}"
@@ -64,6 +72,7 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
         when (model) {
             HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfsfcf"
             HourlyModel.RRFS -> "$head.f"
+            HourlyModel.HRRRCAST -> "$head.f"
         }
     }
 
@@ -76,7 +85,7 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
     }
 }
 
-private val leadInKey = Regex("""f(\d{2,3})\.(?:conus\.)?grib2$""")
+private val leadInKey = Regex("""f(\d{2,3})(?:\.(?:conus\.)?grib2)?$""")          // (HRRRCast's files have no extension; its .idx files do not match)
 
 /** The forecast hours (with the file's size) a listing of one run's files holds, in order. */
 fun parseHourlyLeads(xml: String): List<Pair<Int, Long>> {
@@ -119,7 +128,15 @@ object HourlyCatalog {
      * axes (these files keep it grid-relative, as the 10 m wind), and the color's field: the speed made from u and v, the temperature, humidity or absolute vorticity of the
      * level (the same file), or the 2 m temperature, dewpoint or humidity (the surface file).
      */
-    fun windProducts(): List<GfsProduct> = (windLevels + WindProducts.STACK).flatMap { level -> WindProducts.colors.map { color -> if (level == WindProducts.STACK) stackProduct(color) else windProduct(level, color) } }
+    fun windProducts(model: HourlyModel = HourlyModel.HRRR): List<GfsProduct> {
+        // HRRRCast's files have no 250 and 100 mb level, no humidity on the levels and no absolute vorticity message
+        val cast = model == HourlyModel.HRRRCAST
+        val levels = if (cast) windLevels.filter { it in HRRRCAST_LEVELS } else windLevels
+        val colors = if (cast) WindProducts.colors.filter { it.key != "rhlev" && it.key != "absv" } else WindProducts.colors
+        return (levels + WindProducts.STACK).flatMap { level -> colors.map { color -> if (level == WindProducts.STACK) stackProduct(color) else windProduct(level, color) } }
+    }
+    private val HRRRCAST_LEVELS = setOf(925, 850, 700, 500, 300, 200)
+    private val HRRRCAST_SURFACE = setOf("t2m_gfs", "td2m_gfs", "pmsl_gfs", "pwat_gfs", "apcp6_gfs", "apcptot_gfs", "cape_gfs", "cin_gfs", "refc_gfs")
 
     /**
      * The GFS page's stack: the 500 mb height with the 850, 700 and 500 mb winds as barbs of three colors (about 4.5 MB a frame: the height and six wind messages), over a
@@ -163,11 +180,13 @@ object HourlyCatalog {
 
     fun products(model: HourlyModel): List<GfsProduct> {
         val rrfs = model == HourlyModel.RRFS
-        val own = GfsCatalog.surface.mapNotNull { p ->
+        val cast = model == HourlyModel.HRRRCAST
+        val own = GfsCatalog.surface.filter { !cast || it.id in HRRRCAST_SURFACE }.mapNotNull { p ->
             fun with(message: GfsMessage, id: String = p.id, title: String = p.title) = GfsProduct(id, title, p.group, p.style, p.convert, message)
             when (p.id) {
                 "pmsl_gfs" -> with(GfsMessage(if (rrfs) "MSLET" else "MSLMA", "mean sea level"))
                 "refc_gfs" -> with(GfsMessage("REFC", if (rrfs) SINGLE else "entire atmosphere"))
+                "pwat_gfs" -> if (cast) with(GfsMessage("PWAT", "entire atmosphere")) else p
                 // the hour's rain ("5-6 hour acc fcst") and the total since the run began ("0-6 hour acc fcst"), in place of the GFS's 6-hour bucket and day forms
                 "apcp6_gfs" -> with(GfsMessage("APCP", "surface", "hour") { lead -> "${lead - 1}-$lead hour acc fcst" }, "apcp1_hourly", "Precipitation, last hour")
                 "apcptot_gfs" -> with(GfsMessage("APCP", "surface", "total") { lead -> "0-$lead hour acc fcst" })
@@ -177,7 +196,7 @@ object HourlyCatalog {
         val gust = GfsProduct("gust_hourly", "Wind gust", GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.upperWind, hideBelow = 10.0, units = "kt", digits = 0), FloatMap { it * GfsCatalog.MS_TO_KNOTS }, GfsMessage("GUST", "surface"))
         // helicity: the strongest updraft helicity of the last hour (the model's own storm-rotation tracks: "5-6 hour max fcst") and the storm-relative helicity now
         fun uh(id: String, title: String, layer: String) = GfsProduct(id, title, GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.updraftHelicity, hideBelow = 25.0, units = "m2/s2", digits = 0), FloatMap { it },
-            GfsMessage("MXUPHL", layer, "uh") { lead -> "${lead - 1}-$lead hour max fcst" })
+            if (cast) GfsMessage("MXUPHL", layer, "uh") else GfsMessage("MXUPHL", layer, "uh") { lead -> "${lead - 1}-$lead hour max fcst" })
         fun srh(id: String, title: String, layer: String) = GfsProduct(id, title, GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.helicity, hideBelow = 50.0, units = "m2/s2", digits = 0), FloatMap { it }, GfsMessage("HLCY", layer))
         val refc = own.first { it.id == "refc_gfs" }
         // the composite reflectivity with the 2 to 5 km updraft helicity drawn over it as lines (the page loads both)
@@ -186,9 +205,8 @@ object HourlyCatalog {
         val wind10 = GfsProduct(WIND10, "10-m Wind", GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.upperWind, hideBelow = 5.0, units = "kt", digits = 0), FloatMap { it }, null,
             messages = listOf(WIND10_U, WIND10_V), combine = { (u, v) -> FloatArray(u.size) { i -> kotlin.math.sqrt(u[i] * u[i] + v[i] * v[i]) * GfsCatalog.MS_TO_KNOTS } })
         // the model's own snowfall: the depth of snow fallen since the run began ("0-6 hour acc fcst", in meters, the same message in both models' files)
-        val snowStyle = own.first { it.id == "snod_gfs" }.style
-        val snowfall = GfsProduct("asnow_hourly", "Snowfall, total since the run began", GfsCatalog.SURFACE, snowStyle, FloatMap { it / 0.0254f }, GfsMessage("ASNOW", "surface", "total") { lead -> "0-$lead hour acc fcst" })
-        return own + gust + wind10 + snowfall + windProducts() + listOf(
+        val snowfall = if (cast) null else GfsProduct("asnow_hourly", "Snowfall, total since the run began", GfsCatalog.SURFACE, own.first { it.id == "snod_gfs" }.style, FloatMap { it / 0.0254f }, GfsMessage("ASNOW", "surface", "total") { lead -> "0-$lead hour acc fcst" })
+        return own + gust + wind10 + listOfNotNull(snowfall) + windProducts(model) + listOf(
             composite,
             uh(UH25, "Updraft Helicity, 2-5 km (max, last hour)", "5000-2000 m above ground"),
             uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", "3000-0 m above ground"),
