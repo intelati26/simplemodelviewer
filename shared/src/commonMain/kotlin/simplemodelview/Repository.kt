@@ -92,6 +92,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
     suspend fun readFrameTimed(store: CycleStore, product: Product, timeIndex: Int, memberIndex: Int): Frame {
         WindProducts.planeLevel(product.id)?.let { return readWind(store, product, it, timeIndex) }
         PaintballLines.spec(product.id)?.let { return readPaintballLines(store, product, it, timeIndex) }
+        if (product.id == CloudTotal.ID) return readCloudTotal(store, product, timeIndex)
         val array = store.arrays.getValue(product.id)
         val index = if (product.hasMembers) listOf(memberIndex, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
         val cells = product.grid.cells
@@ -130,6 +131,17 @@ class RefsRepository(private val http: Http, private val core: Core) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
     }
 
+    /** Total cloud cover: the low, middle and high chunks of one time, combined (see [CloudTotal]); all NaN if one is missing. */
+    private suspend fun readCloudTotal(store: CycleStore, product: Product, timeIndex: Int): Frame {
+        val cells = product.grid.cells
+        val fetched = coroutineScope {
+            CloudTotal.sources.map { name -> async { store.arrays.getValue(name).let { a -> a to fetchChunk(store.cycle, a, listOf(timeIndex, 0, 0)) } } }.awaitAll()
+        }
+        if (fetched.any { it.second == null }) return Frame(FloatArray(cells) { Float.NaN }, null)
+        val layers = try { fetched.map { (a, chunk) -> core.decodeFloats(chunk!!.body, a.dtype, a.compressed, cells) } } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
+        return Frame(CloudTotal.total(layers[0], layers[1], layers[2]), fetched[0].second?.lastModified)
+    }
+
     /** A paintball-contour product's frame: every member's chunk of one time, folded into the member bit mask (see [PaintballLines.mask]); all NaN if none is there. */
     private suspend fun readPaintballLines(store: CycleStore, product: Product, spec: PaintballLines.Spec, timeIndex: Int): Frame {
         val cells = product.grid.cells
@@ -154,6 +166,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             for (name in sources + listOfNotNull(colorArray)) fetchChunk(store.cycle, store.arrays.getValue(name), listOf(timeIndex, 0, 0))
             return
         }
+        if (product.id == CloudTotal.ID) { for (name in CloudTotal.sources) fetchChunk(store.cycle, store.arrays.getValue(name), listOf(timeIndex, 0, 0)); return }
         PaintballLines.spec(product.id)?.let { spec ->
             val source = store.arrays.getValue(spec.source)
             for (m in 0 until 10) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
@@ -171,6 +184,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             level == WindProducts.STACK -> WindProducts.stackSources()
             level != null -> WindProducts.sources(level).toList()
             paintball != null -> listOf(paintball.source)
+            product.id == CloudTotal.ID -> CloudTotal.sources
             else -> listOf(product.id)
         } + listOfNotNull(WindProducts.parse(product.id)?.let { (l, c) -> WindProducts.colorSource(l, c) })
         var latest: Long? = null

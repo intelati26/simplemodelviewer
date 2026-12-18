@@ -155,8 +155,16 @@ object Catalog {
     /** Every displayable field of a store (3-D / 4-D on the CONUS grid), in menu order: groups, then SPC's order within a group. */
     fun build(arrays: Collection<ArrayInfo>): List<Product> =
         (arrays.filter { it.isGridField && it.name != "ptype_consensus" }   // (precipitation-type codes have no documented key)
-            .map(::describe) + windProducts(arrays) + paintballLines(arrays))
+            .map(::describe) + windProducts(arrays) + paintballLines(arrays) + cloudTotal(arrays))
             .sortedWith(compareBy<Product>({ Groups.ordered.indexOf(it.group) }, { curatedOrder[it.id] ?: Int.MAX_VALUE }, { it.id }))
+
+    /** Total cloud cover, from the three layers a run holds (see [CloudTotal]). */
+    private fun cloudTotal(arrays: Collection<ArrayInfo>): List<Product> {
+        val byName = arrays.associateBy { it.name }
+        if (CloudTotal.sources.any { byName[it]?.isGridField != true }) return emptyList()
+        val low = describe(byName.getValue(CloudTotal.sources[0]))
+        return listOf(low.copy(id = CloudTotal.ID, title = "Total Cloud Cover (approximate, from low, mid and high)", style = Style(Kind.Blended, Palettes.cloud(0x333333), hideBelow = 10.0, units = "%", digits = 0)))
+    }
 
     /** The paintball-contour products whose member array is in the store (see [PaintballLines]). */
     private fun paintballLines(arrays: Collection<ArrayInfo>): List<Product> {
@@ -202,15 +210,22 @@ object Catalog {
         return out
     }
 
+    /**
+     * What the picker leaves out because the Heights & Winds product shows it (owner, 2026-12-18: "just the heights + barbs"): the wind components the model stores (u and v at 10 m,
+     * 500, 700 and 850 mb, the 0-6 km shear), the inputs of the wind products, and the height and temperature of each of those levels alone (both are on the Heights & Winds
+     * entry: the height as its contours, the temperature as its color).
+     */
+    private val components = Regex("^[uv](10m|500|700|850)_mean$|^[uv]shr06_mean$|^[zt](500|700|850)_mean$")
+
     /** What the picker lists: the virtual wind products of every level and color are folded into their one chooser entry. */
     fun forPicker(products: List<Product>): List<Product> {
         val listed = HashSet<RefsHazard>()
-        val hazardsFolded = products.filter { !WindProducts.isWind(it.id) }.mapNotNull { p ->
+        val hazardsFolded = products.filter { !WindProducts.isWind(it.id) && !components.matches(it.id) }.mapNotNull { p ->
             // each hazard's windows are one entry too, where its first product was
             val hazard = RefsGuidance.of(p.id)?.hazard ?: return@mapNotNull p
             if (listed.add(hazard)) p.copy(id = hazard.chooserId, title = hazard.productTitle) else null
         }
         // and each winter amount family's probabilities (a duration and a value chosen on chips) and amounts (a statistic and a duration)
-        return Amounts.foldPicker(hazardsFolded)
+        return Folds.foldPicker(Amounts.foldPicker(hazardsFolded))
     }
 }

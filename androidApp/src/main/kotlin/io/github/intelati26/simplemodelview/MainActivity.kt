@@ -337,6 +337,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
             RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
             RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
+            RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
             if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(s.members, if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
@@ -708,7 +709,7 @@ internal fun PaneNumbers(pane: Int, onPane: (Int) -> Unit) {
 /** The picker's entry for the product on screen: the wind and hazard products are folded into one entry each. */
 private fun pickerCurrent(products: List<Product>, shown: Product?): Product? {
     val id = shown?.id ?: return null
-    val entry = if (simplemodelview.WindProducts.isWind(id)) simplemodelview.WindProducts.CHOOSER_ID else simplemodelview.RefsGuidance.of(id)?.hazard?.chooserId ?: simplemodelview.Amounts.parse(id)?.chooserId
+    val entry = if (simplemodelview.WindProducts.isWind(id)) simplemodelview.WindProducts.CHOOSER_ID else simplemodelview.RefsGuidance.of(id)?.hazard?.chooserId ?: simplemodelview.Amounts.parse(id)?.chooserId ?: simplemodelview.Folds.chooserId(id)
     return if (entry == null) shown else simplemodelview.Catalog.forPicker(products).firstOrNull { it.id == entry }
 }
 
@@ -763,6 +764,25 @@ private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String)
             }
         }
         Text(now.sentence, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/**
+ * Under the header: the chips of a folded product (a statistic, a duration, a threshold, a level: see [simplemodelview.Folds]). Each is a menu of what the model makes; the ones the run
+ * does not hold yet are listed but greyed, and a change keeps what it can and takes the nearest otherwise.
+ */
+@Composable
+private fun RefsFoldRow(shown: Product?, ids: Set<String>, onProduct: (String) -> Unit) {
+    val now = simplemodelview.Folds.parse(shown?.id ?: return) ?: return
+    val all = remember(ids) { simplemodelview.Folds.known(ids) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (k in now.entry.axes.indices) {
+            val axis = now.entry.axes[k]
+            val options = simplemodelview.Folds.choices(now, k, all).filter { axis.label(it).isNotEmpty() }
+            if (options.size < 2 && !(options.size == 1 && k == 0 && false)) continue
+            AmountDrop(axis.label(now.values[k]), options.map(axis.label), options.indexOf(now.values[k]),
+                { i -> simplemodelview.Folds.change(now, k, options[i], all)?.id in ids }) { i -> simplemodelview.Folds.change(now, k, options[i], all)?.let { onProduct(it.id) } }
+        }
     }
 }
 
