@@ -563,29 +563,36 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 val cycles = repo.findCycles(now, wanted = 8)
                 // the first four hours always; the first day (every third hour: a third of a day's data) only off a metered connection
                 val windows = simplemodelview.CompareWindow.values().filter { it == simplemodelview.CompareWindow.Early || !AppContainer.isMetered() || AppContainer.prefs.getBoolean("compare_day_any_network", false) }          // (the preference is for a test, and for anyone on an unlimited plan that Android calls metered)
-                for (window in windows) {
-                    val span = window.hours?.size ?: simplemodelview.EARLY_HOURS
+                // by run, oldest first: a run's REFS members for each window, then the MPAS tars of that run, before the next run (a stopped backfill leaves matched lines)
+                val mpasOn = AppContainer.prefs.getBoolean("mpas_record", false)
+                val mpasCycles = if (mpasOn) simplemodelview.NsslMpas.lastRuns(now, AppContainer.prefs.getInt("mpas_runs", 4)) else emptyList()
+                fun due(cycle: Cycle, window: simplemodelview.CompareWindow): Boolean {
                     val lastHour = window.hours?.last() ?: simplemodelview.EARLY_HOURS
-                    val have = recordOf(window).map { it.run }.toSet()
-                    val runs = cycles.filter { it.label !in have && cycleStart(it) + lastHour * 3600L + 300 < now }.sortedBy { cycleStart(it) }
-                    total += runs.size
-                    AppContainer.work.update("compare-backfill", total = runs.size * span)
-                    for ((n, cycle) in runs.withIndex()) {
-                        val label = "%02dZ %s (run %d of %d)".format(cycle.hour, cycle.label.substringBefore(' '), n + 1, runs.size)
-                        val before = recordOf(window).size
-                        try { scoreEarlierRun(cycle, window) { h ->
-                            update { it.copy(backfill = "${window.title} $label: hour $h of $span") }
-                            AppContainer.work.update("compare-backfill", "${window.title}: scoring run ${n + 1} of ${runs.size} · hour $h of $span", done = n * span + h)
-                        } }
-                        catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                        catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; ended = "Stopped: the phone ran short of memory"; break }          // (a model's frames are about 30 MB at a time)
-                        if (recordOf(window).size > before) scored++
+                    return cycle.label !in recordOf(window).map { it.run }.toSet() && cycleStart(cycle) + lastHour * 3600L + 300 < now
+                }
+                val order = (cycles + mpasCycles).distinctBy { it.label }.sortedBy { cycleStart(it) }
+                val refsLabels = cycles.map { it.label }.toSet()
+                total = order.count { c -> windows.any { w -> (c.label in refsLabels && due(c, w)) || c in mpasCycles } }
+                var position = 0
+                for (cycle in order) {
+                    if (windows.none { w -> (cycle.label in refsLabels && due(cycle, w)) || cycle in mpasCycles }) continue
+                    position++
+                    for (window in windows) {
+                        val span = window.hours?.size ?: simplemodelview.EARLY_HOURS
+                        if (cycle.label in refsLabels && due(cycle, window)) {
+                            val label = "%02dZ %s (run %d of %d)".format(cycle.hour, cycle.label.substringBefore(' '), position, total)
+                            val before = recordOf(window).size
+                            try { scoreEarlierRun(cycle, window) { h ->
+                                update { it.copy(backfill = "${window.title} $label: hour $h of $span") }
+                                AppContainer.work.update("compare-backfill", "${window.title}: scoring run $position of $total · hour $h of $span", total = total * span, done = (position - 1) * span + h)
+                            } }
+                            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                            catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; ended = "Stopped: the phone ran short of memory"; break }
+                            if (recordOf(window).size > before) scored++
+                        }
+                        if (cycle in mpasCycles) mpasTars += scoreMpasRun(cycle, now, window) { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) }
                     }
                     if (ended != null) break
-                    if (AppContainer.prefs.getBoolean("mpas_record", false)) {
-                        AppContainer.work.update("compare-backfill", "NSSL MPAS: looking for runs…")
-                        mpasTars += scoreMpasRuns(now, window) { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) }
-                    }
                 }
                 if (ended == null) ended = "Scored $scored of $total earlier runs" + (if (mpasTars > 0) " and $mpasTars MPAS tars" else "") + (if (windows.size < simplemodelview.CompareWindow.values().size) " (0-24 h left out: metered connection)" else "")
             } catch (e: CancellationException) { AppContainer.work.clear("compare-backfill"); throw e
@@ -607,18 +614,16 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
      * NSSL's MPAS runs (00Z and 12Z, posted about 15 hours late) scored against the radar like the REFS members: each tar's hours of [window] (those the REFS line of the run holds, else the
      * window's), added to the run's line in the record as MPAS-RN / MPAS-HT2. Returns how many tars were scored. A tar not posted yet, or already in the record, is left alone.
      */
-    private suspend fun scoreMpasRuns(now: Long, window: simplemodelview.CompareWindow, say: (String) -> Unit): Int {
+    private suspend fun scoreMpasRun(cycle: Cycle, now: Long, window: simplemodelview.CompareWindow, say: (String) -> Unit): Int {
         var done = 0
-        for (cycle in simplemodelview.NsslMpas.lastRuns(now, AppContainer.prefs.getInt("mpas_runs", 4)).reversed()) {
-            for (model in simplemodelview.MpasModel.values()) {
-                if (simplemodelview.NsslMpas.usuallyPostedBy(model, cycle) > now) continue
-                val line = recordOf(window).firstOrNull { it.run == cycle.label }
-                if (line?.scores?.any { it.first == model.title } == true) continue
-                say("NSSL ${model.title} ${cycle.label}: looking in the tar…")
-                val hours = line?.hours ?: window.hours ?: (1..simplemodelview.EARLY_HOURS).toList()
-                val ok = try { scoreMpasRun(cycle, model, window, hours, say) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
-                if (ok) done++
-            }
+        for (model in simplemodelview.MpasModel.values()) {
+            if (simplemodelview.NsslMpas.usuallyPostedBy(model, cycle) > now) continue
+            val line = recordOf(window).firstOrNull { it.run == cycle.label }
+            if (line?.scores?.any { it.first == model.title } == true) continue
+            say("NSSL ${model.title} ${cycle.label}: looking in the tar…")
+            val hours = line?.hours ?: window.hours ?: (1..simplemodelview.EARLY_HOURS).toList()
+            val ok = try { scoreMpasRun(cycle, model, window, hours, say) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            if (ok) done++
         }
         return done
     }
