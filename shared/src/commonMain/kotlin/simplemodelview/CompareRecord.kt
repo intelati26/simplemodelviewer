@@ -14,7 +14,7 @@ data class MemberRecord(val name: String, val runs: Int, val mean: Double, val f
  * A run scored again replaces its line; the newest [KEEP] runs are kept.
  */
 object CompareRecord {
-    const val KEEP = 120
+    const val KEEP = 500
 
     fun parse(text: String?): List<RunRecord> = text.orEmpty().lines().mapNotNull { line ->
         val parts = line.split('|')

@@ -258,7 +258,7 @@ private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Floa
 
 /** The members, best match first. */
 @Composable
-private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: () -> Unit) {
+private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: (Int, Boolean, simplemodelview.CompareWindow?) -> Unit) {
     val hours = s.scoredHours
     Column(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 12.dp)) {
         val area = if (s.inView) " (on screen)" else " (whole map)"
@@ -297,9 +297,11 @@ private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () ->
  * ranked first and in the top three. The newest 10 runs, or all.
  */
 @Composable
-private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: () -> Unit, onDismiss: () -> Unit) {
+private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: (Int, Boolean, simplemodelview.CompareWindow?) -> Unit, onDismiss: () -> Unit) {
     var all by remember { mutableStateOf(false) }
     var dayWindow by remember { mutableStateOf(false) }
+    var rangeDays by remember { mutableStateOf(0) }
+    var twiceDaily by remember { mutableStateOf(false) }
     val record = if (dayWindow) day else early
     val runs = if (all) record.size else minOf(10, record.size)
     val rows = simplemodelview.CompareRecord.summary(record, runs)
@@ -320,9 +322,13 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
                     else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's ${if (dayWindow) "first day, every third hour (f03 to f24)" else "first four hours"} (10/20/30/35/45 dBZ, weighted 1:1:1:2:1); 1st and top 3 count the runs it ranked there.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onBackfill, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (backfill != null) "Stop" else "Score the earlier runs") }
-                    Text(backfill ?: "the runs still on SPC's bucket (about two days)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                    TextButton(onClick = { onBackfill(rangeDays, twiceDaily, if (rangeDays > 0) (if (dayWindow) simplemodelview.CompareWindow.Day else simplemodelview.CompareWindow.Early) else null) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (backfill != null) "Stop" else "Score the earlier runs") }
+                    Text(backfill ?: (if (rangeDays > 0) rangeDays.let { d -> val n = d * (if (twiceDaily) 2 else 4); "$n runs, about ${maxOf(1, n * 30 / 3600)} h" } else "8 runs"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
                 }
+                if (backfill == null) @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((d, t) in listOf(0 to "Newest 8", 7 to "7 d", 30 to "30 d", 90 to "90 d", 260 to "Since April")) FilterChip(selected = rangeDays == d, onClick = { rangeDays = d }, label = { Text(t, fontSize = 12.sp) })
+                }
+                if (backfill == null && rangeDays > 0) FilterChip(selected = twiceDaily, onClick = { twiceDaily = !twiceDaily }, label = { Text("00Z and 12Z only", fontSize = 12.sp) })
                 if (rows.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth()) {
                         Text("Member", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

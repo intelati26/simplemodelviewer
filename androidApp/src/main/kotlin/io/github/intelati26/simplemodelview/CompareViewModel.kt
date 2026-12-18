@@ -552,7 +552,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
      * Scores the earlier REFS runs still on SPC's bucket that the record does not hold yet (the same default comparison: the whole map, the run's first four
      * hours, its members only), one run at a time, oldest first; each is kept as it finishes. Pressing it again stops.
      */
-    fun backfill() {
+    fun backfill(days: Int = 0, twiceDaily: Boolean = false, only: simplemodelview.CompareWindow? = null) {
         if (backfillJob?.isActive == true) { backfillJob?.cancel(); update { it.copy(backfill = null) }; return }
         backfillJob = viewModelScope.launch {
             val scoredRuns = HashSet<String>(); var total = 0; var mpasTars = 0; var ended: String? = null
@@ -560,12 +560,20 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 val now = System.currentTimeMillis() / 1000
                 update { it.copy(backfill = "Finding the earlier runs…") }
                 AppContainer.work.show("compare-backfill", "Compare", "Finding the earlier runs…") { backfill() }          // (the standard progress line on every page)
-                val cycles = repo.findCycles(now, wanted = 8)
+                // a date range ([days] back, from SPC's first run of the archive at the earliest) is every run in it, probed by the scoring itself (a run the store lacks fails fast and is tried again next time);
+                // without one, the 8 newest runs the store has
+                val cycles = if (days <= 0) repo.findCycles(now, wanted = 8) else {
+                    val floor = cycleStart(Cycle(2026, 4, 1, 12))
+                    val list = ArrayList<Cycle>()
+                    var c = simplemodelview.civilFromEpoch(now).let { Cycle.latestAtOrBefore(it[0], it[1], it[2], it[3]) }
+                    while (cycleStart(c) >= maxOf(floor, now - days * 86400L)) { if (!twiceDaily || c.hour % 12 == 0) list += c; c = c.previous() }
+                    list
+                }
                 // the first four hours always; the first day (every third hour: a third of a day's data) only off a metered connection
-                val windows = simplemodelview.CompareWindow.values().filter { it == simplemodelview.CompareWindow.Early || !AppContainer.isMetered() || AppContainer.prefs.getBoolean("compare_day_any_network", false) }          // (the preference is for a test, and for anyone on an unlimited plan that Android calls metered)
+                val windows = if (only != null) listOf(only) else simplemodelview.CompareWindow.values().filter { it == simplemodelview.CompareWindow.Early || !AppContainer.isMetered() || AppContainer.prefs.getBoolean("compare_day_any_network", false) }          // (the preference is for a test, and for anyone on an unlimited plan that Android calls metered)
                 // by run, oldest first: a run's REFS members for each window, then the MPAS tars of that run, before the next run (a stopped backfill leaves matched lines)
                 val mpasOn = AppContainer.prefs.getBoolean("mpas_record", false)
-                val mpasCycles = if (mpasOn) simplemodelview.NsslMpas.lastRuns(now, AppContainer.prefs.getInt("mpas_runs", 4)) else emptyList()
+                val mpasCycles = if (mpasOn) simplemodelview.NsslMpas.lastRuns(now, if (days > 0) days * 2 else AppContainer.prefs.getInt("mpas_runs", 4)).filter { days <= 0 || cycleStart(it) >= now - days * 86400L } else emptyList()
                 fun due(cycle: Cycle, window: simplemodelview.CompareWindow): Boolean {
                     val lastHour = window.hours?.last() ?: simplemodelview.EARLY_HOURS
                     return cycle.label !in recordOf(window).map { it.run }.toSet() && cycleStart(cycle) + lastHour * 3600L + 300 < now
