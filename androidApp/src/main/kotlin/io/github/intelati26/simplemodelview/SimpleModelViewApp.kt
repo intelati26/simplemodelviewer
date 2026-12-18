@@ -44,6 +44,9 @@ class SimpleModelViewApp : Application() {
 object AppContainer {
     /** Why the GPU map last gave up and the bitmap took over this run (null: it has not); shown under the alpha's GPU switch in Settings. */
     @Volatile var gpuFallbackReason: String? = null
+    /** How many times a lost GL context was made again since the app started (Settings → Developer), and a request to lose it on purpose to see that. */
+    @Volatile var glRecoveries = 0
+    @Volatile var forceContextLoss = false
 
     private lateinit var app: Application
 

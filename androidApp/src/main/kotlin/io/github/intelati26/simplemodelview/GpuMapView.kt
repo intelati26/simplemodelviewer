@@ -245,15 +245,36 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         else handler.post { android.view.Choreographer.getInstance().postFrameCallback { synchronized(this) { queued = false }; draw() } }
     }
 
-    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = st; handler.post { try { start(st) } catch (e: Throwable) { fail("start failed: $e") }; draw() } }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { render() }
-    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { handler.post { stop() }; return true }
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { surface = null; handler.post { stop() }; return true }
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) { swapped?.let { onPresented?.invoke(it) } }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         shown = visibility == VISIBLE
         if (shown) render()      // (picks the particle loop up again)
+    }
+
+    /** The view's own surface (null off screen or once it is gone): what a lost context starts again on. */
+    @Volatile private var surface: SurfaceTexture? = null
+    private val recoveries = ArrayDeque<Long>()
+
+    /**
+     * The phone took the GL context away (the app was in the background, the GPU reset): everything on the GPU is gone, but the fields, layers and text the page holds are still in
+     * memory, so a new context is made on the same surface and the scene drawn again from them. Nothing is downloaded or decoded again. After three losses within half a minute
+     * (a GPU that keeps resetting) it gives up and the page falls back to the bitmap, as it did before.
+     */
+    private fun recover(why: String) {
+        val st = surface
+        val now = System.nanoTime()
+        while (recoveries.isNotEmpty() && now - recoveries.first() > 30_000_000_000L) recoveries.removeFirst()
+        if (offscreen || st == null || recoveries.size >= 3) return fail(why)
+        recoveries.addLast(now)
+        android.util.Log.w("GpuMap", "$why: making the GL context again")
+        stop()
+        try { start(st) } catch (e: Throwable) { return fail("restart failed: $e") }
+        if (ready) { AppContainer.glRecoveries++; handler.post { draw() } }
     }
 
     private fun fail(why: String) {
@@ -460,7 +481,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val now = sc.layers
         val frameStart = System.nanoTime()
         lastDrawNs = frameStart
-        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return fail("context lost")
+        if (!offscreen && AppContainer.forceContextLoss) { AppContainer.forceContextLoss = false; return recover("context loss forced (Settings → Developer)") }
+        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return recover("context lost")
         upload(now)
         GLES30.glViewport(0, 0, surfW, surfH)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)      // (still on from the last frame: the clear would then reach only that frame's picture, and what a region of another shape had drawn outside it stayed, flickering between the two buffers)
@@ -509,7 +531,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val flip = android.graphics.Matrix().apply { postScale(1f, -1f, surfW / 2f, surfH / 2f) }
             cb(Bitmap.createBitmap(raw, 0, 0, surfW, surfH, flip, false).also { raw.recycle() })
         }
-        EGL14.eglSwapBuffers(display, eglSurface)
+        if (!EGL14.eglSwapBuffers(display, eglSurface) && !offscreen && EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) return recover("context lost at the swap")
         if (!offscreen) swapped = t
         if (sc.particles == null) Timings.record("gpu frame (submit)", (System.nanoTime() - frameStart) / 1_000_000)
         else if (!ticking && shown) { ticking = true; handler.postDelayed(tick, FRAME_MS) }      // (the next particle frame; the loop ends with the particles or the surface)

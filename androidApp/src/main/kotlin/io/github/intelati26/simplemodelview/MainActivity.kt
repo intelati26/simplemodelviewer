@@ -1182,6 +1182,18 @@ internal fun SettingsDialog(
                     }
                 }
                 run {
+                    // a lost GL context is made again from what the page holds (see GpuMapView.recover): this loses it on purpose, the next frame shows whether the map came back
+                    var again by remember { mutableStateOf(AppContainer.glRecoveries) }
+                    Column {
+                        Text("GL context")
+                        Text("Made again after a loss since the app started: $again. \"Lose it now\" takes the context away from the map that is shown; it should come back by itself, with nothing downloaded.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row {
+                            TextButton(onClick = { AppContainer.forceContextLoss = true }) { Text("Lose it now") }
+                            TextButton(onClick = { again = AppContainer.glRecoveries }) { Text("Refresh") }
+                        }
+                    }
+                }
+                run {
                     // the old CPU picture's draws since the app started: what keeps a page off the GPU (the part, product and calling line; empty is the goal)
                     var shown by remember { mutableStateOf(CpuRenderStats.lines()) }
                     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
