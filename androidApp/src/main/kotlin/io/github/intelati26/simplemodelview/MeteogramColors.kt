@@ -81,6 +81,12 @@ class MeteogramColors(val id: String, val label: String, val onDark: MeteogramIn
  */
 object MeteogramLook {
     private const val BG = "meteo_bg"
+
+    /**
+     * Makes the object's states now (the application's start, before any page or widget work runs): a state first made inside a composition's snapshot, or by the widget's
+     * worker while the page was being composed, is "created after the snapshot was taken" for the other and crashes it when read (resizing a widget, then opening the app).
+     */
+    fun load() = Unit
     var palette by mutableStateOf(MeteogramColors.byId(AppContainer.prefs.getString(MeteogramColors.PREF, null)))
         private set
     var background by mutableStateOf<Int?>(AppContainer.prefs.takeIf { it.contains(BG) }?.getInt(BG, 0))

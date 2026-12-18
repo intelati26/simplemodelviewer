@@ -21,6 +21,7 @@ class SimpleModelViewApp : Application() {
         super.onCreate()
         AppContainer.init(this)
         CrashReport.install(this)
+        MeteogramLook.load()          // (its states are made here, on the main thread, before the widget's worker or a page can first touch them)
         Timings.logging = AppContainer.prefs.getBoolean("log_timings", false)
         // the favorites used to be saved under the British spelling of the key: carry them over once
         AppContainer.prefs.let { p ->
