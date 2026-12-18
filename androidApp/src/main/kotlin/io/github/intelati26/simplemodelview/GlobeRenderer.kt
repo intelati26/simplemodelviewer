@@ -110,17 +110,20 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         return ContourSegments(segments(false), segments(true), spec.color)
     }
 
+    /** The barbs' line width in pixels: the flat map's (0.55 of the screen's density, its halo 0.5 more), more on a picture bigger than the screen so an export keeps the look. */
+    private fun barbLine(width: Int): Float = maxOf(0.55f * android.content.res.Resources.getSystem().displayMetrics.density, width / 1300f)
+
     /** The wind barbs of a height-and-wind frame for the GPU ([GlobeBarbs]), as the picture would draw them; empty for any other product. */
     fun barbLayers(grid: Grid, values: FloatArray, product: Product, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int, trueFrame: Boolean = true, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         val windLevel = WindProducts.planeLevel(product.id)?.takeIf { WindProducts.hasPlanes(values, grid.cells) } ?: return emptyList()
         val across = barbsAcross(barbDensity) * if (level(windLevel, values, grid.cells)) STACK_DENSITY else 1f
-        return GlobeBarbs.layers(core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, maxOf(1.2f, width / 1300f), 2f, trueFrame)
+        return GlobeBarbs.layers(core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), grid, values, windLevel, dark, width / across, barbLine(width), barbLine(width) * 0.9f, trueFrame)
     }
 
     /** The surface wind's barbs (the 10 m wind drawn over a field) for the GPU, laid out as the picture's own; null when it has a gust (drawn under each barb in the picture). */
     fun surfaceWindLayers(wind: SurfaceWind?, cam: GlobeCamera, width: Int, height: Int, dark: Boolean, barbDensity: Int, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
         if (wind == null || wind.gust != null) return emptyList()
-        return GlobeBarbs.layers(core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), wind.grid, wind.planes, 10, dark, width / barbsAcross(barbDensity), maxOf(1.2f, width / 1300f), 2f, wind.trueFrame)
+        return GlobeBarbs.layers(core, if (polar != null) PolarProjector(polar, width, height) else GlobeProjector(cam, width, height), wind.grid, wind.planes, 10, dark, width / barbsAcross(barbDensity), barbLine(width), barbLine(width) * 0.9f, wind.trueFrame)
     }
 
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */
