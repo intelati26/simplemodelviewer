@@ -366,17 +366,17 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
     }
 
     // the indexes of the last files; the messages themselves are in the [store] (a range request is not kept by the HTTP cache)
-    private val indexes = LinkedHashMap<String, List<GribIndexEntry>>(16, 0.75f, true)
+    private val indexes = SyncCache<String, List<GribIndexEntry>>(24, accessOrder = true)
 
     /** The bytes of the file's message: from the cache, or its index and then just its byte range. [status] says which step is running. */
     private suspend fun gribMessage(file: NbmFile, status: (String) -> Unit, fieldId: String = file.field): ByteArray {
         store.get(file.url, fieldId)?.let { return it }
         val field = NbmGribFields.field(fieldId) ?: throw RefsException("that field is not in NOAA's GRIB files")
-        val index = indexes[file.url] ?: run {
+        val index = indexes.get(file.url) ?: run {
             status("Reading the GRIB index\u2026")
             val result = http.get(file.url + ".idx")
             if (result.status != 200) throw RefsException("the GRIB index could not be read (HTTP ${result.status})")
-            parseGribIndex(result.body.decodeToString()).also { indexes[file.url] = it; while (indexes.size > 24) indexes.remove(indexes.keys.first()) }
+            parseGribIndex(result.body.decodeToString()).also { indexes.put(file.url, it) }
         }
         val (first, last) = findGribMessage(index, field, file.leadHours) ?: throw RefsException("that hour has no ${field.variable} message")
         val end = last ?: (file.size - 1)

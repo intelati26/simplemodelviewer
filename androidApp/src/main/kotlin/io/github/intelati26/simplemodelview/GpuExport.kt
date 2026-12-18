@@ -1,5 +1,7 @@
 package io.github.intelati26.simplemodelview
 
+import kotlinx.coroutines.sync.withLock
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.graphics.createBitmap
@@ -14,10 +16,13 @@ import kotlin.coroutines.resume
  */
 internal object GpuExport {
     private var view: GpuMapView? = null
+    private val viewLock = kotlinx.coroutines.sync.Mutex()          // (two exports at once made two views: two GL threads and contexts, one of them lost)
+
+    private suspend fun theView(): GpuMapView = viewLock.withLock { view ?: withContext(Dispatchers.Main) { GpuMapView(AppContainer.context) { } }.also { view = it } }
 
     suspend fun composite(w: Int, h: Int, under: Bitmap?, over: Bitmap, layers: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera): Bitmap? {
         if (AppContainer.gpuFallbackReason != null && AppContainer.prefs.getInt("gpu_lines_test", 4) != 4) return null
-        val v = view ?: withContext(Dispatchers.Main) { GpuMapView(AppContainer.context) { } }.also { view = it }
+        val v = theView()
         if (v.failed) return null
         val snap = suspendCancellableCoroutine<Bitmap?> { c -> v.snapshot(w, h, layers, fields, GpuGlobe.of(cam)) { c.resume(it) } } ?: return null
         val out = createBitmap(w, h)
@@ -36,7 +41,7 @@ internal object GpuExport {
      */
     suspend fun flat(w: Int, h: Int, background: Int, over: Bitmap?, layers: List<GpuLayer>, fields: List<GpuField>, text: List<GpuTextLayer> = emptyList()): Bitmap? {
         if (AppContainer.gpuFallbackReason != null && AppContainer.prefs.getInt("gpu_lines_test", 4) != 4) return null
-        val v = view ?: withContext(Dispatchers.Main) { GpuMapView(AppContainer.context) { } }.also { view = it }
+        val v = theView()
         if (v.failed) return null
         if (v.maxSide == 0) suspendCancellableCoroutine<Int> { c -> v.probe { c.resume(it) } }
         if (v.failed) return null

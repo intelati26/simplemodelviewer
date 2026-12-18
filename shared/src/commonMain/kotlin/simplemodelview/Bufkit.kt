@@ -132,13 +132,13 @@ object Bufkit {
  */
 class BufkitStations(private val http: Http, private val nws: NwsPointClient, private val now: () -> Long) {
     private class Listing(val ids: Set<String>, val at: Long)
-    private val listings = HashMap<BufkitModel, Listing>()
+    private val listings = SyncCache<BufkitModel, Listing>()
 
     private suspend fun available(model: BufkitModel): Set<String>? {
-        listings[model]?.takeIf { now() - it.at < KEEP_SECONDS }?.let { return it.ids }
+        listings.get(model)?.takeIf { now() - it.at < KEEP_SECONDS }?.let { return it.ids }
         val r = http.get(model.listingUrl)
-        if (r.status != 200) return listings[model]?.ids
-        return model.stationsIn(r.body.decodeToString()).also { listings[model] = Listing(it, now()) }
+        if (r.status != 200) return listings.get(model)?.ids
+        return model.stationsIn(r.body.decodeToString()).also { listings.put(model, Listing(it, now())) }
     }
 
     /** The nearest stations of [model] to the point, or null when the point or the listing could not be had (a point outside the U.S. has no NWS stations). */

@@ -216,11 +216,11 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var vbo = IntArray(0)
     private var counts = IntArray(0)
     private var ready = false
-    var failed = false; private set
+    @Volatile var failed = false; private set
     /** The size of what is drawn: the view's own, or a snapshot's. */
     private var surfW = 0
     private var surfH = 0
-    private var offscreen = false
+    @Volatile private var offscreen = false
     private var eglConfig: EGLConfig? = null
     private var pbufW = 0
     private var pbufH = 0

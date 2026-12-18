@@ -366,12 +366,12 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         return acc?.let { a -> FloatArray(a.size) { maxOf(0f, a[it]) } } ?: throw RefsException("no precipitation files for those times")
     }
 
-    private val indexes = LinkedHashMap<String, List<GribIndexEntry>>(8, 0.75f, true)
+    private val indexes = SyncCache<String, List<GribIndexEntry>>(8, accessOrder = true)
 
-    private suspend fun index(file: NbmFile): List<GribIndexEntry> = indexes[file.url] ?: run {
+    private suspend fun index(file: NbmFile): List<GribIndexEntry> = indexes.get(file.url) ?: run {
         val result = http.get(file.url + ".idx")
         if (result.status != 200) throw RefsException("the GFS index could not be read (HTTP ${result.status})")
-        parseGribIndex(result.body.decodeToString()).also { indexes[file.url] = it; while (indexes.size > 8) indexes.remove(indexes.keys.first()) }
+        parseGribIndex(result.body.decodeToString()).also { indexes.put(file.url, it) }
     }
 
     /**

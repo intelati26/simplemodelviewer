@@ -21,6 +21,8 @@ class SimpleModelViewApp : Application() {
         super.onCreate()
         AppContainer.init(this)
         CrashReport.install(this)
+        // the other objects whose values are Compose states: made here too, so no composition or worker is the first to touch them
+        AppMode.simple; MinimalUi.on; PanLock.on; LoopBar.open; TimeStep.upper
         MeteogramLook.load()          // (its states are made here, on the main thread, before the widget's worker or a page can first touch them)
         Timings.logging = AppContainer.prefs.getBoolean("log_timings", false)
         // the favorites used to be saved under the British spelling of the key: carry them over once

@@ -33,9 +33,9 @@ private const val QUIET = 30 * 60L
 
 /** Reads SPC's REFS Zarr stores over [http], decoding with [core]. No state beyond small per-cycle caches. */
 class RefsRepository(private val http: Http, private val core: Core) {
-    private val validTimes = HashMap<String, List<Long>>()
-    private val memberNames = HashMap<String, List<String>>()
-    private val written = HashMap<String, Long>()            // when a file was written, once it has been seen there
+    private val validTimes = SyncCache<String, List<Long>>()          // (the pages' coroutines run on several threads: SyncCache takes the reads and writes one at a time)
+    private val memberNames = SyncCache<String, List<String>>()
+    private val written = SyncCache<String, Long>()            // when a file was written, once it has been seen there
 
     /** The newest cycles that exist (probes `.zgroup`, newest first). [nowEpochSeconds] is the current UTC time. */
     suspend fun findCycles(nowEpochSeconds: Long, wanted: Int = 8): List<Cycle> {
@@ -162,7 +162,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             val array = store.arrays[name] ?: return null
             val index = if (paintball != null || level == null && product.hasMembers) listOf(0, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
             val url = "${store.cycle.storeUrl(array.kind)}/${array.path}/${chunkKey(index)}"
-            val time = written[url] ?: http.getRange(url, 0, 0).takeIf { it.status == 206 || it.status == 200 }?.lastModified?.also { written[url] = it } ?: return null
+            val time = written.get(url) ?: http.getRange(url, 0, 0).takeIf { it.status == 206 || it.status == 200 }?.lastModified?.also { written.put(url, it) } ?: return null
             latest = maxOf(latest ?: time, time)
         }
         return latest
@@ -216,7 +216,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         val count = array.shape.firstOrNull() ?: 0
         // (the count is part of the key: a run that is still being written has more hours each time its metadata is read, and the list kept for fewer would hide them)
         val key = store.cycle.storeUrl(array.kind) + "/" + name + "#" + count
-        validTimes[key]?.let { return it }
+        validTimes.get(key)?.let { return it }
         val chunk = maxOf(1, array.chunks.firstOrNull() ?: 1)
         // every time value is its own tiny file: fetch them a few at a time instead of one after another
         val gate = Semaphore(16)
@@ -232,7 +232,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
                 }
             }.awaitAll().flatten()
         }
-        validTimes[key] = values
+        validTimes.put(key, values)
         return values
     }
 
@@ -240,7 +240,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
     suspend fun members(store: CycleStore): List<String> {
         val array = store.arrays["member"] ?: return emptyList()
         val key = store.cycle.storeUrl
-        memberNames[key]?.let { return it }
+        memberNames.get(key)?.let { return it }
         val raw = fetchChunk(store.cycle, array, listOf(0))?.body ?: return emptyList()
         val bytes = if (array.compressed) core.inflate(raw) else raw
         val chars = array.dtype.drop(2).toIntOrNull() ?: return emptyList()
@@ -255,7 +255,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             }
             sb.toString()
         }
-        memberNames[key] = names
+        memberNames.put(key, names)
         return names
     }
 

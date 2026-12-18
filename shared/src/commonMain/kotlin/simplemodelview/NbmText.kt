@@ -104,7 +104,7 @@ class NbmTextFile(val kind: String, val cycleEpoch: Long, val key: String, val s
  * break lies inside.
  */
 class NbmTextRepository(private val http: Http) {
-    private val indexes = HashMap<String, List<Pair<Long, String>>>()
+    private val indexes = SyncCache<String, List<Pair<Long, String>>>()
     private val gate = Semaphore(4)
 
     /** The newest [kind] bulletin file at or before [nowEpochSeconds] (looks back up to [hoursBack] hourly cycles), or null. */
@@ -145,13 +145,13 @@ class NbmTextRepository(private val http: Http) {
     }
 
     private suspend fun index(file: NbmTextFile): List<Pair<Long, String>>? {
-        indexes[file.key]?.let { return it }
+        indexes.get(file.key)?.let { return it }
         val step = file.size / SAMPLES
         val found = coroutineScope {
             (0 until SAMPLES).map { n -> async { gate.withPermit { headers(read(file, n * step, n * step + WINDOW - 1)).firstOrNull()?.let { (o, id) -> n * step + o to id } } } }.awaitAll()
         }.filterNotNull().distinctBy { it.first }.sortedBy { it.first }
         if (found.size < SAMPLES / 2) return null
-        return found.also { indexes[file.key] = it }
+        return found.also { indexes.put(file.key, it) }
     }
 
     /**

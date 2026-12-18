@@ -17,7 +17,7 @@ class SynopticHeight(val values: FloatArray, val grid: Grid, val run: String, va
 class SynopticHeights(private val repo: RefsRepository) {
     private var cycles: List<Cycle> = emptyList()
     private var cyclesAt = 0L
-    private val stores = LinkedHashMap<Cycle, CycleStore>()
+    private val stores = simplemodelview.SyncCache<Cycle, CycleStore>(4)          // (asked from the pages' threads and the widget's worker)
 
     private suspend fun cyclesNow(now: Long): List<Cycle> {
         if (cycles.isEmpty() || now - cyclesAt > 600) { cycles = repo.findCycles(now, 6); cyclesAt = now }
@@ -28,7 +28,7 @@ class SynopticHeights(private val repo: RefsRepository) {
     suspend fun at(valid: Long, now: Long, level: Int = 500): SynopticHeight? {
         val list = try { cyclesNow(now) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
         for (c in list.filter { it.epochSeconds <= valid }.take(3)) {
-            val store = stores[c] ?: (try { repo.open(c) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }).also { stores[c] = it; while (stores.size > 4) stores.remove(stores.keys.first()) }
+            val store = stores.get(c) ?: (try { repo.open(c) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }).also { stores.put(c, it) }
             val product = store.products.firstOrNull { it.id == "z${level}_mean" } ?: continue
             val times = try { repo.validTimes(store, product) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
             val step = times.indices.minByOrNull { Math.abs(times[it] - valid) } ?: continue

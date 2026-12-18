@@ -166,7 +166,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load() {
         loadJob?.cancel(); showJob?.cancel(); scoreJob?.cancel()
-        radarCache.clear(); synchronized(tileCache) { tileCache.clear(); tileBytes = 0L }; autoMember = true
+        synchronized(radarCache) { radarCache.clear() }; synchronized(tileCache) { tileCache.clear(); tileBytes = 0L }; autoMember = true
         loadJob = viewModelScope.launch {
             update { it.copy(busy = true, error = null, status = "Finding the newest run…", ranks = emptyList(), scored = null) }
             try {
@@ -245,12 +245,12 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The radar at a time step of the run, on the REFS grid. */
     private suspend fun radarAt(step: Int): FloatArray? {
-        radarCache[step]?.let { return it }
+        synchronized(radarCache) { radarCache[step] }?.let { return it }          // (the share picture asks from a background thread while the page asks from the main one)
         val s = store ?: return null
         val times = repo.validTimes(s, product!!)
         val file = nearestFile(files, times[step], 360) ?: return null
         val filled = radarOnRefs(file)
-        radarCache[step] = filled
+        synchronized(radarCache) { radarCache[step] = filled }
         return filled
     }
 

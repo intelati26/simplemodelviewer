@@ -233,7 +233,7 @@ object HourlyCatalog {
 
 /** Lists, downloads and decodes an hourly model's files over [http]: runs and hours from the bucket's listing, one field from its byte range. */
 class HourlyRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore()) {
-    private val indexes = LinkedHashMap<String, List<GribIndexEntry>>(16, 0.75f, true)
+    private val indexes = SyncCache<String, List<GribIndexEntry>>(24, accessOrder = true)
 
     /** The forecast hours the run has so far (a run is written hour by hour). Empty when the run is not there yet. */
     suspend fun leads(run: HourlyRun): List<Int> {
@@ -303,11 +303,11 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
     private suspend fun message(run: HourlyRun, lead: Int, message: GfsMessage, pressure: Boolean = false, status: (String) -> Unit): ByteArray {
         val url = if (pressure) "${run.model.bucket}/${run.pressureKey(lead) ?: throw RefsException("${run.label} has no pressure-level files")}" else run.url(lead)
         store.get(url, message.key)?.let { return it }
-        val index = indexes[url] ?: run {
+        val index = indexes.get(url) ?: run {
             status("Reading the GRIB index\u2026")
             val result = http.get("$url.idx")
             if (result.status != 200) throw RefsException("the ${run.model.title} index could not be read (HTTP ${result.status})")
-            parseGribIndex(result.body.decodeToString()).also { indexes[url] = it; while (indexes.size > 24) indexes.remove(indexes.keys.first()) }
+            parseGribIndex(result.body.decodeToString()).also { indexes.put(url, it) }
         }
         val (first, last) = findGfsMessage(index, message, lead) ?: throw RefsException("that hour has no ${message.variable} message")
         val end = last ?: throw RefsException("the last message of the file cannot be sized")
