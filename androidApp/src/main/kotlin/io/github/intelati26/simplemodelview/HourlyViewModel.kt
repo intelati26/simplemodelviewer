@@ -445,8 +445,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val valid = run.valid(lead)
             outlook.want(valid, run.epoch)
             val alerts = map.outlines(v, gf, outlookDraws(core, outlook, v, valid, run.epoch))
+            // the helicity lines are GPU layers too when the GPU draws the field (the bitmap then keeps none of them)
+            val linesOnGpu = gf != null && withContext(Dispatchers.Default) { map.gpuFieldLines(lines, v, dark) }
             val bitmap = withContext(Dispatchers.Default) {
-                renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), surfaceWind = bitmapWind, alerts = alerts, fieldLines = lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
+                renderer.render(product, product.style, field.values, emptyList(), v, dark, extras = map.bitmapExtras(), surfaceWind = bitmapWind, alerts = alerts, fieldLines = if (linesOnGpu) emptyList() else lines, contours = settings.contours && !map.contoursOwned(), counties = settings.counties,
                     part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned(), barbDensity = settings.barbDensity, windBarbs = map.barbs == null)
             }
             shownLines = lines

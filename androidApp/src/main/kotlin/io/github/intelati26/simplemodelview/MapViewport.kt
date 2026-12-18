@@ -16,7 +16,7 @@ import kotlin.math.floor
  *
  * The GPU's layers are kept with the view they were laid out for ([View] by identity): a layer of an older picture is never drawn over a newer one.
  */
-internal class MapViewport(private val core: Core, renderer: MapRenderer, scope: kotlinx.coroutines.CoroutineScope) {
+internal class MapViewport(private val core: Core, private val renderer: MapRenderer, scope: kotlinx.coroutines.CoroutineScope) {
     val gpu = GpuMapEngine(core, renderer)
 
     /** The part of the flat picture on screen: left, top, right, bottom fractions. */
@@ -38,6 +38,23 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
     var contours: GpuContours? = null
     private var outlineLayers: Pair<View, List<GpuLayer>>? = null
     var barbs: Pair<View, List<GpuLayer>>? = null
+    private var fieldLines: Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? = null
+
+    /**
+     * A page's own lines of other fields (the updraft helicity's, the model's dewpoint beside the radar's) as GPU layers for [v], traced as the bitmap does (the renderer keeps the
+     * traced lines). True when the GPU draws them, and the page then leaves them off its bitmap; false when it cannot (the bitmap keeps them).
+     */
+    fun gpuFieldLines(lines: List<FieldLines>, v: View, dark: Boolean): Boolean {
+        if (lines.isEmpty() || gpu.off || !contoursOwned()) { fieldLines = null; return lines.isEmpty() }
+        val layers = ArrayList<GpuLayer>(); val labels = ArrayList<GpuTextLayer>()
+        for (f in lines) {
+            val traced = renderer.fieldLinesFor(f, v)
+            layers += gpu.contourLayers(traced, v, f.spec.color, dark, f.dashed)
+            if (f.labeled) gpu.contourLabels(traced, v, f.spec.color, dark)?.let { labels += it }
+        }
+        fieldLines = v to (layers to labels)
+        return true
+    }
 
     /**
      * Every GPU line layer for [v], in the one order every page uses: borders (and counties, and the highways when they are on: one choice for every page), the
@@ -50,14 +67,15 @@ internal class MapViewport(private val core: Core, renderer: MapRenderer, scope:
         val c = contoursOf?.takeIf { it.view === v }?.layers ?: emptyList()
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
         val b = barbsOf?.takeIf { it.first === v }?.second ?: emptyList()
-        return lines + c + o + b + extra + gpu.markLayers(LocationMarks.current(), v, dark)
+        val f = fieldLines?.takeIf { it.first === v }?.second?.first ?: emptyList()
+        return lines + c + f + o + b + extra + gpu.markLayers(LocationMarks.current(), v, dark)
     }
 
     /** What the bitmap draws of the shared map extras: the highways, when they are on and the GPU does not draw the lines. */
     fun bitmapExtras(): MapExtras? = if (AppContainer.extras.state.value.roads && !gpu.linesOwned()) MapExtras(roads = true) else null
 
     /** The names the GPU draws for [v]: the contours' labels. */
-    fun text(v: View?): List<GpuTextLayer> = contours?.takeIf { !gpu.off && v != null && it.view === v }?.labels?.let { listOf(it) } ?: emptyList()
+    fun text(v: View?): List<GpuTextLayer> = (contours?.takeIf { !gpu.off && v != null && it.view === v }?.labels?.let { listOf(it) } ?: emptyList()) + (fieldLines?.takeIf { !gpu.off && v != null && it.first === v }?.second?.second ?: emptyList())
 
     /**
      * Warning and outlook outlines: drawn by the GPU when it draws the field ([gf]), so they stay sharp at every zoom; else they go back to the bitmap.
