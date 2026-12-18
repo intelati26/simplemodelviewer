@@ -169,4 +169,10 @@ class NsslMpasTest {
         assertEquals(listOf(1, 2, 3, 4), fresh.single().hours)
         assertEquals(joined, CompareRecord.withScores(joined, "2026-12-17 12Z", listOf(1), emptyList()))
     }
+
+    @Test fun theLastRunsAreTheNewestOnesThatMayBePosted() {
+        val now = epochOf(2026, 12, 18, 18, 30, 0)
+        assertEquals(listOf("2026-12-18 00Z", "2026-12-17 12Z", "2026-12-17 00Z"), NsslMpas.lastRuns(now, 3).map { it.label })
+        assertEquals(30, NsslMpas.lastRuns(now, 30).size)
+    }
 }

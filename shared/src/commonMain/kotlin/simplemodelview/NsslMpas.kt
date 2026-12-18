@@ -31,6 +31,14 @@ object NsslMpas {
     /** When a run's tar is usually there: the run's start plus the model's usual delay (RN about 15 hours, HT2 8), so nothing is asked for before. */
     fun usuallyPostedBy(model: MpasModel, c: Cycle): Long = cycleStart(c) + (if (model == MpasModel.RN) 15 else 8) * 3600L
 
+    /** The newest [count] runs (00Z and 12Z) whose tar may be posted by [now] (the earliest posting, HT2's), newest first. */
+    fun lastRuns(now: Long, count: Int): List<Cycle> {
+        val out = ArrayList<Cycle>()
+        var t = ((now - 8 * 3600L) / 43200L) * 43200L
+        while (out.size < count.coerceIn(1, 400)) { val c = civilFromEpoch(t); out += Cycle(c[0], c[1], c[2], c[3]); t -= 43200L }
+        return out
+    }
+
     /** The 00Z and 12Z runs of the last [days] days that are old enough to have been posted, newest first. */
     fun recentRuns(now: Long, days: Int = 3): List<Cycle> {
         val out = ArrayList<Cycle>()

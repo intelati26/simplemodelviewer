@@ -1212,6 +1212,14 @@ internal fun SettingsDialog(
                         mpasOn = it
                         AppContainer.prefs.edit { putBoolean("mpas_record", it) }
                     }
+                    if (mpasOn) {
+                        var runs by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_runs", 4)) }
+                        Row(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Last", fontSize = 12.sp)
+                            for (n in listOf(2, 4, 8, 16, 30)) FilterChip(runs == n, { runs = n; AppContainer.prefs.edit { putInt("mpas_runs", n) } }, label = { Text("$n") })
+                            Text("runs", fontSize = 12.sp)
+                        }
+                    }
                 }
                 run {
                     var paintGpu by remember { mutableStateOf(AppContainer.prefs.getBoolean("gpu_globe_paintball", true)) }

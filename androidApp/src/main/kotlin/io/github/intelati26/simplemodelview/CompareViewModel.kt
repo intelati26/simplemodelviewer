@@ -552,7 +552,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun scoreMpasRuns(now: Long, say: (String) -> Unit): Int {
         var done = 0
-        for (cycle in simplemodelview.NsslMpas.recentRuns(now, days = 3).reversed()) {
+        for (cycle in simplemodelview.NsslMpas.lastRuns(now, AppContainer.prefs.getInt("mpas_runs", 4)).reversed()) {
             for (model in simplemodelview.MpasModel.values()) {
                 if (simplemodelview.NsslMpas.usuallyPostedBy(model, cycle) > now) continue
                 val line = _state.value.record.firstOrNull { it.run == cycle.label }
