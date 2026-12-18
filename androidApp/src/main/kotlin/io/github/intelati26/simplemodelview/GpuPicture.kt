@@ -30,7 +30,7 @@ private fun stackKeyText(view: View): List<GpuTextLayer> {
 
     /**
      * A flat pane drawn by the GPU as the screen draws it: the field, the borders, the contour lines and their labels, the warning and outlook outlines and the location marks.
-     * Null for what the GPU does not draw yet (member paintballs, an underlay or overlays, station plots and surface-wind barbs, wind stacks, halos), which the old picture draws.
+     * Null for what the GPU cannot draw (a wind product without its planes, the streamlines, an underlay or overlay without a GPU field), which the old picture draws.
      */
 internal suspend fun gpuPicture(eng: GpuMapEngine, renderer: MapRenderer, pf: PaneField, view: View, extras: RenderExtras, d: Drawing, dark: Boolean = false, background: Int = 0xFFEDEFF2.toInt(), marks: List<LocationMark> = LocationMarks.forExport(), roads: Boolean = false): Bitmap? {
         fun no(why: String): Bitmap? { android.util.Log.d("GpuExport", "flat export drawn by the CPU: $why"); return null }
@@ -41,9 +41,10 @@ internal suspend fun gpuPicture(eng: GpuMapEngine, renderer: MapRenderer, pf: Pa
         val cells = pf.product.grid.cells
         val windPlanes = level != null && simplemodelview.WindProducts.hasPlanes(pf.values, cells)
         if (level != null && (!windPlanes || WindDraw.streamlines)) return no("wind product without planes, or streamlines")
-        if (WindDraw.vorticity && pf.product.grid == simplemodelview.Grid.REFS) return no("vorticity")
         val field = (if (paintLines) eng.field(simplemodelview.Style(simplemodelview.Kind.Paintball, units = "members"), pf.values, view, pf.members) else if (windPlanes) eng.field(pf.style, pf.values.copyOfRange(0, cells), view) else if (pf.members.isNotEmpty()) eng.field(pf.style, pf.values, view, pf.members) else eng.fieldOn(pf.style, pf.values, pf.grid, view, null, if (extras.halo) 1 else 0, smooth = false)) ?: return no("no GPU field")
         fun overlayField(o: Overlay): GpuField? { val src = o.source ?: return null; return eng.fieldOn(src.style, src.values, src.grid ?: view.grid, view, if (src.grid != null && src.grid.id != view.grid.id) o.dst else null, if (o.halo) 1 else if (o.bold) 2 else 0, src.smooth) }
+        // the REFS wind products' absolute vorticity: a translucent field over the color plane, under the lines and barbs, as the screen has it
+        val vorticityField = if (WindDraw.vorticity && level != null && pf.product.grid == simplemodelview.Grid.REFS) renderer.vorticityOf(pf.product, pf.values)?.let { z -> eng.field(VORTICITY_STYLE, z, view) ?: return no("vorticity field") } else null
         val underField = extras.underlay?.let { overlayField(it) ?: return no("no GPU field for the underlay") }
         val overlayFields = extras.overlays.filter { it.source != null }.map { overlayField(it) ?: return no("no GPU field for an overlay") }
         val markLayers = extras.overlays.filter { it.source == null && it.marker }.flatMap { eng.markerLayers(it.bitmap, it.markerScale, it.markerColor) ?: return no("too many marker colors") }
@@ -75,6 +76,6 @@ internal suspend fun gpuPicture(eng: GpuMapEngine, renderer: MapRenderer, pf: Pa
         // station plots: made in this picture's own pixels, so they are not scaled again
         val plotParts = if (extras.stations.isEmpty()) null else eng.plotGraphics(extras.stations, view.pixelWidth.toFloat(), view.pixelHeight.toFloat(), stationTextSize(view.pixelWidth), 1f, dark)
         val layers = lines + markLayers + contours + paintParts?.first.orEmpty() + fieldLineLayers + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(marks, view, dark)
-        return GpuExport.flat(view.pixelWidth, view.pixelHeight, background, null, GpuExport.widened(layers, k) + plotParts?.second.orEmpty(), listOfNotNull(underField) + field + overlayFields, text + fieldLineText + plotParts?.first.orEmpty())
+        return GpuExport.flat(view.pixelWidth, view.pixelHeight, background, null, GpuExport.widened(layers, k) + plotParts?.second.orEmpty(), listOfNotNull(underField) + field + listOfNotNull(vorticityField) + overlayFields, text + fieldLineText + plotParts?.first.orEmpty())
     }
 

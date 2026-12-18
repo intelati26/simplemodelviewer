@@ -195,7 +195,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The field as a GPU field when the GPU draws this picture whole: no globe, no member paintball. */
     private fun gpuFieldFor(product: Product, style: Style, values: FloatArray, v: View): GpuField? {
         val st = _state.value
-        return map.field(product, style, values, v, allows = !st.globe && !PaintballLines.isPaintballLines(product.id), members = st.members)
+        // a member-probability (paintball lines) product: the members' cells as a translucent paintball field, its lines GPU layers ([MapViewport.gpuPaintballLines]); not in a compare
+        val paint = PaintballLines.isPaintballLines(product.id)
+        return map.field(product, if (paint) Style(simplemodelview.Kind.Paintball, units = "members", opacity = 0.56) else style, values, v, allows = !st.globe && !(paint && st.compare), members = st.members)
     }
 
     /**
@@ -793,7 +795,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             windFields = gpuWindFieldsFor(product, style, data, v)
             particles = if (windFields != null) GpuParticles.forGridWind(product, data, v, dark, _state.value.settings) else null
             map.barbs = if (windFields != null && !windStreamlines(product) && particles == null) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
-            val gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
+            var gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
+            if (gf != null && PaintballLines.isPaintballLines(product.id) && !map.gpuPaintballLines(product, data, members.size, v, dark)) gf = null
             val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
             Four(picture, style, v, gf)
         }
