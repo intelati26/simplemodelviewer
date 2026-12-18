@@ -1165,6 +1165,25 @@ internal fun SettingsDialog(
                         reports = it; AppContainer.prefs.edit { putBoolean(CrashReport.ENABLED, it) }
                     }
                 }
+                // the newest crash, kept after the offer is dismissed: a crash that does not repeat can still be read, copied or sent later
+                run {
+                    val ctx = LocalContext.current
+                    var lastCrash by remember { mutableStateOf(CrashReport.last(ctx)) }
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text("Last crash", style = MaterialTheme.typography.bodyLarge)
+                        if (lastCrash == null) Text("None kept. A crash is kept here after the next start offers it (with the app version and your phone model, no places).", style = MaterialTheme.typography.bodySmall)
+                        else {
+                            val lines = lastCrash!!.lines()
+                            Text(lines.take(1).joinToString() + "\n" + lines.drop(1).firstOrNull { it.contains("Exception") || it.contains("Error") || it.startsWith("Native") }.orEmpty().take(160), style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(lastCrash!!)) }) { Text("Copy") }
+                                TextButton(onClick = { CrashReport.send(ctx, lastCrash!!.substringAfter('\n')) }) { Text("Open the issue") }
+                                TextButton(onClick = { CrashReport.clearLast(ctx); lastCrash = null }) { Text("Clear") }
+                            }
+                        }
+                    }
+                }
                 // the GPU map, on unless switched off, for quicker redraws; a failing GPU puts the bitmap back and says so on the map
                 run {
                     var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 4) == 4) }

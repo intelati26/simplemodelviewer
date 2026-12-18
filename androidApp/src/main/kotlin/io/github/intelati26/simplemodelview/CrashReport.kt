@@ -22,6 +22,15 @@ object CrashReport {
     fun enabled(): Boolean = AppContainer.prefs.getBoolean(ENABLED, true)
 
     private fun file(app: Context) = File(app.filesDir, "last_crash.txt")
+    /** The newest crash, kept after the next start has offered it (the offer takes [file]): Settings → Developer shows it until cleared. */
+    private fun kept(app: Context) = File(app.filesDir, "kept_crash.txt")
+
+    /** The newest crash of this install (when it happened, then the report), or null. Kept past the dialog's "Not now", so a crash that does not repeat is not lost. */
+    fun last(app: Context): String? = kept(app).takeIf { it.exists() }?.let { runCatching { it.readText() }.getOrNull() }
+    fun clearLast(app: Context) { kept(app).delete() }
+    private fun keep(app: Context, report: String) {
+        runCatching { kept(app).writeText(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + " (when it was offered)\n" + report) }
+    }
 
     private fun header(app: Context): String {
         val info = runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull()
@@ -46,7 +55,7 @@ object CrashReport {
     /** The report waiting from the last run, or null: an exception that was kept, else the reason Android gives for a native crash of the last run. */
     fun pending(app: Context): String? {
         if (!enabled()) return null
-        file(app).takeIf { it.exists() }?.let { f -> return runCatching { f.readText() }.getOrNull()?.also { f.delete() } }
+        file(app).takeIf { it.exists() }?.let { f -> return runCatching { f.readText() }.getOrNull()?.also { keep(app, it); f.delete() } }
         if (Build.VERSION.SDK_INT < 30) return null
         return runCatching {
             val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -57,7 +66,7 @@ object CrashReport {
             val trace = runCatching { last.traceInputStream?.use { it.readBytes() } }.getOrNull()?.let { b ->
                 Regex("[\\x20-\\x7E]{8,}").findAll(String(b, Charsets.ISO_8859_1)).joinToString("\n") { it.value }.take(4500)
             }.orEmpty()
-            header(app) + "Native crash: ${last.description.orEmpty()}\n" + trace
+            (header(app) + "Native crash: ${last.description.orEmpty()}\n" + trace).also { keep(app, it) }
         }.getOrNull()
     }
 
