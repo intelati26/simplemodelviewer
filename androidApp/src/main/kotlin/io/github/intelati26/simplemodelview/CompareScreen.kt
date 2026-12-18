@@ -269,7 +269,7 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: () -> Un
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { showRecord = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Record (${s.record.size})", fontSize = 12.sp) }
         }
-        if (showRecord) RecordDialog(s.record, s.backfill, onBackfill) { showRecord = false }
+        if (showRecord) RecordDialog(s.record, s.recordDay, s.backfill, onBackfill) { showRecord = false }
         Text("Neighborhood score (30 km) at 20/35/45 dBZ weighted 1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
@@ -297,8 +297,10 @@ private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () ->
  * ranked first and in the top three. The newest 10 runs, or all.
  */
 @Composable
-private fun RecordDialog(record: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: () -> Unit, onDismiss: () -> Unit) {
+private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: () -> Unit, onDismiss: () -> Unit) {
     var all by remember { mutableStateOf(false) }
+    var dayWindow by remember { mutableStateOf(false) }
+    val record = if (dayWindow) day else early
     val runs = if (all) record.size else minOf(10, record.size)
     val rows = simplemodelview.CompareRecord.summary(record, runs)
     androidx.compose.material3.AlertDialog(
@@ -307,11 +309,15 @@ private fun RecordDialog(record: List<simplemodelview.RunRecord>, backfill: Stri
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !dayWindow, onClick = { dayWindow = false }, label = { Text("First 4 h") })
+                    FilterChip(selected = dayWindow, onClick = { dayWindow = true }, label = { Text("0-24 h (3-hourly)") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = !all, onClick = { all = false }, label = { Text("Last 10 runs") })
                     FilterChip(selected = all, onClick = { all = true }, label = { Text("All ${record.size}") })
                 }
-                Text(if (record.isEmpty()) "No runs yet. A run is kept when its first four hours are scored over the whole map from its first hour (open the page about four hours after a run's time)."
-                    else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's first four hours (20/35/45 dBZ); 1st and top 3 count the runs it ranked there.",
+                Text(if (record.isEmpty()) (if (dayWindow) "No runs yet in the 0-24 h record: \"Score the earlier runs\" fills it (off a metered connection only; about 8 times a run)." else "No runs yet. A run is kept when its first four hours are scored over the whole map from its first hour (open the page about four hours after a run's time).")
+                    else (if (runs == 1) "1 run, ${record.last().run}." else "$runs runs, ${record.takeLast(runs).first().run} to ${record.last().run}.") + " Mean score over each run's ${if (dayWindow) "first day, every third hour (f03 to f24)" else "first four hours"} (20/35/45 dBZ); 1st and top 3 count the runs it ranked there.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBackfill, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (backfill != null) "Stop" else "Score the earlier runs") }

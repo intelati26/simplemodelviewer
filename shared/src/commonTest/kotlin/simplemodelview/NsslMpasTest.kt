@@ -208,4 +208,14 @@ class NsslMpasTest {
         val none = PaintballLines.select(PaintballLines.mask(store, 40f), PaintballLines.MPAS_ONLY)
         assertEquals(0f, PaintballLines.percent(none, 2)[0])
     }
+
+    @Test fun theDayWindowIsTheEightThreeHourlyTimesOrNothing() {
+        val start = epochOf(2026, 12, 17, 12, 0, 0)
+        val times = (0..30).map { start + it * 3600L }
+        val steps = windowTimeIndices(CompareWindow.Day, start, times, start + 30 * 3600L)
+        assertEquals(listOf(3, 6, 9, 12, 15, 18, 21, 24), steps)
+        assertEquals(emptyList(), windowTimeIndices(CompareWindow.Day, start, times, start + 20 * 3600L))          // the radar has not reached f24
+        assertEquals(emptyList(), windowTimeIndices(CompareWindow.Day, start, times.filter { it != start + 9 * 3600L }, start + 30 * 3600L))          // a time is missing
+        assertEquals(listOf(0, 1, 2, 3), windowTimeIndices(CompareWindow.Early, start, times, start + 30 * 3600L))
+    }
 }

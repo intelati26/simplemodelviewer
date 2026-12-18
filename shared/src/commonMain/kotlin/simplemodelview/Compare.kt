@@ -177,6 +177,22 @@ const val EARLY_HOURS = 4
 fun earlyTimeIndices(runStart: Long, times: List<Long>, latestRadar: Long, count: Int = EARLY_HOURS): List<Int> =
     times.indices.filter { times[it] >= runStart && times[it] <= latestRadar + 300 }.take(count)
 
+/**
+ * The span of a run the record scores: its first four hours (the default comparison), or its first day sampled every third hour (f03 to f24, eight times: the
+ * whole of a day for a third of the cost). Each has its own record, since means over different hours cannot be put side by side.
+ */
+enum class CompareWindow(val keySuffix: String, val title: String, val hours: List<Int>?) {
+    Early("", "First 4 h", null),
+    Day("_day", "0-24 h", listOf(3, 6, 9, 12, 15, 18, 21, 24)),
+}
+
+/** The time steps of [window] for a run: the first [EARLY_HOURS] radar covers, or the whole day's hours (all of them, else none: a part of a day is not that window). */
+fun windowTimeIndices(window: CompareWindow, runStart: Long, times: List<Long>, latestRadar: Long): List<Int> {
+    val hours = window.hours ?: return earlyTimeIndices(runStart, times, latestRadar)
+    val steps = hours.map { h -> times.indexOf(runStart + h * 3600L) }
+    return if (steps.any { it < 0 } || runStart + hours.last() * 3600L > latestRadar + 300) emptyList() else steps
+}
+
 /** When a run starts (epoch seconds). */
 fun cycleStart(c: Cycle): Long = epochOf(c.year, c.month, c.day, c.hour, 0, 0)
 
