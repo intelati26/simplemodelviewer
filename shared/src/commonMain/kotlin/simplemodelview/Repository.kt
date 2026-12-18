@@ -93,6 +93,11 @@ class RefsRepository(private val http: Http, private val core: Core) {
         WindProducts.planeLevel(product.id)?.let { return readWind(store, product, it, timeIndex) }
         PaintballLines.spec(product.id)?.let { return readPaintballLines(store, product, it, timeIndex) }
         if (product.id == CloudTotal.ID) return readCloudTotal(store, product, timeIndex)
+        // a member after the store's own (the NSSL MPAS runs the app lists as more members of the reflectivity): read through the same hook as the member probability's
+        if (product.hasMembers && memberIndex >= PaintballLines.STORE_MEMBERS) {
+            val field = if (product.id == "cref") extrasAt(store, product, timeIndex).getOrNull(memberIndex - PaintballLines.STORE_MEMBERS) else null
+            return Frame(field ?: FloatArray(product.grid.cells) { Float.NaN }, if (field != null) cycleStart(store.cycle) else null)
+        }
         val array = store.arrays.getValue(product.id)
         val index = if (product.hasMembers) listOf(memberIndex, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
         val cells = product.grid.cells
@@ -172,6 +177,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             for (m in 0 until 10) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
             return
         }
+        if (product.hasMembers && memberIndex >= PaintballLines.STORE_MEMBERS) return          // (an extra member has no file of its own to warm)
         val array = store.arrays.getValue(product.id)
         fetchChunk(store.cycle, array, if (product.hasMembers) listOf(memberIndex, timeIndex, 0, 0) else listOf(timeIndex, 0, 0))
     }
