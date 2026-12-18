@@ -247,6 +247,8 @@ class MainActivity : ComponentActivity() {
                             }
                         } }
                     }
+                    // the standard progress line of background work (Compare's scoring, renders): the model pages and Compare have it in their own footers, the other pages here, over their bottom edge
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                     if (page == "today") TodayScreen(todayViewModel, go)
                     else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)
                     else if (page == "gfs") GfsScreen(gfsViewModel, go) { valid, color, vort, sector ->
@@ -276,6 +278,9 @@ class MainActivity : ComponentActivity() {
                             gfsViewModel.showView(valid, level, color, vort, GFS_SECTORS.firstOrNull { it.name == sector })
                             go("gfs")
                         }
+                    }
+                    if (page == "today" || page == "point" || page == "overview")
+                        BackgroundWorkLine(Modifier.align(Alignment.BottomCenter).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)).navigationBarsPadding())
                     }
                 }
             }
