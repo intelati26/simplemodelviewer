@@ -107,7 +107,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.car.app:app:1.7.0")          // Android Auto: the weather category (WeatherCarService)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
 
     testImplementation("junit:junit:4.13.2")             // plain JVM tests of the app's own helpers (RainHistory)
 
