@@ -393,7 +393,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
-            s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true) }
+            s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true, withMpas = s.product?.id == "pbl_cref" && AppContainer.prefs.getBoolean("mpas_paintball", false)) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, s.members) }
             if (s.times.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -546,7 +546,7 @@ internal fun markedLabels(stops: List<simplemodelview.Stop>, labels: List<String
 }
 
 @Composable
-internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false) {
+internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false, withMpas: Boolean = false) {
     // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
     val colorsVersion by ColorChoices.version.collectAsState()
     val choice = remember(given, colorsVersion) { ColorChoices.of(given) }
@@ -560,11 +560,11 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
     Column(Modifier.fillMaxWidth().then(if (tappable) Modifier.clickable { popup = true } else Modifier).padding(horizontal = 12.dp, vertical = 2.dp)) {
         if (style.kind == Kind.Paintball || withMembers) {
             Row(Modifier.fillMaxWidth()) {
-                for (i in 0 until 10) Box(
-                    Modifier.weight(1f).height(10.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[members.getOrNull(i)] ?: 0x808080))),
+                for (i in 0 until (if (withMpas) 12 else 10)) Box(
+                    Modifier.weight(1f).height(10.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[if (i < 10) members.getOrNull(i) else simplemodelview.PaintballLines.extraNames.getOrNull(i - 10)] ?: 0x808080))),
                 )
             }
-            Text(if (withMembers) "Cells: a member over the threshold. Lines: 40-km probability, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
+            Text(if (withMembers) "Cells: a member over the threshold${if (withMpas) " (the last two: MPAS-RN, MPAS-HT2)" else ""}. Lines: 40-km probability, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
             if (style.kind == Kind.Paintball) return
         }
         if (style.stops.isEmpty()) return
@@ -1219,6 +1219,13 @@ internal fun SettingsDialog(
                             for (n in listOf(2, 4, 8, 16, 30)) FilterChip(runs == n, { runs = n; AppContainer.prefs.edit { putInt("mpas_runs", n) } }, label = { Text("$n") })
                             Text("runs", fontSize = 12.sp)
                         }
+                    }
+                }
+                run {
+                    var mpasPaint by remember { mutableStateOf(AppContainer.prefs.getBoolean("mpas_paintball", false)) }
+                    SwitchRow("NSSL MPAS in the member probability (REFS)", "The reflectivity member-probability product (cells and lines) counts NSSL's MPAS-RN and MPAS-HT2 as two more members: the newest posted run of each, no later than the REFS run, at the same valid time (to 84 hours). The first look at a run walks its tar for some seconds, so the field comes in with the next frames.", mpasPaint) {
+                        mpasPaint = it
+                        AppContainer.prefs.edit { putBoolean("mpas_paintball", it) }
                     }
                 }
                 run {

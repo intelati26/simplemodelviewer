@@ -197,7 +197,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
 
         // data
         if (buffer.size < width * height) buffer = IntArray(width * height)
-        val memberRgb = IntArray(10) { Palettes.memberColors[members.getOrNull(it)] ?: 0x808080 }
+        val memberRgb = IntArray(12) { Palettes.memberColors[if (it < 10) members.getOrNull(it) else PaintballLines.extraNames.getOrNull(it - 10)] ?: 0x808080 }
         // a member-probability contour product: the members' paintball under lines of the share of members, as the flat map has it
         val paintLines = product != null && PaintballLines.isPaintballLines(product.id)
         val rasterStyle = if (paintLines) Style(Kind.Paintball, units = "members") else style

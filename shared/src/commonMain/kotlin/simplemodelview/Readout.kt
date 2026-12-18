@@ -32,8 +32,8 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
     val style = product.style
     if (style == WinterRadar.style) return where + "${fixed(WinterRadar.plain(raw).toDouble(), style.digits)} dBZ \u00B7 ${WinterRadar.familyOfValue(raw).label} (MRMS)"
     if (PaintballLines.isPaintballLines(product.id)) {
-        val n = members.size.takeIf { it > 0 } ?: 10
-        val count = Integer.bitCount(raw.toInt())
+        val n = PaintballLines.memberTotal(values, members.size.takeIf { it > 0 } ?: 10)
+        val count = Integer.bitCount(raw.toInt() and PaintballLines.MEMBER_BITS)
         // first what the lines show here (a member counts when it reaches the threshold anywhere near), then the members that reach it on this very cell
         val event = PaintballLines.spec(product.id)?.event.orEmpty()
         val near = PaintballLines.smoothedShareAt(values, grid.columns, grid.rows, n, column, row)
@@ -41,9 +41,9 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
             "\nAt this spot: $count of $n members (${fixed(count * 100.0 / n, 0)}%)"
     }
     if (style.kind == Kind.Paintball) {
-        val mask = raw.toInt()
-        val names = (0 until 10).filter { mask and (1 shl it) != 0 }.mapNotNull { members.getOrNull(it)?.let(Palettes::memberDisplayName) }
-        val count = (0 until 10).count { mask and (1 shl it) != 0 }
+        val mask = raw.toInt() and PaintballLines.MEMBER_BITS
+        val names = (0 until 12).filter { mask and (1 shl it) != 0 }.mapNotNull { (if (it < 10) members.getOrNull(it)?.let(Palettes::memberDisplayName) else PaintballLines.extraNames.getOrNull(it - 10)) }
+        val count = (0 until 12).count { mask and (1 shl it) != 0 }
         return where + "$count of 10 members" + if (names.isEmpty()) "" else ": " + names.joinToString(", ")
     }
     if (WindProducts.planeLevel(product.id) == WindProducts.STACK && WindProducts.isStackFrame(values, grid.cells)) {

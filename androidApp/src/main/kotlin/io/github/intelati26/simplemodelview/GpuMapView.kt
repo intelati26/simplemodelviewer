@@ -1151,10 +1151,10 @@ vec4 colorAt(vec2 q) {
     }
     if (bad(raw)) { return vec4(0.0); }
     if (banded == 2) {      // a member paintball: the cell's mask of members, each painted over the ones before it
-        int mask = int(raw);
+        int mask = int(raw) & 4095;          // (bits 12 and up say which extra members were there: not colors)
         if (mask <= 0) { return vec4(0.0); }
         vec3 acc = vec3(1.0);
-        for (int b = 0; b < 10; b++) { if ((mask & (1 << b)) != 0) acc = mix(acc, texelFetch(table, ivec2(b, 0), 0).yzw, 0.55); }
+        for (int b = 0; b < 12; b++) { if ((mask & (1 << b)) != 0) acc = mix(acc, texelFetch(table, ivec2(b, 0), 0).yzw, 0.55); }
         return vec4(acc * scale.w, scale.w);
     }
     if (banded == 3) {      // codes: a stop within half a unit of the shown value, else nothing (the style's opacity still applies)

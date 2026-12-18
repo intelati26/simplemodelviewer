@@ -1,5 +1,6 @@
 package simplemodelview
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +34,9 @@ private const val QUIET = 30 * 60L
 
 /** Reads SPC's REFS Zarr stores over [http], decoding with [core]. No state beyond small per-cycle caches. */
 class RefsRepository(private val http: Http, private val core: Core) {
+    /** Other models' fields at one valid time for the member-probability reflectivity product (NSSL's MPAS runs: see [PaintballLines.extraNames]); set by the app. */
+    var paintballExtras: (suspend (Cycle, Long) -> List<FloatArray?>)? = null
+
     private val validTimes = SyncCache<String, List<Long>>()          // (the pages' coroutines run on several threads: SyncCache takes the reads and writes one at a time)
     private val memberNames = SyncCache<String, List<String>>()
     private val written = SyncCache<String, Long>()            // when a file was written, once it has been seen there
@@ -115,6 +119,14 @@ class RefsRepository(private val http: Http, private val core: Core) {
         return Frame(packed, fetched[1].second?.lastModified)
     }
 
+    private suspend fun extrasAt(store: CycleStore, product: Product, timeIndex: Int): List<FloatArray?> {
+        val hook = paintballExtras ?: return emptyList()
+        return try {
+            val valid = validTimes(store, product).getOrNull(timeIndex) ?: return emptyList()
+            hook(store.cycle, valid)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+    }
+
     /** A paintball-contour product's frame: every member's chunk of one time, folded into the member bit mask (see [PaintballLines.mask]); all NaN if none is there. */
     private suspend fun readPaintballLines(store: CycleStore, product: Product, spec: PaintballLines.Spec, timeIndex: Int): Frame {
         val cells = product.grid.cells
@@ -127,7 +139,8 @@ class RefsRepository(private val http: Http, private val core: Core) {
         } catch (e: Exception) {
             throw RefsException("could not decode ${product.id}: ${e.message}")
         }
-        return Frame(PaintballLines.mask(fields, spec.threshold), chunks.firstNotNullOfOrNull { it?.lastModified })
+        val extra = if (spec.id == "pbl_cref") extrasAt(store, product, timeIndex) else emptyList()
+        return Frame(PaintballLines.mask(fields, spec.threshold, extra), chunks.firstNotNullOfOrNull { it?.lastModified })
     }
 
     /** Downloads a frame's chunk without decoding it, so an HTTP cache has it for the loop. */

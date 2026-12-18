@@ -31,8 +31,27 @@ object PaintballLines {
 
     fun levelColor(level: Double): Int = colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
 
-    /** Folds the members' fields into the bit mask: bit k set where member k is at or above [threshold]; NaN where no member has data. */
-    fun mask(fields: List<FloatArray>, threshold: Float): FloatArray {
+    /** The members of the store (bits 0 to 9); NSSL's MPAS runs follow as bits 10 (MPAS-RN) and 11 (MPAS-HT2), and bits 12 and 13 say on every cell that the run's field was there. */
+    const val STORE_MEMBERS = 10
+    val extraNames = listOf("MPAS-RN", "MPAS-HT2")
+    const val PRESENT_FIRST = 12
+    /** The bits that are members (the presence bits are not). */
+    const val MEMBER_BITS = 0xFFF
+
+    /** The bits of the members that count in [mask]: the store's [base] members and the extra ones whose presence bit is on the first cell that has data. */
+    fun memberBits(mask: FloatArray, base: Int = STORE_MEMBERS): List<Int> {
+        val first = mask.firstOrNull { !it.isNaN() }?.toInt() ?: 0
+        return (0 until base.coerceIn(1, STORE_MEMBERS)) + extraNames.indices.filter { first and (1 shl (PRESENT_FIRST + it)) != 0 }.map { STORE_MEMBERS + it }
+    }
+
+    /** How many members count in [mask] (see [memberBits]). */
+    fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size
+
+    /**
+     * Folds the members' fields into the bit mask: bit k set where member k is at or above [threshold]; NaN where no member has data. [extra] are the MPAS runs' fields
+     * (null where a run is not there): they take bits 10 and 11, and a field that is there marks every cell, so the share is over the members that were there.
+     */
+    fun mask(fields: List<FloatArray>, threshold: Float, extra: List<FloatArray?> = emptyList()): FloatArray {
         val cells = fields.firstOrNull()?.size ?: return FloatArray(0)
         val out = FloatArray(cells)
         val any = BooleanArray(cells)
@@ -45,6 +64,14 @@ object PaintballLines {
                 if (v >= threshold) out[i] = (out[i].toInt() or (1 shl k)).toFloat()
             }
         }
+        for ((k, f) in extra.withIndex().take(extraNames.size)) {
+            if (f == null || f.size < cells) continue
+            for (i in 0 until cells) {
+                val v = f[i]
+                if (!v.isNaN()) any[i] = true
+                if (any[i]) out[i] = (out[i].toInt() or (1 shl (PRESENT_FIRST + k)) or (if (!v.isNaN() && v >= threshold) 1 shl (STORE_MEMBERS + k) else 0)).toFloat()
+            }
+        }
         for (i in 0 until cells) if (!any[i]) out[i] = Float.NaN
         return out
     }
@@ -54,11 +81,12 @@ object PaintballLines {
      * set; the share of members that count is the result, in percent (NaN where [mask] is NaN).
      */
     fun neighborhoodPercent(mask: FloatArray, cols: Int, rows: Int, members: Int, radius: Int): FloatArray {
-        val n = members.coerceIn(1, 20)
+        val bits = memberBits(mask, members)
+        val n = bits.size
         val total = IntArray(mask.size)
         val flag = IntArray(mask.size)
         val tmp = IntArray(mask.size)
-        for (k in 0 until n) {
+        for (k in bits) {
             for (i in mask.indices) { val m = mask[i]; flag[i] = if (!m.isNaN() && m.toInt() and (1 shl k) != 0) 1 else 0 }
             for (r in 0 until rows) {                                    // along the rows: how many set cells within the radius
                 val base = r * cols
@@ -100,10 +128,10 @@ object PaintballLines {
 
     /** The share of the [members] members set in each cell of a [mask], in percent (NaN stays NaN). */
     fun percent(mask: FloatArray, members: Int, into: FloatArray = FloatArray(mask.size)): FloatArray {
-        val n = members.coerceIn(1, 20)
+        val n = memberTotal(mask, members)
         for (i in mask.indices) {
             val m = mask[i]
-            into[i] = if (m.isNaN()) Float.NaN else Integer.bitCount(m.toInt()) * 100f / n
+            into[i] = if (m.isNaN()) Float.NaN else Integer.bitCount(m.toInt() and MEMBER_BITS) * 100f / n
         }
         return into
     }

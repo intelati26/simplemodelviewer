@@ -99,7 +99,7 @@ object AppContainer {
     val places by lazy { PlacesStore(prefs) }
     val placeSearch by lazy { simplemodelview.PlaceSearch(SearchHttp()) }
     val http by lazy { OkHttpHttp(app, prefs.getInt("cache_mb", 150).toLong()) { prefs.getString("contact_email", "").orEmpty() } }   // a new cache size applies on the next launch
-    val repo by lazy { RefsRepository(http, core) }
+    val repo by lazy { RefsRepository(http, core).also { it.paintballExtras = MpasPaintball::fields } }
     val mrms by lazy { MrmsRepository(http, core, analysis) { System.currentTimeMillis() / 1000 } }
     val mpas by lazy { simplemodelview.MpasSource(http, core, FileTarIndexStore(File(app.filesDir, "mpas_index")), gribStore, ::gunzipPrefix) }
     val gribStore by lazy { DiskGribStore(app, File(app.cacheDir, "grib"), capBytes = { prefs.getInt("cache_mb", 150).toLong() * 1024 * 1024 }) }

@@ -1,5 +1,6 @@
 package io.github.intelati26.simplemodelview
 
+import kotlinx.coroutines.async
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,4 +33,30 @@ fun gunzipPrefix(bytes: ByteArray, limit: Int = 64 * 1024 * 1024): ByteArray {
         }
     } catch (_: IOException) { }          // (the cut: "Unexpected end of ZLIB input stream")
     return out.toByteArray()
+}
+
+/** NSSL's MPAS runs as the two extra members of the member-probability reflectivity product: the newest posted run of each model that is no later than the REFS run and covers the valid time. */
+object MpasPaintball {
+    suspend fun fields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> {
+        if (!AppContainer.prefs.getBoolean("mpas_paintball", false)) return emptyList()
+        val now = System.currentTimeMillis() / 1000
+        val refsStart = simplemodelview.cycleStart(refs)
+        val runs = simplemodelview.NsslMpas.lastRuns(now, 6).filter { simplemodelview.cycleStart(it) <= refsStart }
+        // (a first look walks a tar's headers, some seconds: it is given a few seconds a frame and goes on where it stopped, so the field comes in with the next frames)
+        return kotlinx.coroutines.withTimeoutOrNull(5000) {
+            kotlinx.coroutines.coroutineScope {
+                simplemodelview.MpasModel.values().map { model ->
+                    this.async {
+                        for (run in runs) {
+                            val hour = (valid - simplemodelview.cycleStart(run)) / 3600
+                            if (hour < 0 || hour > 84 || (valid - simplemodelview.cycleStart(run)) % 3600 != 0L) continue
+                            if (!AppContainer.mpas.isPosted(model, run, now)) continue
+                            return@async AppContainer.mpas.compositeReflectivity(model, run, hour.toInt())
+                        }
+                        null
+                    }
+                }.map { it.await() }
+            }
+        } ?: emptyList()
+    }
 }

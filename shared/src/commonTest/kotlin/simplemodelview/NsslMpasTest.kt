@@ -175,4 +175,22 @@ class NsslMpasTest {
         assertEquals(listOf("2026-12-18 00Z", "2026-12-17 12Z", "2026-12-17 00Z"), NsslMpas.lastRuns(now, 3).map { it.label })
         assertEquals(30, NsslMpas.lastRuns(now, 30).size)
     }
+
+    @Test fun mpasRunsJoinTheMaskAsTwoMoreMembersAndTheShareIsOverThoseThatWereThere() {
+        val nan = Float.NaN
+        val store = listOf(floatArrayOf(50f, 10f, nan), floatArrayOf(10f, 10f, nan))          // two store members: the first reaches 40 on cell 0
+        val rn = floatArrayOf(45f, 45f, 45f)
+        val withRn = PaintballLines.mask(store, 40f, listOf(rn, null))
+        assertEquals(listOf(0, 1, 10), PaintballLines.memberBits(withRn, 2))
+        assertEquals(3, PaintballLines.memberTotal(withRn, 2))
+        assertEquals(100f * 2 / 3, PaintballLines.percent(withRn, 2)[0], 0.01f)          // member 0 and MPAS-RN of three
+        assertEquals(100f / 3, PaintballLines.percent(withRn, 2)[1], 0.01f)
+        assertEquals(100f / 3, PaintballLines.percent(withRn, 2)[2], 0.01f)          // only MPAS has data on cell 2
+        // no MPAS: the mask is what it was, with no presence bits
+        val without = PaintballLines.mask(store, 40f)
+        assertEquals(2, PaintballLines.memberTotal(without, 2)); assertEquals(1f, without[0])
+        // both runs
+        val both = PaintballLines.mask(store, 40f, listOf(rn, floatArrayOf(0f, 0f, 0f)))
+        assertEquals(4, PaintballLines.memberTotal(both, 2))
+    }
 }

@@ -201,6 +201,19 @@ class MpasSource(
 
     private suspend fun walker(url: String): TarWalker = walkersLock.withLock2 { walkers.getOrPut(url) { TarWalker(http, url, index).also { while (walkers.size > 8) walkers.remove(walkers.keys.first()) } } }
 
+    private val posted = SyncCache<String, Long>()          // url to when it was found missing (a tar there is kept as 0)
+
+    /** Whether a run's tar is posted: found once it stays so, and a miss is remembered for ten minutes (a request is 0.25 s). */
+    suspend fun isPosted(model: MpasModel, cycle: Cycle, now: Long): Boolean {
+        val url = NsslMpas.tarUrl(model, cycle)
+        val seen = posted.get(url)
+        if (seen != null && (seen == 0L || now - seen < 600)) return seen == 0L
+        val r = http.getRange(url, 0, 0)
+        val there = r.status == 206 || r.status == 200
+        posted.put(url, if (there) 0L else now)
+        return there
+    }
+
     suspend fun compositeReflectivity(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? {
         val url = NsslMpas.tarUrl(model, cycle)
         val name = "REFC f$hour"
