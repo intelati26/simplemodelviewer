@@ -98,6 +98,17 @@ class WindTest {
         assertTrue(n.lines[6] > 100f)
     }
 
+    @Test fun gustBarbsContinueOnTheWindsOwnStaffTowardTheStation() {
+        // a 25 kt west wind gusting to 45: the wind has two long barbs and a short one on a staff along y = 100, the gust's 20 kt excess two long ones after them
+        val wind = WindBarbs.glyph(100f, 100f, 25f, 0f, 25f, 40f)
+        val gust = WindBarbs.gustExtra(100f, 100f, 25f, 0f, 25f, 20f, 40f)
+        assertEquals(2, gust.lines.size / 4)
+        val windBarbX = (0 until wind.lines.size / 4).drop(1).map { wind.lines[it * 4] }          // where the wind's barbs meet the staff (x, the tip at 60)
+        val gustBarbX = (0 until gust.lines.size / 4).map { gust.lines[it * 4] }
+        assertTrue(gustBarbX.all { gx -> windBarbX.all { gx > it } })                              // nearer the station (x = 100) than all of the wind's
+        assertTrue(gust.lines.indices.filter { it % 4 == 1 }.all { kotlin.math.abs(gust.lines[it] - 100f) < 1e-3f })          // on the staff
+    }
+
     @Test fun latticeSkipsCalmAndMissingCells() {
         val grid = Grid(0, 8, 8)
         val u = FloatArray(64) { 20f }

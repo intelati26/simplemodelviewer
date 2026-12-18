@@ -271,7 +271,7 @@ internal fun drawWindBarbs(
                                 val extra = g - speed
                                 if (!g.isNaN() && extra >= 5f) {
                                     val sx = eu * ex + nv * nx; val sy = -(eu * ey + nv * ny)
-                                    val gg = WindBarbs.glyph(here[0].toFloat(), here[1].toFloat() + length * 0.55f, sx * extra / speed, sy * extra / speed, extra, length)
+                                    val gg = WindBarbs.gustExtra(here[0].toFloat(), here[1].toFloat(), sx, sy, speed, extra, length)
                                     var n = 0
                                     while (n + 3 < gg.lines.size) { gustPath.moveTo(gg.lines[n], gg.lines[n + 1]); gustPath.lineTo(gg.lines[n + 2], gg.lines[n + 3]); n += 4 }
                                     n = 0

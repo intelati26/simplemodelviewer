@@ -199,4 +199,43 @@ object WindBarbs {
         }
         return BarbGlyph(lines.toFloatArray(), pennants.toFloatArray())
     }
+
+    /**
+     * The gust as wX draws it: on the wind's own staff, the barbs of the gust's excess [extra] over the [speed] continue after the wind's barbs, toward the station (no staff of
+     * its own; the caller draws these in the gust's color). The same direction and [length] as [glyph].
+     */
+    fun gustExtra(x: Float, y: Float, u: Float, v: Float, speed: Float, extra: Float, length: Float): BarbGlyph {
+        val tx = -u / speed; val ty = v / speed
+        val px = -ty; val py = tx
+        val ex = x + tx * length; val ey = y + ty * length
+        val barb = length * 0.45f; val gap = length * 0.14f
+        // where the wind's own barbs end (the same layout as [glyph])
+        val k0 = (speed / 5f).roundToInt() * 5
+        var pos = 0f
+        repeat(k0 / 50) { pos += gap * 1.2f }
+        if (k0 >= 50 && ((k0 % 50) / 10 > 0 || (k0 % 10) / 5 > 0)) pos += gap * 0.3f
+        pos += ((k0 % 50) / 10) * gap
+        if ((k0 % 10) / 5 > 0) { if (k0 < 10) pos = gap; pos += gap }
+        pos = minOf(pos, length * 0.8f)
+        val lines = ArrayList<Float>(); val pennants = ArrayList<Float>()
+        val knots = (extra / 5f).roundToInt() * 5
+        var flags = knots / 50; var longs = (knots % 50) / 10; val shorts = (knots % 10) / 5
+        while (flags > 0) {
+            val ax = ex - tx * pos; val ay = ey - ty * pos
+            val bx = ex - tx * (pos + gap); val by = ey - ty * (pos + gap)
+            pennants.addAll(listOf(ax, ay, bx, by, ax + px * barb, ay + py * barb))
+            pos += gap * 1.2f; flags -= 1
+        }
+        if (knots >= 50 && (longs > 0 || shorts > 0)) pos += gap * 0.3f
+        while (longs > 0) {
+            val ax = ex - tx * pos; val ay = ey - ty * pos
+            lines.addAll(listOf(ax, ay, ax + px * barb + tx * barb * 0.3f, ay + py * barb + ty * barb * 0.3f))
+            pos += gap; longs -= 1
+        }
+        if (shorts > 0) {
+            val ax = ex - tx * pos; val ay = ey - ty * pos
+            lines.addAll(listOf(ax, ay, ax + px * barb * 0.5f + tx * barb * 0.15f, ay + py * barb * 0.5f + ty * barb * 0.15f))
+        }
+        return BarbGlyph(lines.toFloatArray(), pennants.toFloatArray())
+    }
 }

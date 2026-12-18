@@ -310,13 +310,13 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                     val glyph = simplemodelview.WindBarbs.glyph(0f, 0f, eu * ex + nv * ux, -(eu * ey + nv * uy), speed, length)
                     val ax = x / pw; val ay = y / ph
                     if (gusts != null && !stack && n == 0) {
-                        // the gust's excess over the wind: a barb under the wind's own, shifted down by a little over half a barb
+                        // the gust's excess over the wind: red barbs on the wind's own staff after its barbs, as wX has them
                         val cells = grid.cells; val ci = row * grid.columns + col
                         val g = simplemodelview.WindProducts.speed(gusts[cells * simplemodelview.WindProducts.U + ci], gusts[cells * simplemodelview.WindProducts.V + ci])
                         val extra = g - speed
                         if (!g.isNaN() && extra >= 5f) {
                             val sx = eu * ex + nv * ux; val sy = -(eu * ey + nv * uy)
-                            val gg = simplemodelview.WindBarbs.glyph(0f, length * 0.55f, sx * extra / speed, sy * extra / speed, extra, length)
+                            val gg = simplemodelview.WindBarbs.gustExtra(0f, 0f, sx, sy, speed, extra, length)
                             var q = 0
                             while (q + 3 < gg.lines.size) { gustSegs += ax; gustSegs += ay; gustSegs += ax; gustSegs += ay; gustSegs += gg.lines[q]; gustSegs += gg.lines[q + 1]; gustSegs += gg.lines[q + 2]; gustSegs += gg.lines[q + 3]; q += 4 }
                             q = 0
