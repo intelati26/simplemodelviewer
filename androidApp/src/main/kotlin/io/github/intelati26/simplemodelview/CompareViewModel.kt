@@ -512,18 +512,32 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     fun backfill() {
         if (backfillJob?.isActive == true) { backfillJob?.cancel(); update { it.copy(backfill = null) }; return }
         backfillJob = viewModelScope.launch {
+            var scored = 0; var ended: String? = null
             try {
                 val now = System.currentTimeMillis() / 1000
                 update { it.copy(backfill = "Finding the earlier runs…") }
+                AppContainer.work.show("compare-backfill", "Compare", "Finding the earlier runs…") { backfill() }          // (the standard progress line on every page)
                 val have = _state.value.record.map { it.run }.toSet()
                 val runs = repo.findCycles(now, wanted = 8).filter { it.label !in have && cycleStart(it) + simplemodelview.EARLY_HOURS * 3600L + 300 < now }.sortedBy { cycleStart(it) }
+                if (runs.isEmpty()) ended = "No earlier runs to score"
+                AppContainer.work.update("compare-backfill", total = runs.size * simplemodelview.EARLY_HOURS)
                 for ((n, cycle) in runs.withIndex()) {
                     val label = "%02dZ %s (run %d of %d)".format(cycle.hour, cycle.label.substringBefore(' '), n + 1, runs.size)
-                    try { scoreEarlierRun(cycle) { h -> update { it.copy(backfill = "$label: hour $h of ${simplemodelview.EARLY_HOURS}") } } }
+                    val before = _state.value.record.size
+                    try { scoreEarlierRun(cycle) { h ->
+                        update { it.copy(backfill = "$label: hour $h of ${simplemodelview.EARLY_HOURS}") }
+                        AppContainer.work.update("compare-backfill", "Scoring run ${n + 1} of ${runs.size} · hour $h of ${simplemodelview.EARLY_HOURS}", done = n * simplemodelview.EARLY_HOURS + h)
+                    } }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                    catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; break }          // (a memory-hungry score must not take the app down)
+                    catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; ended = "Stopped: the phone ran short of memory"; break }          // (a memory-hungry score must not take the app down)
+                    if (_state.value.record.size > before) scored++
                 }
-            } finally { update { it.copy(backfill = null) } }
+                if (ended == null) ended = "Scored $scored of ${runs.size} earlier runs"
+            } catch (e: CancellationException) { AppContainer.work.clear("compare-backfill"); throw e
+            } finally {
+                update { it.copy(backfill = null) }
+                ended?.let { AppContainer.work.finish("compare-backfill", it) }
+            }
         }
     }
 

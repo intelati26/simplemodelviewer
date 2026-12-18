@@ -174,6 +174,7 @@ internal fun ModelReadout(
     after: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
 ) {
     Column {
+        BackgroundWorkLine()          // (the standard line for what runs off this page: scoring, renders)
         before()
         text?.let {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

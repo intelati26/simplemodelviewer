@@ -158,6 +158,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
             if (s.mode == CompareMode.Overlay) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Model", fontSize = 12.sp); Slider(s.opacity, vm::setOpacity, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)); Text("Radar", fontSize = 12.sp)
             }
+            BackgroundWorkLine()
             Ranking(s, vm::pickMember, vm::backfill)
         }
     }
