@@ -1207,6 +1207,13 @@ internal fun SettingsDialog(
                     }
                 }
                 run {
+                    var mpasOn by remember { mutableStateOf(AppContainer.prefs.getBoolean("mpas_record", false)) }
+                    SwitchRow("NSSL MPAS in the Compare record", "\"Score the earlier runs\" on the Compare page also scores NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z) against the radar and adds them to the record, about 7 MB a tar. They are posted about 15 hours after the run, so this is a record, not a live comparison.", mpasOn) {
+                        mpasOn = it
+                        AppContainer.prefs.edit { putBoolean("mpas_record", it) }
+                    }
+                }
+                run {
                     var paintGpu by remember { mutableStateOf(AppContainer.prefs.getBoolean("gpu_globe_paintball", true)) }
                     SwitchRow("GPU member-probability globe (REFS)", "The globe of the member-probability products (the members' cells and the share-of-members lines) drawn by the GPU, so turning it is smooth. Off puts it back on the picture.", paintGpu) {
                         paintGpu = it

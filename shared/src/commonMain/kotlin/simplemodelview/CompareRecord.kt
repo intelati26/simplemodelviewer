@@ -36,6 +36,18 @@ object CompareRecord {
     fun add(records: List<RunRecord>, run: RunRecord): List<RunRecord> =
         (records.filter { it.run != run.run } + run).sortedBy { it.run }.takeLast(KEEP)
 
+    /**
+     * [extra] scores (another model's, scored later against the same radar: NSSL's MPAS) put into the line of [run], ranked in with the ones there (a name already there is replaced);
+     * a run with no line yet gets one with [hours]. The list is unchanged when [extra] is empty.
+     */
+    fun withScores(records: List<RunRecord>, run: String, hours: List<Int>, extra: List<Pair<String, Double>>): List<RunRecord> {
+        val more = extra.filter { !it.second.isNaN() }
+        if (more.isEmpty()) return records
+        val line = records.firstOrNull { it.run == run }
+        val scores = ((line?.scores.orEmpty().filter { old -> more.none { it.first == old.first } }) + more).sortedByDescending { it.second }
+        return add(records, RunRecord(run, line?.hours ?: hours, scores))
+    }
+
     /** Every member's record, best mean first; [lastRuns] limits it to the newest runs. */
     fun summary(records: List<RunRecord>, lastRuns: Int = Int.MAX_VALUE): List<MemberRecord> {
         val runs = records.sortedBy { it.run }.takeLast(lastRuns)

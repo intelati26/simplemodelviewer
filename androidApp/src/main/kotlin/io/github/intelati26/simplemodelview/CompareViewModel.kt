@@ -532,6 +532,11 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                     catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; ended = "Stopped: the phone ran short of memory"; break }          // (a memory-hungry score must not take the app down)
                     if (_state.value.record.size > before) scored++
                 }
+                if (AppContainer.prefs.getBoolean("mpas_record", false)) {
+                    AppContainer.work.update("compare-backfill", "NSSL MPAS: looking for runs…")
+                    val mpas = scoreMpasRuns(now) { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) }
+                    if (mpas > 0 && ended == null) ended = "Scored $scored of ${runs.size} earlier runs and $mpas MPAS tars"
+                }
                 if (ended == null) ended = "Scored $scored of ${runs.size} earlier runs"
             } catch (e: CancellationException) { AppContainer.work.clear("compare-backfill"); throw e
             } finally {
@@ -539,6 +544,46 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 ended?.let { AppContainer.work.finish("compare-backfill", it) }
             }
         }
+    }
+
+    /**
+     * NSSL's MPAS runs (00Z and 12Z, posted about 15 hours late) scored against the radar like the REFS members: each tar's first hours (those the REFS line of the run holds, else
+     * 1 to 4), added to the run's line in the record as MPAS-RN / MPAS-HT2. Returns how many tars were scored. A tar not posted yet, or already in the record, is left alone.
+     */
+    private suspend fun scoreMpasRuns(now: Long, say: (String) -> Unit): Int {
+        var done = 0
+        for (cycle in simplemodelview.NsslMpas.recentRuns(now, days = 3).reversed()) {
+            for (model in simplemodelview.MpasModel.values()) {
+                if (simplemodelview.NsslMpas.usuallyPostedBy(model, cycle) > now) continue
+                val line = _state.value.record.firstOrNull { it.run == cycle.label }
+                if (line?.scores?.any { it.first == model.title } == true) continue
+                say("NSSL ${model.title} ${cycle.label}: looking in the tar…")
+                val ok = try { scoreMpasRun(cycle, model, line?.hours ?: (1..simplemodelview.EARLY_HOURS).toList(), say) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+                if (ok) done++
+            }
+        }
+        return done
+    }
+
+    private suspend fun scoreMpasRun(cycle: Cycle, model: simplemodelview.MpasModel, hours: List<Int>, say: (String) -> Unit): Boolean {
+        val start = cycleStart(cycle)
+        val radarFiles = mrms.listFilesSince(radar, start - 600, start + (hours.maxOrNull() ?: 0) * 3600L + 3600)
+        val newest = radarFiles.lastOrNull()?.validTime ?: return false
+        val scores = ArrayList<MatchScore>()
+        for (h in hours) {
+            val valid = start + h * 3600L
+            if (valid > newest + 300) return false
+            say("NSSL ${model.title} ${cycle.label}: hour $h")
+            val values = AppContainer.mpas.compositeReflectivity(model, cycle, h) { n -> if (n % 10 == 0) say("NSSL ${model.title} ${cycle.label}: indexing the tar ($n)") } ?: return false
+            val obs = radarOnRefs(nearestFile(radarFiles, valid, 360) ?: return false)
+            scores += withContext(Dispatchers.Default) { CompareScore.score(values, obs, columns, rows, null) }
+        }
+        val headline = MemberRank(model.title, 0, scores).headline
+        if (headline.isNaN()) return false
+        val record = simplemodelview.CompareRecord.withScores(_state.value.record, cycle.label, hours, listOf(model.title to headline))
+        AppContainer.prefs.edit { putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)) }
+        update { it.copy(record = record) }
+        return true
     }
 
     /** One earlier run's default comparison, kept in the record (nothing when it lacks its first four hours or the radar for them). */

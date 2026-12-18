@@ -1,0 +1,172 @@
+package simplemodelview
+
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NsslMpasTest {
+    private fun header(name: String, size: Int): ByteArray {
+        val h = ByteArray(512)
+        name.encodeToByteArray().copyInto(h)
+        val sizeText = size.toString(8).padStart(11, '0')
+        sizeText.encodeToByteArray().copyInto(h, 124)
+        return h
+    }
+
+    /** A tar of the NSSL kind: a folder, empty `_ready` files, then files in no hour order. */
+    private fun tar(vararg files: Pair<String, ByteArray>): ByteArray {
+        val out = ArrayList<Byte>()
+        fun add(b: ByteArray) { out.addAll(b.toList()) }
+        add(header("./2026121712/", 0))
+        add(header("./2026121712/mpasrn_nssl_2026121712f07.grib2_ready", 0))
+        for ((name, data) in files) {
+            add(header("./2026121712/$name", data.size))
+            add(data); add(ByteArray((512 - data.size % 512) % 512))
+        }
+        add(ByteArray(1024))
+        return out.toByteArray()
+    }
+
+    private class FakeTarHttp(val url: String, val bytes: ByteArray) : Http {
+        var requests = 0
+        override suspend fun get(url: String) = HttpResult(404, ByteArray(0))
+        override suspend fun getRange(url: String, first: Long, lastInclusive: Long): HttpResult {
+            requests++
+            if (url != this.url) return HttpResult(404, ByteArray(0))
+            if (first >= bytes.size) return HttpResult(416, ByteArray(0))
+            return HttpResult(206, bytes.copyOfRange(first.toInt(), minOf(lastInclusive + 1, bytes.size.toLong()).toInt()))
+        }
+    }
+
+    private class MemoryIndex : TarIndexStore {
+        val files = HashMap<String, String>()
+        override fun read(key: String) = files[key]
+        override fun write(key: String, text: String) { files[key] = text }
+    }
+
+    private val cycle = Cycle(2026, 12, 17, 12)
+
+    @Test fun namesAndUrlsAreTheOnesNsslUses() {
+        assertEquals("https://data.nssl.noaa.gov/thredds/fileServer/FRDD/NSSL-MPAS/2026/26121712_mpasrn.tar", NsslMpas.tarUrl(MpasModel.RN, cycle))
+        assertEquals("https://data.nssl.noaa.gov/thredds/fileServer/FRDD/NSSL-MPAS/2026/26121712_mpasht2.tar", NsslMpas.tarUrl(MpasModel.HT2, cycle))
+        assertEquals("mpasrn_nssl_2026121712f24.grib2.gz", NsslMpas.memberName(MpasModel.RN, cycle, 24))
+        assertEquals("mpasht2_nssl_2026121712f03.grib2.gz", NsslMpas.memberName(MpasModel.HT2, cycle, 3))
+    }
+
+    @Test fun theRecentRunsAreTheZeroAndTwelveZOnes() {
+        val now = epochOf(2026, 12, 18, 18, 30, 0)
+        val runs = NsslMpas.recentRuns(now, days = 2)
+        assertEquals(listOf("2026-12-18 12Z", "2026-12-18 00Z", "2026-12-17 12Z", "2026-12-17 00Z"), runs.map { it.label })
+        assertTrue(runs.all { NsslMpas.isRun(it) })
+    }
+
+    @Test fun aHeaderGivesItsNameAndSizeAndABlockOfZerosIsTheEnd() {
+        val h = parseTarHeader(header("a/b/mpasrn_nssl_2026121712f24.grib2.gz", 89_301_992))!!
+        assertEquals("a/b/mpasrn_nssl_2026121712f24.grib2.gz", h.name); assertEquals(89_301_992L, h.size)
+        assertNull(parseTarHeader(ByteArray(512)))
+        val absurd = header("x", 0).also { "77777777777".encodeToByteArray().copyInto(it, 124) }
+        assertNull(parseTarHeader(absurd))          // 8 GB claimed: not believed
+    }
+
+    @Test fun aFileOutOfOrderIsFoundByWalkingAndTheWalkIsKept() = runTest {
+        val a = ByteArray(700) { 1 }; val b = ByteArray(5) { 2 }; val c = ByteArray(1300) { 3 }
+        val data = tar("mpasrn_nssl_2026121712f74.grib2.gz" to a, "mpasrn_nssl_2026121712f23.grib2.gz" to b, "mpasrn_nssl_2026121712f64.grib2.gz" to c)
+        val http = FakeTarHttp("t", data); val store = MemoryIndex()
+        val walker = TarWalker(http, "t", store, "t.tar")
+        val f23 = assertNotNull(walker.find("mpasrn_nssl_2026121712f23.grib2.gz"))
+        assertEquals(5L, f23.size)
+        assertEquals(2.toByte(), data[f23.offset.toInt()])
+        val before = http.requests
+        // the same walker, and a new one reading the kept index, find what was seen without a request
+        assertNotNull(walker.find("mpasrn_nssl_2026121712f74.grib2.gz")); assertEquals(before, http.requests)
+        val again = TarWalker(http, "t", store, "t.tar")
+        assertNotNull(again.find("mpasrn_nssl_2026121712f23.grib2.gz")); assertEquals(before, http.requests)
+        // a later file resumes from where the walk stopped, and one the tar does not have walks to the end once
+        assertNotNull(again.find("mpasrn_nssl_2026121712f64.grib2.gz"))
+        assertNull(again.find("mpasrn_nssl_2026121712f99.grib2.gz"))
+        val ended = http.requests
+        assertNull(again.find("mpasrn_nssl_2026121712f98.grib2.gz")); assertEquals(ended, http.requests)
+    }
+
+    @Test fun aTarThatIsNotPostedHasNothingAndKeepsNothing() = runTest {
+        val http = FakeTarHttp("other", ByteArray(0)); val store = MemoryIndex()
+        assertNull(TarWalker(http, "missing", store, "m.tar").find("x"))
+        assertTrue(store.files.isEmpty())
+    }
+
+    // ---- GRIB messages ----
+
+    private fun message(discipline: Int, category: Int, number: Int, levelType: Int, extra: Int): ByteArray {
+        val s1 = ByteArray(21).also { it[3] = 21; it[4] = 1 }
+        val s3 = ByteArray(72).also { it[3] = 72; it[4] = 3 }
+        val s4 = ByteArray(34).also { it[3] = 34; it[4] = 4; it[9] = category.toByte(); it[10] = number.toByte(); it[22] = levelType.toByte() }
+        val s7 = ByteArray(5 + extra).also { val l = it.size; it[3] = (l and 255).toByte(); it[2] = ((l shr 8) and 255).toByte(); it[4] = 7 }
+        val total = 16 + s1.size + s3.size + s4.size + s7.size + 4
+        val m = ByteArray(total)
+        "GRIB".encodeToByteArray().copyInto(m); m[6] = discipline.toByte(); m[7] = 2
+        var l = total.toLong(); for (k in 15 downTo 8) { m[k] = (l and 255).toByte(); l = l shr 8 }
+        var at = 16
+        for (s in listOf(s1, s3, s4, s7)) { s.copyInto(m, at); at += s.size }
+        "7777".encodeToByteArray().copyInto(m, at)
+        return m
+    }
+
+    @Test fun theWantedMessageIsFoundByStepOverTheOnesBefore() {
+        val first = message(0, 3, 1, 101, 3000); val refc = message(0, 16, 196, 10, 500); val third = message(0, 16, 3, 3, 100)
+        val stream = first + refc + third
+        val found = findGribMessage(stream, 0, 16, 196, 10)
+        assertTrue(found is GribFind.Found)
+        assertEquals(refc.size, found.message.size)
+        assertEquals(0, found.message.indices.count { found.message[it] != refc[it] })
+    }
+
+    @Test fun aStreamCutShortSaysHowMuchMoreIsNeeded() {
+        val first = message(0, 3, 1, 101, 3000); val refc = message(0, 16, 196, 10, 500)
+        val stream = first + refc
+        val cut = stream.copyOf(first.size + 200)
+        val need = findGribMessage(cut, 0, 16, 196, 10)
+        assertTrue(need is GribFind.NeedMore); assertEquals(stream.size.toLong(), need.bytes)
+        assertTrue(findGribMessage(stream.copyOf(10), 0, 16, 196, 10) is GribFind.NeedMore)
+    }
+
+    @Test fun aMessageThatIsNotThereOrNotGribIsNotFound() {
+        val stream = message(0, 3, 1, 101, 30) + message(0, 16, 3, 3, 30)
+        assertTrue(findGribMessage(stream, 0, 16, 196, 10, maxMessages = 2) is GribFind.NotFound)
+        assertTrue(findGribMessage(ByteArray(64) { 7 }, 0, 16, 196, 10) is GribFind.NotFound)
+    }
+
+    @Test fun theSourceReadsAHourThroughTheTarAndKeepsTheMessage() = runTest {
+        val refc = message(0, 16, 196, 10, 500)
+        val plain = message(0, 3, 1, 101, 3000) + refc + message(0, 16, 3, 3, 100)
+        val name = NsslMpas.memberName(MpasModel.RN, cycle, 24)
+        val url = NsslMpas.tarUrl(MpasModel.RN, cycle)
+        // the "gzip" of the test is the identity, and the core hands back a field the size of the REFS grid
+        val http = FakeTarHttp(url, tar("mpasrn_nssl_2026121712f74.grib2.gz" to ByteArray(9), name to plain))
+        val core = object : Core by StubCore {
+            override fun decodeGrib(message: ByteArray) = GridField(Grid.REFS, FloatArray(Grid.REFS.cells) { 7f })
+        }
+        val store = MemoryGribStore()
+        val source = MpasSource(http, core, MemoryIndex(), store) { it }
+        val values = assertNotNull(source.compositeReflectivity(MpasModel.RN, cycle, 24))
+        assertEquals(Grid.REFS.cells, values.size)
+        assertEquals(refc.size, store.get(url, "REFC f24")!!.size)
+        val requests = http.requests
+        assertNotNull(source.compositeReflectivity(MpasModel.RN, cycle, 24)); assertEquals(requests, http.requests)         // from the kept message: no request
+        assertNull(source.compositeReflectivity(MpasModel.RN, cycle, 3))          // an hour the tar does not have
+    }
+
+    @Test fun mpasScoresJoinTheRunsLineInRankOrderAndAreReplacedByALaterScoring() {
+        val line = RunRecord("2026-12-17 12Z", listOf(1, 2, 3, 4), listOf("m1" to 0.4, "m2" to 0.2))
+        val joined = CompareRecord.withScores(listOf(line), "2026-12-17 12Z", listOf(9), listOf("MPAS-RN" to 0.3, "MPAS-HT2" to Double.NaN))
+        assertEquals(listOf("m1", "MPAS-RN", "m2"), joined.single().scores.map { it.first })
+        assertEquals(listOf(1, 2, 3, 4), joined.single().hours)
+        val again = CompareRecord.withScores(joined, "2026-12-17 12Z", listOf(9), listOf("MPAS-RN" to 0.5))
+        assertEquals(listOf("MPAS-RN", "m1", "m2"), again.single().scores.map { it.first })
+        val fresh = CompareRecord.withScores(emptyList(), "2026-12-17 00Z", listOf(1, 2, 3, 4), listOf("MPAS-RN" to 0.3))
+        assertEquals(listOf(1, 2, 3, 4), fresh.single().hours)
+        assertEquals(joined, CompareRecord.withScores(joined, "2026-12-17 12Z", listOf(1), emptyList()))
+    }
+}
