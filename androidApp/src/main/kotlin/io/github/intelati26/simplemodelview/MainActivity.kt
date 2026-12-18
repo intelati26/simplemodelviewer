@@ -1175,6 +1175,13 @@ internal fun SettingsDialog(
                     }
                 }
                 run {
+                    var detailGpu by remember { mutableStateOf(AppContainer.prefs.getBoolean("gpu_globe_detail", true)) }
+                    SwitchRow("GPU detail frame (MRMS globe)", "The finer drawing of a zoomed-in MRMS globe (the radar, the temperature fill and the overlays) drawn by the GPU, as the whole globe is. Off puts it back on the picture, which pauses for a moment on each zoom.", detailGpu) {
+                        detailGpu = it
+                        AppContainer.prefs.edit { putBoolean("gpu_globe_detail", it) }
+                    }
+                }
+                run {
                     // the old CPU picture's draws since the app started: what keeps a page off the GPU (the part, product and calling line; empty is the goal)
                     var shown by remember { mutableStateOf(CpuRenderStats.lines()) }
                     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current

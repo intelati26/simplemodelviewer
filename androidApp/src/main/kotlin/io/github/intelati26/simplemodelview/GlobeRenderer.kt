@@ -162,6 +162,8 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         /** The surface analysis' wind barbs, and the station plots (placed for this view), as the flat radar map has them. */
         surfaceWind: SurfaceWind? = null, stations: List<StationPlot> = emptyList(),
     ): Bitmap {
+        // counted with the flat picture (Settings → Developer → "CPU pictures"): the globe's own bitmap, "Globe" with the GPU field flag (a GPU field: only what goes over it is on the picture)
+        CpuRenderStats.record(if (gpuField) "Globe-over" else "Globe", product?.id ?: "?", gpuField, Throwable().stackTrace.firstOrNull { !it.className.contains("GlobeRenderer") && !it.className.startsWith("kotlin") && !it.className.startsWith("java") }?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         val pictureStart = System.nanoTime()
         val bitmap = createBitmap(width, height)
         val canvas = Canvas(bitmap)
