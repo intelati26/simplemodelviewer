@@ -46,6 +46,8 @@ data class StateConfig(
 
     companion object {
         const val SCHEME = "simplemodelviewer"
+        /** The longest forecast graph span a link may ask for (the graph's own longest is 10 days). */
+        const val MAX_HOURS = 240
         const val VIEW_SEVERE = "severe"
         const val VIEW_JET_DEW = "jetdew"
 
@@ -87,7 +89,7 @@ data class StateConfig(
                 lat = get("lat")?.toDoubleOrNull(),
                 lon = get("lon")?.toDoubleOrNull(),
                 place = get("place")?.takeIf { it.isNotBlank() },
-                hours = get("hours")?.toIntOrNull()?.takeIf { it > 0 },
+                hours = get("hours")?.toIntOrNull()?.takeIf { it in 1..MAX_HOURS },          // (a link from any app or web page: the forecast graph's span is saved and drawn from it)
                 view = view,
             )
         }

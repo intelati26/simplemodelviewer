@@ -21,6 +21,11 @@ object CrashReport {
 
     fun enabled(): Boolean = AppContainer.prefs.getBoolean(ENABLED, true)
 
+    /** A place's coordinates (a pair of decimals, as in a request address that an error message may repeat) and an email address are taken out of a report: it has no places or contact. */
+    internal fun scrub(text: String): String = text
+        .replace(Regex("-?\\d{1,3}\\.\\d{2,}\\s*,\\s*-?\\d{1,3}\\.\\d{2,}"), "‹coordinates›")
+        .replace(Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"), "‹email›")
+
     private fun file(app: Context) = File(app.filesDir, "last_crash.txt")
     /** The newest crash, kept after the next start has offered it (the offer takes [file]): Settings → Developer shows it until cleared. */
     private fun kept(app: Context) = File(app.filesDir, "kept_crash.txt")
@@ -46,7 +51,7 @@ object CrashReport {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
-                if (enabled()) file(app).writeText(header(app) + "Thread ${thread.name}\n" + error.stackTraceToString().take(6000))
+                if (enabled()) file(app).writeText(scrub(header(app) + "Thread ${thread.name}\n" + error.stackTraceToString()).take(6000))
             }
             previous?.uncaughtException(thread, error)
         }
@@ -66,7 +71,7 @@ object CrashReport {
             val trace = runCatching { last.traceInputStream?.use { it.readBytes() } }.getOrNull()?.let { b ->
                 Regex("[\\x20-\\x7E]{8,}").findAll(String(b, Charsets.ISO_8859_1)).joinToString("\n") { it.value }.take(4500)
             }.orEmpty()
-            (header(app) + "Native crash: ${last.description.orEmpty()}\n" + trace).also { keep(app, it) }
+            scrub(header(app) + "Native crash: ${last.description.orEmpty()}\n" + trace).also { keep(app, it) }
         }.getOrNull()
     }
 

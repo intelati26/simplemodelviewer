@@ -166,3 +166,12 @@ class ZarrMetaSanityTest {
         assertEquals(listOf("ok"), parsed.keys.toList())
     }
 }
+
+class StateConfigLinkLimitsTest {
+    @Test fun aLinksHoursAndPointAreKeptWithinRealRanges() {
+        assertEquals(null, StateConfig.parse("simplemodelview://view?page=today&hours=2000000000")?.hours)
+        assertEquals(240, StateConfig.parse("simplemodelview://view?page=today&hours=240")?.hours)
+        assertEquals(null, StateConfig.parse("simplemodelview://view?page=today&lat=NaN&lon=Infinity")?.point)
+        assertEquals(null, StateConfig.parse("simplemodelview://view?page=today&lat=95&lon=10")?.point)
+    }
+}
