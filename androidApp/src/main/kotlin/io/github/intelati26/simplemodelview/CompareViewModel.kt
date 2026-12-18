@@ -552,7 +552,8 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
      * Scores the earlier REFS runs still on SPC's bucket that the record does not hold yet (the same default comparison: the whole map, the run's first four
      * hours, its members only), one run at a time, oldest first; each is kept as it finishes. Pressing it again stops.
      */
-    fun backfill(days: Int = 0, twiceDaily: Boolean = false, only: simplemodelview.CompareWindow? = null) {
+    fun backfill(rangeDays: Int = 0, twiceDaily: Boolean = false, only: simplemodelview.CompareWindow? = null) {
+        val days = AppContainer.prefs.getInt("compare_range_days", 0).takeIf { it > 0 && rangeDays > 0 } ?: rangeDays          // (the preference is for a test: a range that starts at a chosen day)
         if (backfillJob?.isActive == true) { backfillJob?.cancel(); update { it.copy(backfill = null) }; return }
         backfillJob = viewModelScope.launch {
             val scoredRuns = HashSet<String>(); var total = 0; var mpasTars = 0; var ended: String? = null
