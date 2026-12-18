@@ -538,7 +538,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         if (steps.size < simplemodelview.EARLY_HOURS) return
         val members = repo.members(s)
         val scores = Array(members.size) { arrayOfNulls<MatchScore>(steps.size) }
-        val gate = Semaphore(2)          // (each score holds about 25 MB beside its frame)
+        val gate = Semaphore(1)          // (one member in memory at a time: each score holds about 30 MB, and this runs while other pages are open, so speed matters less)
         for ((k, step) in steps.withIndex()) {
             progress(k + 1)
             val obs = radarOnRefs(nearestFile(radarFiles, times[step], 360) ?: return)
