@@ -173,7 +173,7 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
         val measurer = TextMeasurer(createFontFamilyResolver(applicationContext), density, LayoutDirection.Ltr)
         CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(image), Size(w.toFloat(), h.toFloat())) {
             drawRect(Color(style.background()).copy(alpha = opacity / 100f))
-            drawMeteogram(data, hours, measurer, Color(style.inkColor()), null, title = "$title · ${METEOGRAM_LENGTHS.firstOrNull { it.first == hours }?.second ?: "${hours} h"}", legend = false, classic = style == MeteogramBackground.Classic, palette = colors)
+            drawMeteogram(data, hours, measurer, Color(style.inkColor()), null, title = "$title · ${METEOGRAM_LENGTHS.firstOrNull { it.first == hours }?.second ?: "${hours} h"}", legend = false, classic = style == MeteogramBackground.Classic, palette = colors, marksOnLine = true)
         }
         return image.asAndroidBitmap()
     }

@@ -223,9 +223,10 @@ internal fun dailyExtremes(points: List<simplemodelview.MeteoPoint>, zone: ZoneI
     return out.sortedBy { it.first }
 }
 
-internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
-    val band = if (size.height >= 120.dp.toPx()) METEOGRAM_HILO_BAND.toPx() else 0f
-    if (band == 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette); return }
+internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD, marksOnLine: Boolean = false) {
+    // [marksOnLine]: each day's high and low are marked on the temperature curve itself (a dot and the number), not in a row over the graph
+    val band = if (!marksOnLine && size.height >= 120.dp.toPx()) METEOGRAM_HILO_BAND.toPx() else 0f
+    if (band == 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette, marksOnLine); return }
     // the daily highs (warm) and lows (cool) in a row over the graph, evenly spaced within each day
     val t0 = window?.first ?: data.meteogram.start
     val t1 = window?.second ?: min(data.meteogram.until, data.meteogram.from + hours * 3600L)
@@ -240,10 +241,10 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
         drawText(tl, topLeft = Offset(left, (band - tl.size.height) / 2f))
         lastRight = left + tl.size.width
     }
-    inset(0f, band, 0f, 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette) }
+    inset(0f, band, 0f, 0f) { drawMeteogramBody(data, hours, measurer, ink, picked, title, legend, classic, window, strips, palette, marksOnLine) }
 }
 
-private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD) {
+private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measurer: androidx.compose.ui.text.TextMeasurer, ink: Color, picked: Long?, title: String? = null, legend: Boolean = true, classic: Boolean = false, window: Pair<Long, Long>? = null, strips: Boolean = false, palette: MeteogramColors = MeteogramColors.STANDARD, marksOnLine: Boolean = false) {
     val m = data.meteogram
     val zone = data.zone
     // the classic look's two panels, and the grid, as picked in Settings
@@ -460,12 +461,12 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
             if (!compact) label("temperature", Offset(3.dp.toPx(), top2 + 2.dp.toPx()), mutedLow)
             // a one-row strip has no band of daily highs and lows over it: each day's high and low are marked on the curve itself (a dot and the value, warm over a high,
             // cool under a low), so you can see when in the day they come; a label that would cover another is left out (the dot stays)
-            if (compact && warm.size >= 2) {
+            if ((compact || marksOnLine) && warm.size >= 2) {
                 val onLight = (if (classic) lowInk else ink).luminance() < 0.5f
                 val hiInk = if (onLight) Color(0xFFD84315) else Color(0xFFFF9E64); val loInk = if (onLight) Color(0xFF1565C0) else Color(0xFF8AB4FF)
                 val labels = ArrayList<Rect>()
                 for ((markT, markF, above) in dailyExtremes(warm, data.zone, t0, t1, data.meteogram.extremes)) {
-                    val cx = x(markT); val cy = yt(markF)
+                    val cx = x(markT); val cy = yt(m.tempAt(markT) ?: markF)          // (on the curve, whatever the bulletin's number says)
                     drawCircle(if (classic) lowPanel else Color.Black.copy(alpha = 0.6f), 3.5f.dp.toPx(), Offset(cx, cy))
                     drawCircle(Color.White, 2.dp.toPx(), Offset(cx, cy))
                     val tl = measurer.measure("${markF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (above) hiInk else loInk, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
