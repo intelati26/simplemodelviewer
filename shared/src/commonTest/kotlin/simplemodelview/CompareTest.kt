@@ -16,15 +16,17 @@ class CompareTest {
         for (r in 10 until 50) for (c in 10 until 50) { obs[r * n + c] = 25f; model[r * n + c] = 25f }
         for (r in 25 until 35) for (c in 25 until 35) obs[r * n + c] = 40f
         val s = CompareScore.score(model, obs, n, n, fssRadius = 2)
-        assertEquals(1.0, s.fssAt[0], 1e-9)
-        assertEquals(0.0, s.fssAt[1], 1e-9)
-        assertTrue(s.fssAt[2].isNaN())                       // nothing reaches 45 dBZ: left out
-        assertEquals((0.25 * 1.0 + 0.5 * 0.0) / 0.75, s.combined, 1e-9)
+        assertEquals(1.0, s.fssAt[0], 1e-9)                  // 10 dBZ
+        assertEquals(1.0, s.fssAt[1], 1e-9)                  // 20
+        assertEquals(0.0, s.fssAt[2], 1e-9)                  // 30: the core only the radar has
+        assertEquals(0.0, s.fssAt[3], 1e-9)                  // 35
+        assertTrue(s.fssAt[4].isNaN())                       // nothing reaches 45 dBZ: left out
+        assertEquals((1.0 + 1.0 + 0.0 + 2 * 0.0) / 5.0, s.combined, 1e-9)   // weights 1-1-1-2-1 over the four that count
         assertEquals(0.0, CompareScore.missing().combined, 1e-9)
     }
 
     @Test fun aMissingFrameCountsAsZeroNotAsLeftOut() {
-        fun at(fss: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), fss, 0.0, 1, fssAt = DoubleArray(3) { fss })
+        fun at(fss: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(5), DoubleArray(5), fss, 0.0, 1, fssAt = DoubleArray(5) { fss })
         val full = MemberRank("full", 0, listOf(at(0.3), at(0.5), at(0.6)))
         val late = MemberRank("late", 1, listOf(CompareScore.missing(), at(0.5), at(0.6)))
         assertEquals(0.3667, late.headline, 1e-3)
@@ -72,7 +74,7 @@ class CompareTest {
     }
 
     @Test fun membersAreRankedByTheirMeanNeighborhoodScore() {
-        fun sc(f: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(3), DoubleArray(3), f, 0.0, 1, fssAt = DoubleArray(3) { f })
+        fun sc(f: Double) = MatchScore(CompareScore.THRESHOLDS, DoubleArray(5), DoubleArray(5), f, 0.0, 1, fssAt = DoubleArray(5) { f })
         val ranked = rankMembers(listOf(MemberRank("a", 0, listOf(sc(0.5), sc(0.7))), MemberRank("b", 1, listOf(sc(0.9), null)), MemberRank("quiet", 2, listOf(sc(Double.NaN))), MemberRank("c", 3, listOf(sc(0.3)))))
         assertEquals(listOf("b", "a", "c", "quiet"), ranked.map { it.name })
     }

@@ -39,13 +39,13 @@ class MatchScore(
 }
 
 object CompareScore {
-    val THRESHOLDS = doubleArrayOf(20.0, 35.0, 45.0)
+    val THRESHOLDS = doubleArrayOf(10.0, 20.0, 30.0, 35.0, 45.0)
     const val HEADLINE_DBZ = 35.0
     /** 10 cells of 3 km: 30 km. */
     const val HEADLINE_RADIUS = 10
     const val ECHO_DBZ = 10.0
-    /** The weights of the combined score at [THRESHOLDS] (20, 35, 45 dBZ): convection counts most. */
-    val WEIGHTS = doubleArrayOf(0.25, 0.5, 0.25)
+    /** The weights of the combined score at [THRESHOLDS] (10, 20, 30, 35, 45 dBZ), 1-1-1-2-1 of 6 (owner, 2026-12-18): light snow and rain count as much as the cores, 35 dBZ (convection) twice. */
+    val WEIGHTS = doubleArrayOf(1.0 / 6, 1.0 / 6, 1.0 / 6, 2.0 / 6, 1.0 / 6)
     /** A threshold that fewer cells than this reach in both fields is left out of the combined score (a handful of cells would swing it). */
     const val MIN_EVENTS = 25
 
@@ -158,7 +158,7 @@ object CompareScore {
 
 /** One member's scores at each of the early valid times scored (null where its frame was not there). */
 class MemberRank(val name: String, val index: Int, val scores: List<MatchScore?>) {
-    /** The headline: the mean combined score (20, 35 and 45 dBZ, see [MatchScore.combined]) over the times that have one; NaN when none do (a quiet map). */
+    /** The headline: the mean combined score (10, 20, 30, 35 and 45 dBZ, see [MatchScore.combined]) over the times that have one; NaN when none do (a quiet map). */
     val headline: Double get() = scores.mapNotNull { it?.combined }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
 }
 

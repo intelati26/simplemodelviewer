@@ -792,7 +792,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             if (line.isNotEmpty()) lines += line
             return lines
         }
-        val noteLines = wrap("Neighborhood score (fractions skill score): the share of echo agreeing with the radar within 30 km at 20, 35 and 45 dBZ, weighted 1:2:1; 1 is a perfect match. " +
+        val noteLines = wrap("Neighborhood score (fractions skill score): the share of echo agreeing with the radar within 30 km at 10, 20, 30, 35 and 45 dBZ, weighted 1:1:1:2:1; 1 is a perfect match. " +
             "Columns: $hoursText, then the mean, which sets the order; a missing frame counts as 0. Scored over ${if (st.inView) "the area on screen" else "the whole map"}.")
         val footer = if (scored.isEmpty()) 0 else (textSize * (1.4f + 1.15f * scored.size + 0.5f) + noteSize * (noteLines.size * 1.25f + 0.8f)).toInt()      // (as the lines are stepped below, and room under the last)
         val out = createBitmap(framed.width, framed.height + footer)

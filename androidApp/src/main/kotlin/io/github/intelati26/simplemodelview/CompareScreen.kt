@@ -270,7 +270,7 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: () -> Un
             TextButton(onClick = { showRecord = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Record (${s.record.size})", fontSize = 12.sp) }
         }
         if (showRecord) RecordDialog(s.record, s.recordDay, s.backfill, onBackfill) { showRecord = false }
-        Text("Neighborhood score (30 km) at 20/35/45 dBZ weighted 1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
+        Text("Neighborhood score (30 km) at 10/20/30/35/45 dBZ weighted 1:1:1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
         LazyColumn(Modifier.fillMaxWidth()) {
