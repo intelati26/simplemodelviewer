@@ -66,26 +66,36 @@ object CompareScore {
         model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray? = null,
         thresholds: DoubleArray = THRESHOLDS, fssThreshold: Double = HEADLINE_DBZ, fssRadius: Int = HEADLINE_RADIUS,
     ): MatchScore {
-        val head = scoreAt(model, obs, columns, rows, region, thresholds, fssThreshold, fssRadius)
+        val scratch = Scratch()          // (the integral images, three arrays of a grid's size: made once for all the thresholds, not once for each)
+        val head = scoreAt(model, obs, columns, rows, region, thresholds, fssThreshold, fssRadius, scratch)
         // the neighborhood score at every threshold, for the combined score (the headline's own when it is one of them)
         val fssAt = DoubleArray(thresholds.size) { k ->
-            val (fss, events) = if (thresholds[k] == fssThreshold) head.fss to head.headEvents else fssOnly(model, obs, columns, rows, region, thresholds[k], fssRadius)
+            val (fss, events) = if (thresholds[k] == fssThreshold) head.fss to head.headEvents else fssOnly(model, obs, columns, rows, region, thresholds[k], fssRadius, scratch)
             if (events < MIN_EVENTS) Double.NaN else fss
         }
         return MatchScore(head.score.thresholds, head.score.csi, head.score.bias, head.fss, head.score.meanAbsError, head.score.cells, fssAt = fssAt)
     }
 
+    /** The three integral images of a score, kept for the next threshold of the same score (a whole-country grid makes each about 7.6 MB: a score once made 20 times that and ran a phone out of memory). */
+    private class Scratch {
+        var usable = IntArray(0); var mEv = IntArray(0); var oEv = IntArray(0)
+        fun take(size: Int) {
+            if (usable.size < size) { usable = IntArray(size); mEv = IntArray(size); oEv = IntArray(size) }
+            else { java.util.Arrays.fill(usable, 0, size, 0); java.util.Arrays.fill(mEv, 0, size, 0); java.util.Arrays.fill(oEv, 0, size, 0) }
+        }
+    }
+
     private class Head(val score: MatchScore, val fss: Double, val headEvents: Int)
 
     /** The neighborhood score of [model] against [obs] at one threshold, with the larger of the two fields' event counts. */
-    private fun fssOnly(model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?, threshold: Double, radius: Int): Pair<Double, Int> {
-        val h = scoreAt(model, obs, columns, rows, region, doubleArrayOf(), threshold, radius)
+    private fun fssOnly(model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?, threshold: Double, radius: Int, scratch: Scratch): Pair<Double, Int> {
+        val h = scoreAt(model, obs, columns, rows, region, doubleArrayOf(), threshold, radius, scratch)
         return h.fss to h.headEvents
     }
 
     private fun scoreAt(
         model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?,
-        thresholds: DoubleArray, fssThreshold: Double, fssRadius: Int,
+        thresholds: DoubleArray, fssThreshold: Double, fssRadius: Int, scratch: Scratch = Scratch(),
     ): Head {
         val c0 = region?.get(0)?.coerceIn(0, columns - 1) ?: 0
         val r0 = region?.get(1)?.coerceIn(0, rows - 1) ?: 0
@@ -97,7 +107,8 @@ object CompareScore {
         var cells = 0; var errSum = 0.0; var errCount = 0
         // integral images over the region: usable cells, model events, radar events (at the headline threshold)
         val stride = w + 1
-        val usable = IntArray(stride * (h + 1)); val mEv = IntArray(stride * (h + 1)); val oEv = IntArray(stride * (h + 1))
+        scratch.take(stride * (h + 1))
+        val usable = scratch.usable; val mEv = scratch.mEv; val oEv = scratch.oEv
         for (y in 0 until h) {
             var rowUsable = 0; var rowM = 0; var rowO = 0
             for (x in 0 until w) {

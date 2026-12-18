@@ -521,6 +521,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                     val label = "%02dZ %s (run %d of %d)".format(cycle.hour, cycle.label.substringBefore(' '), n + 1, runs.size)
                     try { scoreEarlierRun(cycle) { h -> update { it.copy(backfill = "$label: hour $h of ${simplemodelview.EARLY_HOURS}") } } }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                    catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; break }          // (a memory-hungry score must not take the app down)
                 }
             } finally { update { it.copy(backfill = null) } }
         }
@@ -537,7 +538,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         if (steps.size < simplemodelview.EARLY_HOURS) return
         val members = repo.members(s)
         val scores = Array(members.size) { arrayOfNulls<MatchScore>(steps.size) }
-        val gate = Semaphore(3)
+        val gate = Semaphore(2)          // (each score holds about 25 MB beside its frame)
         for ((k, step) in steps.withIndex()) {
             progress(k + 1)
             val obs = radarOnRefs(nearestFile(radarFiles, times[step], 360) ?: return)
