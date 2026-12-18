@@ -1,5 +1,6 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
@@ -327,6 +328,10 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
                 }
                 if (backfill == null) @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((d, t) in listOf(0 to "Newest 8", 7 to "7 d", 30 to "30 d", 90 to "90 d", 260 to "Since April")) FilterChip(selected = rangeDays == d, onClick = { rangeDays = d }, label = { Text(t, fontSize = 12.sp) })
+                }
+                if (backfill == null) {
+                    var mobile by remember { mutableStateOf(AppContainer.prefs.getBoolean("compare_day_any_network", false)) }
+                    FilterChip(selected = mobile, onClick = { mobile = !mobile; AppContainer.prefs.edit { putBoolean("compare_day_any_network", mobile) } }, label = { Text("0-24 h on mobile data", fontSize = 12.sp) })
                 }
                 if (backfill == null && rangeDays > 0) FilterChip(selected = twiceDaily, onClick = { twiceDaily = !twiceDaily }, label = { Text("00Z and 12Z only", fontSize = 12.sp) })
                 if (rows.isNotEmpty()) {
