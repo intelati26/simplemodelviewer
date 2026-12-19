@@ -586,6 +586,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 for (cycle in order) {
                     if (windows.none { w -> (cycle.label in refsLabels && due(cycle, w)) || cycle in mpasCycles }) continue
                     position++
+                    if (!roomForWork { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) }) { ended = "Stopped: the phone is short of memory (other pages are holding it); press again later"; break }
                     for (window in windows) {
                         val span = window.hours?.size ?: simplemodelview.EARLY_HOURS
                         if (cycle.label in refsLabels && due(cycle, window)) {
@@ -599,7 +600,10 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                             catch (_: OutOfMemoryError) { update { it.copy(error = "Scoring the earlier runs stopped: the phone ran short of memory.") }; ended = "Stopped: the phone ran short of memory"; break }
                             if (recordOf(window).size > before) scoredRuns += cycle.label
                         }
-                        if (cycle in mpasCycles) mpasTars += scoreMpasRun(cycle, now, window) { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) }
+                        if (cycle in mpasCycles) {
+                            try { mpasTars += scoreMpasRun(cycle, now, window) { text -> update { it.copy(backfill = text) }; AppContainer.work.update("compare-backfill", text) } }
+                            catch (_: OutOfMemoryError) { ended = "Stopped: the phone ran short of memory"; break }
+                        }
                     }
                     if (ended != null) break
                 }
@@ -610,6 +614,18 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 ended?.let { AppContainer.work.finish("compare-backfill", it) }
             }
         }
+    }
+
+    /** Waits (up to a minute) until at least 150 MB of the app's heap is free, asking for a collection meanwhile; false when it never is (the MRMS page and the tar reads each hold tens of MB). */
+    private suspend fun roomForWork(say: (String) -> Unit): Boolean {
+        repeat(12) {
+            val rt = Runtime.getRuntime()
+            if (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory()) > (150L shl 20)) return true
+            System.gc()
+            say("Waiting for memory\u2026")
+            kotlinx.coroutines.delay(5000)
+        }
+        return false
     }
 
     private fun recordOf(window: simplemodelview.CompareWindow) = if (window == simplemodelview.CompareWindow.Day) _state.value.recordDay else _state.value.record

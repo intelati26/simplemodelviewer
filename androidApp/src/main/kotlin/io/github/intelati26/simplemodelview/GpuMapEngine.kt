@@ -165,24 +165,27 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
      */
     fun markerLayers(bitmap: android.graphics.Bitmap, scale: Float, color: Int?): List<GpuLayer>? {
         val bw = bitmap.width; val bh = bitmap.height
-        val px = IntArray(bw * bh); bitmap.getPixels(px, 0, bw, 0, 0, bw, bh)
+        val row = IntArray(bw)          // (a row at a time: the whole picture as pixels is another 28 MB on a 7-million-cell grid, on top of the bitmap and the page's own copy)
         val dens = android.content.res.Resources.getSystem().displayMetrics.density
         val arm = 3.2f * dens * scale
-        val groups = LinkedHashMap<Int, ArrayList<Float>>()
-        for (i in px.indices) {
-            val c = px[i]; val a = c ushr 24
-            if (a == 0) continue
-            val qa = (a and 0xE0) or 0x10      // (eight levels of opacity: a layer each, not one for every value)
-            val key = if (color != null) (qa shl 24) or color else (qa shl 24) or (c and 0xFFFFFF)
-            val out = groups.getOrPut(key) { ArrayList() }
-            val x = ((i % bw) + 0.5f) / bw; val y = ((i / bw) + 0.5f) / bh
-            out += x; out += y; out += x; out += y; out += -arm; out += 0f; out += arm; out += 0f
-            out += x; out += y; out += x; out += y; out += 0f; out += -arm; out += 0f; out += arm
-            if (groups.size > 64) return null
+        val groups = LinkedHashMap<Int, FloatBuf>()
+        for (r in 0 until bh) {
+            bitmap.getPixels(row, 0, bw, 0, r, bw, 1)
+            for (cx in 0 until bw) {
+                val c = row[cx]; val a = c ushr 24
+                if (a == 0) continue
+                val qa = (a and 0xE0) or 0x10      // (eight levels of opacity: a layer each, not one for every value)
+                val key = if (color != null) (qa shl 24) or color else (qa shl 24) or (c and 0xFFFFFF)
+                val out = groups.getOrPut(key) { FloatBuf() }
+                val x = (cx + 0.5f) / bw; val y = (r + 0.5f) / bh
+                out.add(x, y, x, y, -arm, 0f, arm, 0f)
+                out.add(x, y, x, y, 0f, -arm, 0f, arm)
+                if (groups.size > 64) return null
+            }
         }
         val rims = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
         for ((key, segs) in groups) {
-            val arr = segs.toFloatArray()
+            val arr = segs.toArray()
             rims += GpuLayer(arr, (maxOf((key ushr 24) * 2 / 3, 90) shl 24), 3.4f * dens * scale * 0.55f + 1.2f, anchored = true)
             inks += GpuLayer(arr, key, 1.7f * dens * scale * 0.55f + 0.6f, anchored = true)
         }
@@ -697,4 +700,15 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         }
         return layers to texts
     }
+}
+
+/** A growing list of floats without the box each one would have (a lightning day has hundreds of thousands of cells, 16 floats each). */
+internal class FloatBuf {
+    private var data = FloatArray(256)
+    private var n = 0
+    fun add(vararg v: Float) {
+        if (n + v.size > data.size) data = data.copyOf(maxOf(data.size * 2, n + v.size))
+        for (x in v) data[n++] = x
+    }
+    fun toArray(): FloatArray = data.copyOf(n)
 }
