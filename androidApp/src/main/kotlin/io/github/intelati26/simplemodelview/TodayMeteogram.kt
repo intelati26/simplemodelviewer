@@ -211,7 +211,11 @@ internal fun withBulletinExtremes(points: List<simplemodelview.MeteoPoint>, extr
         val t = bulletinExtremeTime(e.valid, e.high, zone)
         if (t <= out.first().t || t >= out.last().t) continue
         val before = out.lastOrNull { it.t <= t }; val after = out.firstOrNull { it.t >= t }
-        if (before == null || after == null || after.t - before.t <= 2 * 3600L) continue          // the hourly grid has its own highs and lows
+        if (before == null || after == null) continue
+        // the hourly grid has its own highs and lows; but past it the curve is smoothed hour by hour from 12-hourly samples (also close together), and its peaks fall short of the bulletin's:
+        // so a curve that already reaches the bulletin's number there (within 1.5 degrees) is left alone, any other is pulled through it
+        val curve = if (after.t == before.t) before.tempF!! else before.tempF!! + (after.tempF!! - before.tempF!!) * (t - before.t) / (after.t - before.t).toFloat()
+        if (after.t - before.t <= 2 * 3600L && kotlin.math.abs(curve - e.value) <= 1.5f) continue
         out = (out.filter { kotlin.math.abs(it.t - t) > 9000L } + simplemodelview.MeteoPoint(t, e.value.toFloat(), null, null, null, null)).sortedBy { it.t }
     }
     return out
