@@ -1,0 +1,71 @@
+package simplemodelview
+
+/**
+ * When a blend field has frames: the lead hours after the run's start. Fields differ a lot (the 1 h chance of thunder stops at +36 h, a 6 h total starts at +9 h and goes to +261 h,
+ * the daily maximum has a frame a day), so the page says it beside each choice instead of leaving it to be found by stepping through the times.
+ */
+class NbmSegment(val first: Int, val last: Int, val step: Int)
+
+object NbmCoverage {
+    /** The runs of equal steps in [leads] (ascending): 1..48 every hour, 51..189 every 3 h, ...; a lone hour has step 0. */
+    fun segments(leads: List<Int>): List<NbmSegment> {
+        val out = ArrayList<NbmSegment>()
+        var i = 0
+        while (i < leads.size) {
+            if (i + 1 >= leads.size) { out += NbmSegment(leads[i], leads[i], 0); break }
+            val step = leads[i + 1] - leads[i]
+            var j = i + 1
+            while (j + 1 < leads.size && leads[j + 1] - leads[j] == step) j++
+            out += NbmSegment(leads[i], leads[j], step)
+            i = j + 1
+        }
+        return out
+    }
+
+    /** The segments of a stored pattern ("1-48/1,51-189/3,195-261/6"); empty for an empty or unreadable one. */
+    fun parse(pattern: String): List<NbmSegment> = pattern.split(',').mapNotNull { part ->
+        val range = part.substringBefore('/')
+        val step = part.substringAfter('/', "0").toIntOrNull() ?: return@mapNotNull null
+        val first = range.substringBefore('-').toIntOrNull() ?: return@mapNotNull null
+        val last = range.substringAfter('-', range).toIntOrNull() ?: return@mapNotNull null
+        NbmSegment(first, last, step)
+    }
+
+    private fun every(step: Int) = when (step) { 1 -> "hourly"; 24 -> "daily"; else -> "$step-hourly" }
+
+    /**
+     * The coverage in a few words: "hourly to +48 h, 3-hourly to +189 h, 6-hourly to +261 h"; a field that starts late says where ("+9 h to +261 h, 6-hourly"); one with a single time says that.
+     */
+    fun describe(segments: List<NbmSegment>, approx: Boolean = false): String {
+        if (segments.isEmpty()) return ""
+        val to = if (approx) "to about +" else "to +"
+        val s = segments.first()
+        val late = s.first > maxOf(1, s.step)         // (a 6 h total has no frame before +9 h, a daily maximum none before +27 h)
+        if (segments.size == 1) return if (s.step == 0) "only +${s.first} h" else "+${s.first} $to${s.last} h, ${every(s.step)}"
+        return (if (late) "from +${s.first} h: " else "") + segments.filter { it.step > 0 }.joinToString(", ") { "${every(it.step)} $to${it.last} h" } +
+            segments.filter { it.step == 0 }.joinToString("") { ", +${it.first} h" }
+    }
+
+    /** The usual coverage of the blend's field [fieldId] from the table made from the bucket (the hours shift a few with the run), or null when it is not in it. */
+    fun usual(fieldId: String): String? = NbmCoverageData.byField[fieldId]?.let { describe(parse(NbmCoverageData.patterns[it % 1000]), approx = true) }
+
+    /** Which runs have the field: "every run", "the 00, 06, 12 and 18Z runs only", "the 01, 07, 13 and 19Z runs only", "some runs only"; null when the table does not know it. */
+    fun runs(fieldId: String): String? = when (NbmCoverageData.byField[fieldId]?.div(1000)) {
+        0 -> "every run"; 1 -> "00, 06, 12 and 18Z runs only"; 2 -> "01, 07, 13 and 19Z runs only"; 3 -> "some runs only"; else -> null
+    }
+
+    /** Whether a run that starts at [hour] (UTC) has the field: true when the table does not say. */
+    fun onRun(fieldId: String, hour: Int): Boolean = when (NbmCoverageData.byField[fieldId]?.div(1000)) {
+        1 -> hour % 6 == 0; 2 -> hour % 6 == 1; else -> true
+    }
+
+    /** The run kinds and the coverage together, for a choice list: "00, 06, 12 and 18Z runs only · hourly to +60 h, 3-hourly to +204 h, 6-hourly to +276 h". */
+    fun note(fieldId: String): String? {
+        val run = runs(fieldId) ?: return null
+        val cover = usual(fieldId)
+        return if (cover == null) run else "${run.replaceFirstChar { it.uppercase() }} · $cover"
+    }
+
+    /** The coverage of the frames on the page now (the truth for the run shown). */
+    fun of(frames: List<NbmFile>): String = describe(segments(frames.map { it.leadHours }))
+}

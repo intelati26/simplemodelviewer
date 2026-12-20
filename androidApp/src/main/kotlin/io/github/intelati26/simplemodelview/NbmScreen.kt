@@ -176,6 +176,10 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
+            simplemodelview.NbmCoverage.runs(s.product.id)?.let { runs ->
+                Text("Runs: $runs" + if (s.frames.isNotEmpty()) " · this run: ${simplemodelview.NbmCoverage.of(s.frames)}" else "",
+                    Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (s.frames.size > 1) {
                 // a product that stops before the run's full length (the 1 h thunderstorm chance ends at +36 h; the run reaches +260 h)
                 LaunchedEffect(s.cycle?.epoch) { vm.loadLead(s.cycle) }
@@ -335,18 +339,24 @@ private fun NbmVariantRow(family: simplemodelview.NbmFamily, current: simplemode
     val seconds = family.secondChoices(current.a).filter { it.isNotEmpty() }
     if (firsts.size < 2 && seconds.size < 2) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (firsts.size > 1) NbmChoiceMenu(current.a, firsts) { onPick(family.variant(it, current.b)) }
-        if (seconds.size > 1) NbmChoiceMenu(current.b, seconds) { onPick(family.variant(current.a, it)) }
+        if (firsts.size > 1) NbmChoiceMenu(current.a, firsts, { simplemodelview.NbmCoverage.note(family.variant(it, current.b).id) }) { onPick(family.variant(it, current.b)) }
+        if (seconds.size > 1) NbmChoiceMenu(current.b, seconds, { simplemodelview.NbmCoverage.note(family.variant(current.a, it).id) }) { onPick(family.variant(current.a, it)) }
     }
 }
 
 @Composable
-private fun NbmChoiceMenu(selected: String, choices: List<String>, onPick: (String) -> Unit) {
+private fun NbmChoiceMenu(selected: String, choices: List<String>, noteOf: (String) -> String?, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         AssistChip(onClick = { open = true }, label = { Text(selected + " \u25BE", maxLines = 1) }, modifier = Modifier.height(32.dp))
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (choice in choices) DropdownMenuItem(text = { Text(choice, fontWeight = if (choice == selected) FontWeight.Bold else FontWeight.Normal) }, onClick = { open = false; onPick(choice) })
+            for (choice in choices) DropdownMenuItem(text = {
+                Column {
+                    Text(choice, fontWeight = if (choice == selected) FontWeight.Bold else FontWeight.Normal)
+                    // which runs have it and when its frames are (so a choice that is only on some runs, or stops early, says so before it is picked)
+                    noteOf(choice)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }, onClick = { open = false; onPick(choice) })
         }
     }
 }
