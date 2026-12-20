@@ -61,3 +61,17 @@ It adds one Map entry and reuses nearly everything, but the NBM stage is a new r
 - The key colors for Day 3-8 probabilities (the service has `stroke` / `fill`? not read).
 - Red Flag Warning shapes are county or zone polygons from the alerts API; drawn as outlines they cover entire zones (large in the West).
 - Whether the REFS fire arrays reach the Day 2 evening and the Day 3 first half for each run (a 06Z run reaches hour 60 = 18Z of Day 3's start; a 00Z run reaches only the end of Day 2).
+
+## Extended days: CPC alongside SPC (owner floated 2026-12-20: "combine the CPC outlooks too for the extended, days 3-10?")
+What CPC offers, checked live 2026-12-20 (NWS map services):
+- **6-10 and 8-14 day temperature and precipitation odds** (`outlooks/cpc_6_10_day_outlk`, `cpc_8_14_day_outlk`): **already in the app** (`Cpc.kt`, `OutlookType.CpcTemp` / `CpcPrecip`), with the day arithmetic for 6 to 14.
+- **The U.S. Hazards Outlook, days 3-7 and 8-14** (`hazards/cpc_weather_hazards`, layers: 1 and 3 temperature hazards, 4 and 6 precipitation hazards, 7 and 8 wildfire and drought): **not in the app**. One polygon per hazard, **each with its own start and end date** (`label`, `start_date`, `end_date` in epoch milliseconds, so a day view filters the polygons that cover that day). Seen today: 3-7 day: High Winds (5), Frost/Freeze (3), Hazardous Cold (1); Heavy Precipitation (2), Flooding Likely (1), Flooding Occurring or Imminent (1), Severe Weather (2), Heavy Snow (3), Heavy Rain (1); Severe Drought (27 polygons); 8-14 day: High Winds (2), Heavy Precipitation (1), no wildfire or drought area.
+- **Fire relevance:** the wildfire and drought layers are the nearest thing to the missing **fuels** ingredient (the app has no fuel dryness source; SPC's fire outlook uses it); High Winds is the other fire-relevant hazard. In winter the wildfire layer is empty and only drought shows.
+
+How it could combine (a sketch, not a decision):
+- Rename the Days 4-8 tab **Extended** and make it Days 4 to 14 (or 4 to 10, per the owner's question): SPC for Days 4 to 8 (severe, fire), WPC rain Days 4 and 5, **CPC hazards for Days 3 to 14 filtered to the day on screen**, CPC temperature and precipitation odds for Days 6 to 14. Days 9 to 14 would be CPC-only, which is honest about where the forecasters stop.
+- Map entry **Hazards (CPC)** next to Fire; or inside Fire mode the drought and wildfire layers as the "fuels" context under the Day 3-8 fire outlines.
+- A hazard that spans several days (a High Winds area valid 23 to 25 Dec) shows on each of those days; the read-out names its dates.
+- **Overlap:** CPC's "Severe Weather" polygons are likely SPC's Day 4-8 areas, coordinated; **not checked**, so treat as a possible duplicate and compare on a day with both.
+- **Cost:** small: one GeoJSON per layer (thinned geometry like `Cpc.url`), no raster, no new reader; the tab rename and a longer day strip are the UI work.
+- **Restraint:** days 9 to 14 are the new reach; the question for the owner is whether a probabilistic-odds map that far out earns its place in an app about convection, rain, winter and fire.
