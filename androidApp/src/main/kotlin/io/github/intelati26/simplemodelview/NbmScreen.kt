@@ -176,9 +176,9 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
-            simplemodelview.NbmCoverage.runs(s.product.id)?.let { runs ->
-                Text("Runs: $runs" + if (s.frames.isNotEmpty()) " · this run: ${simplemodelview.NbmCoverage.of(s.frames)}" else "",
-                    Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // only when this field is out of the ordinary (only some runs have it, or it stops early): the usual case says nothing
+            simplemodelview.NbmCoverage.brief(s.product.id)?.let { note ->
+                Text(note, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (s.frames.size > 1) {
                 // a product that stops before the run's full length (the 1 h thunderstorm chance ends at +36 h; the run reaches +260 h)
@@ -339,8 +339,8 @@ private fun NbmVariantRow(family: simplemodelview.NbmFamily, current: simplemode
     val seconds = family.secondChoices(current.a).filter { it.isNotEmpty() }
     if (firsts.size < 2 && seconds.size < 2) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (firsts.size > 1) NbmChoiceMenu(current.a, firsts, { simplemodelview.NbmCoverage.note(family.variant(it, current.b).id) }) { onPick(family.variant(it, current.b)) }
-        if (seconds.size > 1) NbmChoiceMenu(current.b, seconds, { simplemodelview.NbmCoverage.note(family.variant(current.a, it).id) }) { onPick(family.variant(current.a, it)) }
+        if (firsts.size > 1) NbmChoiceMenu(current.a, firsts, { simplemodelview.NbmCoverage.brief(family.variant(it, current.b).id) }) { onPick(family.variant(it, current.b)) }
+        if (seconds.size > 1) NbmChoiceMenu(current.b, seconds, { simplemodelview.NbmCoverage.brief(family.variant(current.a, it).id) }) { onPick(family.variant(current.a, it)) }
     }
 }
 

@@ -68,4 +68,27 @@ object NbmCoverage {
 
     /** The coverage of the frames on the page now (the truth for the run shown). */
     fun of(frames: List<NbmFile>): String = describe(segments(frames.map { it.leadHours }))
+
+    /** The last lead of the field's usual pattern, or null when it is not in the table. */
+    private fun usualEnd(fieldId: String): Int? = NbmCoverageData.byField[fieldId]?.let { parse(NbmCoverageData.patterns[it % 1000]).lastOrNull()?.last }
+
+    /** A frame set that reaches about this far (hours after the run's start) is the full length: nothing is said of it. */
+    const val FULL_HOURS = 190
+
+    /**
+     * The short note for a choice list: only what is out of the ordinary. "00/06/12/18Z runs" for a field only some runs have, "to +36 h" for one that stops early, "daily" for a one-a-day field;
+     * null for a field on every run that goes the full length (the usual case says nothing).
+     */
+    fun brief(fieldId: String): String? {
+        val kind = when (NbmCoverageData.byField[fieldId]?.div(1000)) { 1 -> "00/06/12/18Z runs"; 2 -> "01/07/13/19Z runs"; 3 -> "some runs"; else -> null }
+        val seg = NbmCoverageData.byField[fieldId]?.let { parse(NbmCoverageData.patterns[it % 1000]) }.orEmpty()
+        val end = seg.lastOrNull()?.last
+        val length = when {
+            seg.size == 1 && seg[0].step == 24 -> "daily"
+            end != null && end < FULL_HOURS -> "to +$end h"
+            else -> null
+        }
+        return listOfNotNull(kind, length).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
 }
+

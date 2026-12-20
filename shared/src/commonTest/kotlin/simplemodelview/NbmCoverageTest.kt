@@ -32,4 +32,13 @@ class NbmCoverageTest {
         assertEquals("00, 06, 12 and 18Z runs only", NbmCoverage.runs("tempp10"))
         assertTrue(NbmCoverage.onRun("tempp10", 12) && !NbmCoverage.onRun("tempp10", 13) && NbmCoverage.onRun("snowamt24", 19) && NbmCoverage.onRun("temp", 5))
     }
+
+    @Test fun theShortNoteSaysOnlyWhatIsUnusual() {
+        assertEquals(null, NbmCoverage.brief("temp"))                       // every run, the full length
+        assertEquals("00/06/12/18Z runs", NbmCoverage.brief("tempp10"))
+        assertEquals("to +36 h", NbmCoverage.brief("tstm01"))
+        assertEquals("daily", NbmCoverage.brief("maxt"))
+        assertEquals("01/07/13/19Z runs", NbmCoverage.brief("snowamt24"))
+        assertEquals(null, NbmCoverage.brief("not_a_field"))
+    }
 }
