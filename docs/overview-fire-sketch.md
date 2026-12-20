@@ -1,0 +1,63 @@
+# Overview: Fire as a map choice (sketch, 2026-12-20; nothing built)
+
+Owner: "Fire is another pillar I forgot" (after the Map menu showed Both / Convective / Rainfall / Winter). Written from `Overview.kt` as it stands and the findings in [nbm-fire-weather.md](nbm-fire-weather.md).
+
+## Where it sits
+The Map menu (`MapMode`: Both, Convective, Rain, Winter; the Overview's day tabs Today, Tomorrow, Day 3, and the Days 4-8 tab) gets a fifth entry, **Fire**. Like Winter, it is a mode that stands alone: **Both stays convective plus rain**; the All chip on a day already draws the fire outlook of Days 1 and 2 with everything else (that exists: `loadForecast` draws `listOfNotNull(wssi, cat, ero, fire)`).
+
+```
+ Today | Tomorrow | Day 3 | Days 4-8
+ [Map: Fire v] [Shading: NBM wind + low RH v] [All] [Winds + low humidity] [Dry thunderstorms]
+ Issued Sun 2155Z  ·  valid Tue 12Z to Wed 12Z
+ +--------------------------------------------+
+ |  CONUS map: SPC areas as outlines, shading |
+ |  under them, Red Flag Warnings on Day 1-2  |
+ +--------------------------------------------+
+ key:  Critical / Extremely critical  ·  Dry thunderstorms  ·  shading scale
+ Your places:  Home: none · Cabin: critical (Day 3)
+ SPC's words (fire weather discussion)
+```
+
+## What each tab shows in Fire mode
+
+| Tab | Outlines (SPC) | Warnings | Shading choices (under the outlines) |
+|---|---|---|---|
+| Today, Tomorrow | Day 1 / 2: Elevated, Critical, Extremely critical; dry thunderstorms isolated / scattered (already read: `FireOutlook.layers`, service layers 1, 2 and 4, 5) | **Red Flag Warnings and Fire Weather Watches** (already in the alert groups, "Fire weather"; draw as outlines in this mode) | REFS wind and humidity chance, REFS Fosberg, NBM wind and humidity chance, none |
+| Day 3 | Day 3 "Winds and Low Humidity" (40% and 70%) and "Dry Thunderstorm" (layers 8 and 7) | Fire Weather Watches, if any | as above (REFS only to hour 60: the first half of Day 3 for a 12Z run, none for 00Z), NBM |
+| Days 4-8 | Days 4 to 8 the same way (layers 10 and 11 for Day 4, up to 22 and 23 for Day 8) | none | **NBM only**; Fosberg from NBM |
+
+Day 3-8 layers are **probabilistic** (40% and 70% critical; dry thunderstorms 10% and 40%) where Days 1 and 2 are **categorical** (5, 8, 10): the key and the tap read-out name them as SPC does ("40% chance of critical fire weather"), not as a risk level.
+
+## Shading choices (a Fire list under the same Shading menu; the convective list stays as it is)
+1. **NBM: wind or gusts with low humidity** (JFWPRB; one combination at a time, default humidity 25% or less with wind 15 mph or more, the line under the map says so). The only choice for Days 4 to 8 and the only whole-CONUS one for Day 3's second half.
+2. **REFS: wind and humidity chance** (the Zarr's `rh2m_s10m_prob_t<RH>_t><wind>` arrays, already in the REFS page's "Wind and Humidity Probability" fold; default 20% / 15 mph), Days 1 to 3's first 60 hours.
+3. **Fosberg index** (REFS `fosberg_prob_t>075` for Days 1-3; NBM `fosindx` beyond).
+4. None.
+
+### The one real design question: a day, not an hour
+The Overview's shadings are **day** products (REFS 24 h maximum gust, NBM 24 h chances). JFWPRB and the REFS probabilities are **instantaneous by the hour**. Options, in cost order:
+- **A.** the **peak-heating hour** of the day (21Z): one record, about 1 MB for NBM; says "at 3 pm Mountain time" and is wrong at the coast edges. Recommended for a first version, named on the screen ("Chance at 21Z").
+- **B.** the **highest of 18Z, 21Z and 00Z** per cell: three records, about 3 MB for NBM; closer to "the afternoon".
+- **C.** the highest of every hour of the day: 24 records, **about 24 MB** for NBM; too heavy for a phone, and REFS (about 4 KB a record, nearly empty) would be cheap but is not the bottleneck.
+The emulator is a low-end phone: A or B only.
+
+## What is new code, what is reuse
+- **Reuse:** the mode menu, chips, legend, key, tap read-out, places list, alert groups, the underlay machinery (`Shading`, `GustUnderlay`/`MlUnderlay` pattern), the REFS Zarr readers and the REFS palette `rh2m_s10m_prob_t<020_t>015` (`SpcColormaps.kt`).
+- **New, small:** `MapMode.Fire`; `FireOutlook.layers(day)` extended to Days 3 to 8 (layer numbers in the table; **the Day 3-8 layers' properties differ: `dn` 40 / 70 for the winds layers; `dn` 0 "Probability Too Low" (it came with a polygon) is an empty day**, where Days 1-2 return a feature without geometry for an empty day); the key and read-out wording for probabilities; the fire alerts drawn as outlines in this mode; Fire entries in the shading list; the line under the map for each shading.
+- **New, medium:** the **REFS daily fire shading** (one array read at the chosen hour, like the REFS gust one) and the **SPC fire discussion** text (not checked: the product address and the format; SPC publishes a Day 1-2 and a Day 3-8 fire weather discussion).
+- **New, large:** **NBM JFWPRB** (GRIB `qmd` reader: file listing and index per run, the record's label from section 2, one range fetch; core change for section 2): about two days, see [nbm-fire-weather.md](nbm-fire-weather.md).
+
+## Staging (each stage usable alone)
+1. **Fire mode with SPC's outlines only** (Days 1 to 8 layers, Red Flag Warnings and Fire Weather Watches as outlines, places, key, tap read-out). About a day, no new data reader. The Day 3 view is already worth having: SPC's call beside nothing else. **Open question:** the Day 3-8 layers' exact fields need a look at a live non-empty day (today's Day 3 has one 40% "Winds and Low Humidity" polygon; the category layers 6, 9, 12 ... returned no features in a quick query).
+2. **REFS shading** (Days 1 to 3): about half a day.
+3. **NBM JFWPRB shading** (Days 1 to 8): about two days.
+4. **SPC's fire discussion text**, then the **Day 3 "weather only" guidance snapshot** (REFS 12Z hours 48-60 and NBM against SPC's call at 2155Z, with the caution that fuels are not included): later.
+
+## Restraint check
+It adds one Map entry and reuses nearly everything, but the NBM stage is a new reader; the owner's preference is to use NBM more rather than add models, and this adds no model. Stage 1 alone answers the pillar. Cut candidates: the Fosberg shading (a niche for the first version), the Day 3 guidance snapshot (a feature of its own; see ideas.md).
+
+## Not checked
+- Whether the Map menu should show Fire on the Days 4-8 tab for days above 5 (the menu is hidden there today for Day 6 or later because Rain stops at Day 5; Fire would need it shown).
+- The key colors for Day 3-8 probabilities (the service has `stroke` / `fill`? not read).
+- Red Flag Warning shapes are county or zone polygons from the alerts API; drawn as outlines they cover entire zones (large in the West).
+- Whether the REFS fire arrays reach the Day 2 evening and the Day 3 first half for each run (a 06Z run reaches hour 60 = 18Z of Day 3's start; a 00Z run reaches only the end of Day 2).
