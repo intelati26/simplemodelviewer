@@ -176,8 +176,8 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
-            // only when this field is out of the ordinary (only some runs have it, or it stops early): the usual case says nothing
-            simplemodelview.NbmCoverage.brief(s.product.id)?.let { note ->
+            // only when this field is out of the ordinary (only some runs have it): the usual case says nothing; an early end is said below with the time bar
+            simplemodelview.NbmCoverage.brief(s.product.id, withLength = false)?.let { note ->
                 Text(note, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (s.frames.size > 1) {
@@ -187,6 +187,10 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                 val runEnds = s.cycle?.let { s.leads[it.epoch] }
                 val shortNote = if (runEnds != null && ends + 6 <= runEnds) "Ends at +$ends h; this run reaches +$runEnds h" else null
                 shortNote?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary) }
+                // a 1 h field stops early; the family's longer window (6 h, 12 h) goes further: one tap changes to it at the same time
+                if (shortNote != null) simplemodelview.NbmCoverage.longer(NbmCatalog.familyOf(s.product), s.product)?.let { next ->
+                    TextButton(onClick = { vm.pickProduct(next) }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text("Longer leads: switch to ${next.a}") }
+                }
                 ModelTimeControls(
                     s.frames, s.index, s.playing, s.loopSpanHours, s.loopTimes != null, false, vm::pickIndex, vm::togglePlay, vm::setLoopSpan, vm::setLoopTimes, { vm.loopWindowFor(s) }, vm::restartLoop, note = shortNote,
                 )

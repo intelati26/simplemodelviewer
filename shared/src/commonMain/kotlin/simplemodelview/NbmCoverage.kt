@@ -79,16 +79,31 @@ object NbmCoverage {
      * The short note for a choice list: only what is out of the ordinary. "00/06/12/18Z runs" for a field only some runs have, "to +36 h" for one that stops early, "daily" for a one-a-day field;
      * null for a field on every run that goes the full length (the usual case says nothing).
      */
-    fun brief(fieldId: String): String? {
+    fun brief(fieldId: String, withLength: Boolean = true): String? {
         val kind = when (NbmCoverageData.byField[fieldId]?.div(1000)) { 1 -> "00/06/12/18Z runs"; 2 -> "01/07/13/19Z runs"; 3 -> "some runs"; else -> null }
         val seg = NbmCoverageData.byField[fieldId]?.let { parse(NbmCoverageData.patterns[it % 1000]) }.orEmpty()
         val end = seg.lastOrNull()?.last
-        val length = when {
+        val length = if (!withLength) null else when {
             seg.size == 1 && seg[0].step == 24 -> "daily"
             end != null && end < FULL_HOURS -> "to +$end h"
             else -> null
         }
         return listOfNotNull(kind, length).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /**
+     * For a field that stops early (the 1 h chance of thunder at +36 h, 1 h snow at +48 h), the field of the same family with a longer time window that goes further, keeping the percentile or
+     * threshold when the family has it there: 1 h to 6 h, 6 h to 12 h. Null when there is none (the field already goes as far as the family's fields do). Judged from the table, not the run.
+     */
+    fun longer(family: NbmFamily, current: NbmProduct): NbmProduct? {
+        val end = usualEnd(current.id) ?: return null
+        val at = family.variants.indexOfFirst { it.id == current.id }
+        val mine = NbmCoverageData.byField[current.id]?.div(1000) ?: 0
+        // (one that is on fewer runs than this one is left out: a switch that fails on the run being looked at is no help)
+        val later = family.variants.drop(at + 1).filter { v -> v.a != current.a && (usualEnd(v.id) ?: 0) > end && (NbmCoverageData.byField[v.id]?.div(1000) ?: 0).let { it == 0 || it == mine } }
+        // the one that goes furthest, the shortest window of those (1 h to 6 h rather than to 3 h, which stops at +84 h)
+        fun furthest(list: List<NbmProduct>) = list.maxByOrNull { usualEnd(it.id) ?: 0 }?.let { best -> list.first { (usualEnd(it.id) ?: 0) == (usualEnd(best.id) ?: 0) } }
+        return furthest(later.filter { it.b == current.b }) ?: furthest(later)
     }
 }
 

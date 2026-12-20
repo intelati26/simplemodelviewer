@@ -41,4 +41,16 @@ class NbmCoverageTest {
         assertEquals("01/07/13/19Z runs", NbmCoverage.brief("snowamt24"))
         assertEquals(null, NbmCoverage.brief("not_a_field"))
     }
+
+    private fun longerOf(id: String): String? = NbmCatalog.all.first { it.id == id }.let { p -> NbmCoverage.longer(NbmCatalog.familyOf(p), p)?.id }
+
+    @Test fun anEarlyFieldPointsToTheLongerWindowOfItsFamily() {
+        assertEquals("qpf06", longerOf("qpf01"))
+        assertEquals("pop06", longerOf("pop01"))
+        assertEquals("tstm06", longerOf("tstm01"))             // the 3 h chance stops at +84 h, the 6 h one goes to +192 h
+        assertEquals("snowamt06", longerOf("snowamt01"))
+        assertEquals("snow06p50", longerOf("snow01p50"))       // the same percentile
+        assertEquals(null, longerOf("temp"))
+        assertEquals(null, longerOf("qpf06total"))
+    }
 }
