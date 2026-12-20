@@ -36,17 +36,20 @@ object SpcPostMl {
     fun pick(files: List<SpcPostFile>, dayEnd: Long): SpcPostFile? =
         files.filter { kotlin.math.abs(it.end - dayEnd) <= 3600L }.maxByOrNull { it.run }
 
-    /** The scale of the machine-learning probabilities (percent, from, color): SPC's usual outlook colors, with two light first bands (1 and 2%: the owner finds 2% interesting): the chances run low (a December day tops out near 2%). */
-    val scale = listOf(1 to 0xDCEFDC, 2 to 0xA8D5A8, 5 to 0x8B4726, 10 to 0xFFC800, 15 to 0xFF0000, 30 to 0xFF00FF, 45 to 0x912CEE)
+    /**
+     * The scale of the machine-learning probabilities (percent, from, color): SPC's own "Any Severe" levels and colors (5% brown, 15% orange, then 30% red, 45% magenta, 60% purple; the
+     * Day 3 and Day 4-8 files say 8B4726 and FF9600), with two light first bands (1 and 2%: the owner finds 2% interesting) because the chances run low (a December day tops out near 2%).
+     */
+    val scale = listOf(1 to 0xDCEFDC, 2 to 0xA8D5A8, 5 to 0x8B4726, 15 to 0xFF9600, 30 to 0xFF0000, 45 to 0xFF00FF, 60 to 0x912CEE)
 
     /** The scale of the thunder chance (percent, from, color): yellow through orange and red to purple, every 10%. */
     val thunderScale = listOf(10 to 0xFFF176, 20 to 0xFFC107, 30 to 0xFF9800, 40 to 0xFF5722, 50 to 0xE53935, 60 to 0xD81B60, 70 to 0x8E24AA)
 
     fun scaleOf(product: String) = if (product == THUNDER) thunderScale else scale
 
-    /** The outline colors of the overlay's levels (the machine-learning 1% line is a soft green; the rest are SPC's probability colors; the thunder levels use their own). */
+    /** The outline colors of the overlay's levels (the machine-learning 1% line is a soft green and the 2% line SPC's green; the rest are SPC's Any Severe colors; the thunder levels use their own). */
     fun lineColor(percent: Int, product: String = "severe_std"): Int =
-        if (product == THUNDER) thunderScale.lastOrNull { it.first <= percent }?.second ?: thunderScale.first().second else if (percent < 2) 0x66BB6A else OutlookColors.probability(percent)
+        if (product == THUNDER) thunderScale.lastOrNull { it.first <= percent }?.second ?: thunderScale.first().second else if (percent < 2) 0x66BB6A else if (percent < 5) 0x008B00 else scale.lastOrNull { it.first <= percent }?.second ?: scale.first().second
 
     /**
      * The areas of a probability grid as an outlook: one shape per level of the product's scale (the region where the chance is at least that), shaded, so the shades add up toward

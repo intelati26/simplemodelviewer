@@ -75,4 +75,11 @@ class SpcPostMlTest {
         val data = SpcPostMl.outlookAt(SpcPostMl.THUNDER, FloatArray(9) { if (it == 4) 35f else 0f }, 3, 3, 0L, 86400L) { x, y -> doubleArrayOf(y, x) }
         assertEquals(listOf("10%", "20%", "30%"), data.shapes.map { it.title })
     }
+
+    @Test fun theMachineLearningLevelsAreSpcsAnySevereScale() {
+        assertEquals(listOf(1, 2, 5, 15, 30, 45, 60), SpcPostMl.scale.map { it.first })
+        assertEquals(0x8B4726, SpcPostMl.lineColor(5))
+        assertEquals(0xFF9600, SpcPostMl.lineColor(15))
+        assertEquals(0xFF0000, SpcPostMl.lineColor(30))
+    }
 }
