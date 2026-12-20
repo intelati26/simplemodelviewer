@@ -22,4 +22,17 @@
         android:text="Loading SPC REFS..."
         android:textColor="#FFFFFFFF"
         android:textSize="14sp" />
+    <TextView
+        android:id="@+id/widget_refresh"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="6dp"
+        android:background="@drawable/severe_arrow_bg"
+        android:contentDescription="Refresh"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:text="↻"
+        android:textColor="#FFFFFFFF"
+        android:textSize="16sp" />
 </FrameLayout>

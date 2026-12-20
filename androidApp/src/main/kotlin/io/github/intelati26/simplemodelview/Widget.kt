@@ -144,6 +144,7 @@ object WidgetUpdater {
             // (a request code of its own: widgets with different targets must not share one pending intent)
             val own = targetIntent(context, id)?.let { PendingIntent.getActivity(context, 1000 + id, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
             views.setOnClickPendingIntent(R.id.widget_root, own ?: open)
+            views.setOnClickPendingIntent(R.id.widget_refresh, WidgetRefreshReceiver.intentFor(context, id))
             manager.updateAppWidget(id, views)
         }
     }
@@ -190,5 +191,44 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // a tap opens the REFS page on what this picture shows: its product, area and time
         for (id in ids) if (times.isNotEmpty()) WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.REFS, product = product.id, sector = sector.name, valid = times[t]))
         return picture
+    }
+}
+
+/**
+ * The refresh button on every widget: a tap queues one update for the widget now (it ignores the night rest and Battery Saver, which only hold back the repeating one, because the user asked)
+ * and says so in a short message; a second tap within a minute is answered but not run, so a tap cannot hammer the servers. The button is a corner of the widget's own picture view.
+ */
+class WidgetRefreshReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
+        if (intent.action != ACTION || id < 0) return
+        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider?.className ?: return
+        val now = System.currentTimeMillis() / 1000
+        val key = "widget_refresh_at_$id"
+        if (now - AppContainer.prefs.getLong(key, 0L) < MIN_GAP_SECONDS) { toast(context, "Updated a moment ago"); return }
+        AppContainer.prefs.edit { putLong(key, now) }
+        val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val work = WorkManager.getInstance(context)
+        when (provider) {
+            RefsWidgetProvider::class.java.name -> work.enqueue(OneTimeWorkRequestBuilder<WidgetWorker>().setConstraints(connected).build())
+            SynopticWidgetProvider::class.java.name -> work.enqueue(OneTimeWorkRequestBuilder<SynopticWidgetWorker>().setConstraints(connected).build())
+            MeteogramWidgetProvider::class.java.name -> MeteogramWidgetProvider.enqueueNow(context)
+            SevereWidgetProvider::class.java.name -> work.enqueueUniqueWork("severe_widget_now", androidx.work.ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<SevereWidgetWorker>().setConstraints(connected).build())
+            else -> return
+        }
+        toast(context, "Refreshing\u2026")
+    }
+
+    private fun toast(context: Context, text: String) { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
+
+    companion object {
+        const val ACTION = "io.github.intelati26.simplemodelview.WIDGET_REFRESH"
+        const val MIN_GAP_SECONDS = 60L
+
+        /** The tap of widget [id]'s refresh button (a request code of its own for each widget). */
+        fun intentFor(context: Context, id: Int): PendingIntent = PendingIntent.getBroadcast(
+            context, 5000 + id, Intent(context, WidgetRefreshReceiver::class.java).setAction(ACTION).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }

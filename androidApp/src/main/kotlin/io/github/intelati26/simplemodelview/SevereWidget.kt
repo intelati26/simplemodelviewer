@@ -221,6 +221,7 @@ object SevereFrames {
             context, 3000 + id, Intent(context, SevereWidgetProvider::class.java).setAction(ACTION_STEP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_BY, -1),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         ))
+        views.setOnClickPendingIntent(R.id.severe_refresh, WidgetRefreshReceiver.intentFor(context, id))
         // one slide: nothing to step through
         val arrows = if (n > 1) android.view.View.VISIBLE else android.view.View.GONE
         views.setViewVisibility(R.id.severe_back, arrows); views.setViewVisibility(R.id.severe_next, arrows)

@@ -57,6 +57,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <receiver android:name=".WidgetRefreshReceiver" android:exported="false" />
         <receiver
             android:name=".RefsWidgetProvider"
             android:exported="false">
