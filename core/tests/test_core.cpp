@@ -779,6 +779,36 @@ static void testAifsFile() {
     spc_free(values);
 }
 
+// a REFS ready-made probability file's message (the chance that 6 hours of rain pass the 100-year recurrence amount; product template 4.9, a probability over a period): it
+// decodes like eccodes, and says the hour it is for (6: the END of its 0-6 hour period; the forecast time inside it says 0)
+static void testRefsProbabilityFile() {
+    const std::string base = std::string(REFS_FIXTURE_DIR) + "/ffri_6h_100yr.grib2";
+    const std::vector<uint8_t> grib = readFile(base);
+    CHECK(!grib.empty());
+    float * values = nullptr;
+    spc_grib_result result{};
+    char error[200] = {0};
+    CHECK(spc_grib_decode(grib.data(), grib.size(), &values, &result, error, sizeof error) == 0);
+    if (values == nullptr) { std::printf("  refs probability: %s\n", error); return; }
+    CHECK(result.columns == 1799 && result.rows == 1059);
+    CHECK(result.category == 1 && result.number == 8 && result.forecast_hours == 6);
+    std::ifstream samples(base + ".samples.txt");
+    std::string line;
+    int checked = 0, wrong = 0;
+    while (std::getline(samples, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        int c, r;
+        std::string v;
+        in >> c >> r >> v;
+        const float got = values[static_cast<size_t>(r) * result.columns + c];
+        if (!(std::fabs(got - std::stof(v)) <= 1e-5 * std::fabs(std::stof(v)) + 1e-4)) wrong += 1;
+        checked += 1;
+    }
+    CHECK(checked >= 400 && wrong == 0);
+    spc_free(values);
+}
+
 // a GFS message cut off part of the way (the first bytes of it): the top rows decode, as they do in the whole message, and the rest is NaN
 static void testGfsPrefix() {
     const std::vector<uint8_t> grib = readFile(std::string(GFS_FIXTURE_DIR) + "/gfs_hgt500.grib2");
@@ -923,6 +953,7 @@ int main() {
     testGfs();
     testGfsPrefix();
     testAifsFile();
+    testRefsProbabilityFile();
     testCategorical();
     testOpacityAndTop();
     testReproject();

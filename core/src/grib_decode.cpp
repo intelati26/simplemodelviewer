@@ -366,6 +366,16 @@ namespace Grib {
                             info.levelValue = static_cast<int>(std::lround(be32(s + 24) * std::pow(10.0, -static_cast<int>(static_cast<int8_t>(s[23])))));
                         }
                         if (s[17] == 1) info.forecastHours = static_cast<int>(be32(s + 18));
+                        // a message over a period (an accumulation, a probability over one, a derived field over one: product templates 4.8, 4.9, 4.11, 4.12) has the period's START in the
+                        // forecast time (a 3-6 hour total says 3; a 0-6 hour one says 0); the hour it is for is the END of the period, given after the template's own fields
+                        {
+                            const int tmplNo = length >= 9 ? be16(s + 7) : -1;
+                            const size_t at = tmplNo == 8 ? 34 : tmplNo == 9 ? 47 : tmplNo == 11 ? 37 : tmplNo == 12 ? 36 : 0;
+                            if (at != 0 && length >= at + 7 && info.referenceTime != 0) {
+                                const int64_t end = daysFromCivil(be16(s + at), s[at + 2], s[at + 3]) * 86400LL + s[at + 4] * 3600 + s[at + 5] * 60 + s[at + 6];
+                                if (end > info.referenceTime) info.forecastHours = static_cast<int>((end - info.referenceTime + 1800) / 3600);
+                            }
+                        }
                     }
                     break;
                 case 5: s5 = s; l5 = length; break;

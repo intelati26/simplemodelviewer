@@ -50,6 +50,7 @@ if(NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         NBM_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/nbm"
         GFS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/gfs"
         AIFS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/aifs"
+        REFS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/refs"
         SPCPOST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/spcpost")
     target_link_libraries(core_tests PRIVATE spcrefs_core)
     # optional: encode with the reference libblosc and check the decoder is byte-identical
