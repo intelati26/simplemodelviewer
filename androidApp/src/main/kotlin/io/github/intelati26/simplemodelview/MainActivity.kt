@@ -394,7 +394,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
-            s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true, withMpas = s.product?.id == "pbl_cref" && AppContainer.prefs.getBoolean("mpas_paintball", false)) }
+            s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true, extras = if (s.product?.id == "pbl_cref") simplemodelview.PaintballLines.extrasShown(AppContainer.prefs.getBoolean("mpas_paintball", false)).size else 0) }
             if (s.product?.id == "pbl_cref" && AppContainer.prefs.getBoolean("mpas_paintball", false)) {
                 var which by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_which", 0)) }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -554,7 +554,7 @@ internal fun markedLabels(stops: List<simplemodelview.Stop>, labels: List<String
 }
 
 @Composable
-internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false, withMpas: Boolean = false) {
+internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false, extras: Int = 0) {
     // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
     val colorsVersion by ColorChoices.version.collectAsState()
     val choice = remember(given, colorsVersion) { ColorChoices.of(given) }
@@ -568,11 +568,11 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
     Column(Modifier.fillMaxWidth().then(if (tappable) Modifier.clickable { popup = true } else Modifier).padding(horizontal = 12.dp, vertical = 2.dp)) {
         if (style.kind == Kind.Paintball || withMembers) {
             Row(Modifier.fillMaxWidth()) {
-                for (i in 0 until (if (withMpas) 12 else 10)) Box(
+                for (i in 0 until 10 + extras) Box(
                     Modifier.weight(1f).height(10.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[if (i < 10) members.getOrNull(i) else simplemodelview.PaintballLines.extraNames.getOrNull(i - 10)] ?: 0x808080))),
                 )
             }
-            Text(if (withMembers) "Cells: a member over the threshold${if (withMpas) " (the last two: MPAS-RN, MPAS-HT2)" else ""}. Lines: 40-km probability, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
+            Text(if (withMembers) "Cells: a member over the threshold${if (extras > 0) " (the last ${if (extras > 1) "ones: " else "one: "}${simplemodelview.PaintballLines.extraNames.take(extras).joinToString(", ")})" else ""}. Lines: 40-km probability, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
             if (style.kind == Kind.Paintball) return
         }
         if (style.stops.isEmpty()) return

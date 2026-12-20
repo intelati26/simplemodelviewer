@@ -247,3 +247,5 @@ The full REFS has **14 members**; through testing in the HWT Spring Forecasting 
 | HRRRv4 -6h, RRFS -6h, HRRRv4 -12h, RRFS -12h | as the HRRRv4 and RRFS rows | | | | | time-lagged (6 and 12 hours older runs) |
 
 So the ten are two base models, four REFS members (the ones with their own physics mixes) and four time-lagged copies of the base models. (Columns beyond Cumulus were off the screenshot.) The app lists them as the store names them (`Palettes.memberColors`); MPAS-RN and MPAS-HT2 are NSSL runs the app adds after them.
+
+**The full REFS (owner's screenshot of the SPC table, 2026-12-20):** 14 members = RRFS, REFS01-05 and HRRR at 12Z, then RRFS, REFS01-05 and HRRR from the 06Z run (the time-lagged ones). SPC REFS = RRFS, REFS01/02/03/05, HRRR at 12Z, then RRFS and HRRR from 06Z and 00Z (10). The bucket `noaa-rrfs-ops-pds` holds `rrfsens.<day>/<HH>/m001..m005/`, so REFS04 is the one member only AWS has; the app adds it to the reflectivity as "REFS M04" (`RefsAwsMember`).

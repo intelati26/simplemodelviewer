@@ -30,14 +30,23 @@ object PaintballLines {
     const val BLUR_RADIUS = 5
 
     /** The MPAS outline colors: those of the members' cells (see Palettes.memberColors). */
-    fun levelColor(level: Double): Int = if (level < 0) Palettes.memberColors[extraNames.getOrNull((-level).toInt() - 1)] ?: 0 else colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
+    fun levelColor(level: Double): Int = if (level < 0) Palettes.memberColors[extraNames.getOrNull((-level).toInt() - 1 + MPAS_FIRST)] ?: 0 else colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
 
-    /** The members of the store (bits 0 to 9); NSSL's MPAS runs follow as bits 10 (MPAS-RN) and 11 (MPAS-HT2), and bits 12 and 13 say on every cell that the run's field was there. */
+    /**
+     * The members of the store (bits 0 to 9); the extra members follow: REFS M04 from AWS (bit 10; SPC's store left it out, see docs/refs-products.md), then NSSL's MPAS runs,
+     * MPAS-RN (bit 11) and MPAS-HT2 (bit 12). Bits 13 to 15 say on every cell that an extra member's field was there (one bit each, in the same order).
+     */
     const val STORE_MEMBERS = 10
-    val extraNames = listOf("MPAS-RN", "MPAS-HT2")
-    const val PRESENT_FIRST = 12
+    val extraNames = listOf("REFS M04", "MPAS-RN", "MPAS-HT2")
+    /** The first extra that is an MPAS run: the ones before it are REFS members. */
+    const val MPAS_FIRST = 1
+    /** The extras shown: M04 always, the MPAS runs when [mpas] (the Developer switch). */
+    fun extrasShown(mpas: Boolean): List<String> = if (mpas) extraNames else extraNames.take(MPAS_FIRST)
+    /** How many member bits there are (the colors a paintball needs). */
+    const val MEMBER_SLOTS = 13
+    const val PRESENT_FIRST = 13
     /** The bits that are members (the presence bits are not). */
-    const val MEMBER_BITS = 0xFFF
+    const val MEMBER_BITS = (1 shl MEMBER_SLOTS) - 1
 
     /** The bits of the members that count in [mask]: the store's [base] members and the extra ones whose presence bit is on the first cell that has data. */
     fun memberBits(mask: FloatArray, base: Int = STORE_MEMBERS): List<Int> {
@@ -46,21 +55,27 @@ object PaintballLines {
     }
 
     /** Set on every cell when only the MPAS runs are looked at (the store's members are dropped). */
-    const val NO_STORE = 1 shl 14
+    const val NO_STORE = 1 shl 16
 
     /** How many members count in [mask] (see [memberBits]); at least one, so a share is never a division by nothing. */
     fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size.coerceAtLeast(1)
 
-    /** Which members to look at: both, the store's (REFS) only, or the MPAS runs only. */
+    /** Which members to look at: all, the REFS ones (the store's and M04), or the MPAS runs only. */
     const val BOTH = 0
     const val REFS_ONLY = 1
     const val MPAS_ONLY = 2
 
+    private const val STORE_BITS = (1 shl STORE_MEMBERS) - 1
+
     /** [mask] with only the members of [which] left in it (the same mask when [which] is [BOTH]). */
-    fun select(mask: FloatArray, which: Int): FloatArray = when (which) {
-        REFS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and MEMBER_BITS and ((1 shl STORE_MEMBERS) - 1)).toFloat() }
-        MPAS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else ((m.toInt() and (MEMBER_BITS and ((1 shl STORE_MEMBERS) - 1).inv())) or (m.toInt() and (3 shl PRESENT_FIRST)) or NO_STORE).toFloat() }
-        else -> mask
+    fun select(mask: FloatArray, which: Int): FloatArray {
+        val m04 = (1 shl STORE_MEMBERS) or (1 shl PRESENT_FIRST)                     // (REFS M04's bit and its presence bit)
+        val mpas = ((3 shl (STORE_MEMBERS + MPAS_FIRST)) or (3 shl (PRESENT_FIRST + MPAS_FIRST)))
+        return when (which) {
+            REFS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and (STORE_BITS or m04)).toFloat() }
+            MPAS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else ((m.toInt() and mpas) or NO_STORE).toFloat() }
+            else -> mask
+        }
     }
 
     /**
@@ -70,19 +85,19 @@ object PaintballLines {
     fun outlines(mask: FloatArray, grid: Grid, view: View): List<ContourLine> {
         if (mask.size < grid.cells) return emptyList()
         val out = ArrayList<ContourLine>()
-        for (k in extraNames.indices) {
+        for (k in MPAS_FIRST until extraNames.size) {
             val bit = 1 shl (STORE_MEMBERS + k)
             if (mask.none { !it.isNaN() && it.toInt() and bit != 0 }) continue
             val cells = FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) Float.NaN else if (m.toInt() and bit != 0) 1f else 0f }
             for (c in Contours.lines(cells, grid, view, Style(), ContourSpec(1.0), smoothing = 1, levelsOverride = listOf(0.5)))
-                out += ContourLine(-1.0 - k, false, c.points, "", -1, c.closed)
+                out += ContourLine(-1.0 - (k - MPAS_FIRST), false, c.points, "", -1, c.closed)
         }
         return out
     }
 
     /**
-     * Folds the members' fields into the bit mask: bit k set where member k is at or above [threshold]; NaN where no member has data. [extra] are the MPAS runs' fields
-     * (null where a run is not there): they take bits 10 and 11, and a field that is there marks every cell, so the share is over the members that were there.
+     * Folds the members' fields into the bit mask: bit k set where member k is at or above [threshold]; NaN where no member has data. [extra] are the extra members' fields
+     * ([extraNames]; null where one is not there): they take bits 10 to 12, and a field that is there marks every cell, so the share is over the members that were there.
      */
     fun mask(fields: List<FloatArray>, threshold: Float, extra: List<FloatArray?> = emptyList()): FloatArray {
         val cells = fields.firstOrNull()?.size ?: return FloatArray(0)

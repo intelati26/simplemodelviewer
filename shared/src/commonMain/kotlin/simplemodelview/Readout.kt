@@ -42,8 +42,8 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
     }
     if (style.kind == Kind.Paintball) {
         val mask = raw.toInt() and PaintballLines.MEMBER_BITS
-        val names = (0 until 12).filter { mask and (1 shl it) != 0 }.mapNotNull { (if (it < 10) members.getOrNull(it)?.let(Palettes::memberDisplayName) else PaintballLines.extraNames.getOrNull(it - 10)) }
-        val count = (0 until 12).count { mask and (1 shl it) != 0 }
+        val names = (0 until PaintballLines.MEMBER_SLOTS).filter { mask and (1 shl it) != 0 }.mapNotNull { (if (it < 10) members.getOrNull(it)?.let(Palettes::memberDisplayName) else PaintballLines.extraNames.getOrNull(it - 10)) }
+        val count = (0 until PaintballLines.MEMBER_SLOTS).count { mask and (1 shl it) != 0 }
         return where + "$count of 10 members" + if (names.isEmpty()) "" else ": " + names.joinToString(", ")
     }
     if (WindProducts.planeLevel(product.id) == WindProducts.STACK && WindProducts.isStackFrame(values, grid.cells)) {

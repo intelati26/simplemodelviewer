@@ -140,13 +140,13 @@ namespace Raster {
         }
         if (style.kind == SPC_PAINTBALL) {
             const float raw = sampleAt(values, w, h, column, row, false);
-            const int mask = std::isnan(raw) ? 0 : (static_cast<int>(raw) & 0xFFF);          // (bits 12 and up are presence flags, not members)
+            const int mask = std::isnan(raw) ? 0 : (static_cast<int>(raw) & 0x1FFF);          // (bits 13 and up are presence flags, not members)
             if (mask == 0) {
                 return 0;
             }
             double r = 255, g = 255, b = 255;
             const double alpha = 0.55;   // each member paints over the ones before it
-            for (int bit = 0; bit < 12; bit += 1) {
+            for (int bit = 0; bit < 13; bit += 1) {
                 if (mask & (1 << bit)) {
                     const uint32_t c = bit < style.member_count && style.member_rgb ? style.member_rgb[bit] : 0x808080u;
                     r = r * (1 - alpha) + ((c >> 16) & 255) * alpha;

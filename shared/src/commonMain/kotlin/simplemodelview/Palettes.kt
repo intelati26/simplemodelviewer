@@ -66,7 +66,7 @@ internal object Palettes {
     }
 
     /** SPC viewer's paintball color per member, in bit order (member names in the store: HRRR, RRFS, REFS M01, ...). */
-    val memberColors = mapOf("HRRR" to 0x4c4c4c, "RRFS" to 0x007399, "REFS M01" to 0x009985, "REFS M02" to 0x009947, "REFS M03" to 0x009909,
+    val memberColors = mapOf("HRRR" to 0x4c4c4c, "RRFS" to 0x007399, "REFS M01" to 0x009985, "REFS M02" to 0x009947, "REFS M03" to 0x009909, "REFS M04" to 0x1f9900,
         "REFS M05" to 0x469900, "HRRR TL06" to 0x7f7f7f, "RRFS TL06" to 0x4cd3ff, "HRRR TL12" to 0xb3b3b3, "RRFS TL12" to 0xb3ecff,
         "MPAS-RN" to 0xc2185b, "MPAS-HT2" to 0xff8f00)
 

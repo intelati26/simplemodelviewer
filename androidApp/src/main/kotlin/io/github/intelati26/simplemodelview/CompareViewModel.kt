@@ -151,9 +151,22 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private class MpasEntry(val model: simplemodelview.MpasModel, val run: Cycle)
     private var mpasEntries: List<MpasEntry> = emptyList()
 
-    /** The entry after the REFS members and the hourly ones: [hourlySources] first, then [mpasEntries]. */
-    private suspend fun extraAt(step: Int, index: Int): FloatArray? =
-        if (index < hourlySources.size) hourlyAt(step, hourlySources.getOrNull(index)) else mpasAt(step, mpasEntries.getOrNull(index - hourlySources.size))
+    /**
+     * The entry after the REFS members and the hourly ones: [hourlySources] first, then [mpasEntries], then REFS M04 (the member SPC's store leaves out; from NOAA's
+     * open data on AWS, the same run, read for the composite reflectivity: see [simplemodelview.RefsAwsMember]); the last entry of the list.
+     */
+    private suspend fun extraAt(step: Int, index: Int): FloatArray? = when {
+        index < hourlySources.size -> hourlyAt(step, hourlySources.getOrNull(index))
+        index < hourlySources.size + mpasEntries.size -> mpasAt(step, mpasEntries.getOrNull(index - hourlySources.size))
+        else -> m04At(step)
+    }
+
+    private suspend fun m04At(step: Int): FloatArray? {
+        val valid = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
+        val offset = valid - cycleStart(store!!.cycle)
+        if (offset < 0 || offset % 3600 != 0L) return null
+        return try { AppContainer.awsMember.compositeReflectivity(store!!.cycle, 4, (offset / 3600).toInt()) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
 
     /** The forecast hour of an MPAS run at [valid]: whole hours from its start, up to 84. */
     private fun mpasHour(entry: MpasEntry, valid: Long): Int? {
@@ -264,7 +277,8 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(status = "Looking for the NSSL MPAS runs…") }
         mpasEntries = findMpas(start, now)
         val members = refsMembers + hourlySources.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z (next REFS run's, early)" } +
-            mpasEntries.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z ${it.run.label.substringBefore(' ').substring(5)} (latest posted)" }
+            mpasEntries.map { "${it.model.title} ${"%02d".format(it.run.hour)}Z ${it.run.label.substringBefore(' ').substring(5)} (latest posted)" } +
+            "REFS M04 (AWS)"
         val shown = members.indexOf("RRFS Ctl").takeIf { it >= 0 } ?: 0
         // in the gap the comparison starts at the early runs' first hour (F01), so they are not scored 0 for hours before they began; Start at still goes earlier
         val startIndex = if (hourlySources.isEmpty()) 0 else availableSteps.indexOfFirst { times[it] == next + 3600 }.coerceAtLeast(0)
@@ -318,6 +332,11 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun hourlyLabel(step: Int, member: Int): String? {
         if (member < refsCount) return null
         val index = member - refsCount
+        if (index >= hourlySources.size + mpasEntries.size) {
+            val at = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null
+            val lead = (at - cycleStart(store!!.cycle)) / 3600
+            return if (lead in 0..60) "REFS M04 F%02d".format(lead) else "REFS M04: no frame (0)"
+        }
         if (index >= hourlySources.size) {
             val entry = mpasEntries.getOrNull(index - hourlySources.size) ?: return null
             val at = repo.validTimes(store!!, product!!).getOrNull(step) ?: return null

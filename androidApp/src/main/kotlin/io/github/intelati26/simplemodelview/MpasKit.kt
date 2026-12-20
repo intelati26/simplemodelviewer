@@ -35,9 +35,19 @@ fun gunzipPrefix(bytes: ByteArray, limit: Int = 64 * 1024 * 1024): ByteArray {
     return out.toByteArray()
 }
 
-/** NSSL's MPAS runs as the two extra members of the member-probability reflectivity product: the newest posted run of each model that is no later than the REFS run and covers the valid time. */
+/** The extra members of the member-probability reflectivity product ([simplemodelview.PaintballLines.extraNames]): REFS M04 from AWS, then (Developer switch) NSSL's MPAS runs: the newest posted run of each model that is no later than the REFS run and covers the valid time. */
 object MpasPaintball {
-    suspend fun fields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> {
+    suspend fun fields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> = kotlinx.coroutines.coroutineScope {
+        val lead = (valid - simplemodelview.cycleStart(refs)) / 3600
+        val m04 = async {
+            if (lead < 0 || (valid - simplemodelview.cycleStart(refs)) % 3600 != 0L) null
+            else try { AppContainer.awsMember.compositeReflectivity(refs, 4, lead.toInt()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        }
+        val mpas = async { mpasFields(refs, valid) }
+        listOf(m04.await()) + mpas.await()
+    }
+
+    private suspend fun mpasFields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> {
         if (!AppContainer.prefs.getBoolean("mpas_paintball", false)) return emptyList()
         val now = System.currentTimeMillis() / 1000
         val refsStart = simplemodelview.cycleStart(refs)

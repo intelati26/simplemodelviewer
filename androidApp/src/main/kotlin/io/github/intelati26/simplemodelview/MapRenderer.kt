@@ -130,7 +130,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val h = view.pixelHeight
         val sw = (w / symbolWiden).toInt()        // (what sizes are relative to)
         val argb = IntArray(if (fieldPart) w * h else 0)
-        val memberRgb = IntArray(12) { Palettes.memberColors[if (it < 10) memberNames.getOrNull(it) else PaintballLines.extraNames.getOrNull(it - 10)] ?: 0x808080 }
+        val memberRgb = IntArray(PaintballLines.MEMBER_SLOTS) { Palettes.memberColors[if (it < 10) memberNames.getOrNull(it) else PaintballLines.extraNames.getOrNull(it - 10)] ?: 0x808080 }
         val paintLines = PaintballLines.isPaintballLines(product.id)
         // the probability contours lie over the model's own paintball (each member's cells over the threshold in its color): the mask is the same
         if (fieldPart) Timings.timed("raster") { core.render(values, view, if (paintLines) Style(Kind.Paintball, units = "members") else style, memberRgb, argb) }

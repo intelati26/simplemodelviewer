@@ -180,8 +180,8 @@ class NsslMpasTest {
         val nan = Float.NaN
         val store = listOf(floatArrayOf(50f, 10f, nan), floatArrayOf(10f, 10f, nan))          // two store members: the first reaches 40 on cell 0
         val rn = floatArrayOf(45f, 45f, 45f)
-        val withRn = PaintballLines.mask(store, 40f, listOf(rn, null))
-        assertEquals(listOf(0, 1, 10), PaintballLines.memberBits(withRn, 2))
+        val withRn = PaintballLines.mask(store, 40f, listOf(null, rn, null))          // (the extras: REFS M04, MPAS-RN, MPAS-HT2)
+        assertEquals(listOf(0, 1, 11), PaintballLines.memberBits(withRn, 2))
         assertEquals(3, PaintballLines.memberTotal(withRn, 2))
         assertEquals(100f * 2 / 3, PaintballLines.percent(withRn, 2)[0], 0.01f)          // member 0 and MPAS-RN of three
         assertEquals(100f / 3, PaintballLines.percent(withRn, 2)[1], 0.01f)
@@ -190,13 +190,13 @@ class NsslMpasTest {
         val without = PaintballLines.mask(store, 40f)
         assertEquals(2, PaintballLines.memberTotal(without, 2)); assertEquals(1f, without[0])
         // both runs
-        val both = PaintballLines.mask(store, 40f, listOf(rn, floatArrayOf(0f, 0f, 0f)))
+        val both = PaintballLines.mask(store, 40f, listOf(null, rn, floatArrayOf(0f, 0f, 0f)))
         assertEquals(4, PaintballLines.memberTotal(both, 2))
     }
 
     @Test fun theViewKeepsBothTheStoresMembersOrTheMpasRunsAlone() {
         val store = listOf(floatArrayOf(50f, 10f), floatArrayOf(10f, 50f))
-        val mask = PaintballLines.mask(store, 40f, listOf(floatArrayOf(45f, 45f), floatArrayOf(0f, 0f)))
+        val mask = PaintballLines.mask(store, 40f, listOf(null, floatArrayOf(45f, 45f), floatArrayOf(0f, 0f)))
         assertEquals(4, PaintballLines.memberTotal(mask, 2))
         val refs = PaintballLines.select(mask, PaintballLines.REFS_ONLY)
         assertEquals(2, PaintballLines.memberTotal(refs, 2)); assertEquals(50f, PaintballLines.percent(refs, 2)[0])
@@ -207,6 +207,23 @@ class NsslMpasTest {
         // MPAS alone with no MPAS there: no share, but no division by nothing
         val none = PaintballLines.select(PaintballLines.mask(store, 40f), PaintballLines.MPAS_ONLY)
         assertEquals(0f, PaintballLines.percent(none, 2)[0])
+    }
+
+    @Test fun refsMemberFourIsAnExtraThatCountsAsRefsAndNotAsMpas() {
+        val store = listOf(floatArrayOf(50f, 10f), floatArrayOf(10f, 10f))
+        val m04 = floatArrayOf(45f, 0f)
+        val all = PaintballLines.mask(store, 40f, listOf(m04, floatArrayOf(45f, 45f), floatArrayOf(0f, 0f)))
+        assertEquals(listOf(0, 1, 10, 11, 12), PaintballLines.memberBits(all, 2))
+        assertEquals(5, PaintballLines.memberTotal(all, 2))
+        val refs = PaintballLines.select(all, PaintballLines.REFS_ONLY)
+        assertEquals(listOf(0, 1, 10), PaintballLines.memberBits(refs, 2))
+        assertEquals(100f * 2 / 3, PaintballLines.percent(refs, 2)[0], 0.01f)          // member 0 and M04 of three
+        val mpas = PaintballLines.select(all, PaintballLines.MPAS_ONLY)
+        assertEquals(listOf(11, 12), PaintballLines.memberBits(mpas, 2))
+        assertEquals(listOf("REFS M04"), PaintballLines.extrasShown(false))
+        // M04 missing: the share is over the members that were there
+        val gone = PaintballLines.mask(store, 40f, listOf(null, null, null))
+        assertEquals(2, PaintballLines.memberTotal(gone, 2))
     }
 
     @Test fun theDayWindowIsTheEightThreeHourlyTimesOrNothing() {

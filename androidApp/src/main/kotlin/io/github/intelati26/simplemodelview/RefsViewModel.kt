@@ -389,7 +389,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val product = named ?: wind ?: opened.products.firstOrNull { it.id == last }
             ?: sameHazard?.let { g -> opened.products.firstOrNull { it.id == g.productId } }
             ?: opened.products.firstOrNull { it.id == "cref" } ?: opened.products.firstOrNull { it.id == "cref_max" } ?: opened.products.first()   // (starts at F000 / F001, unlike the 4-h products)
-        val members = repo.members(opened) + (if (prefs.getBoolean("mpas_paintball", false)) simplemodelview.PaintballLines.extraNames.toList() else emptyList())          // (NSSL's MPAS runs as two more members of the reflectivity)
+        val members = repo.members(opened) + simplemodelview.PaintballLines.extrasShown(prefs.getBoolean("mpas_paintball", false))          // (REFS M04 from AWS, and NSSL's MPAS runs when they are on, as more members of the reflectivity)
         // a (new) run always opens at its earliest time step: F000 / F001, not wherever the previous run's slider was
         // the member shown is remembered by name (default: the RRFS control member, "RRFS Ctl"), so it survives a new run
         val wanted = prefs.getString("member_name", DEFAULT_MEMBER)
