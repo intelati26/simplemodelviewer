@@ -119,7 +119,8 @@ data class OverviewState(
     val mode: MapMode = MapMode.Both,              // Days 1 to 5: convective and rain together, or either alone
     val kind: OutlookType? = null,                 // the one outlook on the map; null: everything together
     val outlooks: Map<OutlookType, OutlookData> = emptyMap(),      // the day's outlooks that could be read
-    val allMap: Bitmap? = null,                    // the picture and key of everything together
+    val allMap: Bitmap? = null,                    // the picture and key of everything together (drawn when the All chip is first picked, not when the day is read: it is the slowest picture)
+    val allDraw: AllDraw? = null,                  // what it is drawn from
     val allLegend: List<Pair<String, Int>> = emptyList(),
     val allAreas: List<simplemodelview.OutlookShape> = emptyList(),
     val times: String? = null,                     // when the outlook shown was issued, and what it is valid for
@@ -142,6 +143,9 @@ data class OverviewState(
     val cpcView: CpcView = CpcView.Temperature,         // the one on the map
     val hazards37: List<CpcHazards.Hazard>? = null,     // Days 4-8: CPC's hazards outlook of days 3 to 7; null: not read
 )
+
+/** What the everything-together map of a day is drawn from. */
+class AllDraw(val outlooks: List<OutlookData>, val alerts: List<AlertShape>, val under: GustField?)
 
 /** What the map of a day shows (CPC hazards: Days 4 to 8 only, the hazards of days 3 to 7 that cover the day): SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone (rain to Day 5), or on Days 1 to 3 WPC's winter storm severity alone, or SPC's fire weather outlook (Days 1 to 8). */
 enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire"), Hazards("CPC hazards") }
@@ -526,7 +530,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val lines = st.lines.filterNot { it.text == fireNote || (fireOnly && it.text == shadeLine) }
         val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null,
             lines = if (fireOnly && data == null) listOf(OverviewLine(fireNote)) + lines else lines)
-        if (wanted == null) return base.copy(map = st.allMap, legend = st.allLegend, areas = st.allAreas)
+        if (wanted == null) {
+            val all = st.allMap ?: st.allDraw?.let { d -> withContext(Dispatchers.Default) { draw(d.outlooks, d.alerts, d.under) } }
+            return base.copy(map = all, allMap = all, legend = st.allLegend, areas = st.allAreas)
+        }
         val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
         val under = if (winterOnly || fireOnly) null else st.under         // (the storm gusts under the winter or the fire map would mean nothing)
         val fireAlerts = if (fireOnly) st.fireAlerts else emptyList()
@@ -732,8 +739,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val gust = inDay.firstOrNull { a -> a.id.isNotEmpty() && s.detailUrl?.endsWith(a.id) == true }?.gustMph
             if (s.title.contains("Wind") && gust != null && gust >= 50) AlertShape(s.kind, s.title, if (gust >= 58) 0xFF0000 else 0xFF8C00, s.rings, s.issued, s.expires, s.summary, s.detailUrl, onset = s.onset) else s
         }
-        // everything together: the winter storm severity shaded first, under the outlooks' outlines
-        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(wssi, cat, ero, fire), shapes, gust) }
+        // everything together: the winter storm severity shaded first, under the outlooks' outlines (drawn when the All chip is picked: with the winter shapes it takes the longest of any picture)
         val lines = ArrayList<OverviewLine>()
         cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
         val highest = hazardMaps.mapNotNull { (t, d) -> d?.let { m -> (if (t == OutlookType.Probability) "Severe" else t.label.replace("Damaging wind", "Wind")) to (m.shapes.filter { s -> !s.hatched }.mapNotNull { s -> TodayText.percent(s.title) }.maxOrNull() ?: 0) } }
@@ -773,8 +779,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             fire?.let { put(OutlookType.FireWeather, it) }
             for ((t, d) in hazardMaps) d?.let { put(t, it) }
         }
-        return OverviewState(day, false, null, bitmap, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire, wssi) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
-            outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust,
+        return OverviewState(day, false, null, null, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire, wssi) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
+            outlooks = outlooks, allMap = null, allDraw = AllDraw(listOfNotNull(wssi, cat, ero, fire), shapes, gust), allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust,
             fireAlerts = shapes.filter { it.title.contains("Red Flag") || it.title.contains("Fire Weather") })
     }
 
