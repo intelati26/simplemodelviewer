@@ -362,6 +362,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<MrmsState> = _state
 
     // the saved places are one list for every page: this page's copy follows it
+    // memory is short (the system says so): the decoded windows and the surface fields are let go; they are read again when the page needs them
+    private val trim: () -> Unit = { synchronized(underValues) { underValues.clear() }; decoded.clear(); around.clear() }
+    init { MemoryTrim.callbacks += trim }
+    override fun onCleared() { MemoryTrim.callbacks -= trim; super.onCleared() }
+
     init { viewModelScope.launch { AppContainer.places.places.collect { p -> update { it.copy(places = p) } } } }
 
     private val compareMemory = CompareMemory("mrms_compare")     // a product id (its height is kept with the product; a total from a chosen time is not kept)

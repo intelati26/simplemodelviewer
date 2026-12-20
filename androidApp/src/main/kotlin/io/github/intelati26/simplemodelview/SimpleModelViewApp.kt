@@ -15,8 +15,22 @@ import simplemodelview.OutlookRepository
 import simplemodelview.RefsRepository
 import androidx.core.content.edit
 
+/**
+ * What a page can let go of when the system says memory is short (a call to [Application.onTrimMemory]): its decoded-frame caches, which are only a speed-up and are read again when needed.
+ * A page adds its own while it is alive and removes it when it is gone.
+ */
+object MemoryTrim {
+    val callbacks = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+}
+
 /** One HTTP client (and its disk cache), core and repository for the whole process: the UI and the alert worker share them. */
 class SimpleModelViewApp : Application() {
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // running low (or the app is in the background and the system wants memory back): the caches go; the page on screen reads what it needs again
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) MemoryTrim.callbacks.forEach { try { it() } catch (_: Exception) { } }
+    }
+
     override fun onCreate() {
         super.onCreate()
         AppContainer.init(this)
