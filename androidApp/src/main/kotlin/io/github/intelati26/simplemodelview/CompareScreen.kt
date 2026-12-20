@@ -270,7 +270,7 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: (Int, Bo
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { showRecord = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Record (${s.record.size})", fontSize = 12.sp) }
         }
-        if (showRecord) RecordDialog(s.record, s.recordDay, s.backfill, onBackfill) { showRecord = false }
+        if (showRecord) RecordDialog(s.record, s.recordDay, s.backfill, onBackfill, vm::clearOldScores) { showRecord = false }
         Text("Neighborhood score (30 km) at 10/20/30/35/45 dBZ weighted 1:1:1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
@@ -298,7 +298,9 @@ private fun RankRow(place: Int, r: MemberRank, selected: Boolean, onClick: () ->
  * ranked first and in the top three. The newest 10 runs, or all.
  */
 @Composable
-private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: (Int, Boolean, simplemodelview.CompareWindow?) -> Unit, onDismiss: () -> Unit) {
+private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simplemodelview.RunRecord>, backfill: String?, onBackfill: (Int, Boolean, simplemodelview.CompareWindow?) -> Unit, onClearOld: () -> Int, onDismiss: () -> Unit) {
+    val oldRuns = (early + day).count { simplemodelview.CompareRecord.isOld(it) }
+    var confirmClear by remember { mutableStateOf(false) }
     var all by remember { mutableStateOf(false) }
     var dayWindow by remember { mutableStateOf(false) }
     var rangeDays by remember { mutableStateOf(0) }
@@ -335,6 +337,10 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
                     FilterChip(selected = mobile, onClick = { mobile = !mobile; AppContainer.prefs.edit { putBoolean("compare_day_any_network", mobile) } }, label = { Text("0-24 h on mobile data", fontSize = 12.sp) })
                 }
                 if (backfill == null && rangeDays > 0) FilterChip(selected = twiceDaily, onClick = { twiceDaily = !twiceDaily }, label = { Text("00Z and 12Z only", fontSize = 12.sp) })
+                if (oldRuns > 0 && backfill == null) {
+                    Text("$oldRuns runs were scored under the older rules (no placement or bias).", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { confirmClear = true }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Clear the older runs") }
+                }
                 if (rows.isNotEmpty()) {
                     FilterChip(selected = placement, onClick = { placement = !placement }, label = { Text("Placement and bias", fontSize = 12.sp) })
                     if (placement) Text("Runs scored since placement was added only. place: the score with the model's amount of echo matched to the radar's, so only where it is counts. bias: its 35 dBZ echo over the radar's (above 1, too much).",
@@ -357,5 +363,12 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+    if (confirmClear) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear $oldRuns older runs?") },
+        text = { Text("They are deleted from the record, for good. \"Score the earlier runs\" then does them again under the present rules.") },
+        confirmButton = { TextButton(onClick = { onClearOld(); confirmClear = false }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Keep") } },
     )
 }

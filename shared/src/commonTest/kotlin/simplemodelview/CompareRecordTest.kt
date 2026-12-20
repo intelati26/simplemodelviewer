@@ -49,4 +49,11 @@ class CompareRecordTest {
         assertEquals(0.31, summary.meanWherePlaced, 1e-9)   // the score of the run that has a placement, not of the older one
         assertEquals(1, summary.placedRuns)
     }
+
+    @Test fun linesFromBeforePlacementAreOldAndCanBeDropped() {
+        val old = RunRecord("2026-12-10 06Z", listOf(1, 2), listOf("HRRR" to 0.2))
+        val fresh = RunRecord("2026-12-19 06Z", listOf(1, 2), listOf("HRRR" to 0.3), mapOf("HRRR" to MemberDetail(0.3, 1.0)))
+        assertTrue(CompareRecord.isOld(old) && !CompareRecord.isOld(fresh))
+        assertEquals(listOf(fresh), CompareRecord.withoutOld(listOf(old, fresh)))
+    }
 }

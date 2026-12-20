@@ -66,6 +66,12 @@ object CompareRecord {
         return add(records, RunRecord(run, line?.hours ?: hours, scores, detail))
     }
 
+    /** The lines scored before placement and bias were kept (so on an older threshold scale and rule): none of their members has a detail. */
+    fun isOld(run: RunRecord): Boolean = run.detail.isEmpty()
+
+    /** [records] without the old lines, so the runs can be scored again under the present rules. */
+    fun withoutOld(records: List<RunRecord>): List<RunRecord> = records.filter { !isOld(it) }
+
     /** Every member's record, best mean first; [lastRuns] limits it to the newest runs. */
     fun summary(records: List<RunRecord>, lastRuns: Int = Int.MAX_VALUE): List<MemberRecord> {
         val runs = records.sortedBy { it.run }.takeLast(lastRuns)

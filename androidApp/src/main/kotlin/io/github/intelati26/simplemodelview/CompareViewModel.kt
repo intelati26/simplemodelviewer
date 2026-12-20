@@ -629,6 +629,17 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         return false
     }
 
+    /** Drops the runs scored before placement and bias were kept (both windows), so "Score the earlier runs" does them again; returns how many lines went. */
+    fun clearOldScores(): Int {
+        var gone = 0
+        for (w in simplemodelview.CompareWindow.values()) {
+            val all = recordOf(w)
+            val kept = simplemodelview.CompareRecord.withoutOld(all)
+            if (kept.size != all.size) { gone += all.size - kept.size; keepRecord(w, kept) }
+        }
+        return gone
+    }
+
     private fun recordOf(window: simplemodelview.CompareWindow) = if (window == simplemodelview.CompareWindow.Day) _state.value.recordDay else _state.value.record
 
     private fun keepRecord(window: simplemodelview.CompareWindow, record: List<simplemodelview.RunRecord>) {
