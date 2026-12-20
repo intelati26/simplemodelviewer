@@ -75,3 +75,11 @@ How it could combine (a sketch, not a decision):
 - **Overlap:** CPC's "Severe Weather" polygons are likely SPC's Day 4-8 areas, coordinated; **not checked**, so treat as a possible duplicate and compare on a day with both.
 - **Cost:** small: one GeoJSON per layer (thinned geometry like `Cpc.url`), no raster, no new reader; the tab rename and a longer day strip are the UI work.
 - **Restraint:** days 9 to 14 are the new reach; the question for the owner is whether a probabilistic-odds map that far out earns its place in an app about convection, rain, winter and fire.
+
+### Decision (owner 2026-12-20): keep Days 4-8, add a separate CPC tab
+"Keep the 8 day overview, show a 9-14? (or the closest full CPC product)". So **Days 4-8 stays as it is** and a **sixth tab, "Days 8-14"**, shows **CPC's 8-14 day products as CPC issues them**, not a per-day 9-14 slice: the 8-14 day temperature and precipitation outlooks are one **seven-day mean** forecast (days 8 to 14), so no single day can be cut out of them. Day 8 appears on both tabs (SPC's last day, CPC's first); the tab names say so.
+- **Map entries on the tab:** Temperature odds, Precipitation odds (both already readable: `Cpc.url(8, type)`), and **Hazards 8-14** (layers 3, 6 and 8 of `hazards/cpc_weather_hazards`: temperature hazards such as High Winds, precipitation hazards, wildfire and drought), the hazard polygons keeping their own dates in the read-out (a hazard valid 26 and 27 Dec says so). **Hazards 3-7** belong on the Days 4-8 tab as another Map entry (they cover Days 3 to 7).
+- **Fire on this tab:** the 8-14 wildfire/drought layer (empty in winter) as the only fire content; no SPC fire outlook exists past Day 8.
+- **CPC's 6-10 day** odds overlap both tabs (days 6 to 10); left out of the first version, and the existing model-page overlays keep them.
+- **CPC also issues a week 3-4 outlook (days 15 to 28)**: beyond the owner's question; noted, not recommended for an app about convection, rain, winter and fire.
+- **Work:** `OVERVIEW_TABS` gains a sixth entry and a second extended constant; the tab reuses the Cpc outlook read and drawing, the legend and tap read-out of the Days 4-8 tab; hazards are one more GeoJSON per layer. About a day for odds plus hazards, most of it the tab wiring.
