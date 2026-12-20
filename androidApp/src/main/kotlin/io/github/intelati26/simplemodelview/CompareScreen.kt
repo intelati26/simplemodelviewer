@@ -303,6 +303,7 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
     var dayWindow by remember { mutableStateOf(false) }
     var rangeDays by remember { mutableStateOf(0) }
     var twiceDaily by remember { mutableStateOf(false) }
+    var placement by remember { mutableStateOf(false) }
     val record = if (dayWindow) day else early
     val runs = if (all) record.size else minOf(10, record.size)
     val rows = simplemodelview.CompareRecord.summary(record, runs)
@@ -335,16 +336,20 @@ private fun RecordDialog(early: List<simplemodelview.RunRecord>, day: List<simpl
                 }
                 if (backfill == null && rangeDays > 0) FilterChip(selected = twiceDaily, onClick = { twiceDaily = !twiceDaily }, label = { Text("00Z and 12Z only", fontSize = 12.sp) })
                 if (rows.isNotEmpty()) {
+                    FilterChip(selected = placement, onClick = { placement = !placement }, label = { Text("Placement and bias", fontSize = 12.sp) })
+                    if (placement) Text("Runs scored since placement was added only. place: the score with the model's amount of echo matched to the radar's, so only where it is counts. bias: its 35 dBZ echo over the radar's (above 1, too much).",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
                     Row(Modifier.fillMaxWidth()) {
                         Text("Member", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        for (h in listOf("runs", "mean", "1st", "top 3")) Text(h, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(46.dp))
+                        for (h in (if (placement) listOf("runs", "score", "place", "bias") else listOf("runs", "mean", "1st", "top 3"))) Text(h, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(46.dp))
                     }
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(rows.size) { i ->
                             val r = rows[i]
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                                 Text(r.name, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                for (v in listOf("${r.runs}", "%.2f".format(r.mean), "${r.firsts}", "${r.topThree}")) Text(v, fontSize = 13.sp, modifier = Modifier.width(46.dp))
+                                fun two(v: Double) = if (v.isNaN()) "–" else "%.2f".format(v)
+                                for (v in (if (placement) listOf("${r.placedRuns}", two(r.meanWherePlaced), two(r.placement), two(r.bias)) else listOf("${r.runs}", two(r.mean), "${r.firsts}", "${r.topThree}"))) Text(v, fontSize = 13.sp, modifier = Modifier.width(46.dp))
                             }
                         }
                     }

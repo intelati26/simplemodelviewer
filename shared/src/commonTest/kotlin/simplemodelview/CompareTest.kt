@@ -86,4 +86,28 @@ class CompareTest {
         assertEquals(listOf(0, 1), earlyTimeIndices(start, times, start + 3600L + 60))
         assertEquals(3, nearestTimeIndex(times, start + 3 * 3600L + 100))
     }
+
+    @Test fun aThresholdIsScoredOnTheRadarsEventsNotTheModels() {
+        val n = 60; val obs = FloatArray(n * n) { -10f }; val model = FloatArray(n * n) { -10f }
+        for (r in 10 until 50) for (c in 10 until 50) { obs[r * n + c] = 25f; model[r * n + c] = 25f }
+        for (r in 25 until 35) for (c in 25 until 35) model[r * n + c] = 50f      // a core only the model has: a hundred cells at 45 dBZ
+        val s = CompareScore.score(model, obs, n, n, fssRadius = 2)
+        assertTrue(s.fssAt[4].isNaN(), "the radar has no 45 dBZ, so no member is scored there")
+        assertTrue(s.fssAt[0] > 0.9)
+    }
+
+    @Test fun placementIgnoresHowMuchEchoTheModelHas() {
+        val n = 80; val obs = FloatArray(n * n) { -10f }; val model = FloatArray(n * n) { -10f }
+        // the same storm center, the model's four times too wide, falling off smoothly so a cutoff can match the radar's area
+        for (i in obs.indices) {
+            val d = kotlin.math.hypot((i % n - 40).toDouble(), (i / n - 40).toDouble()).toFloat()
+            if (50f - 2f * d >= 10f) obs[i] = 50f - 2f * d
+            if (50f - 1f * d >= 10f) model[i] = 50f - 1f * d
+        }
+        val s = CompareScore.score(model, obs, n, n, fssRadius = 2)
+        assertTrue(s.combined < 0.6, "plain ${s.combined}")
+        assertTrue(s.placement > 0.9, "placement ${s.placement}")
+        assertTrue(s.biasConvective > 2.0, "bias ${s.biasConvective}")
+        assertTrue(CompareScore.missing().placement == 0.0)
+    }
 }

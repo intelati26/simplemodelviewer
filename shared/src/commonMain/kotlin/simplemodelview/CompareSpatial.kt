@@ -110,26 +110,35 @@ object CompareSpatial {
     private const val BINS = 1300   // -30 to 100 dBZ
 
     /**
-     * The model value that has as many cells at or over it as the radar has at or over [threshold] (over the cells both have): the percentile threshold. +Infinity when the radar
-     * has no event, -Infinity when the model has fewer cells with any value than the radar has events. Works from a histogram of 0.1 dBZ, so a field is read once and nothing is sorted.
+     * For each of [thresholds], the model value that has as many cells at or over it as the radar has at or over that threshold (over the cells both fields have, inside [region]
+     * when given: first column, first row, last column, last row, inclusive; [columns] is the grid's width): the percentile threshold. +Infinity when the radar has no event,
+     * -Infinity when the model has fewer cells with any value than the radar has events. One pass over the field into a histogram of 0.1 dBZ, so nothing is sorted.
      */
-    fun matchedThreshold(model: FloatArray, obs: FloatArray, threshold: Double): Double {
+    fun matchedThresholds(model: FloatArray, obs: FloatArray, thresholds: DoubleArray, region: IntArray? = null, columns: Int = 0): DoubleArray {
         val hist = IntArray(BINS + 1)
-        var events = 0
-        for (i in model.indices) {
+        val events = IntArray(thresholds.size)
+        fun take(i: Int) {
             val m = model[i]; val o = obs[i]
-            if (m.isNaN() || o.isNaN()) continue
-            if (o >= threshold) events++
+            if (m.isNaN() || o.isNaN()) return
+            for (k in thresholds.indices) if (o >= thresholds[k]) events[k]++
             hist[((m - FLOOR) / BIN).toInt().coerceIn(0, BINS)]++
         }
-        if (events == 0) return Double.POSITIVE_INFINITY
-        var seen = 0
-        for (b in BINS downTo 0) {
-            seen += hist[b]
-            if (seen >= events) return FLOOR + b * BIN
+        if (region == null) for (i in model.indices) take(i)
+        else {
+            val rows = model.size / columns
+            val c0 = region[0].coerceIn(0, columns - 1); val r0 = region[1].coerceIn(0, rows - 1)
+            for (y in r0..region[3].coerceIn(r0, rows - 1)) for (x in c0..region[2].coerceIn(c0, columns - 1)) take(y * columns + x)
         }
-        return Double.NEGATIVE_INFINITY
+        return DoubleArray(thresholds.size) { k ->
+            if (events[k] == 0) return@DoubleArray Double.POSITIVE_INFINITY
+            var seen = 0
+            for (b in BINS downTo 0) { seen += hist[b]; if (seen >= events[k]) return@DoubleArray FLOOR + b * BIN }
+            Double.NEGATIVE_INFINITY
+        }
     }
+
+    /** [matchedThresholds] for one threshold over the whole grid. */
+    fun matchedThreshold(model: FloatArray, obs: FloatArray, threshold: Double): Double = matchedThresholds(model, obs, doubleArrayOf(threshold))[0]
 
     /** The score of placement alone: the model judged at the threshold that gives it the radar's number of events. [Fss.modelEvents] shows how close the match came (ties make it exceed). */
     fun placementFss(model: FloatArray, obs: FloatArray, columns: Int, rows: Int, threshold: Double, radius: Int): Pair<Fss, Double> {

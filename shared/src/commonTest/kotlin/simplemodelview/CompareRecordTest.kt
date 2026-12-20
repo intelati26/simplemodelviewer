@@ -2,6 +2,7 @@ package simplemodelview
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class CompareRecordTest {
     private val a = RunRecord("2026-12-10 06Z", listOf(1, 2, 3, 4), listOf("HRRR" to 0.26, "RRFS" to 0.24, "HRRR TL06" to 0.22, "REFS M02" to 0.20))
@@ -31,5 +32,21 @@ class CompareRecordTest {
         assertEquals(0, s.getValue("REFS M05").topThree)
         assertEquals("HRRR", CompareRecord.summary(listOf(a, b)).first().name)
         assertEquals(1, CompareRecord.summary(listOf(a, b), lastRuns = 1).first().runs)
+    }
+
+    @Test fun placementAndBiasAreKeptOnALineAndOldLinesStillRead() {
+        val run = RunRecord("2026-12-19 06Z", listOf(1, 2, 3, 4), listOf("HRRR" to 0.31, "RRFS" to 0.28), mapOf("HRRR" to MemberDetail(0.52, 1.4), "RRFS" to MemberDetail(Double.NaN, 0.8)))
+        val text = CompareRecord.format(listOf(run))
+        assertEquals("2026-12-19 06Z|1,2,3,4|HRRR=0.31/0.52/1.4;RRFS=0.28/x/0.8", text)
+        val back = CompareRecord.parse(text + "\n2026-12-10 06Z|1,2|HRRR=0.2;RRFS=0.1").let { it }
+        assertEquals(2, back.size)
+        assertEquals(0.52, back[0].detail["HRRR"]!!.placement, 1e-9)
+        assertTrue(back[0].detail["RRFS"]!!.placement.isNaN() && back[0].detail["RRFS"]!!.bias == 0.8)
+        assertTrue(back[1].detail.isEmpty() && back[1].scores.size == 2)
+        val summary = CompareRecord.summary(back).first { it.name == "HRRR" }
+        assertEquals(0.52, summary.placement, 1e-9)        // only the run that has one counts
+        assertEquals(1.4, summary.bias, 1e-9)
+        assertEquals(0.31, summary.meanWherePlaced, 1e-9)   // the score of the run that has a placement, not of the older one
+        assertEquals(1, summary.placedRuns)
     }
 }

@@ -539,9 +539,10 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val run = st.run ?: return
         if (area != null || st.startIndex != 0 || scoredSteps.size < simplemodelview.EARLY_HOURS) return
-        val scores = st.ranks.filter { it.index < refsCount && !it.headline.isNaN() }.map { it.name to it.headline }
+        val kept = st.ranks.filter { it.index < refsCount && !it.headline.isNaN() }
+        val scores = kept.map { it.name to it.headline }
         if (scores.isEmpty()) return
-        val record = simplemodelview.CompareRecord.add(st.record, simplemodelview.RunRecord(run.label, st.scoredHours, scores))
+        val record = simplemodelview.CompareRecord.add(st.record, simplemodelview.RunRecord(run.label, st.scoredHours, scores, kept.associate { it.name to simplemodelview.MemberDetail.of(it) }))
         AppContainer.prefs.edit { putString(RECORD_KEY, simplemodelview.CompareRecord.format(record)) }
         update { it.copy(record = record) }
     }
@@ -666,9 +667,10 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
             val obs = radarOnRefs(nearestFile(radarFiles, valid, 360) ?: return false)
             scores += withContext(Dispatchers.Default) { CompareScore.score(values, obs, columns, rows, null) }
         }
-        val headline = MemberRank(model.title, 0, scores).headline
+        val rank = MemberRank(model.title, 0, scores)
+        val headline = rank.headline
         if (headline.isNaN()) return false
-        keepRecord(window, simplemodelview.CompareRecord.withScores(recordOf(window), cycle.label, hours, listOf(model.title to headline)))
+        keepRecord(window, simplemodelview.CompareRecord.withScores(recordOf(window), cycle.label, hours, listOf(model.title to headline), mapOf(model.title to simplemodelview.MemberDetail.of(rank))))
         return true
     }
 
@@ -702,7 +704,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         val ranked = rankMembers(members.indices.map { m -> MemberRank(members[m], m, scores[m].toList()) }).filter { !it.headline.isNaN() }
         if (ranked.isEmpty()) return
         val hours = steps.map { ((times[it] - start) / 3600).toInt() }
-        keepRecord(window, simplemodelview.CompareRecord.add(recordOf(window), simplemodelview.RunRecord(cycle.label, hours, ranked.map { it.name to it.headline })))
+        keepRecord(window, simplemodelview.CompareRecord.add(recordOf(window), simplemodelview.RunRecord(cycle.label, hours, ranked.map { it.name to it.headline }, ranked.associate { it.name to simplemodelview.MemberDetail.of(it) })))
     }
 
     fun pickTime(index: Int) {

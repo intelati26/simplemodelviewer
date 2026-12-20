@@ -25,17 +25,27 @@ class MatchScore(
     val missing: Boolean = false,
     /** The fractions skill score at each of [thresholds] (same neighborhood); NaN where too few cells of either field reach it to say. */
     val fssAt: DoubleArray = DoubleArray(thresholds.size) { Double.NaN },
+    /** The same score with each threshold's model cutoff set so the model has as many events as the radar (placement only, see [CompareSpatial.matchedThresholds]); NaN where [fssAt] is. */
+    val placementAt: DoubleArray = DoubleArray(thresholds.size) { Double.NaN },
 ) {
+    /** [combined] over [placementAt]: how well the model's echo is placed once its amount is matched to the radar's; NaN when no threshold counts. */
+    val placement: Double get() = weighted(placementAt)
+
+    /** The frequency bias at 35 dBZ (convection): over 1 the model has more echo than the radar, under 1 less; NaN when the radar has fewer than [CompareScore.MIN_EVENTS] cells there (a ratio of a handful is noise). */
+    val biasConvective: Double get() = thresholds.indices.firstOrNull { thresholds[it] == CompareScore.HEADLINE_DBZ }?.let { if (fssAt[it].isNaN()) Double.NaN else bias[it] } ?: Double.NaN
+
+    private fun weighted(values: DoubleArray): Double {
+        if (missing) return 0.0
+        var sum = 0.0; var weights = 0.0
+        for (k in values.indices) { val v = values[k]; if (!v.isNaN()) { val w = CompareScore.WEIGHTS.getOrElse(k) { 0.0 }; sum += w * v; weights += w } }
+        return if (weights == 0.0) Double.NaN else sum / weights
+    }
+
     /**
      * The combined score: the neighborhood scores at every threshold, weighted ([CompareScore.WEIGHTS]: the rain area, convection, the cores), over the thresholds that
      * have enough echo to say; 0 for a missing frame, NaN when no threshold has.
      */
-    val combined: Double get() {
-        if (missing) return 0.0
-        var sum = 0.0; var weights = 0.0
-        for (k in fssAt.indices) { val v = fssAt[k]; if (!v.isNaN()) { val w = CompareScore.WEIGHTS.getOrElse(k) { 0.0 }; sum += w * v; weights += w } }
-        return if (weights == 0.0) Double.NaN else sum / weights
-    }
+    val combined: Double get() = weighted(fssAt)
 }
 
 object CompareScore {
@@ -46,7 +56,7 @@ object CompareScore {
     const val ECHO_DBZ = 10.0
     /** The weights of the combined score at [THRESHOLDS] (10, 20, 30, 35, 45 dBZ), 1-1-1-2-1 of 6 (owner, 2026-12-18): light snow and rain count as much as the cores, 35 dBZ (convection) twice. */
     val WEIGHTS = doubleArrayOf(1.0 / 6, 1.0 / 6, 1.0 / 6, 2.0 / 6, 1.0 / 6)
-    /** A threshold that fewer cells than this reach in both fields is left out of the combined score (a handful of cells would swing it). */
+    /** A threshold that fewer cells than this reach in the RADAR is left out of the combined score for every member alike (a handful of cells would swing it; the model's own count must not decide, or a model with stray cells would be scored on more thresholds than the others). */
     const val MIN_EVENTS = 25
 
     /** The score of an entry with no frame at a time the radar covers (a run that starts later, a member not written yet): 0, not left out, so it cannot rank higher by missing an hour. */
@@ -67,13 +77,18 @@ object CompareScore {
         thresholds: DoubleArray = THRESHOLDS, fssThreshold: Double = HEADLINE_DBZ, fssRadius: Int = HEADLINE_RADIUS,
     ): MatchScore {
         val scratch = Scratch()          // (the integral images, three arrays of a grid's size: made once for all the thresholds, not once for each)
-        val head = scoreAt(model, obs, columns, rows, region, thresholds, fssThreshold, fssRadius, scratch)
-        // the neighborhood score at every threshold, for the combined score (the headline's own when it is one of them)
+        val head = scoreAt(model, obs, columns, rows, region, thresholds, fssThreshold, fssRadius, fssThreshold, scratch)
+        // the neighborhood score at every threshold, for the combined score (the headline's own when it is one of them); a threshold the radar has too few cells at is left out
         val fssAt = DoubleArray(thresholds.size) { k ->
-            val (fss, events) = if (thresholds[k] == fssThreshold) head.fss to head.headEvents else fssOnly(model, obs, columns, rows, region, thresholds[k], fssRadius, scratch)
+            val (fss, events) = if (thresholds[k] == fssThreshold) head.fss to head.headEvents else fssOnly(model, obs, columns, rows, region, thresholds[k], thresholds[k], fssRadius, scratch)
             if (events < MIN_EVENTS) Double.NaN else fss
         }
-        return MatchScore(head.score.thresholds, head.score.csi, head.score.bias, head.fss, head.score.meanAbsError, head.score.cells, fssAt = fssAt)
+        // placement only: the same, with the model's cutoff moved to where it has as many cells as the radar (never below the echo floor: no-echo cells are not events)
+        val matched = CompareSpatial.matchedThresholds(model, obs, thresholds, region, columns)
+        val placementAt = DoubleArray(thresholds.size) { k ->
+            if (fssAt[k].isNaN()) Double.NaN else fssOnly(model, obs, columns, rows, region, thresholds[k], max(matched[k], ECHO_DBZ), fssRadius, scratch).first
+        }
+        return MatchScore(head.score.thresholds, head.score.csi, head.score.bias, head.fss, head.score.meanAbsError, head.score.cells, fssAt = fssAt, placementAt = placementAt)
     }
 
     /** The three integral images of a score, kept for the next threshold of the same score (a whole-country grid makes each about 7.6 MB: a score once made 20 times that and ran a phone out of memory). */
@@ -87,15 +102,16 @@ object CompareScore {
 
     private class Head(val score: MatchScore, val fss: Double, val headEvents: Int)
 
-    /** The neighborhood score of [model] against [obs] at one threshold, with the larger of the two fields' event counts. */
-    private fun fssOnly(model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?, threshold: Double, radius: Int, scratch: Scratch): Pair<Double, Int> {
-        val h = scoreAt(model, obs, columns, rows, region, doubleArrayOf(), threshold, radius, scratch)
+
+    /** The neighborhood score of [model] (events at [modelThreshold]) against [obs] (events at [threshold]), with the radar's event count. */
+    private fun fssOnly(model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?, threshold: Double, modelThreshold: Double, radius: Int, scratch: Scratch): Pair<Double, Int> {
+        val h = scoreAt(model, obs, columns, rows, region, doubleArrayOf(), threshold, radius, modelThreshold, scratch)
         return h.fss to h.headEvents
     }
 
     private fun scoreAt(
         model: FloatArray, obs: FloatArray, columns: Int, rows: Int, region: IntArray?,
-        thresholds: DoubleArray, fssThreshold: Double, fssRadius: Int, scratch: Scratch = Scratch(),
+        thresholds: DoubleArray, fssThreshold: Double, fssRadius: Int, modelThreshold: Double, scratch: Scratch = Scratch(),
     ): Head {
         val c0 = region?.get(0)?.coerceIn(0, columns - 1) ?: 0
         val r0 = region?.get(1)?.coerceIn(0, rows - 1) ?: 0
@@ -117,7 +133,7 @@ object CompareScore {
                 if (!m.isNaN() && !o.isNaN()) {
                     cells++
                     rowUsable++
-                    if (m >= fssThreshold) rowM++
+                    if (m >= modelThreshold) rowM++
                     if (o >= fssThreshold) rowO++
                     for (k in 0 until n) {
                         val mm = m >= thresholds[k]; val oo = o >= thresholds[k]
@@ -152,7 +168,7 @@ object CompareScore {
             if (den == 0.0) Double.NaN else 1.0 - num / den,
             if (errCount == 0) Double.NaN else errSum / errCount,
             cells,
-        ), if (den == 0.0) Double.NaN else 1.0 - num / den, maxOf(mTotal, oTotal))
+        ), if (den == 0.0) Double.NaN else 1.0 - num / den, oTotal)
     }
 }
 
@@ -160,6 +176,12 @@ object CompareScore {
 class MemberRank(val name: String, val index: Int, val scores: List<MatchScore?>) {
     /** The headline: the mean combined score (10, 20, 30, 35 and 45 dBZ, see [MatchScore.combined]) over the times that have one; NaN when none do (a quiet map). */
     val headline: Double get() = scores.mapNotNull { it?.combined }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
+
+    /** The mean placement-only score (see [MatchScore.placement]) over the times that have one. */
+    val placementHeadline: Double get() = scores.mapNotNull { it?.placement }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
+
+    /** The frequency bias at 35 dBZ over the times the radar had convection: the geometric mean (a ratio: twice too much and half as much average to right), each time held to 0.05-20. */
+    val biasHeadline: Double get() = scores.mapNotNull { it?.biasConvective }.filter { !it.isNaN() }.let { b -> if (b.isEmpty()) Double.NaN else kotlin.math.exp(b.map { kotlin.math.ln(it.coerceIn(0.05, 20.0)) }.average()) }
 }
 
 /** Members best first (NaN headlines last, in member order). */
