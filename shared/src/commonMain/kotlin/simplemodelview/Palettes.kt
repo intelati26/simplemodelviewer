@@ -70,6 +70,23 @@ internal object Palettes {
         "REFS M05" to 0x469900, "HRRR TL06" to 0x7f7f7f, "RRFS TL06" to 0x4cd3ff, "HRRR TL12" to 0xb3b3b3, "RRFS TL12" to 0xb3ecff,
         "MPAS-RN" to 0xc2185b, "MPAS-HT2" to 0xff8f00)
 
+    /**
+     * How many forecast hours a member has, as measured in SPC's store (2026-12-20, 18Z run: an empty chunk is 248 bytes): HRRR 48, its older runs 6 and 12 hours
+     * less (42 and 36), every other store member 60. REFS M04 (AWS) ends at 60 too; the MPAS runs have 84 (the page stops at the store's 60). Null for a name not known.
+     */
+    fun memberReach(raw: String): Int? = when (raw) {
+        "HRRR" -> 48; "HRRR TL06" -> 42; "HRRR TL12" -> 36
+        "RRFS", "RRFS TL06", "RRFS TL12", "REFS M01", "REFS M02", "REFS M03", "REFS M04", "REFS M05" -> 60
+        "MPAS-RN", "MPAS-HT2" -> 84
+        else -> null
+    }
+
+    /** The member's name for a menu, with how far it goes ("HRRR -6h  ·  to f42"; the MPAS runs go past what the page shows). */
+    fun memberMenuName(raw: String): String {
+        val reach = memberReach(raw) ?: return memberDisplayName(raw)
+        return memberDisplayName(raw) + "  \u00B7  to f$reach" + if (reach > 60) " (page shows 60)" else ""
+    }
+
     fun memberDisplayName(raw: String) = when (raw) {
         "RRFS" -> "RRFS Ctl"; "HRRR TL06" -> "HRRR -6h"; "HRRR TL12" -> "HRRR -12h"
         "RRFS TL06" -> "RRFS Ctl -6h"; "RRFS TL12" -> "RRFS Ctl -12h"; else -> raw

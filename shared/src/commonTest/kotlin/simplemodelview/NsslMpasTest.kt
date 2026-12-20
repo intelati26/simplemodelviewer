@@ -236,3 +236,15 @@ class NsslMpasTest {
         assertEquals(listOf(0, 1, 2, 3), windowTimeIndices(CompareWindow.Early, start, times, start + 30 * 3600L))
     }
 }
+
+class MemberReachTest {
+    @kotlin.test.Test fun theMenuSaysHowFarEachMemberGoes() {
+        kotlin.test.assertEquals("HRRR  ·  to f48", Palettes.memberMenuName("HRRR"))
+        kotlin.test.assertEquals("HRRR -6h  ·  to f42", Palettes.memberMenuName("HRRR TL06"))
+        kotlin.test.assertEquals("HRRR -12h  ·  to f36", Palettes.memberMenuName("HRRR TL12"))
+        kotlin.test.assertEquals("RRFS Ctl  ·  to f60", Palettes.memberMenuName("RRFS"))
+        kotlin.test.assertEquals("REFS M04  ·  to f60", Palettes.memberMenuName("REFS M04"))
+        kotlin.test.assertEquals("MPAS-RN  ·  to f84 (page shows 60)", Palettes.memberMenuName("MPAS-RN"))
+        kotlin.test.assertEquals("Mystery", Palettes.memberMenuName("Mystery"))
+    }
+}

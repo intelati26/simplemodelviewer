@@ -690,7 +690,7 @@ private fun MemberMenu(members: List<String>, current: Int, onPick: (Int) -> Uni
     Box(Modifier.padding(horizontal = 12.dp)) {
         AssistChip(onClick = { open = true }, label = { Text("Member: " + Palettes.memberDisplayName(members.getOrElse(current) { "?" })) })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            members.forEachIndexed { i, name -> DropdownMenuItem(text = { Text(Palettes.memberDisplayName(name)) }, onClick = { open = false; onPick(i) }) }
+            members.forEachIndexed { i, name -> DropdownMenuItem(text = { Text(Palettes.memberMenuName(name)) }, onClick = { open = false; onPick(i) }) }
         }
     }
 }
