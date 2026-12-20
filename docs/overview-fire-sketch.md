@@ -1,4 +1,4 @@
-# Overview: Fire as a map choice (sketch, 2026-12-20; nothing built)
+# Overview: Fire as a map choice (sketch 2026-12-20; **Stage 1 built 2026-12-20**, see the end of this file)
 
 Owner: "Fire is another pillar I forgot" (after the Map menu showed Both / Convective / Rainfall / Winter). Written from `Overview.kt` as it stands and the findings in [nbm-fire-weather.md](nbm-fire-weather.md).
 
@@ -96,3 +96,13 @@ Yes, CPC's Hazards Outlook has them (precipitation layers 4 for 3-7 day and 6 fo
 - **Use:** in the Rainfall mode, show CPC's rain hazards **from Day 6 on** (and on the Days 8-14 tab); for Days 4 and 5 keep WPC's levels and offer CPC's as a separate Map entry ("Hazards (CPC)") rather than drawing both together.
 
 ### Order (owner 2026-12-20): Fire first, then the CPC tab.
+
+
+## Stage 1 built (2026-12-20)
+`MapMode.Fire` ("Fire" in the Map menu) on the day tabs and on Days 4-8, `OutlookType.FireWeather`, `FireOutlook.extendedLayers` / `candidates` / `parseExtended` (shared, tested in `FireOutlookDaysTest`), `loadFire` in `Overview.kt`.
+- **Days 1 and 2:** the layers the app already read (categorical and dry thunderstorm). **Days 3 to 8:** SPC's probabilistic layers, titles "40% / 70% chance of critical fire weather" and "10% / 40% chance of dry thunderstorms".
+- **The day is found by its valid time, not its number:** the Day 3-8 files are issued at about 2155Z and are a day behind until then, so for the Overview's Day k the app tries SPC's Day k and Day k+1 and keeps the one whose valid time is Day 1's valid time plus k-1 days (seen on the emulator at 11:50Z on 20 Dec: Day 3 is SPC's "Day 4" layers until the afternoon issue). Day 8 shows "not read" until the afternoon issue (SPC's Day 9 does not exist yet).
+- **Red Flag Warnings and Fire Weather Watches** of the day are outlined on Days 1 to 3 (seen: Day 3 showed Fire Weather Watches and a Red Flag Warning in Colorado while SPC's Day 3 areas were empty, "Probability Too Low").
+- **No shading yet** (Stage 2 and 3): the Shading menu is hidden in Fire mode; the lines under the map keep their fire line and the explainer replaces the convective discussion.
+- **Left:** the SPC fire weather discussion text, REFS and NBM shading, the Day 3 guidance snapshot.
+- **Seen while testing, not fixed here:** the Days 4-8 strip dates the days from `convectiveDayStart(now)`, which moves at 12Z, while SPC's Day 1 moves at about 06Z; between 06Z and 12Z the strip says "Tue 22" for a day SPC's file says is valid on the 23rd.

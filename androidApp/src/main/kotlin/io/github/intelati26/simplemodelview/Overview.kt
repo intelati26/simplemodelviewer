@@ -135,10 +135,12 @@ data class OverviewState(
     val day: Int = 4,                                  // the day on the large map
     val shading: Shading = Shading.Gusts,              // what the day maps are shaded with under the outlines
     val under: GustField? = null,                      // that shading for the day shown (null: none, or it could not be read)
+    val fireDays: Map<Int, OutlookData?> = emptyMap(), // SPC's fire weather outlook of each day 4 to 8; null: not read, or not issued yet
+    val fireAlerts: List<AlertShape> = emptyList(),    // Days 1 to 3: the Red Flag Warnings and Fire Weather Watches of the day, outlined on the Fire map
 )
 
-/** What the map of a day from 1 to 5 shows: SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone, or on Days 1 to 3 WPC's winter storm severity alone. */
-enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall"), Winter("Winter") }
+/** What the map of a day shows: SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone (rain to Day 5), or on Days 1 to 3 WPC's winter storm severity alone, or SPC's fire weather outlook (Days 1 to 8). */
+enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire") }
 
 internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Days 4-8")
 
@@ -357,42 +359,68 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun presentExtended(st: OverviewState): OverviewState {
         // as last picked, else the first day that has an area
         val day = extendedDay ?: st.severe.entries.firstOrNull { it.value?.shapes?.isNotEmpty() == true }?.key ?: 4
-        val kind = if (mode == MapMode.Rain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
-        val data = (if (kind == OutlookType.Rainfall) st.rainDays else st.severe)[day]
+        val kind = if (mode == MapMode.Fire) OutlookType.FireWeather else if (mode == MapMode.Rain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
+        val data = (when (kind) { OutlookType.Rainfall -> st.rainDays; OutlookType.FireWeather -> st.fireDays; else -> st.severe })[day]
         val now = System.currentTimeMillis() / 1000
         val times = data?.let { d -> listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null } }
         // your places: only the days that put one in an area
         val places = AppContainer.places.places.value.mapNotNull { p ->
-            val hits = (4..8).mapNotNull { d -> st.severe[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" Risk")}" } } +
+            val hits = if (kind == OutlookType.FireWeather) (4..8).mapNotNull { d -> st.fireDays[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title}" } }
+            else (4..8).mapNotNull { d -> st.severe[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" Risk")}" } } +
                 (4..5).mapNotNull { d -> st.rainDays[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" rainfall risk")} rain" } }
             if (hits.isEmpty()) null else p.name to hits.joinToString(", ")
         }
         val note = when {
+            data == null && kind == OutlookType.FireWeather -> "SPC's fire weather outlook for Day $day could not be read, or is not issued yet (Days 3 to 8 come out in the afternoon, about 2155Z)."
             data == null -> "Day $day could not be read."
             data.shapes.isNotEmpty() -> null
+            kind == OutlookType.FireWeather -> "SPC's fire weather outlook draws no area for Day $day" + (data.note?.let { " ($it)" } ?: "") + "."
             data.note != null -> "SPC: ${data.note}."
             kind == OutlookType.Rainfall -> "No excessive rain area is forecast for Day $day."
             else -> "No area of 15% or more severe chance is forecast for Day $day (SPC draws one only at 15% or more)."
         }
         // the severe chance carries WPC's excessive rain of the day (Days 4 and 5) as dotted blue outlines
         val rainShown = if (kind == OutlookType.Probability && mode == MapMode.Both) st.rainDays[day]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
-        val under = underlay(day, now)
+        val under = if (kind == OutlookType.FireWeather) null else underlay(day, now)       // (the storm gusts under a fire map would mean nothing)
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         return st.copy(day = day, kind = kind, mode = mode, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
-            lines = listOfNotNull(note?.let { OverviewLine(it) }, shadingLine(under, day)), crosshair = null, tapped = null, shading = shading, under = under,
+            lines = listOfNotNull(note?.let { OverviewLine(it) }, if (kind == OutlookType.FireWeather) null else shadingLine(under, day)), crosshair = null, tapped = null, shading = shading, under = under,
             legend = under?.legend.orEmpty() + data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
+    }
+
+    /**
+     * SPC's fire weather outlook of the Overview's Day [day] (1 to 8). Days 1 and 2 their own layers; Days 3 to 8 the layers whose valid time is that day's, found among the day numbers
+     * [FireOutlook.candidates] gives (until the afternoon issue the files are a day behind). Null when it could not be read, or SPC has not issued that day yet.
+     */
+    @Volatile private var fireAnchor: Pair<Long, Long>? = null     // the valid time of SPC's Day 1 fire outlook, and when it was read
+
+    private suspend fun loadFire(day: Int, now: Long): OutlookData? {
+        suspend fun read(layers: List<Int>, parse: (String, Int) -> OutlookData): OutlookData = FireOutlook.merge(layers.map { layer ->
+            val r = http.get(FireOutlook.url(layer)); if (r.status != 200) throw IllegalStateException("fire weather HTTP ${r.status}")
+            parse(r.body.decodeToString(), layer)
+        })
+        if (day <= 2) return tryRead { read(FireOutlook.layers(day), FireOutlook::parse) }
+        // the day is counted from SPC's own Day 1 (its valid time moves on at about 06Z, not at 12Z)
+        val anchor = fireAnchor?.takeIf { now - it.second < 900 }?.first ?: tryRead { read(FireOutlook.layers(1), FireOutlook::parse).valid }?.also { fireAnchor = it to now } ?: return null
+        val wanted = anchor + (day - 1) * 86400L
+        for (n in FireOutlook.candidates(day)) {
+            val data = tryRead { read(FireOutlook.extendedLayers(n), FireOutlook::parseExtended) } ?: continue
+            if (data.valid == wanted) return data
+        }
+        return null
     }
 
     private suspend fun loadExtended(now: Long): OverviewState {
         val repo = OutlookRepository(http)
-        val (severe, rain) = coroutineScope {
+        val (severe, rain, fire) = coroutineScope {
             val severe = (4..8).map { d -> d to async { tryRead { repo.load(outlookChoiceOf(d, OutlookType.Probability)) } } }
             val rain = (4..5).map { d -> d to async { tryRead { repo.load(outlookChoiceOf(d, OutlookType.Rainfall)) } } }
-            severe.associate { (d, a) -> d to a.await() } to rain.associate { (d, a) -> d to a.await() }
+            val fire = (4..8).map { d -> d to async { loadFire(d, now) } }
+            Triple(severe.associate { (d, a) -> d to a.await() }, rain.associate { (d, a) -> d to a.await() }, fire.associate { (d, a) -> d to a.await() })
         }
         if (severe.values.all { it == null } && rain.values.all { it == null }) throw IllegalStateException("Nothing could be read: is there a network?")
         val all = severe.values.filterNotNull() + rain.values.filterNotNull()
-        return OverviewState(EXTENDED, false, readAt = now, severe = severe, rainDays = rain, hazardAreas = hazardRegions(all, emptyList(), null))
+        return OverviewState(EXTENDED, false, readAt = now, severe = severe, rainDays = rain, fireDays = fire, hazardAreas = hazardRegions(all, emptyList(), null))
     }
 
     /** The outlook the day tabs' map shows (null: everything together). */
@@ -413,7 +441,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val conv = type?.takeIf { it != OutlookType.Rainfall && it in outlookKindsFor(st.tab) } ?: OutlookType.Categorical
         val rainOnly = type != null && mode == MapMode.Rain && st.tab <= 5
         val winterOnly = type != null && mode == MapMode.Winter && st.tab <= 3 && st.outlooks[OutlookType.WinterStorm] != null
-        val wanted = if (type == null) null else if (winterOnly) OutlookType.WinterStorm else if (rainOnly) OutlookType.Rainfall else conv
+        val fireOnly = type != null && mode == MapMode.Fire && st.tab <= 3
+        val wanted = if (type == null) null else if (fireOnly) OutlookType.FireWeather else if (winterOnly) OutlookType.WinterStorm else if (rainOnly) OutlookType.Rainfall else conv
         val data = st.outlooks[wanted ?: OutlookType.Categorical]
         val times = data?.let { d ->
             val now = System.currentTimeMillis() / 1000
@@ -424,12 +453,19 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val inRain = rainData?.let { outlookAt(it.shapes, p.lat, p.lon) }?.title?.removeSuffix(" rainfall risk")
             p.name to ((outlookAt(d.shapes, p.lat, p.lon)?.title?.removeSuffix(" Risk") ?: "none") + (inRain?.let { " · $it rain" } ?: ""))
         } }.orEmpty()
-        val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null)
+        // (a Fire map with no outlook to draw says so first: SPC's Day 3 comes out in the afternoon, and a file may not be read)
+        val fireNote = "SPC's fire weather outlook for this day could not be read, or is not issued yet (Days 3 to 8 come out in the afternoon, about 2155Z)."
+        val shadeLine = shadingLine(st.under, st.tab)?.text
+        // (the lines of the loaded day, less the note of an earlier pick, and on the fire map less the shading's, which it has not got)
+        val lines = st.lines.filterNot { it.text == fireNote || (fireOnly && it.text == shadeLine) }
+        val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null,
+            lines = if (fireOnly && data == null) listOf(OverviewLine(fireNote)) + lines else lines)
         if (wanted == null) return base.copy(map = st.allMap, legend = st.allLegend, areas = st.allAreas)
         val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
-        val under = if (winterOnly) null else st.under         // (the storm gusts under the winter map would mean nothing)
-        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
-        val legend = data?.let { legendOf(listOf(it), emptyList()) }.orEmpty() + under?.legend.orEmpty() +
+        val under = if (winterOnly || fireOnly) null else st.under         // (the storm gusts under the winter or the fire map would mean nothing)
+        val fireAlerts = if (fireOnly) st.fireAlerts else emptyList()
+        val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), fireAlerts, under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
+        val legend = data?.let { legendOf(listOf(it), fireAlerts) }.orEmpty() + under?.legend.orEmpty() +
             rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty()
         return base.copy(map = bitmap, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
@@ -601,15 +637,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val wssi = async { if (day > 3) null else tryRead { repo.load(OutlookChoice(day, OutlookType.WinterStorm)) } }
             val api = async { tryRead { http.get(Danger.forecastUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, Danger.forecastEvents) } } }
             val polygons = async { tryRead { AlertsRepository(http).hazards(now) } }
-            // SPC's fire weather outlook (Days 1 and 2): the categorical layer and the dry thunderstorm one
-            val fire = async {
-                if (FireOutlook.layers(day).isEmpty()) null
-                else tryRead {
-                    FireOutlook.merge(FireOutlook.layers(day).map { layer ->
-                        val r = http.get(FireOutlook.url(layer)); if (r.status != 200) throw IllegalStateException("fire weather HTTP ${r.status}"); FireOutlook.parse(r.body.decodeToString(), layer)
-                    })
-                }
-            }
+            // SPC's fire weather outlook: Days 1 and 2 the categorical layer and the dry thunderstorm one, Day 3 the chances of its own layers
+            val fire = async { loadFire(day, now) }
             val gust = async { underlay(day, now) }
             // Day 1 also has what is in force now and bears on it: the emergency and tagged warnings, and the discussions
             val warnings = async { if (day != 1) null else tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
@@ -647,7 +676,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         wssi?.let { lines += OverviewLine(winterLine("WPC winter storm severity", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else if (it.shapes.any { s -> s.rank >= 3 }) 1 else 0) }
         fire?.let { f ->
             val names = f.shapes.sortedByDescending { s -> if (s.title.contains("dry")) s.rank - 5 else s.rank }.map { s -> s.title }
-            lines += OverviewLine(if (names.isEmpty()) "SPC fire weather outlook: no area." else "SPC fire weather outlook: " + names.joinToString(", "), if (f.shapes.any { s -> s.rank >= 8 && !s.title.contains("dry") }) 2 else 0)
+            lines += OverviewLine(if (names.isEmpty()) "SPC fire weather outlook: no area." + (f.note?.let { " ($it)" } ?: "") else "SPC fire weather outlook: " + names.joinToString(", "), if (f.shapes.any { s -> s.rank >= 8 && !s.title.contains("dry") }) 2 else 0)
         }
         shadingLine(gust, day)?.let { lines += it }
         val topGust = inDay.mapNotNull { it.gustMph }.maxOrNull()
@@ -675,10 +704,12 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             cat?.let { put(OutlookType.Categorical, it) }
             ero?.let { put(OutlookType.Rainfall, it) }
             wssi?.let { put(OutlookType.WinterStorm, it) }
+            fire?.let { put(OutlookType.FireWeather, it) }
             for ((t, d) in hazardMaps) d?.let { put(t, it) }
         }
         return OverviewState(day, false, null, bitmap, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire, wssi) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
-            outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust)
+            outlooks = outlooks, allMap = bitmap, allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust,
+            fireAlerts = shapes.filter { it.title.contains("Red Flag") || it.title.contains("Fire Weather") })
     }
 
     private fun withRings(list: List<DangerAlert>, shapes: List<AlertShape>) = list.map { a ->
@@ -838,15 +869,15 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             if (s.tab == EXTENDED) {
                 ExtendedDays(s) { vm.pickDay(it) }
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (s.day <= 5) MapModeMenu(s.mode, false, vm::pickMode)
-                    ShadingMenu(s.shading, vm::pickShading)
+                    MapModeMenu(s.mode, winter = false, rain = s.day <= 5, onPick = vm::pickMode)
+                    if (s.mode != MapMode.Fire) ShadingMenu(s.shading, vm::pickShading)
                 }
             }
             if (s.tab != 0 && s.tab != EXTENDED) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapModeMenu(s.mode, s.tab <= 3, vm::pickMode)
-                ShadingMenu(s.shading, vm::pickShading)
+                MapModeMenu(s.mode, winter = s.tab <= 3, rain = true, onPick = vm::pickMode)
+                if (s.mode != MapMode.Fire) ShadingMenu(s.shading, vm::pickShading)
                 FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
-                if ((s.mode != MapMode.Rain && s.kind != OutlookType.WinterStorm) || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
+                if ((s.mode != MapMode.Rain && s.kind != OutlookType.WinterStorm && s.kind != OutlookType.FireWeather) || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
             }
             if (s.tab != 0) s.times?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
             s.note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
@@ -915,7 +946,8 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             }
             if (s.tab != 0) {          // the forecasters' words for the day, at the foot
                 if (s.tab != EXTENDED) HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                if (s.kind != OutlookType.Rainfall && s.kind != OutlookType.WinterStorm) OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
+                if (s.kind == OutlookType.FireWeather) FireExplainer(s.tab == EXTENDED || s.tab == 3)
+                else if (s.kind != OutlookType.Rainfall && s.kind != OutlookType.WinterStorm) OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
                 if (s.kind == OutlookType.Rainfall || s.kind != null && s.mode == MapMode.Both && (if (s.tab == EXTENDED) s.day else s.tab) <= 5) {
                     LaunchedEffect(Unit) { vm.loadRain() }
                     val (sections, rainNote) = vm.rain.collectAsStateWithLifecycle().value
@@ -941,30 +973,46 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
     val format = java.time.format.DateTimeFormatter.ofPattern("EEE d")
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (d in 4..8) {
-            val data = s.severe[d]
+            val fire = s.mode == MapMode.Fire
+            val data = (if (fire) s.fireDays else s.severe)[d]
             val date = java.time.Instant.ofEpochSecond(start + (d - 1) * 86400L).atZone(java.time.ZoneOffset.UTC).format(format)
             Column(Modifier.weight(1f).clickable { onPick(d) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(date, fontSize = 12.sp, fontWeight = if (s.day == d) FontWeight.Bold else FontWeight.Normal)
                 val frame = Modifier.fillMaxWidth().aspectRatio(1.5f)
                 if (data != null) OutlookThumb(data.shapes, null, null, frame, filled = true, rain = if (s.mode == MapMode.Both && d <= 5 && s.kind != OutlookType.Rainfall) s.rainDays[d]?.shapes.orEmpty() else emptyList()) else Box(frame)
                 // (said in words too: an empty small map is not the same as one that could not be read)
-                val rain = s.rainDays[d]?.shapes?.filter { !it.hatched && it.rank >= 1 }?.maxByOrNull { it.rank }?.title?.substringBefore(' ')
-                Text((if (s.severe.isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                val rain = if (fire) null else s.rainDays[d]?.shapes?.filter { !it.hatched && it.rank >= 1 }?.maxByOrNull { it.rank }?.title?.substringBefore(' ')
+                Text((if ((if (fire) s.fireDays else s.severe).isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (s.day == d) MaterialTheme.colorScheme.primary else Color.Transparent))
             }
         }
     }
 }
 
-/** The map choice of Days 1 to 5: convective and rainfall together (the default), or either one; Winter (Days 1 to 3 only). */
+/** The map choice: convective and rainfall together (the default), or either one (rainfall to Day 5); Winter (Days 1 to 3 only); Fire (every day). */
 @Composable
-private fun MapModeMenu(mode: MapMode, winter: Boolean, onPick: (MapMode) -> Unit) {
+private fun MapModeMenu(mode: MapMode, winter: Boolean, rain: Boolean, onPick: (MapMode) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    // (a choice this tab has not got shows as Convective: Winter past Day 3, Rainfall past Day 5)
+    val shown = if (mode == MapMode.Winter && !winter || mode == MapMode.Rain && !rain) MapMode.Convective else mode
     Box {
-        androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${(if (mode == MapMode.Winter && !winter) MapMode.Convective else mode).label} ▾", fontSize = 13.sp) }
+        androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${shown.label} ▾", fontSize = 13.sp) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in MapMode.entries.filter { winter || it != MapMode.Winter }) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
+            for (m in MapMode.entries.filter { (winter || it != MapMode.Winter) && (rain || it != MapMode.Rain) }) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
         }
+    }
+}
+
+/** What the Fire map is: SPC's fire weather outlook, and where the NWS has a Red Flag Warning or Fire Weather Watch. */
+@Composable
+private fun FireExplainer(chances: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("SPC's fire weather outlook", fontWeight = FontWeight.SemiBold)
+        Text(
+            if (chances) "Days 3 to 8 give the chance of critical conditions (strong winds with low humidity: 40%, and 70% where it is Critical) and of dry thunderstorms (10% and 40%). SPC issues them in the afternoon, about 2155Z; fuel dryness is part of its call."
+            else "Days 1 and 2 draw Elevated, Critical and Extremely critical areas (strong winds, low humidity and dry fuels), and isolated or scattered dry thunderstorms. Red Flag Warnings and Fire Weather Watches of the NWS are outlined on the map.",
+            fontSize = 13.sp, lineHeight = 18.sp,
+        )
     }
 }
 

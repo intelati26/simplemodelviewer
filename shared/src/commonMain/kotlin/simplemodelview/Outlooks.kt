@@ -27,6 +27,8 @@ enum class OutlookType(val label: String) {
     CpcTemp("Temperature outlook"),
     /** The same for precipitation. */
     CpcPrecip("Precipitation outlook"),
+    /** SPC's Fire Weather Outlook (see [FireOutlook]): Days 1 and 2 as Elevated, Critical and Extremely critical areas, Days 3 to 8 as the chance of critical conditions; with the dry thunderstorm areas. Read by the Overview only. */
+    FireWeather("Fire weather"),
 }
 
 /** One outlook of the Storm Prediction Center that can be drawn over a map: a [day] (1-8) and what it shows. */
@@ -414,7 +416,7 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
     if (features.isEmpty()) return null
     val wanted = when (type) {
         OutlookType.Categorical -> "CATEGORICAL"; OutlookType.Tornado -> "TORNADO"; OutlookType.Wind -> "WIND"; OutlookType.Hail -> "HAIL"; OutlookType.Probability -> "ANY SEVERE"
-        OutlookType.Rainfall, OutlookType.WinterStorm, OutlookType.MlSevere, OutlookType.MlThunder, OutlookType.CpcTemp, OutlookType.CpcPrecip -> return null
+        OutlookType.Rainfall, OutlookType.WinterStorm, OutlookType.MlSevere, OutlookType.MlThunder, OutlookType.CpcTemp, OutlookType.CpcPrecip, OutlookType.FireWeather -> return null
     }
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var expires: Long? = null
@@ -538,7 +540,52 @@ object FireOutlook {
     }
 
     /** The areas of several layers together (the categorical, then the dry thunderstorm ones), lowest first within a layer. */
-    fun merge(parts: List<OutlookData>): OutlookData = OutlookData(parts.flatMap { it.shapes }, null, parts.firstNotNullOfOrNull { it.valid }, parts.firstNotNullOfOrNull { it.expires })
+    fun merge(parts: List<OutlookData>): OutlookData = OutlookData(parts.flatMap { it.shapes }, parts.firstNotNullOfOrNull { it.issued }, parts.firstNotNullOfOrNull { it.valid }, parts.firstNotNullOfOrNull { it.expires },
+        parts.firstNotNullOfOrNull { it.note }.takeIf { parts.all { p -> p.shapes.isEmpty() } })
+
+    // ---- Days 3 to 8 ----
+    // SPC's Day 3-8 outlook is a chance, not a category: winds with low humidity at 40% and 70% (70% is the Critical area), dry thunderstorms at 10% and 40%. The service has three layers a
+    // day from Day 3: a group (6, 9, ... 21: no features), the dry thunderstorm layer (3n-2) and the winds and low humidity layer (3n-1). The day number counts from the issue, which is in
+    // the afternoon (about 2155Z): before it the "Day 3" files are a day behind the Overview's Day 3, so the caller tries [candidates] and keeps the one whose valid time fits.
+
+    /** The layers of SPC's Day [n] (3 to 8): winds with low humidity, then dry thunderstorms; none for other days. */
+    fun extendedLayers(n: Int): List<Int> = if (n in 3..8) listOf(3 * n - 1, 3 * n - 2) else emptyList()
+
+    /** The SPC day numbers that may hold the Overview's Day [day] (3 to 8): its own number, or the next one (until the afternoon issue the files are a day behind). */
+    fun candidates(day: Int): List<Int> = if (day in 3..8) listOf(day, day + 1).filter { it <= 8 } else emptyList()
+
+    private fun isExtendedDryThunder(layer: Int) = layer >= 7 && layer % 3 == 1
+
+    private val windChances = mapOf(40 to ("40% chance of critical fire weather" to 5), 70 to ("70% chance of critical fire weather" to 8))
+    private val dryChances = mapOf(10 to ("10% chance of dry thunderstorms" to 2), 40 to ("40% chance of dry thunderstorms" to 3))
+    private val windColors = mapOf(40 to 0xF4A460, 70 to 0xFF0000)
+    private val dryColors = mapOf(10 to 0x8B4513, 40 to 0xD2691E)
+
+    /** The areas of one Day 3-8 layer's GeoJSON reply (`dn` 40 or 70 for winds, 10 or 40 for dry thunderstorms; `dn` 0 is a day with no area, its `label` the words, "Probability Too Low"). Damaged text gives no areas. */
+    fun parseExtended(text: String, layer: Int): OutlookData {
+        val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val dry = isExtendedDryThunder(layer)
+        val names = if (dry) dryChances else windChances
+        val colors = if (dry) dryColors else windColors
+        val shapes = ArrayList<OutlookShape>()
+        var issued: Long? = null; var valid: Long? = null; var expires: Long? = null; var note: String? = null
+        for (feature in features) {
+            try {
+                val obj = feature.jsonObject
+                val props = obj["properties"]?.jsonObject ?: continue
+                fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                issued = issued ?: outlookTime(str("issue")); valid = valid ?: outlookTime(str("valid")); expires = expires ?: outlookTime(str("expire"))
+                val dn = str("dn")?.toDoubleOrNull()?.toInt() ?: continue
+                if (dn == 0) { note = note ?: str("label"); continue }
+                val (title, rank) = names[dn] ?: continue
+                val polygons = polygonsOf(obj["geometry"] as? JsonObject)
+                if (polygons.isEmpty()) continue
+                val color = hexColor(str("stroke")) ?: colors.getValue(dn)
+                shapes += OutlookShape(title, rank, color, polygons, fill = hexColor(str("fill")))
+            } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+        }
+        return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires, note)
+    }
 }
 
 /**
