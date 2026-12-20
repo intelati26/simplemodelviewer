@@ -51,6 +51,14 @@ class CpcHazardsTest {
         assertEquals(jan1 / 1000 + 86400L, d.expires)
     }
 
+    @Test fun theTimesOfADayAreThoseOfTheHazardsThatCoverIt() {
+        val h = CpcHazards.parse("""{"features":[${feature("High Winds", dec26, dec27)},${feature("Heavy Precipitation", dec28, jan1)}]}""")
+        val d = CpcHazards.data(h, dec28 / 1000)
+        assertEquals(dec28 / 1000, d.valid)
+        assertEquals(jan1 / 1000 + 86400L, d.expires)
+        assertEquals(1, d.shapes.size)
+    }
+
     @Test fun damagedTextGeometryOrAFeatureWithoutDatesGivesNothingAndNoException() {
         assertTrue(CpcHazards.parse("not json").isEmpty())
         assertTrue(CpcHazards.parse("""{"features":[${feature("High Winds", dec26, dec26, geometry = "null")},{"properties":{"label":"High Winds"}},{"properties":null}]}""").isEmpty())

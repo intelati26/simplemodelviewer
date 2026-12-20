@@ -140,10 +140,11 @@ data class OverviewState(
     val fireAlerts: List<AlertShape> = emptyList(),    // Days 1 to 3: the Red Flag Warnings and Fire Weather Watches of the day, outlined on the Fire map
     val week2: Map<CpcView, OutlookData?> = emptyMap(), // Days 8-14: CPC's outlooks of each view; null: not read
     val cpcView: CpcView = CpcView.Temperature,         // the one on the map
+    val hazards37: List<CpcHazards.Hazard>? = null,     // Days 4-8: CPC's hazards outlook of days 3 to 7; null: not read
 )
 
-/** What the map of a day shows: SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone (rain to Day 5), or on Days 1 to 3 WPC's winter storm severity alone, or SPC's fire weather outlook (Days 1 to 8). */
-enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire") }
+/** What the map of a day shows (CPC hazards: Days 4 to 8 only, the hazards of days 3 to 7 that cover the day): SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone (rain to Day 5), or on Days 1 to 3 WPC's winter storm severity alone, or SPC's fire weather outlook (Days 1 to 8). */
+enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire"), Hazards("CPC hazards") }
 
 internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Days 4-8", "Days 8-14")
 
@@ -366,18 +367,23 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun presentExtended(st: OverviewState): OverviewState {
         // as last picked, else the first day that has an area
         val day = extendedDay ?: st.severe.entries.firstOrNull { it.value?.shapes?.isNotEmpty() == true }?.key ?: 4
-        val kind = if (mode == MapMode.Fire) OutlookType.FireWeather else if (mode == MapMode.Rain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
-        val data = (when (kind) { OutlookType.Rainfall -> st.rainDays; OutlookType.FireWeather -> st.fireDays; else -> st.severe })[day]
+        val kind = if (mode == MapMode.Hazards) OutlookType.CpcHazards else if (mode == MapMode.Fire) OutlookType.FireWeather else if (mode == MapMode.Rain && day <= 5) OutlookType.Rainfall else OutlookType.Probability
         val now = System.currentTimeMillis() / 1000
+        val dayStart = extendedDayStart(st, day, now)
+        val data = if (kind == OutlookType.CpcHazards) st.hazards37?.let { CpcHazards.data(it, dayStart) } else (when (kind) { OutlookType.Rainfall -> st.rainDays; OutlookType.FireWeather -> st.fireDays; else -> st.severe })[day]
         val times = data?.let { d -> listOfNotNull(d.issued?.let { "Issued ${formatClock(it, now)}" }, d.valid?.let { v -> "valid ${formatClock(v, now)}" + (d.expires?.let { " to ${formatClock(it, now)}" } ?: "") }).joinToString("  ·  ").ifEmpty { null } }
         // your places: only the days that put one in an area
         val places = AppContainer.places.places.value.mapNotNull { p ->
-            val hits = if (kind == OutlookType.FireWeather) (4..8).mapNotNull { d -> st.fireDays[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title}" } }
+            val hits = if (kind == OutlookType.CpcHazards) listOfNotNull(data?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $day ${it.title}" })
+            else if (kind == OutlookType.FireWeather) (4..8).mapNotNull { d -> st.fireDays[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title}" } }
             else (4..8).mapNotNull { d -> st.severe[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" Risk")}" } } +
                 (4..5).mapNotNull { d -> st.rainDays[d]?.let { outlookAt(it.shapes, p.lat, p.lon) }?.let { "Day $d ${it.title.removeSuffix(" rainfall risk")} rain" } }
             if (hits.isEmpty()) null else p.name to hits.joinToString(", ")
         }
         val note = when {
+            kind == OutlookType.CpcHazards && st.hazards37 == null -> "CPC's hazards outlook could not be read."
+            kind == OutlookType.CpcHazards && day >= 8 -> "CPC's 3-7 day hazards outlook does not reach Day $day: see the Days 8-14 tab."
+            kind == OutlookType.CpcHazards && data?.shapes?.isEmpty() == true -> "CPC marks no hazard area for Day $day."
             data == null && kind == OutlookType.FireWeather -> "SPC's fire weather outlook for Day $day could not be read, or is not issued yet (Days 3 to 8 come out in the afternoon, about 2155Z)."
             data == null -> "Day $day could not be read."
             data.shapes.isNotEmpty() -> null
@@ -388,10 +394,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the severe chance carries WPC's excessive rain of the day (Days 4 and 5) as dotted blue outlines
         val rainShown = if (kind == OutlookType.Probability && mode == MapMode.Both) st.rainDays[day]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
-        val under = if (kind == OutlookType.FireWeather) null else underlay(day, now)       // (the storm gusts under a fire map would mean nothing)
+        val under = if (kind == OutlookType.FireWeather || kind == OutlookType.CpcHazards) null else underlay(day, now)       // (the storm gusts under a fire map would mean nothing)
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), emptyList(), under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         return st.copy(day = day, kind = kind, mode = mode, outlooks = data?.let { mapOf(kind to it) }.orEmpty(), map = bitmap, times = times, places = places,
-            lines = listOfNotNull(note?.let { OverviewLine(it) }, if (kind == OutlookType.FireWeather) null else shadingLine(under, day)), crosshair = null, tapped = null, shading = shading, under = under,
+            lines = listOfNotNull(note?.let { OverviewLine(it) }, if (kind == OutlookType.FireWeather || kind == OutlookType.CpcHazards) null else shadingLine(under, day)), crosshair = null, tapped = null, shading = shading, under = under,
             legend = under?.legend.orEmpty() + data?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" Risk") to (it.fill ?: it.color) }.orEmpty() + rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty(), areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
@@ -411,16 +417,19 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** CPC's hazards of the outlook that starts at [day] (3 or 8), every layer; null when none could be read, a layer that fails is left out. */
+    private suspend fun readHazards(day: Int): List<CpcHazards.Hazard>? = coroutineScope {
+        val layers = CpcHazards.layers(day).map { l -> async { tryRead { http.get(CpcHazards.url(l)).takeIf { it.status == 200 }?.let { CpcHazards.parse(it.body.decodeToString()) } } } }.map { it.await() }
+        if (layers.all { it == null }) null else layers.filterNotNull().flatten()
+    }
+
     private suspend fun loadWeek2(now: Long): OverviewState {
         val repo = OutlookRepository(http)
         val data = coroutineScope {
             val temp = async { tryRead { repo.load(OutlookChoice(8, OutlookType.CpcTemp)) } }
             val precip = async { tryRead { repo.load(OutlookChoice(8, OutlookType.CpcPrecip)) } }
-            // the hazards: three layers (temperature, precipitation, wildfire and drought); one that fails is left out, all failing is not read
-            val hazards = async {
-                val layers = CpcHazards.layers(8).map { l -> async { tryRead { http.get(CpcHazards.url(l)).takeIf { it.status == 200 }?.let { CpcHazards.parse(it.body.decodeToString()) } } } }.map { it.await() }
-                if (layers.all { it == null }) null else CpcHazards.data(layers.filterNotNull().flatten())
-            }
+            // the hazards: three layers (temperature, precipitation, wildfire and drought)
+            val hazards = async { readHazards(8)?.let { CpcHazards.data(it) } }
             mapOf(CpcView.Temperature to temp.await(), CpcView.Precipitation to precip.await(), CpcView.Hazards to hazards.await())
         }
         if (data.values.all { it == null }) throw IllegalStateException("Nothing could be read: is there a network?")
@@ -474,9 +483,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val fire = (4..8).map { d -> d to async { loadFire(d, now) } }
             Triple(severe.associate { (d, a) -> d to a.await() }, rain.associate { (d, a) -> d to a.await() }, fire.associate { (d, a) -> d to a.await() })
         }
+        val hazards = readHazards(3)
         if (severe.values.all { it == null } && rain.values.all { it == null }) throw IllegalStateException("Nothing could be read: is there a network?")
         val all = severe.values.filterNotNull() + rain.values.filterNotNull()
-        return OverviewState(EXTENDED, false, readAt = now, severe = severe, rainDays = rain, fireDays = fire, hazardAreas = hazardRegions(all, emptyList(), null))
+        return OverviewState(EXTENDED, false, readAt = now, severe = severe, rainDays = rain, fireDays = fire, hazards37 = hazards, hazardAreas = hazardRegions(all, emptyList(), null))
     }
 
     /** The outlook the day tabs' map shows (null: everything together). */
@@ -797,7 +807,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         if (st.tab != 0) {          // a day tab reads the point; the names under the map open regions
             val data = (if (st.tab == WEEK2) st.week2[st.cpcView] else st.outlooks[st.kind ?: OutlookType.Categorical]) ?: return
-            val none = if (st.tab != WEEK2) "no risk area here" else if (st.cpcView == CpcView.Hazards) "no hazard area here" else "equal chances here"
+            val none = if (st.kind == OutlookType.CpcHazards) "no hazard area here" else if (st.tab != WEEK2) "no risk area here" else if (st.cpcView == CpcView.Hazards) "no hazard area here" else "equal chances here"
             val rainData = if (st.kind == OutlookType.Rainfall || st.tab == WEEK2) null else if (st.tab == EXTENDED) st.rainDays[st.day]?.takeIf { st.mode == MapMode.Both }
                 else st.outlooks[OutlookType.Rainfall]?.takeIf { st.kind == null || st.mode == MapMode.Both }
             val rain = rainData?.let { outlookAt(it.shapes, ll[0], ll[1])?.title }
@@ -926,15 +936,15 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             if (s.tab == EXTENDED) {
                 ExtendedDays(s) { vm.pickDay(it) }
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MapModeMenu(s.mode, winter = false, rain = s.day <= 5, onPick = vm::pickMode)
-                    if (s.mode != MapMode.Fire) ShadingMenu(s.shading, vm::pickShading)
+                    MapModeMenu(s.mode, winter = false, rain = s.day <= 5, hazards = true, onPick = vm::pickMode)
+                    if (s.mode != MapMode.Fire && s.mode != MapMode.Hazards) ShadingMenu(s.shading, vm::pickShading)
                 }
             }
             if (s.tab == WEEK2) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (v in CpcView.entries) FilterChip(selected = s.cpcView == v, onClick = { vm.pickCpcView(v) }, label = { Text(v.label) })
             }
             if (s.tab != 0 && s.tab != EXTENDED && s.tab != WEEK2) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapModeMenu(s.mode, winter = s.tab <= 3, rain = true, onPick = vm::pickMode)
+                MapModeMenu(s.mode, winter = s.tab <= 3, rain = true, hazards = false, onPick = vm::pickMode)
                 if (s.mode != MapMode.Fire) ShadingMenu(s.shading, vm::pickShading)
                 FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
                 if ((s.mode != MapMode.Rain && s.kind != OutlookType.WinterStorm && s.kind != OutlookType.FireWeather) || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
@@ -1007,6 +1017,7 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             if (s.tab != 0) {          // the forecasters' words for the day, at the foot
                 if (s.tab != EXTENDED) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 if (s.tab == WEEK2) CpcExplainer(s.cpcView)
+                else if (s.kind == OutlookType.CpcHazards) CpcExplainer(CpcView.Hazards, week = false)
                 else if (s.kind == OutlookType.FireWeather) FireExplainer(s.tab == EXTENDED || s.tab == 3)
                 else if (s.kind != OutlookType.Rainfall && s.kind != OutlookType.WinterStorm) OutlookTextBlock(s.text, s.textNote, fullText) { fullText = !fullText }
                 if (s.kind == OutlookType.Rainfall || s.kind != null && s.mode == MapMode.Both && (if (s.tab == EXTENDED) s.day else s.tab) <= 5) {
@@ -1027,6 +1038,13 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
     }
 }
 
+/** The valid time (12Z) of SPC's Day 1, from any outlook of Days 4 to 8 that was read (SPC's Day 1 moves on at about 06Z; the count from [fallback] moves at 12Z). */
+private fun extendedBase(s: OverviewState, fallback: Long): Long =
+    (4..8).firstNotNullOfOrNull { x -> (s.severe[x] ?: s.fireDays[x] ?: s.rainDays[x])?.valid?.minus((x - 1) * 86400L) } ?: fallback
+
+/** The 00Z of the date of Day [day] (4 to 8): the time CPC's hazards are dated by. */
+private fun extendedDayStart(s: OverviewState, day: Int, now: Long): Long = (extendedBase(s, convectiveDayStart(now)) + (day - 1) * 86400L).floorDiv(86400L) * 86400L
+
 /** Days 4 to 8 side by side as small severe-chance maps with their dates: a tap puts the day on the large map. */
 @Composable
 private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
@@ -1035,18 +1053,17 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (d in 4..8) {
             val fire = s.mode == MapMode.Fire
-            val data = (if (fire) s.fireDays else s.severe)[d]
-            // the dates count from the valid time of any outlook that was read (SPC's Day 1 moves on at about 06Z; the count from `start` moves at 12Z)
-            val base = (4..8).firstNotNullOfOrNull { x -> (s.severe[x] ?: s.fireDays[x] ?: s.rainDays[x])?.valid?.minus((x - 1) * 86400L) } ?: start
-            val valid = base + (d - 1) * 86400L
+            val hazards = s.mode == MapMode.Hazards
+            val data = if (hazards) s.hazards37?.let { CpcHazards.data(it, extendedDayStart(s, d, System.currentTimeMillis() / 1000)) } else (if (fire) s.fireDays else s.severe)[d]
+            val valid = extendedBase(s, start) + (d - 1) * 86400L
             val date = java.time.Instant.ofEpochSecond(valid).atZone(java.time.ZoneOffset.UTC).format(format)
             Column(Modifier.weight(1f).clickable { onPick(d) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(date, fontSize = 12.sp, fontWeight = if (s.day == d) FontWeight.Bold else FontWeight.Normal)
                 val frame = Modifier.fillMaxWidth().aspectRatio(1.5f)
                 if (data != null) OutlookThumb(data.shapes, null, null, frame, filled = true, rain = if (s.mode == MapMode.Both && d <= 5 && s.kind != OutlookType.Rainfall) s.rainDays[d]?.shapes.orEmpty() else emptyList()) else Box(frame)
                 // (said in words too: an empty small map is not the same as one that could not be read)
-                val rain = if (fire) null else s.rainDays[d]?.shapes?.filter { !it.hatched && it.rank >= 1 }?.maxByOrNull { it.rank }?.title?.substringBefore(' ')
-                Text((if ((if (fire) s.fireDays else s.severe).isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                val rain = if (fire || hazards) null else s.rainDays[d]?.shapes?.filter { !it.hatched && it.rank >= 1 }?.maxByOrNull { it.rank }?.title?.substringBefore(' ')
+                Text((if (!hazards && (if (fire) s.fireDays else s.severe).isEmpty()) " " else if (data == null) "not read" else data.shapes.filter { !it.hatched }.maxByOrNull { it.rank }?.title?.substringBefore(' ') ?: "none") + (rain?.let { " · rain $it" } ?: ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (s.day == d) MaterialTheme.colorScheme.primary else Color.Transparent))
             }
         }
@@ -1055,28 +1072,28 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
 
 /** The map choice: convective and rainfall together (the default), or either one (rainfall to Day 5); Winter (Days 1 to 3 only); Fire (every day). */
 @Composable
-private fun MapModeMenu(mode: MapMode, winter: Boolean, rain: Boolean, onPick: (MapMode) -> Unit) {
+private fun MapModeMenu(mode: MapMode, winter: Boolean, rain: Boolean, hazards: Boolean, onPick: (MapMode) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    // (a choice this tab has not got shows as Convective: Winter past Day 3, Rainfall past Day 5)
-    val shown = if (mode == MapMode.Winter && !winter || mode == MapMode.Rain && !rain) MapMode.Convective else mode
+    // (a choice this tab has not got shows as Convective: Winter past Day 3, Rainfall past Day 5, CPC hazards on the day tabs)
+    val shown = if (mode == MapMode.Winter && !winter || mode == MapMode.Rain && !rain || mode == MapMode.Hazards && !hazards) MapMode.Convective else mode
     Box {
         androidx.compose.material3.OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("Map: ${shown.label} ▾", fontSize = 13.sp) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in MapMode.entries.filter { (winter || it != MapMode.Winter) && (rain || it != MapMode.Rain) }) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
+            for (m in MapMode.entries.filter { (winter || it != MapMode.Winter) && (rain || it != MapMode.Rain) && (hazards || it != MapMode.Hazards) }) androidx.compose.material3.DropdownMenuItem(text = { Text(m.label) }, onClick = { open = false; onPick(m) })
         }
     }
 }
 
 /** What the Days 8-14 maps are: CPC's odds for the whole week, or its hazards. */
 @Composable
-private fun CpcExplainer(view: CpcView) {
+private fun CpcExplainer(view: CpcView, week: Boolean = true) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("CPC's 8-14 day outlook", fontWeight = FontWeight.SemiBold)
+        Text(if (week) "CPC's 8-14 day outlook" else "CPC's hazards outlook, days 3 to 7", fontWeight = FontWeight.SemiBold)
         Text(
             when (view) {
                 CpcView.Temperature -> "Which way the odds lean, above or below normal temperature, for the whole week of days 8 to 14 (an average, not a forecast of any one day). Where nothing leans, the chances are equal and no area is drawn."
                 CpcView.Precipitation -> "Which way the odds lean, wetter or drier than normal, for the whole week of days 8 to 14 (a total, not a forecast of any one day). Where nothing leans, the chances are equal and no area is drawn."
-                CpcView.Hazards -> "Areas where the Climate Prediction Center expects a hazard (heavy precipitation, high winds, heat or cold, wildfire and drought) on some of days 8 to 14; the dates are in each name. Severe weather is left out: SPC's outlooks, on the Days 4-8 tab, are the source for it."
+                CpcView.Hazards -> if (!week) "The hazards the Climate Prediction Center expects on the day shown (heavy rain or snow, flooding, high winds, heat or cold, frost, drought); a hazard that lasts several days is on each of them, and its days are in its name. Severe weather is left out: SPC's own outlook is the map of the severe chance." else "Areas where the Climate Prediction Center expects a hazard (heavy precipitation, high winds, heat or cold, wildfire and drought) on some of days 8 to 14; the dates are in each name. Severe weather is left out: SPC's outlooks, on the Days 4-8 tab, are the source for it."
             },
             fontSize = 13.sp, lineHeight = 18.sp,
         )

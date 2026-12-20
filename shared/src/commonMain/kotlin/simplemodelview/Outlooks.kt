@@ -29,6 +29,8 @@ enum class OutlookType(val label: String) {
     CpcPrecip("Precipitation outlook"),
     /** SPC's Fire Weather Outlook (see [FireOutlook]): Days 1 and 2 as Elevated, Critical and Extremely critical areas, Days 3 to 8 as the chance of critical conditions; with the dry thunderstorm areas. Read by the Overview only. */
     FireWeather("Fire weather"),
+    /** The Climate Prediction Center's hazards outlook, days 3 to 7 (see [CpcHazards]); read by the Overview only. */
+    CpcHazards("CPC hazards"),
 }
 
 /** One outlook of the Storm Prediction Center that can be drawn over a map: a [day] (1-8) and what it shows. */
@@ -416,7 +418,7 @@ fun parseArchivedOutlook(text: String, type: OutlookType): OutlookData? {
     if (features.isEmpty()) return null
     val wanted = when (type) {
         OutlookType.Categorical -> "CATEGORICAL"; OutlookType.Tornado -> "TORNADO"; OutlookType.Wind -> "WIND"; OutlookType.Hail -> "HAIL"; OutlookType.Probability -> "ANY SEVERE"
-        OutlookType.Rainfall, OutlookType.WinterStorm, OutlookType.MlSevere, OutlookType.MlThunder, OutlookType.CpcTemp, OutlookType.CpcPrecip, OutlookType.FireWeather -> return null
+        OutlookType.Rainfall, OutlookType.WinterStorm, OutlookType.MlSevere, OutlookType.MlThunder, OutlookType.CpcTemp, OutlookType.CpcPrecip, OutlookType.FireWeather, OutlookType.CpcHazards -> return null
     }
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var expires: Long? = null

@@ -155,7 +155,9 @@ object CpcHazards {
         .map { h -> val (rank, color) = style(h.label); OutlookShape("${h.label}, ${dates(h.start, h.end)}", rank, color, h.polygons, shaded = true) }
         .sortedBy { it.rank }
 
-    /** A layer set as one outlook: the times are the first start and the last end of the areas. */
-    fun data(hazards: List<Hazard>, day: Long? = null): OutlookData =
-        OutlookData(shapes(hazards, day), null, hazards.minOfOrNull { it.start }, hazards.maxOfOrNull { it.end }?.plus(86400L))
+    /** A layer set as one outlook (the hazards that cover [day], when given): the times are the first start and the last end of the areas it holds. */
+    fun data(hazards: List<Hazard>, day: Long? = null): OutlookData {
+        val kept = hazards.filter { day == null || (day >= it.start && day <= it.end) }
+        return OutlookData(shapes(kept), null, kept.minOfOrNull { it.start }, kept.maxOfOrNull { it.end }?.plus(86400L))
+    }
 }
