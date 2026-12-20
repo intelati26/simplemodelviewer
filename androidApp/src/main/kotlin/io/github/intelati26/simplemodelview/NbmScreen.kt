@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -223,7 +224,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     )
     if (cyclePicker) {
         LaunchedEffect(Unit) { vm.loadLeads() }
-        CycleDialog(s.cycles, s.cycle, s.following, s.leads, onPick = { cyclePicker = false; vm.pickCycleActive(it) }, onDismiss = { cyclePicker = false })
+        CycleDialog(s.cycles, s.cycle, s.following, s.leads, s.product.id, onPick = { cyclePicker = false; vm.pickCycleActive(it) }, onDismiss = { cyclePicker = false })
     }
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(placeLabel(lat, lon)) }
@@ -258,7 +259,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
 /** The runs to choose from, newest first, each with how far it reaches; the extended ones (a week or more) are marked. "Newest run" follows the newest complete one. */
 @Composable
 private fun CycleDialog(
-    cycles: List<NbmCycle>, current: NbmCycle?, following: Boolean, leads: Map<Long, Int?>, onPick: (NbmCycle?) -> Unit, onDismiss: () -> Unit,
+    cycles: List<NbmCycle>, current: NbmCycle?, following: Boolean, leads: Map<Long, Int?>, fieldId: String, onPick: (NbmCycle?) -> Unit, onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -277,10 +278,12 @@ private fun CycleDialog(
                     val known = cycle.epoch in leads
                     val lead = leads[cycle.epoch]
                     val selected = !following && cycle == current
-                    Column(Modifier.fillMaxWidth().clickable { onPick(cycle) }.padding(vertical = 8.dp)) {
+                    // a run of the wrong hour does not have this field at all (the percentile sets are on the 00/06/12/18Z runs): said, not left to be found by picking it
+                    val has = simplemodelview.NbmCoverage.onRun(fieldId, ((cycle.epoch / 3600) % 24).toInt())
+                    Column(Modifier.fillMaxWidth().alpha(if (has) 1f else 0.45f).clickable { onPick(cycle) }.padding(vertical = 8.dp)) {
                         Text(formatUtc(cycle.epoch), fontWeight = if (selected || (following && cycle == current)) FontWeight.Bold else FontWeight.Normal, fontSize = 16.sp)
                         Text(
-                            (if (nbmIsExtended(lead)) "★ " else "") + nbmCycleNote(lead, known),
+                            if (!has) "Does not have this product" else (if (nbmIsExtended(lead)) "★ " else "") + nbmCycleNote(lead, known),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (nbmIsExtended(lead)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = if (nbmIsExtended(lead)) FontWeight.Bold else FontWeight.Normal,
