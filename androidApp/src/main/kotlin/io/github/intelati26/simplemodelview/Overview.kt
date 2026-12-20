@@ -264,6 +264,35 @@ internal object GustUnderlay {
 }
 
 /**
+ * The shading under the Fire map: SPC REFS's chance of a dry, windy afternoon at 21Z (peak heating) of the day, relative humidity under 20% with a 10-m wind over 20 mph (the
+ * same kind of pairing the Red Flag criteria and SPC's critical areas rest on, though it knows nothing of fuels). One frame; null when no recent run reaches that hour (REFS runs
+ * out to 60 hours, so Day 3 is usually out of reach).
+ */
+internal object FireUnderlay {
+    const val PRODUCT = "rh2m_s10m_prob_t<020_t>020"
+    private val scale = listOf(10 to 0xFFE0B2, 30 to 0xFFB74D, 50 to 0xF57C00, 70 to 0xBF360C)
+
+    suspend fun at(day: Int, now: Long): GustField? {
+        val repo = AppContainer.repo
+        val target = convectiveDayStart(now) + (day - 1) * 86400L + 9 * 3600L
+        val cycles = try { repo.findCycles(now, 4) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        for (c in cycles.take(3)) {
+            val store = try { repo.open(c) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val product = store.products.firstOrNull { it.id == PRODUCT } ?: continue
+            val times = try { repo.validTimes(store, product) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val i = times.indices.minByOrNull { Math.abs(times[it] - target) } ?: continue
+            if (Math.abs(times[i] - target) > 3600L) continue
+            val frame = try { repo.readFrameTimed(store, product, i, 0) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            if (frame.fileTime == null) continue
+            val style = product.style.copy(kind = Kind.Banded, stops = scale.map { (pct, rgb) -> Stop(pct.toDouble(), rgb) }, hideBelow = 10.0, opacity = 0.6)
+            val legend = listOf("REFS dry and windy 10-30%" to 0xFFE0B2, "30-50%" to 0xFFB74D, "50-70%" to 0xF57C00, "70%+" to 0xBF360C)
+            return GustField(product, frame.values, style, legend, "Under the outlines: SPC REFS's chance of relative humidity under 20% with wind over 20 mph at 21Z (peak heating) of the day, shaded from 10%.")
+        }
+        return null
+    }
+}
+
+/**
  * The country at a glance for severe and dangerous events, now and for the next three days: the NWS alerts API's active warnings and watches and its forecast products (wind, winter
  * storm, fire weather) with their emergency, damage-threat and gust figures, SPC's categorical, tornado, wind and hail outlooks, and the WPC's excessive rainfall outlook, drawn on one map.
  * The map service's polygons are the fallback for the warnings.
@@ -294,6 +323,16 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val dayEnd = convectiveDayStart(now) + day * 86400L
         val field = tryRead { when (shading) { Shading.Gusts -> GustUnderlay.at(dayEnd, now); Shading.Severe, Shading.SevereSig, Shading.Thunder -> MlUnderlay.at(shading, dayEnd, now); else -> NbmUnderlay.at(shading, dayEnd, now) } }
         unders[key] = field to now
+        return field
+    }
+
+    private val fireUnders = java.util.concurrent.ConcurrentHashMap<Int, Pair<GustField?, Long>>()
+
+    /** The Fire map's shading of [day]: REFS's dry and windy chance, read once and kept for 15 minutes. */
+    private suspend fun fireUnderlay(day: Int, now: Long): GustField? {
+        fireUnders[day]?.takeIf { now - it.second < 900 }?.let { return it.first }
+        val field = tryRead { FireUnderlay.at(day, now) }
+        fireUnders[day] = field to now
         return field
     }
 
@@ -535,12 +574,13 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             return base.copy(map = all, allMap = all, legend = st.allLegend, areas = st.allAreas)
         }
         val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
-        val under = if (winterOnly || fireOnly) null else st.under         // (the storm gusts under the winter or the fire map would mean nothing)
+        val under = if (fireOnly) fireUnderlay(st.tab, System.currentTimeMillis() / 1000) else if (winterOnly) null else st.under         // (the storm gusts under the winter map would mean nothing; the fire map has its own shading)
         val fireAlerts = if (fireOnly) st.fireAlerts else emptyList()
         val bitmap = data?.let { d -> withContext(Dispatchers.Default) { draw(listOf(d), fireAlerts, under, extra = rainShown?.let { rainOutlines(core, it, view) }.orEmpty()) } }
         val legend = data?.let { legendOf(listOf(it), fireAlerts) }.orEmpty() + under?.legend.orEmpty() +
             rainShown?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { it.title.removeSuffix(" risk").replace("rainfall", "rain (dotted blue)") to (it.fill ?: it.color) }.orEmpty()
-        return base.copy(map = bitmap, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
+        val fireShade = if (fireOnly) listOf(OverviewLine(under?.line ?: "The REFS dry and windy chance does not reach Day ${st.tab} (its runs go out about 60 hours).", -1)) else emptyList()
+        return base.copy(map = bitmap, lines = base.lines + fireShade, legend = legend, areas = data?.let { areasOf(listOf(it)) }.orEmpty() + rainShown?.let { areasOf(listOf(it)) }.orEmpty())
     }
 
     private val _rain = MutableStateFlow<Pair<List<simplemodelview.EroSection>?, String?>>(null to null)

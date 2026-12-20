@@ -115,3 +115,7 @@ A sixth tab, **Days 8-14** (`WEEK2` in `Overview.kt`), with three views as chips
 
 ## CPC hazards on the Days 4-8 tab built (2026-12-20)
 `MapMode.Hazards` ("CPC hazards" in the Map menu, Days 4-8 only; on the day tabs a saved choice shows as Convective): the 3-7 day hazards outlook (layers 1, 4 and 7) **filtered to the date of the day on screen** (a hazard that spans days is on each of them, its days in its name), also in the strip's small maps (the most serious hazard's first word under each day). Day 8 says the 3-7 day outlook does not reach it and points to the Days 8-14 tab. Seen on the emulator on 20 Dec: Frost/Freeze, Severe Drought and Hazardous Cold for Day 4, and "Your places: Norman, OK - Day 4 Severe Drought, 22-26 Dec".
+
+
+## Fire shading from REFS built (2026-12-20)
+Under the Fire map of Today, Tomorrow and (when REFS reaches it) Day 3: SPC REFS's chance of relative humidity under 20% with a 10-m wind over 20 mph (`rh2m_s10m_prob_t<020_t>020`, one frame at 21Z, peak heating, of the day), shaded from 10% in four oranges to dark red, the outlooks and warnings on top (`FireUnderlay` in `Overview.kt`). Seen on the emulator for Tomorrow (22 Dec): the shading lines up with SPC's Elevated area over Colorado and New Mexico and extends over the Four Corners. Day 3 usually says REFS does not reach it (runs go out 60 hours). The other 13 REFS humidity-and-wind thresholds and Fosberg are not used yet; the NBM `JFWPRB` (Stage 3) is what will carry the shading past REFS.
