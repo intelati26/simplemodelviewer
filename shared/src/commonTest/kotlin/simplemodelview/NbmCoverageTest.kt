@@ -53,4 +53,10 @@ class NbmCoverageTest {
         assertEquals(null, longerOf("temp"))
         assertEquals(null, longerOf("qpf06total"))
     }
+
+    @Test fun aFamilyIsMarkedOnlyWhenAllItsFieldsAreUnusual() {
+        assertTrue(NbmCoverage.limited(listOf("tempp10", "tstm01")))
+        assertTrue(!NbmCoverage.limited(listOf("tempp10", "temp")))
+        assertTrue(!NbmCoverage.limited(emptyList()))
+    }
 }

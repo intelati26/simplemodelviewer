@@ -105,5 +105,8 @@ object NbmCoverage {
         fun furthest(list: List<NbmProduct>) = list.maxByOrNull { usualEnd(it.id) ?: 0 }?.let { best -> list.first { (usualEnd(it.id) ?: 0) == (usualEnd(best.id) ?: 0) } }
         return furthest(later.filter { it.b == current.b }) ?: furthest(later)
     }
+
+    /** True when every one of [fieldIds] is out of the ordinary (only some runs have it, or it stops early): the whole family is, so the picker marks it. A family with one usual variant is not marked. */
+    fun limited(fieldIds: List<String>): Boolean = fieldIds.isNotEmpty() && fieldIds.all { brief(it) != null }
 }
 

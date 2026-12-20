@@ -107,7 +107,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     // one entry per product; its time windows, percentiles and thresholds are drop lists under the product chip
     val products = remember(fromGrib) {
         NbmCatalog.families.map { f ->
-            Product(f.first.pickerId, f.title + if (fromGrib && f.variants.none { simplemodelview.NbmGribFields.supports(it.id) }) "  (older run only)" else "", f.group, f.first.style, false, null, Grid.REFS)
+            Product(f.first.pickerId, f.title + (if (simplemodelview.NbmCoverage.limited(f.variants.map { it.id })) " \u2020" else "") + if (fromGrib && f.variants.none { simplemodelview.NbmGribFields.supports(it.id) }) "  (older run only)" else "", f.group, f.first.style, false, null, Grid.REFS)
         }
     }
     val activeProduct = vm.activeProduct(s)
