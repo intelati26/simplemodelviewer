@@ -190,12 +190,18 @@ object SynopticWidgetRefresh {
         return if (w > 0 && h > 0) w.toFloat() / h else null
     }
 
-    /** [map] cut from its middle to width over height [aspect], so it fills the widget with no bands. */
+    /** [map] set whole inside a picture of width over height [aspect], on the widget's own dark backdrop: the area shown is the page's, not a cut of it (a bar of backdrop where the shapes differ). */
     internal fun cropTo(map: Bitmap, aspect: Float?): Bitmap {
         if (aspect == null) return map
         val have = map.width.toFloat() / map.height
-        return if (have > aspect) { val w = (map.height * aspect).toInt(); Bitmap.createBitmap(map, (map.width - w) / 2, 0, w, map.height) }
-        else { val h = (map.width / aspect).toInt(); Bitmap.createBitmap(map, 0, (map.height - h) / 2, map.width, h) }
+        if (kotlin.math.abs(have - aspect) < 0.01f) return map
+        val w = if (have > aspect) map.width else (map.height * aspect).toInt()
+        val h = if (have > aspect) (map.width / aspect).toInt() else map.height
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(0xFF202428.toInt())
+        canvas.drawBitmap(map, (w - map.width) / 2f, (h - map.height) / 2f, null)
+        return out
     }
 
     /** [map] scaled to at most 900 pixels wide, with [text] over its bottom edge on a translucent dark band (the picture keeps all the room). */
