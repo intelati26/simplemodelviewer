@@ -106,3 +106,9 @@ Yes, CPC's Hazards Outlook has them (precipitation layers 4 for 3-7 day and 6 fo
 - **No shading yet** (Stage 2 and 3): the Shading menu is hidden in Fire mode; the lines under the map keep their fire line and the explainer replaces the convective discussion.
 - **Left:** the SPC fire weather discussion text, REFS and NBM shading, the Day 3 guidance snapshot.
 - **Seen while testing, fixed in its own commit:** the Days 4-8 strip dated the days from `convectiveDayStart(now)`, which moves at 12Z, while SPC's Day 1 moves at about 06Z; between 06Z and 12Z the strip said "Tue 22" for a day SPC's file said is valid on the 23rd. The strip now counts from the valid time of any outlook it has read.
+
+
+## Days 8-14 tab built (2026-12-20)
+A sixth tab, **Days 8-14** (`WEEK2` in `Overview.kt`), with three views as chips: **Temperature** and **Precipitation** (CPC's 8-14 day odds, read with the existing `OutlookChoice(8, CpcTemp / CpcPrecip)`) and **Hazards** (`CpcHazards` in `Cpc.kt`, shared and tested in `CpcHazardsTest`: layers 3, 6 and 8 of `hazards/cpc_weather_hazards`; "Severe Weather" left out; each area titled with its label and days, "Heavy Precipitation, 28 Dec-1 Jan"; the most serious drawn last). Seen on the emulator on 20 Dec: the odds map with the legend and "Your places"; the hazards view with the Pacific Coast Heavy Precipitation and High Winds areas; a tap reads the point ("equal chances here" or "no hazard area here" where none).
+- The period is **as CPC issues it**: issued 19 Dec, valid 27 Dec to 2 Jan (the 8-14 day outlook counts from its issue day), shown in the line under the chips.
+- **Left:** CPC's 3-7 day hazards as a map choice on the Days 4-8 tab (next), the wildfire/drought layer is read but empty in winter.

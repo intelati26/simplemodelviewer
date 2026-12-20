@@ -79,3 +79,83 @@ object Cpc {
         return OutlookData(shapes.sortedBy { it.rank }, issued, valid, expires)
     }
 }
+
+/**
+ * The Climate Prediction Center's U.S. Hazards Outlook (NWS map service `hazards/cpc_weather_hazards`): areas where a hazard is expected on some of days 3 to 7 or 8 to 14, each polygon
+ * with its own `label` (High Winds, Heavy Precipitation, Heavy Rain, Flooding Likely, Heavy Snow, Frost/Freeze, Hazardous Cold, Severe Drought, ...) and its own first and last day
+ * (`start_date`, `end_date`, milliseconds at 00Z; one day when they are equal). Layers: 3-7 day temperature 1, precipitation 4, wildfire and drought 7; 8-14 day 3, 6 and 8.
+ * "Severe Weather" is left out: it repeats SPC's own Day 3-7 areas (checked on 22 and 23 Dec 2026), which the Overview draws from SPC.
+ */
+object CpcHazards {
+    private const val SERVICE = "https://mapservices.weather.noaa.gov/vector/rest/services/hazards/cpc_weather_hazards/MapServer"
+
+    /** The service layers of the outlook that starts at [day]: 8 for the 8-14 day one, else the 3-7 day one. */
+    fun layers(day: Int): List<Int> = if (day >= 8) listOf(3, 6, 8) else listOf(1, 4, 7)
+
+    /** The query of one layer (the geometry thinned to 0.05 degrees, as for [Cpc.url]). */
+    fun url(layer: Int): String = "$SERVICE/$layer/query?where=1%3D1&outFields=label,start_date,end_date&outSR=4326&maxAllowableOffset=0.05&geometryPrecision=2&f=geojson"
+
+    /** One hazard area: [start] and [end] are epoch seconds of the first and last day's 00Z. */
+    class Hazard(val label: String, val start: Long, val end: Long, val polygons: List<List<DoubleArray>>)
+
+    private val skipped = setOf("Severe Weather")
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** The areas of a layer's answer; damaged text gives none, never an exception. */
+    fun parse(text: String): List<Hazard> {
+        val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+        val out = ArrayList<Hazard>()
+        for (feature in features) {
+            try {
+                val obj = feature.jsonObject
+                val props = obj["properties"]?.jsonObject ?: continue
+                val label = props["label"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it !in skipped } ?: continue
+                val start = props["start_date"]?.jsonPrimitive?.doubleOrNull?.let { (it / 1000).toLong() } ?: continue
+                val end = props["end_date"]?.jsonPrimitive?.doubleOrNull?.let { (it / 1000).toLong() } ?: start
+                val polygons = polygonsOf(obj["geometry"] as? kotlinx.serialization.json.JsonObject)
+                if (polygons.isEmpty()) continue
+                out += Hazard(label, start, maxOf(start, end), polygons)
+            } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+        }
+        return out
+    }
+
+    private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+    /** "26 Dec", "26-27 Dec" or "30 Dec-2 Jan" for the days a hazard covers. */
+    fun dates(start: Long, end: Long): String {
+        val a = civilFromEpoch(start); val b = civilFromEpoch(end)
+        fun one(c: IntArray) = "${c[2]} ${months[c[1] - 1]}"
+        return when {
+            start == end -> one(a)
+            a[1] == b[1] && a[0] == b[0] -> "${a[2]}-${one(b)}"
+            else -> "${one(a)}-${one(b)}"
+        }
+    }
+
+    /** How serious a hazard is (the more serious areas are drawn on top and win a tap), and its color. */
+    private fun style(label: String): Pair<Int, Int> = when {
+        label.contains("Occurring") -> 6 to 0x0D47A1
+        label.contains("Flooding") -> 5 to 0x1976D2
+        label.contains("Heavy Rain") -> 4 to 0x2E7D32
+        label.contains("Heavy Snow") -> 4 to 0x5C6BC0
+        label.contains("High Wind") -> 4 to 0xEF6C00
+        label.contains("Heat") -> 4 to 0xC62828
+        label.contains("Wildfire") || label.contains("Fire") -> 4 to 0xD84315
+        label.contains("Heavy Precip") -> 3 to 0x43A047
+        label.contains("Cold") -> 3 to 0x4FC3F7
+        label.contains("Frost") || label.contains("Freeze") -> 2 to 0x80DEEA
+        label.contains("Drought") -> 2 to 0x8D6E63
+        else -> 2 to 0x757575
+    }
+
+    /** The areas as shapes, titled with their label and days; [day] (epoch seconds of a day's 00Z) keeps only the hazards that cover that day. Most serious last (drawn on top). */
+    fun shapes(hazards: List<Hazard>, day: Long? = null): List<OutlookShape> = hazards
+        .filter { day == null || (day >= it.start && day <= it.end) }
+        .map { h -> val (rank, color) = style(h.label); OutlookShape("${h.label}, ${dates(h.start, h.end)}", rank, color, h.polygons, shaded = true) }
+        .sortedBy { it.rank }
+
+    /** A layer set as one outlook: the times are the first start and the last end of the areas. */
+    fun data(hazards: List<Hazard>, day: Long? = null): OutlookData =
+        OutlookData(shapes(hazards, day), null, hazards.minOfOrNull { it.start }, hazards.maxOfOrNull { it.end }?.plus(86400L))
+}
