@@ -975,7 +975,10 @@ private fun ExtendedDays(s: OverviewState, onPick: (Int) -> Unit) {
         for (d in 4..8) {
             val fire = s.mode == MapMode.Fire
             val data = (if (fire) s.fireDays else s.severe)[d]
-            val date = java.time.Instant.ofEpochSecond(start + (d - 1) * 86400L).atZone(java.time.ZoneOffset.UTC).format(format)
+            // the dates count from the valid time of any outlook that was read (SPC's Day 1 moves on at about 06Z; the count from `start` moves at 12Z)
+            val base = (4..8).firstNotNullOfOrNull { x -> (s.severe[x] ?: s.fireDays[x] ?: s.rainDays[x])?.valid?.minus((x - 1) * 86400L) } ?: start
+            val valid = base + (d - 1) * 86400L
+            val date = java.time.Instant.ofEpochSecond(valid).atZone(java.time.ZoneOffset.UTC).format(format)
             Column(Modifier.weight(1f).clickable { onPick(d) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(date, fontSize = 12.sp, fontWeight = if (s.day == d) FontWeight.Bold else FontWeight.Normal)
                 val frame = Modifier.fillMaxWidth().aspectRatio(1.5f)
