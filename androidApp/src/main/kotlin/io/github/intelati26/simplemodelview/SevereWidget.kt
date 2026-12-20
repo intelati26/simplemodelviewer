@@ -297,6 +297,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val valids = HashMap<Int, ArrayList<Long>>().also { m -> for (id in ids) if (base.getValue(id) > 0) m[id] = ArrayList(SevereFrames.validsOf(id).take(base.getValue(id))) }
         var first = true
         val outlooks = SlideOutlooks(now)
+        val gefs = GefsThunder(core, now)
         for (h in union) {
             val file = chosen[h] ?: continue
             val users = ids.filter { h in mine.getValue(it) }
@@ -314,7 +315,10 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val product = simplemodelview.Product(WindProducts.id(WindProducts.STACK, color), "Jet + dew", simplemodelview.GfsCatalog.HEIGHTS_AND_WINDS, simplemodelview.GfsCatalog.colorStyle("td2m", 500), false, null, grid)
                     val view = if (sector.name == "CONUS") View.whole(grid) else sector.view(core, grid)
                     val map = renderer.render(product, product.style, values, emptyList(), view, dark = true, alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty(), contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id), gpu = true)
-                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name}${outlook?.caption ?: ""} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
+                    // past where the REFS thunder guidance stops: SPC's GEFS chance of a thunderstorm in the convective day (the same contours)
+                    val storms = gefs.field(file.valid, grid)
+                    if (storms != null) ThunderRest.draw(map, storms, grid, view)
+                    val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(file.valid)} · Jet + dew · GFS · ${sector.name}${outlook?.caption ?: ""}${if (storms != null) " · \u26A1 GEFS 24 h" else ""} · f${file.leadHours.toString().padStart(3, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     SevereFrames.put(applicationContext, id, k, picture, valids.getValue(id), sector.name)
                     if (k == 0) SevereFrames.show(applicationContext, manager, id)
                     System.gc()
@@ -383,7 +387,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
                     val alerts = outlook?.let { outlookDrawsOfData(core, it.data, view) }.orEmpty()
                     // a glance, not a chart: dense small barbs, no legend or title block
                     val map = renderer.render(product, styleNow, values!!, emptyList(), view, dark = true, alerts = alerts, contours = true, barbDensity = 4, streamlines500 = SevereWidgetPlan.streamlines(id), gpu = true)
-                    if (storms != null) thunder.draw(map, storms, product.grid, view)
+                    if (storms != null) ThunderRest.draw(map, storms, product.grid, view)
                     // the valid time in Zulu first, then the rest, and which of the pictures it is
                     val picture = withCaptionBar(map, SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)), "${SynopticWidgetRefresh.zuluLocal(valid)} · Jet + dew · ${sector.name}${outlook?.caption ?: ""}${if (storms != null) " · \u26A1 to 12Z" else ""} · f${hour.toString().padStart(2, '0')} · ${k + 1}/${SevereWidgetPlan.total(id, mine.getValue(id).size)}")
                     // kept and shown as soon as it is drawn: the first picture is on the widget while the others are still being read
@@ -487,6 +491,7 @@ private class ThunderRest(private val repo: simplemodelview.RefsRepository, priv
         return simplemodelview.PaintballLines.blur(core.reproject(coarse, product.grid, target), target.columns, target.rows, 7)
     }
 
+    companion object {
     /** The 10, 40 and 70 % contours (SPC's thunder outlook levels) on [map], the picture of [view]: yellow, heavier for the higher chance, each labeled. */
     fun draw(map: Bitmap, chance: FloatArray, grid: simplemodelview.Grid, view: View) {
         val lines = simplemodelview.Contours.lines(
@@ -512,5 +517,44 @@ private class ThunderRest(private val repo: simplemodelview.RefsRepository, priv
             text.style = android.graphics.Paint.Style.STROKE; text.strokeWidth = 3f * k; text.color = 0xE0000000.toInt(); canvas.drawText(label, x, y, text)
             text.style = android.graphics.Paint.Style.FILL; text.color = 0xFFFFE23A.toInt(); canvas.drawText(label, x, y, text)
         }
+    }
+    }
+}
+
+/**
+ * SPC's GEFS thunder chance ([simplemodelview.SpcPostMl.THUNDER]: the chance of a thunderstorm in the 24 hours to 12Z, from about 36 hours out) for the slides past where the REFS
+ * thunder guidance stops (about 60 hours): the file of the convective day a slide's hour is in, put onto the slide's grid and drawn as the same 10, 40 and 70 % contours.
+ * Optional like [ThunderRest]: a failure only leaves the contours off.
+ */
+private class GefsThunder(private val core: simplemodelview.Core, private val now: Long) {
+    private var files: List<simplemodelview.SpcPostFile>? = null
+    private val decoded = HashMap<String, simplemodelview.GridField?>()
+
+    private suspend fun listing(): List<simplemodelview.SpcPostFile> = files ?: run {
+        val http = AppContainer.http
+        val out = ArrayList<simplemodelview.SpcPostFile>()
+        for (back in 0..1) {
+            val date = java.time.Instant.ofEpochSecond(now - back * 86400L).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+            val text = try { http.get(simplemodelview.SpcPostMl.directory(date, simplemodelview.SpcPostMl.THUNDER)).takeIf { it.status == 200 }?.body?.decodeToString() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (text != null) out += simplemodelview.SpcPostMl.parse(text, date, simplemodelview.SpcPostMl.THUNDER)
+        }
+        out.also { files = it }
+    }
+
+    /** The chance (percent) on [target]'s cells for the convective day [valid] is in, or null when the files do not reach it. */
+    suspend fun field(valid: Long, target: simplemodelview.Grid): FloatArray? = try {
+        val file = simplemodelview.SpcPostMl.pick(listing(), simplemodelview.convectiveDayStart(valid) + 86400L)
+        val grib = file?.let { f ->
+            decoded.getOrPut(f.url) {
+                val got = AppContainer.http.get(f.url)
+                if (got.status == 200 && got.body.isNotEmpty()) core.decodeGrib(got.body) else null
+            }
+        }
+        grib?.let { simplemodelview.PaintballLines.blur(core.reproject(it.values, it.grid, target), target.columns, target.rows, 3) }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        android.util.Log.w("SevereWidget", "no GEFS thunder contours", e)
+        null
     }
 }
