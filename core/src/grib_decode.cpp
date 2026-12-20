@@ -3,6 +3,7 @@
 // *****************************************************************************
 #include "grib_decode.h"
 #include "openjpeg.h"
+#include "libaec.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -121,7 +122,7 @@ namespace Grib {
         // ---- the packing (section 5) ----
         const uint32_t npoints = be32(s5 + 5);                         // the values stored (the grid's points that are in the bitmap)
         const int tmpl = be16(s5 + 9);
-        if ((tmpl != 0 && tmpl != 2 && tmpl != 3 && tmpl != 40) || l5 < 21) { error = "unsupported data packing (need 5.0, 5.2, 5.3 or 5.40)"; return false; }
+        if ((tmpl != 0 && tmpl != 2 && tmpl != 3 && tmpl != 40 && tmpl != 42) || l5 < 21) { error = "unsupported data packing (need 5.0, 5.2, 5.3, 5.40 or 5.42)"; return false; }
         const double reference = ieee32(s5 + 11);
         const int e = sm16(s5 + 15), d = sm16(s5 + 17);
         const int bitsPerValue = s5[19];
@@ -164,6 +165,32 @@ namespace Grib {
                 if (!decodeJ2k(data7, size7, samples, error)) return false;
                 if (samples.size() < npoints) { error = "the JPEG 2000 image holds fewer values than the GRIB says"; return false; }
                 for (uint32_t i = 0; i < npoints; i += 1) values.push_back((reference + static_cast<double>(static_cast<uint32_t>(samples[i])) * scale) * decimal);
+            }
+        } else if (tmpl == 42) {
+            // CCSDS (libaec): the integers are the decoded samples, bitsPerValue wide, in the stream's byte order (octet 22 flags, 23 block size, 24-25 reference sample interval)
+            if (partial) { error = "a partial read does not work with CCSDS packing"; return false; }
+            if (l5 < 25 || bitsPerValue > 32) { error = "damaged CCSDS packing section"; return false; }
+            if (bitsPerValue == 0) {
+                for (uint32_t i = 0; i < npoints; i += 1) values.push_back(reference * decimal);
+            } else {
+                aec_stream strm{};
+                strm.bits_per_sample = static_cast<unsigned>(bitsPerValue);
+                strm.flags = s5[21];
+                strm.block_size = s5[22];
+                strm.rsi = be16(s5 + 23);
+                const size_t bytes = bitsPerValue <= 8 ? 1 : bitsPerValue <= 16 ? 2 : bitsPerValue <= 24 ? ((strm.flags & AEC_DATA_3BYTE) ? 3 : 4) : 4;
+                std::vector<uint8_t> raw(static_cast<size_t>(npoints) * bytes);
+                strm.next_in = data7;
+                strm.avail_in = size7;
+                strm.next_out = raw.data();
+                strm.avail_out = raw.size();
+                if (aec_buffer_decode(&strm) != AEC_OK || strm.total_out < raw.size()) { error = "damaged CCSDS data"; return false; }
+                const bool msb = (strm.flags & AEC_DATA_MSB) != 0;
+                for (uint32_t i = 0; i < npoints; i += 1) {
+                    uint32_t x = 0;
+                    for (size_t k = 0; k < bytes; k += 1) x |= static_cast<uint32_t>(raw[static_cast<size_t>(i) * bytes + k]) << (8 * (msb ? bytes - 1 - k : k));
+                    values.push_back((reference + static_cast<double>(x) * scale) * decimal);
+                }
             }
         } else {
             if (l5 < 47) { error = "damaged GRIB packing section"; return false; }

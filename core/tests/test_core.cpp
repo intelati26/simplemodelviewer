@@ -737,6 +737,48 @@ static void testGfsFile(const char * name) {
     spc_free(values);
 }
 
+// ECMWF's AIFS Single, 0.25 degrees (fixtures/aifs): CCSDS packing (template 5.42, libaec), a latitude / longitude grid that starts at 180 E (the date line) and runs east all the way around; the
+// 2 m temperature at step 24 of the 2026-12-19 06z run, with sampled cells read by eccodes
+static void testAifsFile() {
+    const std::string base = std::string(AIFS_FIXTURE_DIR) + "/aifs_t2m.grib2";
+    const std::vector<uint8_t> grib = readFile(base);
+    CHECK(!grib.empty());
+    float * values = nullptr;
+    spc_grib_result result{};
+    char error[200] = {0};
+    CHECK(spc_grib_decode(grib.data(), grib.size(), &values, &result, error, sizeof error) == 0);
+    if (values == nullptr) { std::printf("  aifs: %s\n", error); return; }
+    CHECK(result.columns == 1440 && result.rows == 721);
+    CHECK(result.category == 0 && result.number == 0 && result.level_type == 103 && result.level_value == 2 && result.forecast_hours == 24);
+    std::ifstream samples(base + ".samples.txt");
+    std::string line;
+    int checked = 0, wrong = 0;
+    while (std::getline(samples, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        int c, r;
+        std::string v;
+        in >> c >> r >> v;
+        const float got = values[static_cast<size_t>(r) * result.columns + c];
+        if (!(std::fabs(got - std::stof(v)) <= 1e-5 * std::fabs(std::stof(v)) + 1e-4)) wrong += 1;
+        checked += 1;
+    }
+    CHECK(checked >= 400 && wrong == 0);
+    double lat, lon;
+    spc_grid_to_latlon(result.grid, 0, 0, &lat, &lon);
+    CHECK(std::fabs(lat + 90.0) < 1e-6 && std::fabs(lon + 180.0) < 1e-6);
+    // a CCSDS stream cut short, or with its bytes flipped, is an error or wrong numbers, never a crash
+    std::vector<uint8_t> cut(grib.begin(), grib.begin() + grib.size() / 2);
+    float * none = nullptr;
+    spc_grib_result bad{};
+    if (spc_grib_decode(cut.data(), cut.size(), &none, &bad, error, sizeof error) == 0) spc_free(none);
+    std::vector<uint8_t> flipped = grib;
+    for (size_t i = flipped.size() - 3000; i < flipped.size() - 5; i += 11) flipped[i] ^= 0xA5;
+    none = nullptr;
+    if (spc_grib_decode(flipped.data(), flipped.size(), &none, &bad, error, sizeof error) == 0) spc_free(none);
+    spc_free(values);
+}
+
 // a GFS message cut off part of the way (the first bytes of it): the top rows decode, as they do in the whole message, and the rest is NaN
 static void testGfsPrefix() {
     const std::vector<uint8_t> grib = readFile(std::string(GFS_FIXTURE_DIR) + "/gfs_hgt500.grib2");
@@ -880,6 +922,7 @@ int main() {
     testTwoParallelLambert();
     testGfs();
     testGfsPrefix();
+    testAifsFile();
     testCategorical();
     testOpacityAndTop();
     testReproject();
