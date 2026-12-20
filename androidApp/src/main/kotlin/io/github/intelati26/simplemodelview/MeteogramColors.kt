@@ -86,7 +86,7 @@ object MeteogramLook {
      * Makes the object's states now (the application's start, before any page or widget work runs): a state first made inside a composition's snapshot, or by the widget's
      * worker while the page was being composed, is "created after the snapshot was taken" for the other and crashes it when read (resizing a widget, then opening the app).
      */
-    fun load() = Unit
+    fun load(): Int = listOf(palette.id, background, skyPanel, lowPanel, gridColor, gridPercent).hashCode()      // (the values are read and returned: an empty function is removed by the release build, and the states would then be made by whoever first reads them)
     var palette by mutableStateOf(MeteogramColors.byId(AppContainer.prefs.getString(MeteogramColors.PREF, null)))
         private set
     var background by mutableStateOf<Int?>(AppContainer.prefs.takeIf { it.contains(BG) }?.getInt(BG, 0))

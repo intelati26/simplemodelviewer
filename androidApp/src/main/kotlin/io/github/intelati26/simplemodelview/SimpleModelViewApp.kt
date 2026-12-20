@@ -31,13 +31,15 @@ class SimpleModelViewApp : Application() {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) MemoryTrim.callbacks.forEach { try { it() } catch (_: Exception) { } }
     }
 
+    @Volatile private var warmed = 0
+
     override fun onCreate() {
         super.onCreate()
         AppContainer.init(this)
         CrashReport.install(this)
         // the other objects whose values are Compose states: made here too, so no composition or worker is the first to touch them
-        AppMode.simple; MinimalUi.on; PanLock.on; LoopBar.open; TimeStep.upper
-        MeteogramLook.load()          // (its states are made here, on the main thread, before the widget's worker or a page can first touch them)
+        // (the values are used, kept in [warmed]: a read nobody uses is removed by the release build, and the states would then be made by whoever first reads them: a composition or a worker)
+        warmed = listOf(AppMode.simple, MinimalUi.on, PanLock.on, LoopBar.open, TimeStep.upper, MeteogramLook.load()).hashCode()      // (the meteogram look's states are made here, on the main thread, before the widget's worker or a page can first touch them)
         Timings.logging = AppContainer.prefs.getBoolean("log_timings", false)
         // the favorites used to be saved under the British spelling of the key: carry them over once
         AppContainer.prefs.let { p ->
