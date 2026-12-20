@@ -160,7 +160,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                 Text("Model", fontSize = 12.sp); Slider(s.opacity, vm::setOpacity, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)); Text("Radar", fontSize = 12.sp)
             }
             BackgroundWorkLine()
-            Ranking(s, vm::pickMember, vm::backfill)
+            Ranking(s, vm::pickMember, vm::backfill, vm::clearOldScores)
         }
     }
 }
@@ -259,7 +259,7 @@ private fun ComparePanes(s: CompareState, onViewport: (Float, Float, Float, Floa
 
 /** The members, best match first. */
 @Composable
-private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: (Int, Boolean, simplemodelview.CompareWindow?) -> Unit) {
+private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: (Int, Boolean, simplemodelview.CompareWindow?) -> Unit, onClearOld: () -> Int) {
     val hours = s.scoredHours
     Column(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 12.dp)) {
         val area = if (s.inView) " (on screen)" else " (whole map)"
@@ -270,7 +270,7 @@ private fun Ranking(s: CompareState, onPick: (Int) -> Unit, onBackfill: (Int, Bo
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { showRecord = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Record (${s.record.size})", fontSize = 12.sp) }
         }
-        if (showRecord) RecordDialog(s.record, s.recordDay, s.backfill, onBackfill, vm::clearOldScores) { showRecord = false }
+        if (showRecord) RecordDialog(s.record, s.recordDay, s.backfill, onBackfill, onClearOld) { showRecord = false }
         Text("Neighborhood score (30 km) at 10/20/30/35/45 dBZ weighted 1:1:1:2:1, f${hours.joinToString("/") { "%02d".format(it) }}; the mean ranks; a missing frame counts as 0.",
             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.ranks.isEmpty()) return@Column
