@@ -232,3 +232,18 @@ The REFS page's product list, by group, as built from the files of the 2026-12-0
 - Tornado, Damaging Wind, Severe Hail: 4 h, Day (24 h)
 
 Not listed: `ptype_consensus` (precipitation-type codes without a documented key).
+
+## The ten members of "SPC REFS" (owner's screenshot of SPC's viewer, REFS Info tab v1.1.3, 6 Nov 2026; member list checked 2026-12-20)
+The full REFS has **14 members**; through testing in the HWT Spring Forecasting Experiment SPC settled on a **10-member** configuration that performs slightly better. That is why the viewer's members are numbered M01, M02, M03, **M05** (there is no M04): the member store holds exactly these ten, in this order, in all 34 runs checked from 5 Oct to 20 Dec 2026 (decoded from the store's `member` array).
+
+| Member | Core | ICs | LBCs | Microphysics | PBL | Cumulus |
+|---|---|---|---|---|---|---|
+| HRRRv4 | WRF-ARW | HRRRDAS | RAP -1h | Thompson | MYNN | none |
+| RRFS | FV3 | RRFS Hybrid 3DEnVar | GFS | Thompson | MYNN | saSAS |
+| REFS M01 | FV3 | REFS EnKF M01 | GEFS M01 | Thompson | TKE-EDMF/GFS | GF deep+shallow |
+| REFS M02 | FV3 | REFS EnKF M02 | GEFS M02 | Thompson | MYNN | saSAS deep |
+| REFS M03 | FV3 | REFS EnKF M03 | GEFS M03 | NSSL | MYNN | GF deep |
+| REFS M05 | FV3 | REFS EnKF M05 | GEFS M05 | NSSL | MYNN | saSAS deep |
+| HRRRv4 -6h, RRFS -6h, HRRRv4 -12h, RRFS -12h | as the HRRRv4 and RRFS rows | | | | | time-lagged (6 and 12 hours older runs) |
+
+So the ten are two base models, four REFS members (the ones with their own physics mixes) and four time-lagged copies of the base models. (Columns beyond Cumulus were off the screenshot.) The app lists them as the store names them (`Palettes.memberColors`); MPAS-RN and MPAS-HT2 are NSSL runs the app adds after them.
