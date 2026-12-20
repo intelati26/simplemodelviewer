@@ -148,7 +148,7 @@ data class OverviewState(
 class AllDraw(val outlooks: List<OutlookData>, val alerts: List<AlertShape>, val under: GustField?)
 
 /** What the map of a day shows (CPC hazards: Days 4 to 8 only, the hazards of days 3 to 7 that cover the day): SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone (rain to Day 5), or on Days 1 to 3 WPC's winter storm severity alone, or SPC's fire weather outlook (Days 1 to 8). */
-enum class MapMode(val label: String) { Both("Both"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire"), Hazards("CPC hazards") }
+enum class MapMode(val label: String) { Both("All"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire"), Hazards("CPC hazards") }
 
 internal val OVERVIEW_TABS = listOf("Alerts", "Today", "Tomorrow", "Day 3", "Days 4-8", "Days 8-14")
 
@@ -336,7 +336,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     /** Days 1 to 5: convective, rainfall or both on the map. */
     fun pickMode(m: MapMode) {
         mode = m; AppContainer.prefs.edit { putString("overview_map", m.name) }
-        if (_state.value.tab == EXTENDED) pickDay(extendedDay ?: _state.value.day) else { if (kind == null) kind = OutlookType.Categorical; pickKind(kind) }
+        if (_state.value.tab == EXTENDED) pickDay(extendedDay ?: _state.value.day) else { kind = if (m == MapMode.Both) null else kind ?: OutlookType.Categorical; pickKind(kind) }
     }
     private var kindJob: Job? = null
     private var textJob: Job? = null
@@ -952,7 +952,6 @@ internal fun OverviewScreen(vm: OverviewViewModel, onOpen: (String) -> Unit, onR
             if (s.tab != 0 && s.tab != EXTENDED && s.tab != WEEK2) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MapModeMenu(s.mode, winter = s.tab <= 3, rain = true, hazards = false, onPick = vm::pickMode)
                 if (s.mode != MapMode.Fire) ShadingMenu(s.shading, vm::pickShading)
-                FilterChip(selected = s.kind == null, onClick = { vm.pickKind(null) }, label = { Text("All") })
                 if ((s.mode != MapMode.Rain && s.kind != OutlookType.WinterStorm && s.kind != OutlookType.FireWeather) || s.kind == null) for (t in outlookKindsFor(s.tab).filter { it != OutlookType.Rainfall }) FilterChip(selected = s.kind == t, onClick = { vm.pickKind(t) }, label = { Text(when (t) { OutlookType.Categorical -> "Categorical"; OutlookType.Wind -> "Wind"; OutlookType.Probability -> "Severe chance"; OutlookType.Rainfall -> "Rain"; else -> t.label }) })
             }
             if (s.tab != 0) s.times?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
