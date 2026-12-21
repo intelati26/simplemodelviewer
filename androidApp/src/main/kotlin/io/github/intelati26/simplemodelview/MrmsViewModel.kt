@@ -172,6 +172,7 @@ data class MrmsState(
     val underRh: Boolean = false,                     // surface relative humidity lines (worked out from the temperature and dewpoint)
     val rotationMin: Double = 4.0,                    // the weakest shear the main picture draws (x10^-3 /s): the noise floor is 2, ordinary storm shear lies under 4
     val rotationEcho: Boolean = true,                 // rotation (the shear, the tracks of the last hour) shows only where the radar saw an echo
+    val rotationVil: Boolean = false,                 // rotation shows only near a VIL swath (the stricter check, any track length)
     val winter: Boolean = false,                      // the reflectivity colored by MRMS' precipitation type (rain, snow, hail)
     val refsGuidance: simplemodelview.RefsGuidance? = null,   // REFS probability contours over the picture
     val underHeight: Boolean = false,                 // the 500 mb height (REFS, the hour nearest the analysis) as lines
@@ -353,6 +354,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             underHeight850 = prefs.getBoolean("mrms_under_z850", false),
             refsGuidance = simplemodelview.RefsGuidance.of(prefs.getString("mrms_refs", null)),
             rotationEcho = prefs.getBoolean("mrms_rot_echo", true),
+            rotationVil = prefs.getBoolean("mrms_rot_vil", false),
             winter = prefs.getBoolean("mrms_winter", false),
             rotationMin = prefs.getFloat("mrms_rot_min", 4f).toDouble(),
             stations = prefs.getBoolean("mrms_stations", false),
@@ -1319,6 +1321,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (shown != null && !_state.value.playing) showFrame()
     }
 
+    /** Turns the VIL check of rotation on or off, the same way. */
+    fun setRotationVil(on: Boolean) {
+        prefs.edit { putBoolean("mrms_rot_vil", on) }
+        update { it.copy(rotationVil = on) }
+        decoded.clear(); around.clear()
+        if (shown != null && !_state.value.playing) showFrame()
+    }
+
     /** Turns winter mode on or off; the windows already decoded are let go (their values carry the type, or do not). */
     fun setWinter(on: Boolean) {
         prefs.edit { putBoolean("mrms_winter", on) }
@@ -1709,7 +1719,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val echo = _state.value.rotationEcho && MrmsCatalog.echoGated(product)
         // the main pictures only: the radar used as an overlay, for a rain total or for the rotation check keeps its plain values
         val winter = winterOn(product) && !label.startsWith("echo|") && !label.startsWith("rain|") && "overlay" !in label
-        var key = "${file.key}|$label|$step" + if (echo) "|echo" else if (winter) "|winter" else ""
+        val vil = if (_state.value.rotationVil) MrmsCatalog.vilGateId(product) else null
+        var key = "${file.key}|$label|$step" + (if (echo) "|echo" else if (winter) "|winter" else "") + if (vil != null) "|vil" else ""
         if (cache) decoded[key]?.let { return it }
         val analysis = product.analysisId != null
         val f = try {
@@ -1717,6 +1728,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             else withMemory { withContext(Dispatchers.Default) { Timings.timed("data") { repo.loadFrame(product, file, box[0], box[1], box[2], box[3], step, target, if (analysis && !quiet) { t -> update { it.copy(loadStatus = t) } } else { _ -> }) } } }
         } finally { if (analysis && !quiet) update { it.copy(loadStatus = null) } }
         if (echo) dropWithoutEcho(f, product, file, step)
+        if (vil != null) dropAwayFromVil(f, product, vil, file, step)
         // without its type file the frame stays plain and is not kept, so that the next look tries again
         val typed = !winter || foldType(f, product, file, step)
         if (cache && typed) { decoded[key] = f; trimCache() }
@@ -1799,6 +1811,28 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             for (l in layers) if (i < l.size && l[i] >= limit) { seen = true; break }
             if (!seen) v[i] = Float.NaN
         }
+    }
+
+    /**
+     * The stricter check (see [MrmsCatalog.VIL_GATE]): the cells of [f] with no VIL swath near them are dropped. The swath is written every half hour; when it cannot be had the
+     * frame is left as it is.
+     */
+    private suspend fun dropAwayFromVil(f: MrmsFrame, product: MrmsProduct, swathId: String, file: MrmsFile, step: Int) {
+        val swath = MrmsCatalog.byId(swathId) ?: return
+        val grid = f.window.grid
+        val match = try {
+            if (_state.value.history != null) repo.fileNear(swath, file.validTime, 1800)
+            else gateFiles(swath).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 1800 }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return
+        val swathStep = maxOf(1, Math.round(step * product.cellDegrees / swath.cellDegrees).toInt())
+        val values = try { decode(swath, match, "echo|${grid.id}", gridCoverBox(core, grid), swathStep, true, FrameTarget.Onto(grid)).window.values }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        // the radius in cells of this picture, from the distance between two neighbouring cells at its middle
+        val a = core.gridToLatLon(grid, grid.columns / 2.0, grid.rows / 2.0)
+        val b = core.gridToLatLon(grid, grid.columns / 2.0 + 1, grid.rows / 2.0)
+        val cellKm = Math.hypot((b[0] - a[0]) * 111.0, (b[1] - a[1]) * 111.0 * Math.cos(Math.toRadians(a[0])))
+        val radius = if (cellKm > 0) Math.round(MrmsCatalog.VIL_GATE_KM / cellKm).toInt().coerceAtLeast(0) else 0
+        withContext(Dispatchers.Default) { MrmsCatalog.dropAwayFromVil(f.window.values, values, grid.columns, radius) }
     }
 
     /** Runs [block]; when the heap is full it lets go of every cached window and tries once more, and then reports it as an error (not a crash). */
@@ -2383,7 +2417,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return box.takeIf { it[0] < it[2] && it[1] < it[3] }
     }
 
-    private fun globeDetailKey(st: MrmsState) = "${st.file?.key}|${st.overlays.joinToString { it.product.directory + it.thresholdIndex + "@" + it.opacity }}|${st.product.id}|${st.rotationEcho}|${winterOn(st.product)}"
+    private fun globeDetailKey(st: MrmsState) = "${st.file?.key}|${st.overlays.joinToString { it.product.directory + it.thresholdIndex + "@" + it.opacity }}|${st.product.id}|${st.rotationEcho}${st.rotationVil}|${winterOn(st.product)}"
 
     /** The finer drawing to use for this view: only while it still holds all that is on screen. */
     private fun globeDetailFor(st: MrmsState): GlobeDetail? {

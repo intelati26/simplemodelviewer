@@ -94,7 +94,7 @@ internal fun OverlayTreeDialog(
     stormMotion: StormMotionState = StormMotionState(), onStormMotion: (Boolean) -> Unit = {}, onCheckAt: (Int) -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
     /** The surface layers under the radar (MRMS page only; null: not offered): the temperature fill and the dewpoint lines. */
-    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, underHeight850: Boolean = false, onUnderHeight850: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {},
+    underTemp: Boolean? = null, onUnderTemp: (Boolean) -> Unit = {}, underFill: String = simplemodelview.Underlay.DEFAULT_FILL, onUnderFill: (String) -> Unit = {}, underBarbs: String = "off", onUnderBarbs: (String) -> Unit = {}, underDew: Boolean = false, onUnderDew: (Boolean) -> Unit = {}, underTLines: Boolean = false, onUnderTLines: (Boolean) -> Unit = {}, underRh: Boolean = false, onUnderRh: (Boolean) -> Unit = {}, underHeight: Boolean = false, onUnderHeight: (Boolean) -> Unit = {}, underHeight850: Boolean = false, onUnderHeight850: (Boolean) -> Unit = {}, onSynoptic: (() -> Unit)? = null, rotationEcho: Boolean? = null, onRotationEcho: (Boolean) -> Unit = {}, rotationVil: Boolean = false, onRotationVil: (Boolean) -> Unit = {},
     /** Winter mode (MRMS page only; null: not offered). */
     winter: Boolean? = null, onWinter: (Boolean) -> Unit = {},
     /** REFS probability guidance as contours (MRMS page only: [onRefs] null where it is not offered). */
@@ -385,7 +385,7 @@ internal fun OverlayTreeDialog(
                         Switch(checked = winter, onCheckedChange = onWinter)
                     }
                     // rotation
-                    if (rotationEcho != null) TreeNode("Rotation", if (rotationEcho) "needs an echo" else "as is", "rotation" in open, { toggle("rotation") }) {
+                    if (rotationEcho != null) TreeNode("Rotation", listOfNotNull("needs an echo".takeIf { rotationEcho }, "needs storm depth".takeIf { rotationVil }).joinToString(", ").ifEmpty { "as is" }, "rotation" in open, { toggle("rotation") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Only where the radar saw an echo", fontWeight = FontWeight.Bold)
@@ -395,6 +395,16 @@ internal fun OverlayTreeDialog(
                                 )
                             }
                             Switch(checked = rotationEcho, onCheckedChange = onRotationEcho)
+                        }
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Only where a storm had depth (VIL)", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Stricter: drops shear more than ${simplemodelview.MrmsCatalog.VIL_GATE_KM.toInt()} km from any storm that held some water (VIL swath), such as the speckle of a snow shield. Applies to every track length.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = rotationVil, onCheckedChange = onRotationVil)
                         }
                     }
                     // contours

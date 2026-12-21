@@ -60,6 +60,43 @@ object MrmsCatalog {
         return minutes <= 60
     }
 
+    /**
+     * The stricter rotation check, off unless asked for: rotation stays only within [VIL_GATE_KM] of a cell whose VIL swath reached [VIL_GATE] (kg/m2). Snow and other shallow
+     * echo passes the 20 dBZ check but holds next to no liquid; on 166 EF3+ tornadoes of 2021-2025 this kept all the rotation of 10 and more along their paths.
+     */
+    const val VIL_GATE = 2f
+    const val VIL_GATE_KM = 10.0
+
+    /** The VIL swath that checks [product] (null: not rotation). The 2 h swath covers the shear now and tracks up to 2 h; the longer tracks take the 24 h one. */
+    fun vilGateId(product: MrmsProduct): String? {
+        if (product.group != ROTATION) return null
+        val minutes = Regex("""^RotationTrack(?:ML)?(\d+)min_""").find(product.id)?.groupValues?.get(1)?.toIntOrNull()
+        return if (minutes == null || minutes <= 120) "VIL_Max_120min_00.50" else "VIL_Max_1440min_00.50"
+    }
+
+    /** Blanks the cells of [values] that have no cell of [vil] at [limit] or more within [radius] cells (a square). Both are [columns] wide, row by row. */
+    fun dropAwayFromVil(values: FloatArray, vil: FloatArray, columns: Int, radius: Int, limit: Float = VIL_GATE) {
+        if (columns <= 0 || values.size != vil.size || values.size % columns != 0) return
+        val rows = values.size / columns
+        // along the rows, then down the columns: a cell is near when a marked one is at most [radius] away
+        val along = BooleanArray(values.size)
+        for (y in 0 until rows) {
+            val at = y * columns
+            var last = -radius - 1
+            for (x in 0 until columns) { if (vil[at + x] >= limit) last = x; if (x - last <= radius) along[at + x] = true }
+            last = columns + radius
+            for (x in columns - 1 downTo 0) { if (vil[at + x] >= limit) last = x; if (last - x <= radius) along[at + x] = true }
+        }
+        val near = BooleanArray(values.size)
+        for (x in 0 until columns) {
+            var last = -radius - 1
+            for (y in 0 until rows) { if (along[y * columns + x]) last = y; if (y - last <= radius) near[y * columns + x] = true }
+            last = rows + radius
+            for (y in rows - 1 downTo 0) { if (along[y * columns + x]) last = y; if (last - y <= radius) near[y * columns + x] = true }
+        }
+        for (i in values.indices) if (!near[i]) values[i] = Float.NaN
+    }
+
     /** Azimuthal-shear tracks in 0.001 / s: values below 2 are noise and stay transparent. */
     private val rotation = banded(listOf(2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30),
         listOf(0x9fd3ff, 0x4aa8ff, 0x2c6cf0, 0x25c25a, 0xa7e03a, 0xffe600, 0xffa000, 0xff4a00, 0xd01010, 0xc000c0, 0x5a2a8c), "x10^-3 /s", 0)
