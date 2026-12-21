@@ -324,7 +324,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val lead = leads[i]
             val field = repo.loadProduct(run, lead, product)
             val shown = Product(product.id, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = field.grid)
-            val lines = if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
+            val lines = if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead, loadUh(run, lead)) else emptyList()
             outlook.ensure(run.valid(lead), run.epoch)
             val wind = if (HourlyCatalog.hasBarbs(product.id)) repo.loadWind10(run, lead)?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) } else null
             PaneField(field.grid, field.values, shown, extras = { box -> RenderExtras(fieldLines = lines, alerts = outlookDraws(core, outlook, box, run.valid(lead), run.epoch), surfaceWind = wind) })
@@ -426,7 +426,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             shownWind = uv?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) }
             if (st.globe) { update { it.copy(style = product.style) }; if (globe.w > 0) renderGlobeNow(1) else update { it.copy(busy = false, status = null) }; return }
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
-            val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead) else emptyList()
+            val uhField = if (st.product.id == HourlyCatalog.COMPOSITE_UH || st.product.id == "refc_gfs") loadUh(run, lead) else null
+            shownUh = uhField                                        // (for the tap readout: the value of the helicity where a storm is rotating)
+            val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead, uhField) else emptyList()
             // the GPU draws the field, the borders and the contours when it can; the bitmap then holds only what goes over them (the updraft helicity lines, the names).
             // The contours and counties follow the settings every model page shares.
             val settings = PageSettings.read(prefs)
@@ -436,6 +438,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val windFields = if (WindProducts.planeLevel(product.id) != null && WindProducts.hasPlanes(field.values, cells) && map.contoursOwned() && !map.gpu.off && map.gpu.mode() == 4)
                 map.gpu.field(product.style, field.values.copyOfRange(0, cells), v)?.let { listOf(it) } else null
             val gf = map.field(product, product.style, field.values, v, allows = true) ?: windFields?.firstOrNull()
+            // the helicity over the composite as a faint fill above 25, 50, 75 and 100 (the lines of 50 and 100 stay on it): a second GPU field over the reflectivity
+            val uhFill = if (st.product.id == HourlyCatalog.COMPOSITE_UH && uhField != null && gf != null && windFields == null && !st.compare && !map.gpu.off && map.gpu.mode() == 4 && map.contoursOwned() && uhField.values.size >= cells)
+                map.gpu.field(UH_FILL_STYLE, uhField.values.copyOfRange(0, cells), v) else null
             // the barbs, drawn by the GPU: a wind product's (from its planes), or the 10 m wind's on the wind and the gust (the files' u and v, turned from the grid's axes to the compass)
             map.barbs = if (windFields != null) withContext(Dispatchers.Default) { map.gpu.windBarbs(product, field.values, v, dark, settings.barbDensity) }?.let { v to it }
                 else if (uv != null && !map.gpu.off) withContext(Dispatchers.Default) { map.gpu.componentBarbs(field.grid, uv.first, uv.second, v, dark, settings.barbDensity) }?.let { v to it } else null
@@ -452,7 +457,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
                     part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !map.gpu.linesOwned(), barbDensity = settings.barbDensity, windBarbs = map.barbs == null)
             }
             shownLines = lines
-            update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null, focus = handoff.takeFocus(v)) }
+            update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: (if (uhFill != null && gf != null) listOf(gf, uhFill) else emptyList()), style = product.style, busy = false, status = null, readout = null, crosshair = null, detail = null, focus = handoff.takeFocus(v)) }
             computePaneB(st.product, product, field, v, run, lead, gf, windFields, bitmap)
             scheduleDetail()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -463,6 +468,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var shownLines: List<FieldLines> = emptyList()
+    private var shownUh: GridField? = null           // the helicity of the hour shown (reflectivity products), for the tap readout
     private var shownWind: SurfaceWind? = null       // the 10 m wind of the hour shown, for the bitmap's barbs
     /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
     private val map = MapViewport(core, renderer, viewModelScope)
@@ -498,7 +504,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val (product, values) = shown ?: return
         val base = view
-        val windOver = st.gpuFields.isNotEmpty()        // (a wind product: the GPU draws the color and the lines; only the barbs are laid out again for a zoom, below)
+        val windOver = st.gpuFields.isNotEmpty() && WindProducts.planeLevel(product.id) != null        // (a wind product: the GPU draws the color and the lines; only the barbs are laid out again for a zoom, below)
         if ((st.gpuField != null && !windOver) || st.globe) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         if (windOver) {
             if (st.detail != null) update { it.copy(detail = null) }
@@ -640,11 +646,17 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         GpuLayer(out, layer.argb, layer.widthPx, if (layer.showFromScale <= 0f) 0f else zoom * layer.showFromScale, anchored = true)
     }
 
+    /** The 2-5 km updraft helicity of an hour (the strongest of the last hour), or null when it cannot be read. */
+    private suspend fun loadUh(run: HourlyRun, lead: Int): GridField? {
+        val uhProduct = HourlyCatalog.products(run).firstOrNull { it.id == HourlyCatalog.UH25 } ?: return null
+        return try { repo.loadProduct(run, lead, uhProduct) } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("HourlyUh", "the helicity of hour $lead could not be read: $e"); null }
+    }
+
     /** The updraft helicity lines (50 thin, 100 heavy) of an hour, for the composite reflectivity; none when they cannot be read. */
-    private suspend fun uhLines(run: HourlyRun, lead: Int): List<FieldLines> {
+    private fun uhLines(run: HourlyRun, lead: Int, uh: GridField?): List<FieldLines> {
+        uh ?: return emptyList()
         val uhProduct = HourlyCatalog.products(run).firstOrNull { it.id == HourlyCatalog.UH25 } ?: return emptyList()
-        val uh = try { repo.loadProduct(run, lead, uhProduct) } catch (e: CancellationException) { throw e } catch (_: Exception) { return emptyList() }
-        return listOf(FieldLines(uh.values, uh.grid, uhProduct.style, ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|${run.epoch}|$lead"))
+        return listOf(FieldLines(uh.values, uh.grid, uhProduct.style, ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|${run.epoch}|$lead", labeled = false))
     }
 
     /** The sector's window of the model's grid, drawn at as many whole pixels per cell as keep the picture under about six million. */
@@ -663,7 +675,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val valid = st.lead?.let { st.run?.valid(it) }
         val said = outlook.readoutAt(at[0], at[1], valid, st.run?.epoch)?.let { t -> "   \u00B7 $t" } ?: ""
-        update { it.copy(readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { st.compare }, at[0], at[1]) + said, crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
+        val rotation = shownUh?.takeIf { it.grid.cells == product.grid.cells && it.values.size >= product.grid.cells }?.values?.getOrNull(row * product.grid.columns + column)
+            ?.takeIf { !it.isNaN() && it >= 1f }?.let { "   \u00B7 UH ${it.toInt()} m\u00B2/s\u00B2" } ?: ""
+        update { it.copy(readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { st.compare }, at[0], at[1]) + rotation + said, crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
     }
 
     fun clearTap() = update { it.copy(readout = null, crosshair = null, tapLatLon = null) }
@@ -714,3 +728,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun update(change: (HourlyState) -> HourlyState) { _state.value = change(_state.value) }
 }
+
+/** The updraft helicity as a faint fill over the composite reflectivity: a gray shadow at 25 and 50, then pink to purple at 75 and up (hues the reflectivity palette does not use), the rest left quiet. */
+private val UH_FILL_STYLE = Style(simplemodelview.Kind.Banded, listOf(simplemodelview.Stop(25.0, 0x616161), simplemodelview.Stop(50.0, 0x212121), simplemodelview.Stop(75.0, 0xFF4081), simplemodelview.Stop(100.0, 0xF50057), simplemodelview.Stop(150.0, 0xAA00FF)),
+    hideBelow = 25.0, units = "m2/s2", digits = 0, top = 250.0, opacity = 0.6)
