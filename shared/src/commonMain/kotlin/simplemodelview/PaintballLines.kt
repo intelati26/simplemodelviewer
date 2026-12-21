@@ -9,14 +9,12 @@ object PaintballLines {
     /** [source]: the member array it is made from; [threshold]: in that array's stored units; [event]: what a member has to reach, as the read-out names it. */
     class Spec(val id: String, val source: String, val threshold: Float, val event: String, val title: String,
                /** The store's own paintball array (a bit per member, SPC's percentile threshold per member), when the members' fields are not to be thresholded here. */
-               val mask: String? = null, val hours: Int = 4, val percentile: String = "",
-               /** The half-width of the blur the lines are traced after (see [BLUR_RADIUS]). */
-               val blur: Int = BLUR_RADIUS)
+               val mask: String? = null, val hours: Int = 4, val percentile: String = "")
 
     private fun uh(id: String, hours: Int, percentile: String): Spec {
         val window = if (hours == 4) "04h_max_overlap" else "24h_max_overlap12h"
         return Spec(id, "uh25_$window", Float.NaN, "UH\u00A0\u2265\u00A0${percentile}th\u00A0percentile",
-            "2-5 km UH > $percentile percentile (${hours}-h Max), Member Probability Contours", mask = "uh25_${window}_pb_t>${percentile}p", hours = hours, percentile = "${percentile}p", blur = UH_BLUR_RADIUS)
+            "2-5 km UH > $percentile percentile (${hours}-h Max), Member Probability Contours", mask = "uh25_${window}_pb_t>${percentile}p", hours = hours, percentile = "${percentile}p")
     }
 
     /** The updraft helicity lines are made from SPC's own percentile paintballs (99.85 and 99.95, 4 and 24 hours: the choices of SPC's viewer); there is no fixed-value one. */
@@ -37,20 +35,15 @@ object PaintballLines {
     const val NEIGHBORHOOD = 13
     const val NEIGHBORHOOD_KM = 40
 
-    /** The share is then blurred a little: three box blurs of this half-width, so the lines are smooth curves. */
-    const val BLUR_RADIUS = 5
-
     /**
-     * The updraft helicity lines are blurred more (three passes of this half-width: a Gaussian of about 30 km): SPC's own UH picture is smoother than ours was. Checked on the 06Z run of
-     * 2026-12-21, F45, against SPC's 99.85p paintball: 13 (about 40 km) cut the neck of the 10 % line, 8 kept a 50 % loop SPC does not have, 10 matched best.
+     * The share is then blurred: three box blurs of this half-width, about a Gaussian of 40 km (sigma 13.5 cells). That is SPC's own smoothing: measured against the neighborhood
+     * probabilities in its store (the 06Z run of 2026-12-21, F45: reflectivity and 99.85p helicity), a box of 13 cells each way and then a Gaussian of 40 km over the members that are
+     * there reproduces its field to within 0.04 (a half-width of 5 was off by up to 0.23).
      */
-    const val UH_BLUR_RADIUS = 10
+    const val BLUR_RADIUS = 13
 
-    /** The blur half-width for the lines of product [id]. */
-    fun blurRadius(id: String?): Int = id?.let(::spec)?.blur ?: BLUR_RADIUS
-
-    /** The field the lines are traced from: the neighborhood share of the members in [mask], blurred as product [productId] is. */
-    fun share(mask: FloatArray, cols: Int, rows: Int, members: Int, productId: String?): FloatArray = blur(neighborhoodPercent(mask, cols, rows, members, NEIGHBORHOOD), cols, rows, blurRadius(productId))
+    /** The field the lines are traced from: the neighborhood share of the members in [mask], blurred. */
+    fun share(mask: FloatArray, cols: Int, rows: Int, members: Int): FloatArray = blur(neighborhoodPercent(mask, cols, rows, members, NEIGHBORHOOD), cols, rows, BLUR_RADIUS)
 
     /** The MPAS outline colors: those of the members' cells (see Palettes.memberColors). */
     fun levelColor(level: Double): Int = if (level < 0) Palettes.memberColors[extraNames.getOrNull((-level).toInt() - 1 + MPAS_FIRST)] ?: 0 else colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
@@ -226,15 +219,14 @@ object PaintballLines {
      * The value of the field the lines are traced from (the neighborhood share, blurred) at one cell, in percent. Only the part of the grid that
      * reaches the cell is worked out, so it is quick enough for a tap.
      */
-    fun smoothedShareAt(mask: FloatArray, cols: Int, rows: Int, members: Int, column: Int, row: Int, productId: String? = null): Float {
-        val blurWidth = blurRadius(productId)
-        val reach = NEIGHBORHOOD + 3 * blurWidth               // (three blur passes)
+    fun smoothedShareAt(mask: FloatArray, cols: Int, rows: Int, members: Int, column: Int, row: Int): Float {
+        val reach = NEIGHBORHOOD + 3 * BLUR_RADIUS               // (three blur passes)
         val left = maxOf(0, column - reach)
         val top = maxOf(0, row - reach)
         val width = minOf(cols - 1, column + reach) - left + 1
         val height = minOf(rows - 1, row + reach) - top + 1
         val part = FloatArray(width * height) { mask[(top + it / width) * cols + left + it % width] }
-        val share = blur(neighborhoodPercent(part, width, height, members, NEIGHBORHOOD), width, height, blurWidth)
+        val share = blur(neighborhoodPercent(part, width, height, members, NEIGHBORHOOD), width, height, BLUR_RADIUS)
         return share[(row - top) * width + column - left]
     }
 

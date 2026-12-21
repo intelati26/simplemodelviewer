@@ -255,7 +255,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val cells = product.grid.cells
         if (mask.size < cells) return
         val grid = product.grid
-        val share = simplemodelview.PaintballLines.share(mask, grid.columns, grid.rows, memberNames.size.takeIf { it > 0 } ?: 10, product.id)
+        val share = simplemodelview.PaintballLines.share(mask, grid.columns, grid.rows, memberNames.size.takeIf { it > 0 } ?: 10)
         val spec = ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%")
         val lines = Contours.lines(share, product.grid, view, Style(), spec, smoothing = 1, levelsOverride = PaintballLines.levels)
         drawPaintballContourLines(canvas, lines + PaintballLines.outlines(mask, grid, view), dark, pictureWidth)

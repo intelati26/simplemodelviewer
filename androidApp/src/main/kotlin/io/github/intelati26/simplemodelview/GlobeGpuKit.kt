@@ -311,10 +311,10 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     }
 
     /** The share-of-members lines of a paintball-lines product on the sphere: a halo under each level's line, in the level's own color, as the picture draws them. */
-    fun paintballLines(grid: Grid, mask: FloatArray, memberCount: Int, blur: Int, width: Int, dark: Boolean): List<GpuLayer> {
+    fun paintballLines(grid: Grid, mask: FloatArray, memberCount: Int, width: Int, dark: Boolean): List<GpuLayer> {
         val w = maxOf(1.0f, width / 1100f)          // (the GPU's line widths are screen pixels: the picture's 2.2 came out two and a half times as heavy)
         val halo = if (dark) 0xDD000000.toInt() else 0xEEFFFFFF.toInt()
-        val levels = renderer.paintballSegments(grid, mask, memberCount, blur).filter { it.segments.isNotEmpty() }.sortedBy { if (it.level < 0) 1000.0 else it.level }
+        val levels = renderer.paintballSegments(grid, mask, memberCount).filter { it.segments.isNotEmpty() }.sortedBy { if (it.level < 0) 1000.0 else it.level }
         val out = ArrayList<GpuLayer>()
         for (l in levels) out += GpuLayer(l.segments, halo, (if (l.bold) w * 1.8f else if (l.level < 0) w * 0.7f else w) + 1.6f, sphere = true)
         for (l in levels) out += GpuLayer(l.segments, 0xFF000000.toInt() or simplemodelview.PaintballLines.levelColor(l.level), if (l.bold) w * 1.8f else if (l.level < 0) w * 0.7f else w, sphere = true)
@@ -345,7 +345,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         // (a member-probability product: the members' cells, then the share-of-members lines as sphere layers; the labels stay in the picture)
         if (paint && (!AppContainer.prefs.getBoolean("gpu_globe_paintball", true) || polar != null)) return null
         val gf = (if (paint) field(grid, Style(simplemodelview.Kind.Paintball, units = "members", opacity = 0.56), values, effect, members) else field(grid, style, values, effect)) ?: return null
-        val contours = if (paint) paintballLines(grid, values, members.size, simplemodelview.PaintballLines.blurRadius(product?.id), maxOf(w, h), dark)
+        val contours = if (paint) paintballLines(grid, values, members.size, maxOf(w, h), dark)
             else if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
         val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame, polar) else emptyList()
         return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar))
