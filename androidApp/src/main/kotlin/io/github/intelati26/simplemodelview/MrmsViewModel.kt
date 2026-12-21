@@ -1924,7 +1924,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (t != null) {
                     under += tempShown(t)
                     globeUnderNotes += t.pick.label; dirty = true
-                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; globeFillMarks = fillMarks(f); under += fillShown(t, f); dirty = true }
+                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; globeFillMarks = fillMarks(f); under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                     if (st.underLines) stage { underLineSet(st, t, null) }.let { set ->
                         globeLines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
                     }
