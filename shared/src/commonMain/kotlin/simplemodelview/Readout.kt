@@ -36,7 +36,7 @@ fun readout(core: Core, product: Product, values: FloatArray, members: List<Stri
         val count = Integer.bitCount(raw.toInt() and PaintballLines.MEMBER_BITS)
         // first what the lines show here (a member counts when it reaches the threshold anywhere near), then the members that reach it on this very cell
         val event = PaintballLines.spec(product.id)?.event.orEmpty()
-        val near = PaintballLines.smoothedShareAt(values, grid.columns, grid.rows, n, column, row)
+        val near = PaintballLines.smoothedShareAt(values, grid.columns, grid.rows, n, column, row, product.id)
         return where + "${PaintballLines.NEIGHBORHOOD_KM}-km probability of $event: ${fixed(near.toDouble(), 0)}%" +
             "\nAt this spot: $count of $n members (${fixed(count * 100.0 / n, 0)}%)"
     }

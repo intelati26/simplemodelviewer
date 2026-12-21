@@ -59,4 +59,17 @@ class PaintballLinesTest {
         assertEquals("https://www.spc.noaa.gov/products/md/mcd2437.png", discussionImageUrl("2437", spc = true))
         assertEquals("https://www.wpc.ncep.noaa.gov/metwatch/images/mcd0051.gif", discussionImageUrl("51", spc = false))
     }
+
+    @Test fun theUpdraftHelicityLinesAreBlurredMoreThanTheReflectivityOnes() {
+        assertEquals(PaintballLines.BLUR_RADIUS, PaintballLines.blurRadius("pbl_cref"))
+        assertEquals(PaintballLines.UH_BLUR_RADIUS, PaintballLines.blurRadius("pbl_uh25"))
+        assertEquals(PaintballLines.UH_BLUR_RADIUS, PaintballLines.blurRadius("pbl_uh25_24_p9995"))
+        assertEquals(PaintballLines.BLUR_RADIUS, PaintballLines.blurRadius("cref"))
+        assertEquals(PaintballLines.BLUR_RADIUS, PaintballLines.blurRadius(null))
+        val cols = 60; val rows = 60
+        val mask = FloatArray(cols * rows).also { it[30 * cols + 30] = 1f }
+        val wide = PaintballLines.share(mask, cols, rows, 1, "pbl_uh25")
+        val narrow = PaintballLines.share(mask, cols, rows, 1, "pbl_cref")
+        assertTrue(wide[30 * cols + 30] < narrow[30 * cols + 30])                          // the same storm is spread over more
+    }
 }
