@@ -248,7 +248,7 @@ internal fun OverlayTreeDialog(
                         if (lightning.enabled) lightning.note?.let { Note(it, true) }
                     }
                     // ProbSevere
-                    TreeNode("ProbSevere", if (probSevere.enabled) "on" else "off", "probsevere" in open, { toggle("probsevere") }) {
+                    TreeNode("ProbSevere", listOfNotNull(if (probSevere.enabled) "on" else "off", stormMotion.checkAt.takeIf { it > 0 }?.let { "check ProbTor $it%+" }).joinToString(", "), "probsevere" in open, { toggle("probsevere") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Storm objects", fontWeight = FontWeight.Bold)
@@ -262,10 +262,16 @@ internal fun OverlayTreeDialog(
                         TextButton(onClick = onProbSevereLink, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Placefile link\u2026") }
                         if (probSevere.busy) Note("Reading\u2026")
                         if (probSevere.enabled) probSevere.note?.let { Note(it, true) }
+                        Text("Check velocity", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                        Text("Outline in magenta the storms whose ProbSevere tornado chance (ProbTor) reaches this, and list each with the closest radar that is scanning now, to open its velocity in wX.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (p in listOf(0, 5, 10, 20, 30, 50)) FilterChip(selected = stormMotion.checkAt == p, onClick = { onCheckAt(p) }, label = { Text(if (p == 0) "Off" else "$p%+") })
+                        }
                         Note("Unofficial copy: use the NWS warnings for decisions.")
                     }
                     // storm motion
-                    TreeNode("Storm motion", listOfNotNull(if (stormMotion.enabled) "arrows" else null, stormMotion.checkAt.takeIf { it > 0 }?.let { "check ProbTor $it%+" }).joinToString(", ").ifEmpty { "off" }, "stormmotion" in open, { toggle("stormmotion") }) {
+                    TreeNode("Storm motion", if (stormMotion.enabled) "arrows" else "off", "stormmotion" in open, { toggle("stormmotion") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Arrows from each storm", fontWeight = FontWeight.Bold)
@@ -280,12 +286,6 @@ internal fun OverlayTreeDialog(
                         if (stormMotion.enabled) stormMotion.note?.let { Note(it, true) }
                         Note("A straight-line extension, not a forecast: storms turn, grow and die.")
                         Note("With the arrows or Check velocity on, a tap on a storm reads its ProbSevere chances (tornado, hail, wind), shear, hail size and the closest working radar.")
-                        Text("Check velocity", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                        Text("Outline in magenta the storms whose ProbSevere tornado chance (ProbTor) reaches this, and list each with the closest radar that is scanning now, to open its velocity in wX.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (p in listOf(0, 5, 10, 20, 30, 50)) FilterChip(selected = stormMotion.checkAt == p, onClick = { onCheckAt(p) }, label = { Text(if (p == 0) "Off" else "$p%+") })
-                        }
                     }
                     // the surface under the radar
                     if (underTemp != null) {

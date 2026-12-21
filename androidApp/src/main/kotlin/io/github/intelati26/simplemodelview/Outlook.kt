@@ -277,6 +277,8 @@ class ProbSevereModel(private val repo: simplemodelview.ProbSevereRepository, pr
     fun setUrl(text: String): Boolean {
         val clean = simplemodelview.LightningCast.cleanUrl(text) ?: return false
         prefs.edit { putString("probsevere_url", clean) }
+        // supplying the link turns the velocity check on at the default, unless a choice (also Off) was made before
+        if (!prefs.contains("velocity_check")) AppContainer.stormMotion.setCheckAt(DEFAULT_CHECK)
         setEnabled(true)
         return true
     }
@@ -319,10 +321,13 @@ data class StormMotionState(val enabled: Boolean = false, val version: Int = 0, 
     val reading: Boolean get() = enabled || checkAt > 0
 }
 
+/** The ProbTor % the velocity check starts at once the ProbSevere link is supplied (the sample of 81 reports: ~3 in 4 had a flagged storm nearby, about 9 in 10 flags have no tornado). */
+private const val DEFAULT_CHECK = 10
+
 /** Holds the storm motion files for the process: one set of storms for each radar time looked at (the MRMS page draws them). */
 class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, private val prefs: SharedPreferences) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val _state = MutableStateFlow(StormMotionState(enabled = prefs.getBoolean("storm_motion", false), checkAt = prefs.getInt("velocity_check", 0)))
+    private val _state = MutableStateFlow(StormMotionState(enabled = prefs.getBoolean("storm_motion", false), checkAt = prefs.getInt("velocity_check", if (prefs.getString("probsevere_url", null).isNullOrBlank()) 0 else DEFAULT_CHECK)))
     val state: StateFlow<StormMotionState> = _state
     private val lock = Mutex()
     @Volatile private var files: Map<Long, String> = emptyMap()
