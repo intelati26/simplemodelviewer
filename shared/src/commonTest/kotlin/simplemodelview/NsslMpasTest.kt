@@ -209,6 +209,17 @@ class NsslMpasTest {
         assertEquals(0f, PaintballLines.percent(none, 2)[0])
     }
 
+    @Test fun theStoredPaintballKeepsItsBitsAndLeavesAbsentMembersOutOfTheCount() {
+        val stored = floatArrayOf(1f, 3f, 0f, Float.NaN)                              // members 0 and 1 over their percentile in the second cell
+        assertTrue(stored === PaintballLines.fromStore(stored, emptyList()))
+        val m = PaintballLines.fromStore(stored, listOf(6))                           // HRRR TL06 has no data at this time
+        assertEquals(1f + (1 shl PaintballLines.ABSENT_FIRST + 1), m[0])
+        assertTrue(m[3].isNaN())
+        assertEquals(9, PaintballLines.memberTotal(m))
+        assertEquals(listOf("pbl_cref", "pbl_uh25", "pbl_uh25_p9995", "pbl_uh25_24", "pbl_uh25_24_p9995"), PaintballLines.specs.map { it.id })
+        assertEquals("uh25_24h_max_overlap12h_pb_t>99.95p", PaintballLines.spec("pbl_uh25_24_p9995")!!.mask)
+    }
+
     @Test fun spcRefsIsTheStoresTenAloneAndTheDefault() {
         val store = listOf(floatArrayOf(50f, 10f), floatArrayOf(10f, 10f))
         val all = PaintballLines.mask(store, 40f, listOf(floatArrayOf(0f, 0f), floatArrayOf(45f, 45f), floatArrayOf(0f, 0f)))

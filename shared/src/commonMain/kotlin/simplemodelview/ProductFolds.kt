@@ -85,9 +85,9 @@ object Folds {
             listOf(when { m.groupValues[2] == "max" -> "max"; m.groupValues[2].startsWith("pb") -> "pb"; else -> "nmep" }, m.groupValues[1].substring(0, 2).trimStart('0'))
         },
         windowed("fold-uh25", "2-5 km Updraft Helicity", "uh25", " pct", "uh25_04h_max_overlap_max", memberToo = true).let { base ->
-            // (the app's member-probability lines of the 4-hour maximum at 75 m2/s2 are one more kind of this entry)
-            FoldEntry(base.id, base.title, listOf(stats, hoursAxis(), FoldAxis(null) { v -> if (v.isEmpty()) "" else if (v == "75") "> 75 m\u00B2/s\u00B2" else "> ${clean(v)} pct" }), base.defaults) { s ->
-                if (s == "pbl_uh25") listOf("lines", "4", "75") else base.parse(s)
+            // (the app's member-probability lines, made from the store's percentile paintballs, are one more kind of this entry)
+            FoldEntry(base.id, base.title, listOf(stats, hoursAxis(), FoldAxis(null) { v -> if (v.isEmpty()) "" else "> ${clean(v)} pct" }), base.defaults) { s ->
+                PaintballLines.spec(s)?.takeIf { it.mask != null }?.let { listOf("lines", it.hours.toString(), it.percentile) } ?: base.parse(s)
             }
         },
         windowed("fold-uh25min", "2-5 km Min Updraft Helicity", "uh25min", " m²/s²", "uh25min_04h_min_overlap_min", memberToo = true, below = true, longHour = "24h_min_overlap12h", shortHour = "04h_min_overlap"),

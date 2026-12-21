@@ -218,7 +218,8 @@ class ProductFoldsTest {
         assertEquals("fold-rhwind" to listOf("20", "15"), v("rh2m_s10m_prob_t<020_t>015"))
         assertEquals("fold-sbcape" to listOf("smooth", ""), v("sbcape_smooth_mean"))
         assertEquals("fold-stp" to listOf("max24", ""), v("stp_fixed_24h_max_overlap12h_mean"))
-        assertEquals("fold-uh25" to listOf("lines", "4", "75"), v("pbl_uh25"))
+        assertEquals("fold-uh25" to listOf("lines", "4", "99.85p"), v("pbl_uh25"))
+        assertEquals("fold-uh25" to listOf("lines", "24", "99.95p"), v("pbl_uh25_24_p9995"))
         assertEquals("fold-bliz" to listOf("0p500|030|0p010"), v("bliz_prob_t<0p500_t>030_t>0p010"))
         assertNull(Folds.parse("t2m_mean")); assertNull(Folds.parse("lr75_mean"))
     }

@@ -7,11 +7,20 @@ package simplemodelview
  */
 object PaintballLines {
     /** [source]: the member array it is made from; [threshold]: in that array's stored units; [event]: what a member has to reach, as the read-out names it. */
-    class Spec(val id: String, val source: String, val threshold: Float, val event: String, val title: String)
+    class Spec(val id: String, val source: String, val threshold: Float, val event: String, val title: String,
+               /** The store's own paintball array (a bit per member, SPC's percentile threshold per member), when the members' fields are not to be thresholded here. */
+               val mask: String? = null, val hours: Int = 4, val percentile: String = "")
 
+    private fun uh(id: String, hours: Int, percentile: String): Spec {
+        val window = if (hours == 4) "04h_max_overlap" else "24h_max_overlap12h"
+        return Spec(id, "uh25_$window", Float.NaN, "UH\u00A0\u2265\u00A0${percentile}th\u00A0percentile",
+            "2-5 km UH > $percentile percentile (${hours}-h Max), Member Probability Contours", mask = "uh25_${window}_pb_t>${percentile}p", hours = hours, percentile = "${percentile}p")
+    }
+
+    /** The updraft helicity lines are made from SPC's own percentile paintballs (99.85 and 99.95, 4 and 24 hours: the choices of SPC's viewer); there is no fixed-value one. */
     val specs = listOf(
         Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours"),
-        Spec("pbl_uh25", "uh25_04h_max_overlap", 75f, "UH\u00A0\u226575\u00A0m\u00B2/s\u00B2", "2-5 km Updraft Helicity > 75 m2/s2, Member Probability Contours"),
+        uh("pbl_uh25", 4, "99.85"), uh("pbl_uh25_p9995", 4, "99.95"), uh("pbl_uh25_24", 24, "99.85"), uh("pbl_uh25_24_p9995", 24, "99.95"),
     )
 
     fun spec(id: String): Spec? = specs.firstOrNull { it.id == id }
@@ -66,6 +75,17 @@ object PaintballLines {
     val absentable = listOf(0, 6, 8)
     const val ABSENT_FIRST = 17
     const val ABSENT_BITS = 7 shl ABSENT_FIRST
+
+    /**
+     * The mask of a product whose paintball the store keeps (see [Spec.mask]): [stored] is that field (a bit per member, as this mask's own bits 0 to 9), and the members in
+     * [absent] (their store indexes, from [absentable]) have no data at this time: they are left out of the count as in [mask].
+     */
+    fun fromStore(stored: FloatArray, absent: Collection<Int>): FloatArray {
+        var bits = 0
+        for ((j, k) in absentable.withIndex()) if (k in absent) bits = bits or (1 shl (ABSENT_FIRST + j))
+        if (bits == 0) return stored
+        return FloatArray(stored.size) { val v = stored[it]; if (v.isNaN()) v else (v.toInt() or bits).toFloat() }
+    }
 
     /** How many members count in [mask] (see [memberBits]); at least one, so a share is never a division by nothing. */
     fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size.coerceAtLeast(1)
