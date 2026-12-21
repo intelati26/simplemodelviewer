@@ -696,7 +696,12 @@ private fun MemberMenu(members: List<String>, current: Int, onPick: (Int) -> Uni
     Box(Modifier.padding(horizontal = 12.dp)) {
         AssistChip(onClick = { open = true }, label = { Text("Member: " + Palettes.memberDisplayName(members.getOrElse(current) { "?" })) })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            members.forEachIndexed { i, name -> DropdownMenuItem(text = { Text(Palettes.memberMenuName(name)) }, onClick = { open = false; onPick(i) }) }
+            members.forEachIndexed { i, name ->
+                // the members SPC's REFS does not have (M04 and the MPAS runs, from other sources) sit under their own heading
+                if (name in Palettes.notInSpcRefs && members.getOrNull(i - 1)?.let { it !in Palettes.notInSpcRefs } != false)
+                    Text("Not in SPC REFS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp))
+                DropdownMenuItem(text = { Text(Palettes.memberMenuName(name)) }, onClick = { open = false; onPick(i) })
+            }
         }
     }
 }

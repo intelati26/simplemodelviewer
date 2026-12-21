@@ -81,6 +81,9 @@ internal object Palettes {
         else -> null
     }
 
+    /** The members SPC's REFS has no copy of: the menu sets them apart. */
+    val notInSpcRefs = setOf("REFS M04", "MPAS-RN", "MPAS-HT2")
+
     /** The member's name for a menu, with how far it goes ("HRRR -6h  ·  to f42"; the MPAS runs go past what the page shows). */
     fun memberMenuName(raw: String): String {
         val reach = memberReach(raw) ?: return memberDisplayName(raw)
