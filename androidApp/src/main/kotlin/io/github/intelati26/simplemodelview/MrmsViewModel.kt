@@ -1828,8 +1828,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             else gateFiles(swath).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 1800 }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return
         val swathStep = maxOf(1, Math.round(step * product.cellDegrees / swath.cellDegrees).toInt())
+        // the first read of a swath takes a while: say what the wait is for
+        val first = decoded["${match.key}|echo|${grid.id}|$swathStep"] == null
+        if (first) update { it.copy(loadStatus = "Reading storm depth (VIL)\u2026") }
         val values = try { decode(swath, match, "echo|${grid.id}", gridCoverBox(core, grid), swathStep, true, FrameTarget.Onto(grid)).window.values }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { return } finally { if (first) update { it.copy(loadStatus = null) } }
         // the radius in cells of this picture, from the distance between two neighbouring cells at its middle
         val a = core.gridToLatLon(grid, grid.columns / 2.0, grid.rows / 2.0)
         val b = core.gridToLatLon(grid, grid.columns / 2.0 + 1, grid.rows / 2.0)
