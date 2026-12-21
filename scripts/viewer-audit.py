@@ -155,7 +155,7 @@ if md_out:
     L.append('')
     L.append('## Layers the viewer draws over a fill that the app does not draw as layers')
     L.append('')
-    L.append('Arrays named in a viewer layer that are in no fold entry and that no app code reads beyond listing them (the fill arrays of each group excluded), with the groups that draw them. A neighborhood line of another threshold is a chip of its fold entry in the app, so it is not listed.')
+    L.append('Arrays named in a viewer layer that no app code reads beyond listing them (the fill arrays of each group excluded), with the groups that draw them. Another threshold in the same fold entry as the fill (a neighborhood line of the same field) is a chip of that entry in the app, so it is not listed; an array that is in another entry (the 1-h helicity maximum, smoothed SBCAPE) is listed because the app has it as a product but does not draw it over the fill.')
     L.append('')
     L.append('| Array | Drawn in the viewer over | Layer |')
     L.append('|---|---|---|')
@@ -165,9 +165,11 @@ if md_out:
         if first: fills.update(first['arrays'])
     comp = {}
     for g in groups:
+        first = next((l for l in g['layers'] if l['arrays']), None)
+        fill_fold = arrays.get(first['arrays'][0], {}).get('fold') if first else None
         for l in g['layers'][1:]:
             for a in l['arrays']:
-                if a in arrays and a not in code and a not in read_by and a not in fills and not arrays[a]['fold']: comp.setdefault(a, []).append((g['title'], l['title']))
+                if a in arrays and a not in code and a not in read_by and a not in fills and not (arrays[a]['fold'] and arrays[a]['fold'] == fill_fold): comp.setdefault(a, []).append((g['title'], l['title']))
     for a, uses in sorted(comp.items()):
         L.append(f'| `{a}` | ' + '; '.join(sorted({t for t, _ in uses})) + ' | ' + uses[0][1] + ' |')
     L.append('')

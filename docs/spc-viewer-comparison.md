@@ -124,12 +124,17 @@ How to read the last column: *together* = one app product reads all of the group
 
 ## Layers the viewer draws over a fill that the app does not draw as layers
 
-Arrays named in a viewer layer that are in no fold entry and that no app code reads beyond listing them (the fill arrays of each group excluded), with the groups that draw them. A neighborhood line of another threshold is a chip of its fold entry in the app, so it is not listed.
+Arrays named in a viewer layer that no app code reads beyond listing them (the fill arrays of each group excluded), with the groups that draw them. Another threshold in the same fold entry as the fill (a neighborhood line of the same field) is a chip of that entry in the app, so it is not listed; an array that is in another entry (the 1-h helicity maximum, smoothed SBCAPE) is listed because the app has it as a product but does not draw it over the fill.
 
 | Array | Drawn in the viewer over | Layer |
 |---|---|---|
 | `lr75_mean` | Mean 700 mb Heights and Winds | 700-500 mb Lapse Rate (Ensemble Mean) |
 | `pmsl_mean` | Mean 2-m Dewpoint, 10-m Winds, MSLP; Mean 2-m Temperature, 10-m Winds, MSLP | MSLP (Ensemble Mean) |
+| `qpf_03h_acc_nmep_r013_t>001` | Max 3-h QPF; Mean 3-h QPF; PM Mean 3-h QPF | ? |
+| `qpf_03h_acc_nmep_r013_t>003` | Max 3-h QPF; Mean 3-h QPF; PM Mean 3-h QPF | ? |
+| `qpf_06h_acc_nmep_r013_t>0p100` | Mean, 40-km NMEP 6-h QPF | ? |
+| `qpf_06h_acc_nmep_r013_t>0p250` | Mean, 40-km NMEP 6-h QPF | ? |
+| `sbcape_smooth_mean` | Mean 0-1 km Storm-Relative Helicity; Mean 0-3 km Storm-Relative Helicity | SBCAPE (Ensemble Mean) |
 | `sbcinh_mean` | Min/Mean/Max Surface-Based CAPE, 0-6 km Shear; Surface-Based CAPE Probability | SBCINH (Ensemble Mean) |
 | `shrmag06_mean` | Fixed-Layer Significant Tornado Parameter Probability; Mean Fixed-Layer Significant Tornado Parameter; Mean Most-Unstable CAPE, 0-6 km Shear; Min/Mean/Max Surface-Based CAPE, 0-6 km Shear; Surface-Based CAPE Probability | 0-6 km Shear Magnitude (Ensemble Mean) |
 | `t500_mean` | Mean 500 mb Heights and Winds | 500 mb Temperature (Ensemble Mean) |
@@ -137,9 +142,11 @@ Arrays named in a viewer layer that are in no fold entry and that no app code re
 | `t850_mean` | Mean 850 mb Heights and Winds | 850 mb Temperature (Ensemble Mean) |
 | `u10m_mean` | 1-h Max 10-m Winds Min/Mean/Max, 10-m Winds [mph]; 10-m Gusts Min/Mean/Max, 10-m Winds [mph]; 2-m Relative Humidity Min/Mean/Max, 10-m Winds [mph]; Mean 2-m Dewpoint, 10-m Winds, MSLP; Mean 2-m Temperature, 10-m Winds, MSLP | 10-m Wind (Ensemble Mean) |
 | `uh03_04h_max_overlap` | 4-h Max 2-5 km Updraft Helicity | 0-3 km Updraft Helicity > 100 m²/s² |
+| `uh25_01h_max_max` | Fixed-Layer Significant Tornado Parameter Probability; Mean 0-1 km Storm-Relative Helicity; Mean 0-3 km Storm-Relative Helicity; Mean Fixed-Layer Significant Tornado Parameter; Mean Most-Unstable CAPE, 0-6 km Shear; Min/Mean/Max Surface-Based CAPE, 0-6 km Shear; Surface-Based CAPE Probability | 1-hr Max 2-5 km UH (Ensemble Max > 75 m²/s²) |
 | `ushr06_mean` | Fixed-Layer Significant Tornado Parameter Probability; Mean Fixed-Layer Significant Tornado Parameter; Mean Most-Unstable CAPE, 0-6 km Shear; Min/Mean/Max Surface-Based CAPE, 0-6 km Shear; Surface-Based CAPE Probability | 0-6 km Shear (Ensemble Mean) |
 | `v10m_mean` | 1-h Max 10-m Winds Min/Mean/Max, 10-m Winds [mph]; 10-m Gusts Min/Mean/Max, 10-m Winds [mph]; 2-m Relative Humidity Min/Mean/Max, 10-m Winds [mph]; Mean 2-m Dewpoint, 10-m Winds, MSLP; Mean 2-m Temperature, 10-m Winds, MSLP | 10-m Wind (Ensemble Mean) |
 | `vshr06_mean` | Fixed-Layer Significant Tornado Parameter Probability; Mean Fixed-Layer Significant Tornado Parameter; Mean Most-Unstable CAPE, 0-6 km Shear; Min/Mean/Max Surface-Based CAPE, 0-6 km Shear; Surface-Based CAPE Probability | 0-6 km Shear (Ensemble Mean) |
+| `wmax_04h_max_overlap_nmep_r013_t030` | Composite Reflectivity | Updraft Speed (40 km NMEP > 30 m/s) |
 
 ## Where a group opens
 
