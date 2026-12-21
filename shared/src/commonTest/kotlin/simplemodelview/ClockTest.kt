@@ -21,6 +21,8 @@ class ClockTest {
         assertEquals("12 min", formatAge(12 * 60 + 5))
         assertEquals("4 h 04 min", formatAge(4 * 3600 + 4 * 60))
         assertEquals("<1 min", formatAge(-50))
+        assertEquals("47 h 00 min", formatAge(47 * 3600))
+        assertEquals("15 d 12 h", formatAge(372 * 3600L + 32 * 60))
     }
 
     @Test fun plusFromAValidOrCycleTime() {

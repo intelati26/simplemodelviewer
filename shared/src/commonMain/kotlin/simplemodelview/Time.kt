@@ -69,6 +69,7 @@ fun formatAge(seconds: Long): String {
     val h = s / 3600
     val m = s % 3600 / 60
     return when {
+        h >= 48 -> "${h / 24} d ${h % 24} h"                // (an old frame picked from the history)
         h > 0 -> "$h h ${two(m.toInt())} min"
         m > 0 -> "$m min"
         else -> "<1 min"
