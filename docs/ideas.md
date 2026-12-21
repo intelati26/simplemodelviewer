@@ -4,7 +4,7 @@ A running list, so an idea survives a crash or a closed session. One or two line
 
 The first part lists what is still open, by size (last sorted 2026-12-14, after the compare, difference, snow and WPC work). The second keeps each idea's history and details, built parts included. Owner-submitted originals (specs, reports) are kept outside the repository in `docs/originals/` (ignored by git); what they ask for is summarized here.
 
-Pruned 2026-12-21: sections that are built, released, or were an older duplicate copy moved, verbatim, to [ideas-archive.md](ideas-archive.md). Finished items go to [ideas-completed.md](ideas-completed.md).
+Pruned 2026-12-21: sections that are built, released, or were an older duplicate copy moved, verbatim, to [ideas-archive.md](ideas-archive.md). Finished and abandoned items go to [ideas-completed.md](ideas-completed.md).
 
 # Open ideas, by size
 
@@ -57,7 +57,6 @@ Costs to know: a stack frame is about 4.5 MB (5 MB with a color), so a 6-hour lo
 | Compare on the GPU | built on REFS, NBM, GFS (2026-12-13) and the MRMS page (2026-12-14); the Compare page's tiles left | A pane per GpuMapView; a pane falls back to its bitmap when it cannot be drawn by the GPU |
 | WPC rain and winter as their own overlay | owner undecided (a section in the one dialog, or a second independent overlay; second recommended) | WSSI Days 1-3 and the Overview Winter mode are built (2026-12-14); a second overlay would also take the WSSI components |
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
-| Overview: one time bar | owner undecided | Hourly through Day 1, days after; radar fading out as outlooks fade in |
 | On-phone event log | not started | "Another project in itself": what loaded, failed, stalled, viewable/shareable from Settings |
 | HRRR archive picker | checked, not built | HRRR back to 2014 on AWS; RRFS only from about Oct 2026 |
 
@@ -296,7 +295,6 @@ The owner's spec (docs/originals/vad-hrrr-spec.md) describes a standalone tool: 
 | Compare on the GPU | built on REFS, NBM, GFS (2026-12-13) and the MRMS page (2026-12-14); the Compare page's tiles left | A pane per GpuMapView; a pane falls back to its bitmap when it cannot be drawn by the GPU |
 | WPC rain and winter as their own overlay | owner undecided (a section in the one dialog, or a second independent overlay; second recommended) | WSSI Days 1-3 and the Overview Winter mode are built (2026-12-14); a second overlay would also take the WSSI components |
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
-| Overview: one time bar | owner undecided | Hourly through Day 1, days after; radar fading out as outlooks fade in |
 | On-phone event log | not started | "Another project in itself": what loaded, failed, stalled, viewable/shareable from Settings |
 | HRRR archive picker | checked, not built | HRRR back to 2014 on AWS; RRFS only from about Oct 2026 |
 

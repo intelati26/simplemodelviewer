@@ -1,6 +1,6 @@
-# Ideas completed
+# Ideas completed or abandoned
 
-Items moved out of docs/ideas.md once they were done or settled, text verbatim, with the date and the reason.
+Items moved out of docs/ideas.md once they were done, settled or dropped, text verbatim, with the date and the reason.
 
 ---
 
@@ -19,3 +19,9 @@ Items moved out of docs/ideas.md once they were done or settled, text verbatim, 
 **REFS QPF fold** — completed (confirmed 2026-12-21 by the owner on the phone): the QPF rows are two picker entries, probability and amount, with chips.
 
 | REFS QPF in the product picker, like the Winter bucket (owner, 2026-12-18) | not built | The QPF rows (1-, 3-, 6-, 24- and 48-hour amounts as mean, PM mean, maximum and one member; probabilities of exceeding 0.01 to 3 in, ensemble and neighborhood) are 24 rows in the REFS list (counted in `CuratedList.kt`). Fold them as the Winter bucket was on 2026-12-12 (20 rows to 5): one row for the probability with chips for its duration then for the values that duration has (> 0.01 / 0.1 / 1 / 2 / 3 in), one for the amount with chips for its statistic (Mean, PM mean, Max, one member) then its duration. Only the combinations the run holds are offered; a change keeps what it can and takes the nearest value; product ids stay as they are so favorites, links and widgets keep working. The Winter chips are the pattern (the chips under the header, the row reopening on the combination last used) |
+
+---
+
+**Overview: one time bar** — abandoned 2026-12-21 (owner: "drop timebar").
+
+| Overview: one time bar | owner undecided | Hourly through Day 1, days after; radar fading out as outlooks fade in |
