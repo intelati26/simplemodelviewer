@@ -173,7 +173,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
                     onTimeClick = { timePicker = true },
                     busy = s.busy && s.map != null,
-                    run = { if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15) },
+                    run = {
+                        if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
+                        // compare in one tap: two panes, one over the other (the menu has it too, with the swap and the difference)
+                        if (!AppMode.simple) TextButton(
+                            onClick = { (vm::setCompare)(!s.compare) }, enabled = s.compare || s.other != null,
+                            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) { TwoPanes(filled = s.compare, faded = !(s.compare || s.other != null)) }
+                    },
                     sector = s.sector.name,
                     region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
                     onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
@@ -499,6 +506,18 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
 }
 
 private data class LineButton(val label: String, val on: Boolean, val set: (Boolean) -> Unit, val color: Int)
+
+/** The compare button's picture: two panes, one over the other (filled while they are on show). */
+@Composable
+private fun TwoPanes(filled: Boolean, faded: Boolean) {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = if (faded) 0.38f else 1f)
+    androidx.compose.foundation.Canvas(Modifier.size(width = 16.dp, height = 18.dp)) {
+        val line = 1.6.dp.toPx(); val pane = androidx.compose.ui.geometry.Size(size.width - line, size.height / 2f - 1.5f * line)
+        val style = if (filled) androidx.compose.ui.graphics.drawscope.Fill else androidx.compose.ui.graphics.drawscope.Stroke(line)
+        drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(line / 2, line / 2), size = pane, style = style)
+        drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(line / 2, size.height / 2 + line / 2), size = pane, style = style)
+    }
+}
 
 @Composable
 internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, onRain: (() -> Unit)? = null, compare: Boolean = false, canCompare: Boolean = false, onGlobe: Boolean = false, onCompare: ((Boolean) -> Unit)? = null, onSwap: (() -> Unit)? = null, canSound: Boolean = false, onSounding: (() -> Unit)? = null, diff: Boolean = false, onDiff: ((Boolean) -> Unit)? = null) {
