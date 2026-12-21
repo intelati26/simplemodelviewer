@@ -502,7 +502,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     private fun ensurePaint(grid: Grid, mask: FloatArray, memberCount: Int) {
         val key = Triple(mask, grid, memberCount)
         if (paintKey != key) {
-            val share = PaintballLines.blur(PaintballLines.neighborhoodPercent(mask, grid.columns, grid.rows, memberCount.takeIf { it > 0 } ?: 10, PaintballLines.NEIGHBORHOOD), grid.columns, grid.rows, PaintballLines.BLUR_RADIUS)
+            val share = PaintballLines.share(mask, grid.columns, grid.rows, memberCount.takeIf { it > 0 } ?: 10)          // (SPC's own field for the frame where it is held)
             val whole = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
             val spec = ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%")
             paintGeo = Contours.lines(share, grid, whole, Style(), spec, smoothing = 1, levelsOverride = PaintballLines.levels).plus(PaintballLines.outlines(mask, grid, whole)).map { GeoLine(it.level, it.bold, it.label, toLatLon(grid, whole, it)) }
