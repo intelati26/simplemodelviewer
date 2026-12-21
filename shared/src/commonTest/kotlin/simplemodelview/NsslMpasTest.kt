@@ -216,7 +216,7 @@ class NsslMpasTest {
         assertEquals(1f + (1 shl PaintballLines.ABSENT_FIRST + 1), m[0])
         assertTrue(m[3].isNaN())
         assertEquals(9, PaintballLines.memberTotal(m))
-        assertEquals(listOf("pbl_cref", "pbl_uh25", "pbl_uh25_p9995", "pbl_uh25_24", "pbl_uh25_24_p9995"), PaintballLines.specs.map { it.id })
+        assertEquals(listOf("pbl_cref", "pbl_uh25", "pbl_uh25_p9995", "pbl_uh25_24", "pbl_uh25_24_p9995"), PaintballLines.specs.map { it.id }.take(5))
         assertEquals("uh25_24h_max_overlap12h_pb_t>99.95p", PaintballLines.spec("pbl_uh25_24_p9995")!!.mask)
     }
 

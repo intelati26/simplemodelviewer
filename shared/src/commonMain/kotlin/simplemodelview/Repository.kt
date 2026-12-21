@@ -175,7 +175,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
     private suspend fun readStoredPaintball(store: CycleStore, product: Product, spec: PaintballLines.Spec, timeIndex: Int): Frame {
         val cells = product.grid.cells
         val paintball = store.arrays.getValue(spec.mask!!)
-        val source = store.arrays.getValue(spec.source)
+        val source = store.arrays[spec.source]
         val fieldArray = spec.field?.let { store.arrays[it] }
         val (stored, absent, probability) = coroutineScope {
             val a = async { fetchChunk(store.cycle, paintball, listOf(timeIndex, 0, 0)) }
@@ -198,10 +198,11 @@ class RefsRepository(private val http: Http, private val core: Core) {
      * size (an empty chunk is tiny, see [PaintballLines.EMPTY_CHUNK_BYTES]); a member that is not past its hour is there, with no request. When the server cannot say the size
      * the chunk is downloaded and looked at.
      */
-    private suspend fun absentMembers(store: CycleStore, product: Product, spec: PaintballLines.Spec, source: ArrayInfo, timeIndex: Int): List<Int> {
+    private suspend fun absentMembers(store: CycleStore, product: Product, spec: PaintballLines.Spec, source: ArrayInfo?, timeIndex: Int): List<Int> {
         val valid = validTimes(store, product).getOrNull(timeIndex) ?: return emptyList()
         val late = PaintballLines.pastReach((valid - store.cycle.epochSeconds) / 3600, spec.hours)
         if (late.isEmpty()) return emptyList()
+        if (source == null) return late                      // (no member fields to look at: the table alone)
         val cells = product.grid.cells
         return coroutineScope {
             late.map { m ->
@@ -230,13 +231,13 @@ class RefsRepository(private val http: Http, private val core: Core) {
         }
         if (product.id == CloudTotal.ID) { for (name in CloudTotal.sources) fetchChunk(store.cycle, store.arrays.getValue(name), listOf(timeIndex, 0, 0)); return }
         PaintballLines.spec(product.id)?.let { spec ->
-            val source = store.arrays.getValue(spec.source)
+            val source = store.arrays[spec.source]
             if (usesStoredPaintball(store, spec)) {
                 fetchChunk(store.cycle, store.arrays.getValue(spec.mask!!), listOf(timeIndex, 0, 0))
                 spec.field?.let { store.arrays[it] }?.let { runCatching { fetchChunk(store.cycle, it, listOf(timeIndex, 0, 0)) } }
                 return
             }
-            for (m in 0 until 10) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
+            if (source != null) for (m in 0 until 10) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
             return
         }
         if (product.hasMembers && memberIndex >= PaintballLines.STORE_MEMBERS) return          // (an extra member has no file of its own to warm)

@@ -85,4 +85,22 @@ class PaintballLinesTest {
         assertEquals(emptyList(), PaintballLines.pastReach(12, 1))                         // early: no member is asked about
         assertTrue(PaintballLines.EMPTY_CHUNK_BYTES in 249..16_999)                       // above an empty chunk (248), below the smallest one with data seen (17 000)
     }
+
+    @Test fun aPaintballSpcDrawsWithItsLinesIsOneProductInTheCatalogUnderItsOwnName() {
+        val zmeta = """
+            {"metadata":{
+             "wmax_04h_max_overlap_pb_t020/.zarray":{"shape":[57,1059,1799],"chunks":[1,1059,1799],"dtype":"<i4","fill_value":0,"compressor":{"id":"blosc"}},
+             "wmax_04h_max_overlap_pb_t020/.zattrs":{"_ARRAY_DIMENSIONS":["valid_time_4h_overlap","y","x"]},
+             "wmax_04h_max_overlap_nmep_r013_t020/.zarray":{"shape":[57,1059,1799],"chunks":[1,1059,1799],"dtype":"<f2","fill_value":"NaN","compressor":{"id":"blosc"}},
+             "wmax_04h_max_overlap_nmep_r013_t020/.zattrs":{"_ARRAY_DIMENSIONS":["valid_time_4h_overlap","y","x"]}
+            }}
+        """.trimIndent()
+        val products = Catalog.build(parseZMetadata(zmeta).values)
+        val paintball = products.filter { it.id == "wmax_04h_max_overlap_pb_t020" }
+        assertEquals(1, paintball.size)
+        assertTrue(PaintballLines.isPaintballLines(paintball[0].id))
+        assertEquals(Kind.Banded, paintball[0].style.kind)                                   // the lines' own style (the cells are the paintball itself)
+        assertEquals("4-h Paintball Updraft Speed > 20 m/s", paintball[0].title)
+        assertEquals(1, products.count { it.id == "wmax_04h_max_overlap_nmep_r013_t020" })   // the neighborhood field stays a product of its own
+    }
 }

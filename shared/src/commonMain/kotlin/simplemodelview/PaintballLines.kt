@@ -19,10 +19,23 @@ object PaintballLines {
             "2-5 km UH > $percentile percentile (${hours}-h Max), Member Probability Contours", mask = "uh25_${window}_pb_t>${percentile}p", hours = hours, percentile = "${percentile}p", field = "uh25_${window}_nmep_r013_t>${percentile}p")
     }
 
+    /**
+     * A paintball of the store (id = the paintball array's own name) that SPC's viewer draws with its 40-km neighborhood lines: the Paintball option of that product draws them too.
+     * The store holds no member fields for these, so which members have no data is told from their last hours alone (see [pastReach]).
+     */
+    private fun withLines(id: String, field: String, hours: Int, event: String, title: String) =
+        Spec(id, "", Float.NaN, event, title, mask = id, hours = hours, field = field)
+
     /** The updraft helicity lines are made from SPC's own percentile paintballs (99.85 and 99.95, 4 and 24 hours: the choices of SPC's viewer); there is no fixed-value one. */
     val specs = listOf(
         Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours", mask = "cref_pb_t040", hours = 1, field = "cref_nmep_r013_t040"),
         uh("pbl_uh25", 4, "99.85"), uh("pbl_uh25_p9995", 4, "99.95"), uh("pbl_uh25_24", 24, "99.85"), uh("pbl_uh25_24_p9995", 24, "99.95"),
+        withLines("maxref1km_mucape_04h_max_overlap_pb_t>040", "maxref1km_mucape_04h_max_overlap_nmep_r013_t>040", 4, "reflectivity\u00A0\u2265\u00A040\u00A0dBZ", "4-h Max Reflectivity Paintball > 40 dBZ (where MUCAPE > 50 J/kg)"),
+        withLines("maxref1km_mucape_24h_max_overlap12h_pb_t>040", "maxref1km_mucape_24h_max_overlap12h_nmep_r013_t>040", 24, "reflectivity\u00A0\u2265\u00A040\u00A0dBZ", "24-h Max Reflectivity Paintball > 40 dBZ (where MUCAPE > 50 J/kg)"),
+        withLines("wmax_04h_max_overlap_pb_t020", "wmax_04h_max_overlap_nmep_r013_t020", 4, "updraft\u00A0\u2265\u00A020\u00A0m/s", "4-h Paintball Updraft Speed > 20 m/s"),
+        withLines("wmax_24h_max_overlap12h_pb_t020", "wmax_24h_max_overlap12h_nmep_r013_t020", 24, "updraft\u00A0\u2265\u00A020\u00A0m/s", "24-h Paintball Updraft Speed > 20 m/s"),
+        withLines("s10m_04h_max_overlap_pb_t030", "s10m_04h_max_overlap_nmep_r013_t030", 4, "10-m\u00A0wind\u00A0\u2265\u00A030\u00A0kt", "4-h Paintball 10-m Wind Speed > 30 kt"),
+        withLines("s10m_24h_max_overlap12h_pb_t030", "s10m_24h_max_overlap12h_nmep_r013_t030", 24, "10-m\u00A0wind\u00A0\u2265\u00A030\u00A0kt", "24-h Paintball 10-m Wind Speed > 30 kt"),
     )
 
     fun spec(id: String): Spec? = specs.firstOrNull { it.id == id }

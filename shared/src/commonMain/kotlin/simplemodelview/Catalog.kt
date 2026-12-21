@@ -155,7 +155,7 @@ object Catalog {
 
     /** Every displayable field of a store (3-D / 4-D on the CONUS grid), in menu order: groups, then SPC's order within a group. */
     fun build(arrays: Collection<ArrayInfo>): List<Product> =
-        (arrays.filter { it.isGridField && it.name != "ptype_consensus" }   // (precipitation-type codes have no documented key)
+        (arrays.filter { it.isGridField && it.name != "ptype_consensus" && PaintballLines.spec(it.name) == null }   // (precipitation-type codes have no documented key; a paintball that is drawn with its lines is built below)
             .map(::describe) + windProducts(arrays) + paintballLines(arrays) + cloudTotal(arrays))
             .sortedWith(compareBy<Product>({ Groups.ordered.indexOf(it.group) }, { curatedOrder[it.id] ?: Int.MAX_VALUE }, { it.id }))
 
@@ -171,7 +171,7 @@ object Catalog {
     private fun paintballLines(arrays: Collection<ArrayInfo>): List<Product> {
         val byName = arrays.associateBy { it.name }
         return PaintballLines.specs.mapNotNull { spec ->
-            val source = byName[spec.source]?.takeIf { it.isGridField && it.dims.size == 4 } ?: return@mapNotNull null
+            val source = (if (spec.source.isEmpty()) byName[spec.mask] else byName[spec.source])?.takeIf { it.isGridField && (spec.source.isEmpty() || it.dims.size == 4) } ?: return@mapNotNull null
             if (spec.threshold.isNaN() && byName[spec.mask]?.isGridField != true) return@mapNotNull null          // (no member thresholds to fall back on)
             Product(spec.id, spec.title, Groups.STORM, Style(Kind.Banded, PaintballLines.levels.zip(PaintballLines.colors) { v, c -> Stop(v, c) }, top = 100.0, units = "% of members", digits = 0), hasMembers = false,
                 timeDimension = describe(source).timeDimension, grid = source.grid ?: Grid.REFS)
