@@ -869,7 +869,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The globe's drawing area in pixels; the first call also fits the globe to the screen. */
     fun setGlobeInsets(top: Int, bottom: Int) = globe.setInsets(top, bottom)
-    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: handoff.lambertDefault(it.sector, w, h) ?: it.cam.copy(radius = 0.49 * minOf(w, h))).let(globe::fitted)) } }, after = { handoff.enter = null  }, ready = { _state.value.globe && values != null })
+    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: handoff.lambertDefault(it.sector, w, h)).let(globe::fitted)) } }, after = { handoff.enter = null  }, ready = { _state.value.globe && values != null })
 
     fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
 

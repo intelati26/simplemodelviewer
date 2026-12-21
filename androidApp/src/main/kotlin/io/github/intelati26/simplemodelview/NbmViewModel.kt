@@ -608,7 +608,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     fun focusApplied() = update { it.copy(focus = null) }
 
     fun setGlobeInsets(top: Int, bottom: Int) = globe.setInsets(top, bottom)
-    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: handoff.lambertDefault(it.sector, w, h) ?: it.cam.copy(radius = 0.49 * minOf(w, h))).let(globe::fitted)) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
+    fun setGlobeSize(w: Int, h: Int) = globe.setSize(w, h, onFirst = { w, h -> update { it.copy(cam = (handoff.enter?.let { b -> handoff.fit(b, w, h) } ?: handoff.lambertDefault(it.sector, w, h)).let(globe::fitted)) } }, after = { handoff.enter = null }, ready = { _state.value.globe && shown != null })
 
     fun globeGesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) = globe.gesture(dx, dy, zoom, px, py)
 
