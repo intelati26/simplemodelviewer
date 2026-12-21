@@ -394,7 +394,10 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
-            s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true, extras = if (s.product?.id == "pbl_cref") simplemodelview.PaintballLines.extrasFor(AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY), AppContainer.prefs.getBoolean("mpas_paintball", false)).size else 0) }
+            s.style?.let {
+                val which = AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY)
+                val names = if (s.product?.id == "pbl_cref") simplemodelview.PaintballLines.legendNames(which, AppContainer.prefs.getBoolean("mpas_paintball", false), s.members) else s.members.take(10)
+                Legend(it, names, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true) }
             s.memberNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp)) }
             if (s.product?.id == "pbl_cref") {
                 val mpasOn = AppContainer.prefs.getBoolean("mpas_paintball", false)
@@ -559,8 +562,26 @@ internal fun markedLabels(stops: List<simplemodelview.Stop>, labels: List<String
     return placed.sortedBy { it.x }
 }
 
+/** What a member legend's colors stand for. */
 @Composable
-internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false, extras: Int = 0) {
+private fun MemberKey(members: List<String>, lines: Boolean, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("Member colors") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Cells: a member over the threshold, in its color.", style = MaterialTheme.typography.bodySmall)
+                if (lines) Text("Lines: the 40-km probability, the share of the members, in %.", style = MaterialTheme.typography.bodySmall)
+                for (name in members) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[name] ?: 0x808080))))
+                    Text("  " + Palettes.memberDisplayName(name), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        })
+}
+
+@Composable
+internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false) {
     // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
     val colorsVersion by ColorChoices.version.collectAsState()
     val choice = remember(given, colorsVersion) { ColorChoices.of(given) }
@@ -571,14 +592,15 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
     var popup by remember { mutableStateOf(false) }
     val tappable = ColorScales.key(given) != null && style.stops.size >= 2 && style.kind != Kind.Categorical && style.kind != Kind.Paintball && !withMembers
     if (popup && tappable) ColorBarPopup(given, style.stops) { popup = false }
-    Column(Modifier.fillMaxWidth().then(if (tappable) Modifier.clickable { popup = true } else Modifier).padding(horizontal = 12.dp, vertical = 2.dp)) {
-        if (style.kind == Kind.Paintball || withMembers) {
-            Row(Modifier.fillMaxWidth()) {
-                for (i in 0 until 10 + extras) Box(
-                    Modifier.weight(1f).height(10.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[if (i < 10) members.getOrNull(i) else simplemodelview.PaintballLines.extraNames.getOrNull(i - 10)] ?: 0x808080))),
-                )
+    // a member legend has no words under it: a tap on either bar opens them, with each member's name and color
+    val memberLegend = style.kind == Kind.Paintball || withMembers
+    var key by remember { mutableStateOf(false) }
+    if (key) MemberKey(members, withMembers) { key = false }
+    Column(Modifier.fillMaxWidth().then(if (tappable) Modifier.clickable { popup = true } else if (memberLegend) Modifier.clickable { key = true } else Modifier).padding(horizontal = 12.dp, vertical = 2.dp)) {
+        if (memberLegend) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                for (name in members) Box(Modifier.weight(1f).height(10.dp).background(Color(0xFF000000.toInt() or (Palettes.memberColors[name] ?: 0x808080))))
             }
-            Text(if (withMembers) "Cells: a member over the threshold${if (extras > 0) " (the last ${if (extras > 1) "ones: " else "one: "}${simplemodelview.PaintballLines.extraNames.take(extras).joinToString(", ")})" else ""}. Lines: 40-km probability, in %" else "Each color: a member over the threshold", style = MaterialTheme.typography.labelSmall)
             if (style.kind == Kind.Paintball) return
         }
         if (style.stops.isEmpty()) return

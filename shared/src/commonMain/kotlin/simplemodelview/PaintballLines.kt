@@ -148,6 +148,12 @@ object PaintballLines {
     /** The extra members (after the store's ten) that [which] looks at, for the legend and the "not counted" note. */
     fun extrasFor(which: Int, mpas: Boolean): List<String> = when (effective(which, mpas)) { SPC_ONLY -> emptyList(); REFS_ONLY -> extraNames.take(MPAS_FIRST); else -> extrasShown(mpas) }
 
+    /** The members whose colors a legend shows for [which]: of the [store]'s own and the extra ones, only those the picture looks at. */
+    fun legendNames(which: Int, mpas: Boolean, store: List<String>): List<String> = when (effective(which, mpas)) {
+        MPAS_ONLY -> extraNames.drop(MPAS_FIRST)
+        else -> store.take(STORE_MEMBERS) + extrasFor(which, mpas)
+    }
+
     private const val STORE_BITS = (1 shl STORE_MEMBERS) - 1
 
     /** [mask] with only the members of [which] left in it (the same mask when [which] is [BOTH]). */
