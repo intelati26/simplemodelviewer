@@ -782,3 +782,11 @@ Sample: 81 SPC preliminary tornado reports (Nov 29, Dec 4-7, 10, 14), MRMS rotat
 - No mix helped: OR-combinations with shear and reflectivity, and a logistic model over all ProbSevere fields (day-blocked), land on the same curve as ProbTor alone. About 10% of reports have no ProbSevere storm within 10 km, so storm-based flags cap near 90%.
 - Operational yardsticks: NWS FY2010 tornado-warning goals were 12 min lead / 70% POD / 72% FAR (actual 14 / 72% / 74%); the 2025 Commerce OIG report says POD and lead goals are mostly missed. Not directly comparable (warnings are polygons issued by forecasters).
 - Open: truth from NWS damage surveys (DAT, KMZ only) and NWS warning polygons (IEM archive) to compare flag time against actual warning issuance.
+
+## Local threat mode (floated 2026-12-21, not built)
+
+Owner: a "local threat" mode that focuses on the user's area while a severe threat is close, then opens back up to CONUS once the immediate threat has passed.
+- Parts that already exist: saved places, warnings and watches overlay, "Check velocity" (ProbSevere ProbTor list with the nearest radar), sectors, the MRMS rotation tracks, the lightning nest.
+- Open design questions: what counts as "immediate" (a warning polygon or watch containing the place, ProbTor at some % within some km, a storm path heading for it), what "clear" means (no warning/flag within N km for M minutes, so it doesn't flap), whether it changes the view by itself or only offers it, and which pages it touches.
+- Tension to settle first: the standing decision is no location alerts. This is a view mode on the user's own saved place (no notifications, no background location), so it may fit, but the owner should confirm.
+- Restraint note: build it from the existing pieces (one rule that picks the sector and the overlays) rather than a new page. Defines nothing until the "look here" signal choice is made (see the tornado-signal section above).
