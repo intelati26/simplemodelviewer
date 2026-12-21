@@ -103,4 +103,26 @@ class PaintballLinesTest {
         assertEquals("4-h Paintball Updraft Speed > 20 m/s", paintball[0].title)
         assertEquals(1, products.count { it.id == "wmax_04h_max_overlap_nmep_r013_t020" })   // the neighborhood field stays a product of its own
     }
+
+    @Test fun extraMembersAddedToSpcsFieldGiveTheFieldOfAllTheMembers() {
+        val cols = 90; val rows = 70; val cells = cols * rows
+        fun blob(cx: Int, cy: Int, r: Int) = FloatArray(cells) { val x = it % cols - cx; val y = it / cols - cy; if (x * x + y * y <= r * r) 50f else 0f }
+        val store = (0 until 10).map { blob(20 + 5 * it, 25 + 2 * it, 6 + it % 4) }
+        val m04 = blob(45, 35, 9)
+        val mpas = blob(50, 30, 7)
+        val spcMask = PaintballLines.mask(store, 40f)
+        val spc = PaintballLines.blur(PaintballLines.neighborhoodPercent(spcMask, cols, rows, 10, PaintballLines.NEIGHBORHOOD), cols, rows, PaintballLines.BLUR_RADIUS)
+        for (which in listOf(PaintballLines.REFS_ONLY, PaintballLines.BOTH)) {
+            val extras = if (which == PaintballLines.REFS_ONLY) listOf(m04) else listOf(m04, mpas)
+            val whole = PaintballLines.mask(store, 40f, extras)
+            val want = PaintballLines.blur(PaintballLines.neighborhoodPercent(whole, cols, rows, 10, PaintballLines.NEIGHBORHOOD), cols, rows, PaintballLines.BLUR_RADIUS)
+            val added = PaintballLines.withExtras(spcMask, cells, listOf(m04, mpas), 40f, which)
+            assertEquals(PaintballLines.memberBits(whole), PaintballLines.memberBits(added))
+            val got = PaintballLines.addExtras(spc, added, cols, rows)
+            assertTrue(want.indices.all { kotlin.math.abs(want[it] - got[it]) < 0.01f }, "which=$which")
+            assertEquals(whole.toList(), added.toList())
+        }
+        val only = PaintballLines.withExtras(null, cells, listOf(m04, mpas), 40f, PaintballLines.MPAS_ONLY)          // the MPAS runs alone: M04 is left out
+        assertEquals(listOf(PaintballLines.STORE_MEMBERS + 1), PaintballLines.memberBits(only))
+    }
 }

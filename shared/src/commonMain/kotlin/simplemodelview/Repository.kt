@@ -151,6 +151,8 @@ class RefsRepository(private val http: Http, private val core: Core) {
     private suspend fun readPaintballLines(store: CycleStore, product: Product, spec: PaintballLines.Spec, timeIndex: Int): Frame {
         val cells = product.grid.cells
         if (usesStoredPaintball(store, spec)) return readStoredPaintball(store, product, spec, timeIndex)
+        if (spec.id == "pbl_cref" && paintballWhich() == PaintballLines.MPAS_ONLY)        // (the MPAS runs alone: no store member to read at all)
+            return Frame(PaintballLines.withExtras(null, cells, extrasAt(store, product, timeIndex), spec.threshold, PaintballLines.MPAS_ONLY), cycleStart(store.cycle))
         val array = store.arrays.getValue(spec.source)
         val count = minOf(10, array.shape.first())
         val chunks = coroutineScope { (0 until count).map { m -> async { fetchChunk(store.cycle, array, listOf(m, timeIndex, 0, 0)) } }.awaitAll() }
@@ -164,9 +166,9 @@ class RefsRepository(private val http: Http, private val core: Core) {
         return Frame(PaintballLines.mask(fields, spec.threshold, extra).let { if (spec.id == "pbl_cref") PaintballLines.select(it, paintballWhich()) else it }, chunks.firstNotNullOfOrNull { it?.lastModified })
     }
 
-    /** The store's own paintball is read when the product has no thresholds of its own (helicity) or when the member set is SPC REFS (reflectivity): SPC's mask and, where it is there, SPC's own probability. */
+    /** The store's own paintball is read whenever the store has it, except for the MPAS runs alone (reflectivity): SPC's mask and, where it is there, SPC's own probability; the extra members are added to them. */
     private fun usesStoredPaintball(store: CycleStore, spec: PaintballLines.Spec): Boolean =
-        spec.mask != null && store.arrays.containsKey(spec.mask) && (spec.threshold.isNaN() || paintballWhich() == PaintballLines.SPC_ONLY)
+        spec.mask != null && store.arrays.containsKey(spec.mask) && (spec.threshold.isNaN() || paintballWhich() != PaintballLines.MPAS_ONLY)
 
     /**
      * A paintball-contour product made from the store's own paintball (SPC's percentile threshold per member: one chunk). The members that can run out of hours
@@ -184,11 +186,13 @@ class RefsRepository(private val http: Http, private val core: Core) {
             Triple(a.await(), b.await(), c.await())
         }
         val values = if (stored == null) FloatArray(cells) { Float.NaN } else try { core.decodeFloats(stored.body, paintball.dtype, paintball.compressed, cells) } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
-        val mask = PaintballLines.fromStore(values, absent)
+        val extra = if (spec.id == "pbl_cref" && paintballWhich() != PaintballLines.SPC_ONLY) extrasAt(store, product, timeIndex) else emptyList()
+        val mask = PaintballLines.fromStore(values, absent).let { if (extra.isEmpty()) it else PaintballLines.withExtras(it, cells, extra, spec.threshold, paintballWhich()) }
         // SPC's own probability for the same frame, when it is written (it has been seen a frame behind the paintball): the lines are drawn from it, else from the members
         if (stored != null && probability != null && fieldArray != null) runCatching {
             val p = core.decodeFloats(probability.body, fieldArray.dtype, fieldArray.compressed, cells)
-            PaintballLines.hold(mask, FloatArray(cells) { val v = p[it]; if (v.isNaN()) 0f else v * 100f })
+            val spc = FloatArray(cells) { val v = p[it]; if (v.isNaN()) 0f else v * 100f }
+            PaintballLines.hold(mask, PaintballLines.addExtras(spc, mask, product.grid.columns, product.grid.rows))
         }
         return Frame(mask, stored?.lastModified)
     }
@@ -232,6 +236,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         if (product.id == CloudTotal.ID) { for (name in CloudTotal.sources) fetchChunk(store.cycle, store.arrays.getValue(name), listOf(timeIndex, 0, 0)); return }
         PaintballLines.spec(product.id)?.let { spec ->
             val source = store.arrays[spec.source]
+            if (spec.id == "pbl_cref" && paintballWhich() == PaintballLines.MPAS_ONLY) return          // (no file of the store is read)
             if (usesStoredPaintball(store, spec)) {
                 fetchChunk(store.cycle, store.arrays.getValue(spec.mask!!), listOf(timeIndex, 0, 0))
                 spec.field?.let { store.arrays[it] }?.let { runCatching { fetchChunk(store.cycle, it, listOf(timeIndex, 0, 0)) } }

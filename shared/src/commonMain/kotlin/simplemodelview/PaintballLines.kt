@@ -212,6 +212,47 @@ object PaintballLines {
         return out
     }
 
+    /** Whether the extra member [k] ([extraNames]) is looked at for [which]: M04 is a REFS member, the others are MPAS runs. */
+    private fun looksAt(which: Int, k: Int): Boolean = when (which) { REFS_ONLY -> k < MPAS_FIRST; MPAS_ONLY -> k >= MPAS_FIRST; SPC_ONLY -> false; else -> true }
+
+    /**
+     * The mask of a frame from the store's own paintball ([stored], null when the set has no store member: MPAS only) with the extra members of [which] added from their fields
+     * ([extra], as in [mask]); where neither has data it is NaN. The store's absent-member bits are kept.
+     */
+    fun withExtras(stored: FloatArray?, cells: Int, extra: List<FloatArray?>, threshold: Float, which: Int): FloatArray {
+        val first = stored?.firstOrNull { !it.isNaN() }?.toInt()
+        val frame = if (first == null) NO_STORE else first and ABSENT_BITS            // (the same on every cell)
+        val there = extraNames.indices.map { k -> looksAt(which, k) && extra.getOrNull(k)?.let { it.size >= cells } == true }
+        return FloatArray(cells) { i ->
+            val base = stored?.getOrNull(i)?.takeIf { !it.isNaN() }
+            var bits = (base?.toInt() ?: 0) and STORE_BITS or frame
+            var any = base != null
+            for (k in extraNames.indices) {
+                if (!there[k]) continue
+                val v = extra[k]!![i]
+                bits = bits or (1 shl (PRESENT_FIRST + k))
+                if (!v.isNaN()) { any = true; if (v >= threshold) bits = bits or (1 shl (STORE_MEMBERS + k)) }
+            }
+            if (any) bits.toFloat() else Float.NaN
+        }
+    }
+
+    /**
+     * SPC's own neighborhood probability ([spc], percent, over the store members that count in [mask]) with the extra members of [mask] added: the 40-km Gaussian of a mean is the mean of
+     * the 40-km Gaussians, so the field of the extras alone is made as for any member set and the two are weighted by how many members each has. [spc] alone when there are no extras.
+     */
+    fun addExtras(spc: FloatArray, mask: FloatArray, cols: Int, rows: Int): FloatArray {
+        val bits = memberBits(mask)
+        val store = bits.count { it < STORE_MEMBERS }
+        val extras = bits.size - store
+        if (extras == 0 || spc.size < mask.size) return spc
+        val only = FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else ((m.toInt() and EXTRA_BITS) or NO_STORE).toFloat() }
+        val extra = blur(neighborhoodPercent(only, cols, rows, STORE_MEMBERS, NEIGHBORHOOD), cols, rows, BLUR_RADIUS)
+        return FloatArray(spc.size) { val e = extra[it]; if (e.isNaN()) spc[it] else (store * spc[it] + extras * e) / (store + extras) }
+    }
+
+    private const val EXTRA_BITS = (7 shl STORE_MEMBERS) or (7 shl PRESENT_FIRST)
+
     /** The members [mask] does not count, by name: the store's ([storeNames], those that ran out of hours) and the extras of [shown] that were not there; empty when all are counted. */
     fun missing(mask: FloatArray, storeNames: List<String>, shown: List<String>): List<String> {
         if (mask.none { !it.isNaN() }) return emptyList()
