@@ -252,13 +252,18 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 val groups = remember(checks) { simplemodelview.radarGroups(checks) }
                 var open by remember { mutableStateOf(false) }
                 val magenta = SpanStyle(color = Color(0xFFD500F9), fontWeight = FontWeight.Bold)
+                val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clickable(enabled = groups.isNotEmpty()) { open = !open }) {
                     when {
-                        flagged.isEmpty() -> Text("Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        flagged.isEmpty() -> Text(if (AppContainer.stormMotion.storms(frameAt).isEmpty()) "Check velocity: no ProbSevere storms for this time" else "Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         groups.isEmpty() -> Text("Check velocity: ${flagged.size} storm${if (flagged.size == 1) "" else "s"} at ProbTor ${stormMotionState.checkAt}%+, finding the working radars…", style = MaterialTheme.typography.labelSmall)
                         !open -> Text(
                             buildAnnotatedString {
                                 append(if (groups.size > 1) "▸ " else "")
+                                // the strongest first, in amber from 30 %: about 1 in 4 of those had a tornado, against 1 in 9 from 10 %
+                                val highest = groups.maxOf { it.topProbTor }
+                                withStyle(SpanStyle(color = if (highest >= 30) Color(0xFFE08A00) else quiet, fontWeight = FontWeight.Bold)) { append("max $highest%") }
+                                append("  ")
                                 groups.forEachIndexed { i, g ->
                                     if (i > 0) append(" · ")
                                     withStyle(magenta) { append((if (i == 0) "Open " else "") + g.site.id) }
