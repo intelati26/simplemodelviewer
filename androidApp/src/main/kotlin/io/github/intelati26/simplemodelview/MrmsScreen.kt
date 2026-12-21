@@ -236,10 +236,22 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             val info = s.overlayInfo
             // (without the 48 dp a button reserves around itself: it left a band of empty space above and below the line)
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(28.dp).then(if (info != null) Modifier.widthIn(max = 170.dp) else Modifier), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, stormMotion = stormMotionState.enabled, extras = extrasState, refs = s.refsGuidance?.title, surface = listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "850 mb".takeIf { s.underHeight850 }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // the summary takes the room there is; the note (the analysis time, what could not be had) stays at the right at its own width, and a tap opens it
+                Box(Modifier.weight(1f)) {
+                    TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, stormMotion = stormMotionState.enabled, extras = extrasState, refs = s.refsGuidance?.title, surface = listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "850 mb".takeIf { s.underHeight850 }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                if (info != null) Text(info, Modifier.weight(1f).clickable { infoOpen = !infoOpen }.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
+                if (info != null) {
+                    // the last part (the surface analysis' time) is never cut; what comes before it (data that could not be had) shortens, and a tap shows it all
+                    val at = info.lastIndexOf("  \u00B7  ")
+                    val open = Modifier.clickable { infoOpen = !infoOpen }
+                    if (infoOpen || at < 0) Text(info, open.widthIn(max = 200.dp).padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
+                    else {
+                        Text(info.substring(0, at), open.widthIn(max = 90.dp).padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(info.substring(at).trim(' ', '\u00B7'), open.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                    }
+                }
             } }
             // "check velocity": the storms over the ProbTor limit at this frame, each with the closest radar scanning now (open its velocity in wX)
             val sitesVersion by AppContainer.radarSites.version.collectAsStateWithLifecycle()
