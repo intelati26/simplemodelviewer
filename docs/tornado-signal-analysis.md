@@ -17,7 +17,7 @@ A one-day analysis of how early, and how reliably, radar and ProbSevere signals 
 | 20% | 60% | 23 min | 321 | 80% |
 | 30% | 47% | 17 min | 165 | 77% |
 
-10% is a knee, not a peak. The app's "Check velocity" default was 1% when this was run.
+10% is a knee, not a peak. In the app, "Check velocity" is Off by default (chips: 5, 10, 20, 30, 50%). The emulator used for testing held an old saved value of 1%, which was misread as the default; a 1% choice no longer exists in the chips.
 
 ## What did not beat it (matched numbers of flagged storms)
 Radar shear alone (a level of 0.006 /s flags ~4,200 storms for 98% false alarms), mid-level shear, environmental shear (barely discriminates between storms in one line), OR-mixes of ProbTor with shear and reflectivity, a logistic model over all ProbSevere fields trained on other days, a mean of the three shear ranks, and rising-over-12-minutes rules. A rise is a late signal: lead falls from 42 to about 9 min at the same level, with no false-alarm gain.

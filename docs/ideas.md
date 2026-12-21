@@ -413,7 +413,7 @@ All of it grew out of the late-hours smoothing question; the owner's aim is a de
 
 ## Earlier tornado signals (analysis done 2026-12-21; nothing built)
 
-Results, definitions and caveats are in [tornado-signal-analysis.md](tornado-signal-analysis.md). The one open decision: the "Check velocity" default is 1%; the data supports 10% (5% as a lower option).
+Results, definitions and caveats are in [tornado-signal-analysis.md](tornado-signal-analysis.md). One possible decision: "Check velocity" is Off by default (chips 5, 10, 20, 30, 50%); the data supports 10% as the sensible on-setting, 5% as the lower one. No change needed unless an on-by-default is wanted.
 
 ## Local threat mode (floated 2026-12-21, not built)
 
