@@ -67,6 +67,9 @@ object Updater {
 
     internal fun set(s: State) { _state.value = s }
 
+    /** The build last handed to the installer: a cancelled or failed install keeps its offer (and the file on disk) so the next tap is a retry. */
+    @Volatile internal var offered: UpdateInfo? = null
+
     fun channel(context: Context) = UpdateChannel.forPackage(context.packageName)
 
     fun installedCode(context: Context): Int = try {
@@ -100,6 +103,7 @@ object Updater {
     /** Downloads [info]'s APK (checking its SHA-256 when the release gives one) and starts the system's install. */
     suspend fun install(context: Context, info: UpdateInfo) {
         if (!context.packageManager.canRequestPackageInstalls()) { _state.value = State.NeedsPermission(info); return }
+        offered = info
         _state.value = State.Downloading(info, 0, -1)
         try {
             val file = withContext(Dispatchers.IO) { download(context, info) }
@@ -112,9 +116,27 @@ object Updater {
         }
     }
 
+    /** The APK of [info] on disk: named by its build number (two alphas share a file name), written as `.part` and renamed only when whole, so a file by this name is a complete one. */
+    private fun cachedFile(context: Context, info: UpdateInfo): File = File(File(context.cacheDir, "update").also { it.mkdirs() }, "update-${info.versionCode}.apk")
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input -> val buffer = ByteArray(64 * 1024); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * The APK of [info]: the one already on disk when it is the same build (a cancelled install, or a second tap, does not download it again; when the release gives a checksum the
+     * file must match it), else downloaded. Files of other builds are removed.
+     */
     private fun download(context: Context, info: UpdateInfo): File {
-        val dir = File(context.cacheDir, "update").also { it.mkdirs(); it.listFiles()?.forEach { f -> f.delete() } }
-        val file = File(dir, info.apkName.ifEmpty { "update.apk" })
+        val file = cachedFile(context, info)
+        file.parentFile?.listFiles()?.forEach { f -> if (f != file) f.delete() }
+        if (file.exists()) {
+            if (info.sha256 == null || sha256Of(file).equals(info.sha256, ignoreCase = true)) return file
+            file.delete()
+        }
+        val part = File(file.parentFile, file.name + ".part")
         val request = Request.Builder().url(info.apkUrl).header("User-Agent", userAgent(OkHttpHttp.USER_AGENT, AppContainer.prefs.getString("contact_email", "").orEmpty())).build()
         val digest = MessageDigest.getInstance("SHA-256")
         client.newCall(request).execute().use { response ->
@@ -124,7 +146,7 @@ object Updater {
             var done = 0L
             var lastReport = 0L
             body.byteStream().use { input ->
-                file.outputStream().use { output ->
+                part.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buffer)
@@ -136,9 +158,11 @@ object Updater {
                     }
                 }
             }
+            if (total > 0 && done != total) { part.delete(); error("the download stopped early") }
         }
         val sum = digest.digest().joinToString("") { "%02x".format(it) }
-        if (info.sha256 != null && !sum.equals(info.sha256, ignoreCase = true)) { file.delete(); error("the download does not match the checksum of the release") }
+        if (info.sha256 != null && !sum.equals(info.sha256, ignoreCase = true)) { part.delete(); error("the download does not match the checksum of the release") }
+        if (!part.renameTo(file)) { part.delete(); error("the download could not be saved") }
         return file
     }
 
@@ -171,7 +195,7 @@ class UpdateReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> Updater.set(Updater.State.Idle)
             else -> {
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-                Updater.set(Updater.State.Failed("The installer said: " + why.ifEmpty { "it did not install" }, null))
+                Updater.set(Updater.State.Failed("The installer said: " + why.ifEmpty { "it did not install" }, Updater.offered))
             }
         }
     }
@@ -184,7 +208,7 @@ class UpdateReceiver : BroadcastReceiver() {
 internal fun UpdateBanner() {
     val context = LocalContext.current
     val state by Updater.state.collectAsStateWithLifecycle()
-    val info = when (val s = state) { is Updater.State.Available -> s.info; is Updater.State.Downloading -> s.info; is Updater.State.Installing -> s.info; is Updater.State.NeedsPermission -> s.info; else -> null } ?: return
+    val info = when (val s = state) { is Updater.State.Available -> s.info; is Updater.State.Downloading -> s.info; is Updater.State.Installing -> s.info; is Updater.State.NeedsPermission -> s.info; is Updater.State.Failed -> s.info; else -> null } ?: return
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), shape = MaterialTheme.shapes.small) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { UpdateBody(context, info, state) }
     }
