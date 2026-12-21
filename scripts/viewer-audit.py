@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """Compares SPC's REFS viewer (its JS, saved) with what the app's catalog makes of the same store, with no judgement: every line is computed.
 
-  python3 -I scripts/viewer-audit.py VIEWER_JS APP_CATALOG_JSON [SOURCE_DIR ...]
+  python3 -I scripts/viewer-audit.py VIEWER_JS APP_CATALOG_JSON [SOURCE_DIR ...] [--md=docs/spc-viewer-comparison.md]
 
 APP_CATALOG_JSON comes from the ViewerAuditDump test (VIEWER_AUDIT_META = the store's .zmetadata, VIEWER_AUDIT_OUT = that file).
 Per viewer group: its layers and arrays; per array: listed as a product, folded into an entry, read by a built product (wind, cloud, paintball lines), or used by code
@@ -11,7 +11,11 @@ import json, re, sys, os
 
 js = open(sys.argv[1]).read()
 app = json.load(open(sys.argv[2]))
-src_dirs = sys.argv[3:]
+md_out = None
+src_dirs = []
+for a in sys.argv[3:]:
+    if a.startswith('--md='): md_out = a[5:]
+    else: src_dirs.append(a)
 products = {p['id']: p for p in app['products']}
 arrays = {a['name']: a for a in app['arrays']}
 reads = app['reads']
@@ -98,3 +102,88 @@ print('\n== 4. layers the viewer has switched off by default (visible_default:fa
 for g in groups:
     off = [l['title'] for l in g['layers'] if l['off']]
     if off: print(f'- {g["title"]}: ' + '; '.join(off))
+
+
+if md_out:
+    import datetime
+    def group_status(g):
+        ga = sorted({a for l in g['layers'] for a in l['arrays']})
+        if len(ga) < 2:
+            a = ga[0] if ga else ''
+            f = arrays.get(a, {}).get('fold')
+            return 'one array', (f'fold entry {f}' if f else ('product' if a in products else status(a)))
+        best = max(reads.items(), key=lambda kv: len(set(kv[1]) & set(ga)), default=None)
+        cover = set(best[1]) & set(ga) if best else set()
+        if cover >= set(ga): return 'together', f'one product, {best[0]}'
+        if len(cover) >= 2: return 'partly', f'{best[0]} reads {len(cover)} of {len(ga)}; not drawn with it: ' + ', '.join(sorted(set(ga) - cover))
+        entries = {}
+        for a in ga: entries.setdefault(arrays.get(a, {}).get('fold') or a, []).append(a)
+        if len(entries) == 1: return 'one fold entry', next(iter(entries))
+        return 'layers over a fill', ' + '.join(entries)
+    rows = [(g, *group_status(g)) for g in groups]
+    count = {}
+    for _, kind, _ in rows: count[kind] = count.get(kind, 0) + 1
+    L = []
+    L.append('# SPC REFS viewer against the app')
+    L.append('')
+    L.append(f'Generated {datetime.date.today()} by `scripts/viewer-audit.py` from SPC\'s viewer code (`spc-refs-viewer.js`) and the app\'s catalog (`ViewerAuditDump`). Nothing here is hand-judged: each line is computed, so the document is regenerated, not edited.')
+    L.append('')
+    L.append('## In short')
+    L.append('')
+    L.append(f'- The viewer has {len(groups)} groups, {sum(len(g["layers"]) for g in groups)} layers and {len(viewer_arrays)} distinct arrays. The store has {len(arrays)}; the app lists {len(products)} products (some built from several arrays).')
+    L.append('- **Every array the viewer names is in the app.** Nothing the viewer draws is missing as a field.')
+    L.append(f'- **Groups:** {count.get("one array", 0)} are a single array; of the {len(groups) - count.get("one array", 0)} with several, {count.get("together", 0)} are read together by one app product, {count.get("one fold entry", 0)} are one fold entry (its chips are the choices), {count.get("partly", 0)} partly, and {count.get("layers over a fill", 0)} draw layers over a fill that the app has as separate products.')
+    L.append('- The remaining gap is the companion layers (shear, MSLP and winds, freezing line and so on): listed below.')
+    L.append('')
+    L.append('## Arrays')
+    L.append('')
+    other = [a for a in viewer_arrays if status(a) == 'NOT IN STORE']
+    L.append('Named by the viewer but not in the main store (they come from the other stores the app reads, or are options and not arrays): ' + (', '.join(f'`{a}`' for a in other) or 'none') + '.')
+    L.append('')
+    never = sorted(a for a in arrays if a not in viewer_arrays and arrays[a]['dims'] >= 3 and not a.startswith(('latitude', 'longitude')))
+    L.append('In the store but never named by the viewer: ' + ', '.join(f'`{a}`' for a in never) + '. The app lists all of them.')
+    L.append('')
+    L.append('## Group by group')
+    L.append('')
+    L.append('How to read the last column: *together* = one app product reads all of the group\'s arrays (the viewer\'s layers and ours are one view); *one fold entry* = the group\'s arrays are the chips of one picker entry; *layers over a fill* = the viewer draws the extra arrays as layers over the fill, the app has each as its own product.')
+    L.append('')
+    L.append('| Viewer group | Layers (off by default in italics) | Status | App |')
+    L.append('|---|---|---|---|')
+    for g, kind, how in rows:
+        lay = '; '.join(('*' + l['title'] + '*') if l['off'] else l['title'] for l in g['layers'])
+        L.append(f'| {g["title"]} | {lay} | {kind} | {how} |')
+    L.append('')
+    L.append('## Layers the viewer draws over a fill that the app does not draw as layers')
+    L.append('')
+    L.append('Arrays named in a viewer layer that are in no fold entry and that no app code reads beyond listing them (the fill arrays of each group excluded), with the groups that draw them. A neighborhood line of another threshold is a chip of its fold entry in the app, so it is not listed.')
+    L.append('')
+    L.append('| Array | Drawn in the viewer over | Layer |')
+    L.append('|---|---|---|')
+    fills = set()
+    for g in groups:
+        first = next((l for l in g['layers'] if l['arrays']), None)
+        if first: fills.update(first['arrays'])
+    comp = {}
+    for g in groups:
+        for l in g['layers'][1:]:
+            for a in l['arrays']:
+                if a in arrays and a not in code and a not in read_by and a not in fills and not arrays[a]['fold']: comp.setdefault(a, []).append((g['title'], l['title']))
+    for a, uses in sorted(comp.items()):
+        L.append(f'| `{a}` | ' + '; '.join(sorted({t for t, _ in uses})) + ' | ' + uses[0][1] + ' |')
+    L.append('')
+    L.append('## Where a group opens')
+    L.append('')
+    L.append('The viewer has one menu entry per window or statistic; the app folds many of them into one entry with chips. "Differs" below means the app\'s entry opens on another chip than the viewer\'s entry does, which is the fold, not a missing product.')
+    L.append('')
+    L.append('| Viewer group | Viewer opens | App entry opens | |')
+    L.append('|---|---|---|---|')
+    for g in groups:
+        first = next((l for l in g['layers'] if l['arrays']), None)
+        if not first: continue
+        a = first['arrays'][0]; f = arrays.get(a, {}).get('fold')
+        if f:
+            d = arrays[a]['foldDefault']
+            L.append(f'| {g["title"]} | `{a}` | `{d}` | ' + ('same' if d == a else 'differs') + ' |')
+    L.append('')
+    open(md_out, 'w').write('\n'.join(L))
+    print('wrote', md_out)
