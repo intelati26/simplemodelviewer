@@ -150,7 +150,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
     /** A paintball-contour product's frame: every member's chunk of one time, folded into the member bit mask (see [PaintballLines.mask]); all NaN if none is there. */
     private suspend fun readPaintballLines(store: CycleStore, product: Product, spec: PaintballLines.Spec, timeIndex: Int): Frame {
         val cells = product.grid.cells
-        if (spec.mask != null) return readStoredPaintball(store, product, spec, timeIndex)
+        if (usesStoredPaintball(store, spec)) return readStoredPaintball(store, product, spec, timeIndex)
         val array = store.arrays.getValue(spec.source)
         val count = minOf(10, array.shape.first())
         val chunks = coroutineScope { (0 until count).map { m -> async { fetchChunk(store.cycle, array, listOf(m, timeIndex, 0, 0)) } }.awaitAll() }
@@ -164,6 +164,10 @@ class RefsRepository(private val http: Http, private val core: Core) {
         return Frame(PaintballLines.mask(fields, spec.threshold, extra).let { if (spec.id == "pbl_cref") PaintballLines.select(it, paintballWhich()) else it }, chunks.firstNotNullOfOrNull { it?.lastModified })
     }
 
+    /** The store's own paintball is read when the product has no thresholds of its own (helicity) or when the member set is SPC REFS (reflectivity): SPC's mask and, where it is there, SPC's own probability. */
+    private fun usesStoredPaintball(store: CycleStore, spec: PaintballLines.Spec): Boolean =
+        spec.mask != null && store.arrays.containsKey(spec.mask) && (spec.threshold.isNaN() || paintballWhich() == PaintballLines.SPC_ONLY)
+
     /**
      * A paintball-contour product made from the store's own paintball (SPC's percentile threshold per member: one chunk). The members that can run out of hours
      * ([PaintballLines.absentable]) have their own chunk looked at, so one with no data at this time is left out of the count and not counted as "below".
@@ -172,14 +176,22 @@ class RefsRepository(private val http: Http, private val core: Core) {
         val cells = product.grid.cells
         val paintball = store.arrays.getValue(spec.mask!!)
         val source = store.arrays.getValue(spec.source)
-        val (stored, others) = coroutineScope {
+        val fieldArray = spec.field?.let { store.arrays[it] }
+        val (stored, others, probability) = coroutineScope {
             val a = async { fetchChunk(store.cycle, paintball, listOf(timeIndex, 0, 0)) }
             val b = PaintballLines.absentable.map { m -> async { m to fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0)) } }
-            a.await() to b.awaitAll()
+            val c = async { fieldArray?.let { f -> runCatching { fetchChunk(store.cycle, f, listOf(timeIndex, 0, 0)) }.getOrNull() } }
+            Triple(a.await(), b.awaitAll(), c.await())
         }
         val values = if (stored == null) FloatArray(cells) { Float.NaN } else try { core.decodeFloats(stored.body, paintball.dtype, paintball.compressed, cells) } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
         val absent = others.filter { (_, chunk) -> chunk == null || core.decodeFloats(chunk.body, source.dtype, source.compressed, cells).all { it.isNaN() } }.map { it.first }
-        return Frame(PaintballLines.fromStore(values, absent), stored?.lastModified)
+        val mask = PaintballLines.fromStore(values, absent)
+        // SPC's own probability for the same frame, when it is written (it has been seen a frame behind the paintball): the lines are drawn from it, else from the members
+        if (stored != null && probability != null && fieldArray != null) runCatching {
+            val p = core.decodeFloats(probability.body, fieldArray.dtype, fieldArray.compressed, cells)
+            PaintballLines.hold(mask, FloatArray(cells) { val v = p[it]; if (v.isNaN()) 0f else v * 100f })
+        }
+        return Frame(mask, stored?.lastModified)
     }
 
     /** Downloads a frame's chunk without decoding it, so an HTTP cache has it for the loop. */
@@ -193,7 +205,11 @@ class RefsRepository(private val http: Http, private val core: Core) {
         if (product.id == CloudTotal.ID) { for (name in CloudTotal.sources) fetchChunk(store.cycle, store.arrays.getValue(name), listOf(timeIndex, 0, 0)); return }
         PaintballLines.spec(product.id)?.let { spec ->
             val source = store.arrays.getValue(spec.source)
-            if (spec.mask != null) { fetchChunk(store.cycle, store.arrays.getValue(spec.mask), listOf(timeIndex, 0, 0)); for (m in PaintballLines.absentable) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0)); return }
+            if (usesStoredPaintball(store, spec)) {
+                fetchChunk(store.cycle, store.arrays.getValue(spec.mask!!), listOf(timeIndex, 0, 0)); for (m in PaintballLines.absentable) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
+                spec.field?.let { store.arrays[it] }?.let { runCatching { fetchChunk(store.cycle, it, listOf(timeIndex, 0, 0)) } }
+                return
+            }
             for (m in 0 until 10) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
             return
         }
@@ -209,14 +225,15 @@ class RefsRepository(private val http: Http, private val core: Core) {
         val names = when {
             level == WindProducts.STACK -> WindProducts.stackSources()
             level != null -> WindProducts.sources(level).toList()
-            paintball != null -> listOf(paintball.mask ?: paintball.source)
+            paintball != null -> listOf(paintball.mask?.takeIf { store.arrays.containsKey(it) } ?: paintball.source)
             product.id == CloudTotal.ID -> CloudTotal.sources
             else -> listOf(product.id)
         } + listOfNotNull(WindProducts.parse(product.id)?.let { (l, c) -> WindProducts.colorSource(l, c) })
         var latest: Long? = null
         for (name in names) {
             val array = store.arrays[name] ?: return null
-            val index = if (paintball?.mask == null && (paintball != null || level == null && product.hasMembers)) listOf(0, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
+            val onMask = paintball?.mask?.let { store.arrays.containsKey(it) } == true
+            val index = if (!onMask && (paintball != null || level == null && product.hasMembers)) listOf(0, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
             val url = "${store.cycle.storeUrl(array.kind)}/${array.path}/${chunkKey(index)}"
             val time = written.get(url) ?: http.getRange(url, 0, 0).takeIf { it.status == 206 || it.status == 200 }?.lastModified?.also { written.put(url, it) } ?: return null
             latest = maxOf(latest ?: time, time)

@@ -59,4 +59,16 @@ class PaintballLinesTest {
         assertEquals("https://www.spc.noaa.gov/products/md/mcd2437.png", discussionImageUrl("2437", spc = true))
         assertEquals("https://www.wpc.ncep.noaa.gov/metwatch/images/mcd0051.gif", discussionImageUrl("51", spc = false))
     }
+
+    @Test fun spcsOwnProbabilityIsUsedForTheFrameItWasHeldFor() {
+        val cols = 4; val rows = 4
+        val mask = FloatArray(cols * rows).also { it[5] = 1f }
+        val computed = PaintballLines.share(mask, cols, rows, 1)
+        val spc = FloatArray(cols * rows) { 42f }
+        PaintballLines.hold(mask, spc)
+        assertTrue(spc === PaintballLines.share(mask, cols, rows, 1))
+        assertEquals(42f, PaintballLines.smoothedShareAt(mask, cols, rows, 1, 1, 1))
+        val other = mask.copyOf()                                                      // another frame is worked out from its members
+        assertEquals(computed.toList(), PaintballLines.share(other, cols, rows, 1).toList())
+    }
 }

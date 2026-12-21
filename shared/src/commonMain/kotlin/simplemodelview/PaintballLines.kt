@@ -9,17 +9,19 @@ object PaintballLines {
     /** [source]: the member array it is made from; [threshold]: in that array's stored units; [event]: what a member has to reach, as the read-out names it. */
     class Spec(val id: String, val source: String, val threshold: Float, val event: String, val title: String,
                /** The store's own paintball array (a bit per member, SPC's percentile threshold per member), when the members' fields are not to be thresholded here. */
-               val mask: String? = null, val hours: Int = 4, val percentile: String = "")
+               val mask: String? = null, val hours: Int = 4, val percentile: String = "",
+               /** SPC's own neighborhood probability for the same threshold (0 to 1): the lines of the default member set are drawn from it. */
+               val field: String? = null)
 
     private fun uh(id: String, hours: Int, percentile: String): Spec {
         val window = if (hours == 4) "04h_max_overlap" else "24h_max_overlap12h"
         return Spec(id, "uh25_$window", Float.NaN, "UH\u00A0\u2265\u00A0${percentile}th\u00A0percentile",
-            "2-5 km UH > $percentile percentile (${hours}-h Max), Member Probability Contours", mask = "uh25_${window}_pb_t>${percentile}p", hours = hours, percentile = "${percentile}p")
+            "2-5 km UH > $percentile percentile (${hours}-h Max), Member Probability Contours", mask = "uh25_${window}_pb_t>${percentile}p", hours = hours, percentile = "${percentile}p", field = "uh25_${window}_nmep_r013_t>${percentile}p")
     }
 
     /** The updraft helicity lines are made from SPC's own percentile paintballs (99.85 and 99.95, 4 and 24 hours: the choices of SPC's viewer); there is no fixed-value one. */
     val specs = listOf(
-        Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours"),
+        Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours", mask = "cref_pb_t040", field = "cref_nmep_r013_t040"),
         uh("pbl_uh25", 4, "99.85"), uh("pbl_uh25_p9995", 4, "99.95"), uh("pbl_uh25_24", 24, "99.85"), uh("pbl_uh25_24_p9995", 24, "99.95"),
     )
 
@@ -42,8 +44,16 @@ object PaintballLines {
      */
     const val BLUR_RADIUS = 13
 
-    /** The field the lines are traced from: the neighborhood share of the members in [mask], blurred. */
-    fun share(mask: FloatArray, cols: Int, rows: Int, members: Int): FloatArray = blur(neighborhoodPercent(mask, cols, rows, members, NEIGHBORHOOD), cols, rows, BLUR_RADIUS)
+    private class Held(val mask: FloatArray, val percent: FloatArray)
+    private var held: List<Held> = emptyList()
+
+    /** Remembers SPC's own neighborhood probability ([percent], 0 to 100) for the frame whose mask is [mask] (the last few frames: a compare shows two). */
+    fun hold(mask: FloatArray, percent: FloatArray) { held = (listOf(Held(mask, percent)) + held).take(4) }
+
+    private fun heldFor(mask: FloatArray): FloatArray? = held.firstOrNull { it.mask === mask }?.percent
+
+    /** The field the lines are traced from: SPC's own where the frame has it (see [hold]), otherwise the neighborhood share of the members in [mask], blurred. */
+    fun share(mask: FloatArray, cols: Int, rows: Int, members: Int): FloatArray = heldFor(mask) ?: blur(neighborhoodPercent(mask, cols, rows, members, NEIGHBORHOOD), cols, rows, BLUR_RADIUS)
 
     /** The MPAS outline colors: those of the members' cells (see Palettes.memberColors). */
     fun levelColor(level: Double): Int = if (level < 0) Palettes.memberColors[extraNames.getOrNull((-level).toInt() - 1 + MPAS_FIRST)] ?: 0 else colors[levels.indexOfFirst { it >= level - 1e-6 }.coerceAtLeast(0).coerceAtMost(colors.size - 1)]
@@ -220,6 +230,7 @@ object PaintballLines {
      * reaches the cell is worked out, so it is quick enough for a tap.
      */
     fun smoothedShareAt(mask: FloatArray, cols: Int, rows: Int, members: Int, column: Int, row: Int): Float {
+        heldFor(mask)?.let { return if (mask.getOrNull(row * cols + column)?.isNaN() == true) Float.NaN else it[row * cols + column] }
         val reach = NEIGHBORHOOD + 3 * BLUR_RADIUS               // (three blur passes)
         val left = maxOf(0, column - reach)
         val top = maxOf(0, row - reach)
