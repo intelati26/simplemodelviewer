@@ -38,3 +38,6 @@ FY2010 tornado-warning goals: 12 min lead, 70% detection, 72% false alarm (actua
 
 ## Not tested
 Correlation-coefficient debris (needs NEXRAD Level II), NWS warning times, damage-survey truth, STP/VGP, quiet-season data. None of this is a case for an alert: the owner decided no location alerts. The owner's reading: use as a "look here" aid; a local-threat view is a declutter idea (see ideas.md), not a detector.
+
+## VIL-swath gate, tested on every EF3+ of 2021-2025
+Rule: keep a rotation cell if the 2 h VIL swath is 2 or more there, or within 10 km. 166 surveyed EF3+ tornadoes (SPC database, 2021-2025), 2 h rotation track, cells within 10 km of the path: kept 100% at 10, 15, 20 and 30 (x1e-3/s) and 99.99% at 6. Lowest peak VIL near any path was 10, so no strong tornado with little VIL turned up. Peak rotation: median 28, lowest 12; 7 of the 166 peaked at 14 or less, so a rotation-strength flag would miss some EF3s. Noise removal was tested separately (snow days only); cells within 10 km may include neighboring storms; the rule is permissive, so keeping nearly everything is expected. Sheets and scripts: `docs/originals/tornado-signals/` (local).
