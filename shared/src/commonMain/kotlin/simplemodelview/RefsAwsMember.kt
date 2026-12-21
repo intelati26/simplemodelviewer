@@ -5,8 +5,10 @@ package simplemodelview
  * hold REFS M01, M02, M03 and M05, the bucket holds all five (docs/refs-products.md). The composite reflectivity is the first message of a member's file
  * (about 0.6 MB of a 50 MB file), found by the file's `.idx` and read by byte range, on the REFS grid.
  */
-class RefsAwsMember(private val http: Http, private val core: Core) {
+class RefsAwsMember(private val http: Http, private val core: Core, private val now: () -> Long = ::nowSeconds) {
     private val fields = SyncCache<String, FloatArray>(8, accessOrder = true)
+    /** Hours that were not there (or could not be read), until when they are not asked for again: a loop asks every frame, and a run still being written fills in within minutes. */
+    private val misses = SyncCache<String, Long>(64, accessOrder = true)
 
     fun url(cycle: Cycle, member: Int, lead: Int): String {
         fun two(n: Int) = n.toString().padStart(2, '0')
@@ -20,6 +22,13 @@ class RefsAwsMember(private val http: Http, private val core: Core) {
         if (lead < 0 || lead > 60) return null
         val url = url(cycle, member, lead)
         fields.get(url)?.let { return it }
+        if ((misses.get(url) ?: 0L) > now()) return null
+        val found = try { read(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { misses.put(url, now() + ERROR_WAIT); return null }
+        if (found == null) misses.put(url, now() + MISS_WAIT) else fields.put(url, found)
+        return found
+    }
+
+    private suspend fun read(url: String): FloatArray? {
         val index = http.get("$url.idx").takeIf { it.status == 200 }?.let { parseGribIndex(it.body.decodeToString()) } ?: return null
         val at = index.indexOfFirst { it.variable == "REFC" }
         if (at < 0) return null
@@ -28,13 +37,18 @@ class RefsAwsMember(private val http: Http, private val core: Core) {
         if ((part.status != 200 && part.status != 206) || part.body.isEmpty()) return null
         val field = core.decodeGrib(part.body)
         if (field.grid.cells != REFS_CELLS) return null
-        fields.put(url, field.values)
         return field.values
     }
 
     companion object {
+        /** Seconds a missing hour is left alone (not written yet), and one that failed to read (a bad connection). */
+        const val MISS_WAIT = 300L
+        const val ERROR_WAIT = 60L
         const val BUCKET = "https://noaa-rrfs-ops-pds.s3.amazonaws.com"
         /** The REFS grid, 1799 x 1059 (the store's, and the member files'). */
         const val REFS_CELLS = 1799 * 1059
     }
 }
+
+@OptIn(kotlin.time.ExperimentalTime::class)
+private fun nowSeconds(): Long = kotlin.time.Clock.System.now().epochSeconds

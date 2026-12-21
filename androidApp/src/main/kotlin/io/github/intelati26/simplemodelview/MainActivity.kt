@@ -395,6 +395,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, s.members, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true, extras = if (s.product?.id == "pbl_cref") simplemodelview.PaintballLines.extrasShown(AppContainer.prefs.getBoolean("mpas_paintball", false)).size else 0) }
+            s.memberNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp)) }
             if (s.product?.id == "pbl_cref" && AppContainer.prefs.getBoolean("mpas_paintball", false)) {
                 var which by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_which", 0)) }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

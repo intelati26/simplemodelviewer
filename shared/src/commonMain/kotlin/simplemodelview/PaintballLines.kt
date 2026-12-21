@@ -51,11 +51,21 @@ object PaintballLines {
     /** The bits of the members that count in [mask]: the store's [base] members and the extra ones whose presence bit is on the first cell that has data. */
     fun memberBits(mask: FloatArray, base: Int = STORE_MEMBERS): List<Int> {
         val first = mask.firstOrNull { !it.isNaN() }?.toInt() ?: 0
-        return (0 until (if (first and NO_STORE != 0) 0 else base.coerceIn(1, STORE_MEMBERS))) + extraNames.indices.filter { first and (1 shl (PRESENT_FIRST + it)) != 0 }.map { STORE_MEMBERS + it }
+        val store = (0 until (if (first and NO_STORE != 0) 0 else base.coerceIn(1, STORE_MEMBERS))).filter { k -> absentable.indexOf(k).let { it < 0 || first and (1 shl (ABSENT_FIRST + it)) == 0 } }
+        return store + extraNames.indices.filter { first and (1 shl (PRESENT_FIRST + it)) != 0 }.map { STORE_MEMBERS + it }
     }
 
     /** Set on every cell when only the MPAS runs are looked at (the store's members are dropped). */
     const val NO_STORE = 1 shl 16
+
+    /**
+     * The store's members that run out of hours before the others (HRRR 48 h, its older runs 42 and 36: [Palettes.memberReach]): their store indexes. When one has no data
+     * at a time, bit [ABSENT_FIRST] + its place here is set on every cell, and the member is left out of the count (it would otherwise count as "below the threshold", which
+     * lowers every probability after its last hour).
+     */
+    val absentable = listOf(0, 6, 8)
+    const val ABSENT_FIRST = 17
+    const val ABSENT_BITS = 7 shl ABSENT_FIRST
 
     /** How many members count in [mask] (see [memberBits]); at least one, so a share is never a division by nothing. */
     fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size.coerceAtLeast(1)
@@ -72,7 +82,7 @@ object PaintballLines {
         val m04 = (1 shl STORE_MEMBERS) or (1 shl PRESENT_FIRST)                     // (REFS M04's bit and its presence bit)
         val mpas = ((3 shl (STORE_MEMBERS + MPAS_FIRST)) or (3 shl (PRESENT_FIRST + MPAS_FIRST)))
         return when (which) {
-            REFS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and (STORE_BITS or m04)).toFloat() }
+            REFS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and (STORE_BITS or m04 or ABSENT_BITS)).toFloat() }
             MPAS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else ((m.toInt() and mpas) or NO_STORE).toFloat() }
             else -> mask
         }
@@ -103,11 +113,13 @@ object PaintballLines {
         val cells = fields.firstOrNull()?.size ?: return FloatArray(0)
         val out = FloatArray(cells)
         val any = BooleanArray(cells)
+        val there = BooleanArray(fields.size)
         for ((k, f) in fields.withIndex()) {
             if (f.size < cells) continue
             for (i in 0 until cells) {
                 val v = f[i]
                 if (v.isNaN()) continue
+                there[k] = true
                 any[i] = true
                 if (v >= threshold) out[i] = (out[i].toInt() or (1 shl k)).toFloat()
             }
@@ -120,8 +132,17 @@ object PaintballLines {
                 if (any[i]) out[i] = (out[i].toInt() or (1 shl (PRESENT_FIRST + k)) or (if (!v.isNaN() && v >= threshold) 1 shl (STORE_MEMBERS + k) else 0)).toFloat()
             }
         }
-        for (i in 0 until cells) if (!any[i]) out[i] = Float.NaN
+        var absent = 0
+        for ((j, k) in absentable.withIndex()) if (k < fields.size && !there[k] && there.any { it }) absent = absent or (1 shl (ABSENT_FIRST + j))
+        for (i in 0 until cells) if (!any[i]) out[i] = Float.NaN else if (absent != 0) out[i] = (out[i].toInt() or absent).toFloat()
         return out
+    }
+
+    /** The members [mask] does not count, by name: the store's ([storeNames], those that ran out of hours) and the extras of [shown] that were not there; empty when all are counted. */
+    fun missing(mask: FloatArray, storeNames: List<String>, shown: List<String>): List<String> {
+        if (mask.none { !it.isNaN() }) return emptyList()
+        val counted = memberBits(mask).toSet()
+        return storeNames.take(STORE_MEMBERS).filterIndexed { k, _ -> k !in counted } + shown.filter { extraNames.indexOf(it).let { k -> k >= 0 && STORE_MEMBERS + k !in counted } }
     }
 
     /**

@@ -119,6 +119,7 @@ data class UiState(
     val fileTime: Long? = null,                  // when the shown frame's file was uploaded (server Last-Modified, epoch s)
     val progress: simplemodelview.RunProgress? = null,   // how far the run is with a product: done when, or when it should be
     val contactPrompt: Boolean = false,          // the "please enter your email" dialog is showing
+    val memberNote: String? = null,              // the member probability: the members it did not count at this time (HRRR after its last hour, M04 not on AWS yet)
     val notice: String? = null,                  // a short message over a working map (the error field replaces the map)
     val loopLength: Int = 0,                     // how many frames Play and a loop video cover (the first N); 0 = all
     val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the length / span below)
@@ -768,7 +769,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         placeholder()
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
         values = frame.values
-        update { it.copy(fileTime = frame.fileTime) }
+        update { it.copy(fileTime = frame.fileTime, memberNote = memberNoteFor(product, frame.values)) }
         rerender()
         preload()
     }
@@ -822,6 +823,15 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         computePaneB(product, data, v, valid, gf, bitmap)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
+    }
+
+    /** "Not counted: HRRR (ended), REFS M04" over the members that are not in the probability's count at this time; null when all are, or when only one kind of member is looked at. */
+    private fun memberNoteFor(product: Product, mask: FloatArray): String? {
+        if (!PaintballLines.isPaintballLines(product.id) || prefs.getInt("mpas_which", 0) != PaintballLines.BOTH) return null
+        // (the extra members exist for the reflectivity probability only: the helicity one is the store's members)
+        val shown = if (product.id == "pbl_cref") PaintballLines.extrasShown(prefs.getBoolean("mpas_paintball", false)) else emptyList()
+        val missing = PaintballLines.missing(mask, _state.value.members, shown)
+        return if (missing.isEmpty()) null else "Not counted at this time: " + missing.joinToString(", ") { simplemodelview.Palettes.memberDisplayName(it) } + " (" + (PaintballLines.STORE_MEMBERS + shown.size - missing.size) + " of " + (PaintballLines.STORE_MEMBERS + shown.size) + " members)"
     }
 
     private fun overlayNote(overlay: simplemodelview.RefsGuidance?, guide: GuidanceLines?): String? =
