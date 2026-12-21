@@ -127,13 +127,14 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
      * (a turn only moves them) and are kept while they do not change; [radius] sets the dashes' length (kept in a steps of a zoom).
      */
     @Synchronized
-    fun alertLayers(w: Int, radius: Double, build: (PlaceProjection) -> List<AlertDraw>): List<GpuLayer> {
+    fun alertLayers(w: Int, radius: Double, edge: Int = 0, build: (PlaceProjection) -> List<AlertDraw>): List<GpuLayer> {
         if (mode() < 2 || w == 0) return emptyList()
         val draws = build(GEO_PLANE)
         if (draws.isEmpty()) return emptyList()
         val dashStep = Math.round(Math.log(radius) * 6.0)
         var fp = 1469598103934665603L
         fun mix(v: Long) { fp = (fp xor v) * 1099511628211L }
+        mix(edge.toLong())
         for (a in draws) {
             mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0) + (if (a.holes) 128 else 0)).toLong())
             if (a.dashed) mix(dashStep)
@@ -141,11 +142,11 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         }
         if (fp == alertFingerprint && alertCache.isNotEmpty()) return alertCache
         alertFingerprint = fp
-        alertCache = buildAlertLayers(draws, w, radius)
+        alertCache = buildAlertLayers(draws, w, radius, edge)
         return alertCache
     }
 
-    private fun buildAlertLayers(draws: List<AlertDraw>, w: Int, radius: Double): List<GpuLayer> {
+    private fun buildAlertLayers(draws: List<AlertDraw>, w: Int, radius: Double, edge: Int): List<GpuLayer> {
         val lineW = maxOf(2f, w / 600f)
         val baseHatch = maxOf(1f, w / 1400f)
         val gap = maxOf(12f, w / 80f)
@@ -227,7 +228,8 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
             val arr = segs.toFloatArray()
             val width = lineW * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
             val strong = k.weight > 1f
-            casings += GpuLayer(arr, if (strong) 0x99000000.toInt() else 0x4D000000, width + 2f, sphere = true)
+            // (the same light edge as the flat map's outlines, see GpuMapEngine.alertLayers)
+            casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * lineW, sphere = true) else GpuLayer(arr, if (strong) 0x99000000.toInt() else 0x4D000000, width + 2f, sphere = true)
             inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, sphere = true)
         }
         return fills + casings + inks

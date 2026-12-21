@@ -567,7 +567,8 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
      * dashed outlines with a dark casing, a watch's outline being the edge of the union of its counties. Fills and hatching first, outlines over them. Widths are screen pixels
      * (so they stay fine when zoomed); dashes and hatch spacing are in picture pixels as in the bitmap. Nothing is left for the bitmap.
      */
-    fun alertLayers(draws: List<AlertDraw>, v: View): List<GpuLayer> {
+    /** [edge] (0: none) is a color drawn solid around the outlook outlines, to set them apart where other lines share their colors. */
+    fun alertLayers(draws: List<AlertDraw>, v: View, edge: Int = 0): List<GpuLayer> {
         if (draws.isEmpty()) return emptyList()
         val w = v.pixelWidth.toFloat(); val h = v.pixelHeight.toFloat()
         val density = android.content.res.Resources.getSystem().displayMetrics.density
@@ -638,7 +639,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             val arr = segs.toFloatArray()
             val width = unit * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
             val strong = k.weight > 1f
-            casings += GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
+            casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * unit) else GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
             inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
         }
         return fills + casings + inks

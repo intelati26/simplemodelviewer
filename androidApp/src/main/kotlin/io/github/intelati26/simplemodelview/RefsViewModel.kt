@@ -187,7 +187,11 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** The line layers for the GPU map; null when the GPU does not draw them. */
     fun gpuLayers(): List<GpuLayer>? = map.layers(view, dark, _state.value.settings.counties)
 
-    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> = map.outlines(v, gf, draws)
+    private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> =
+        // on a member-probability product the lines share the outlook's colors: a light edge tells the outlook apart
+        map.outlines(v, gf, draws, outlineEdge())
+
+    private fun outlineEdge(): Int = if (_state.value.product?.id?.let(PaintballLines::isPaintballLines) != true) 0 else if (systemDark(getApplication())) 0xB3FFFFFF.toInt() else 0xB3000000.toInt()   // (light on a dark map, dark on a light one)
     private fun gpuContoursOn(): Boolean = map.contoursOwned()
 
     /** The contours' labels, drawn by the GPU. */
@@ -907,7 +911,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val plan = globeKit.plan(product.grid, data, style, product, st.cam, globeW, globeH, dark, st.settings.contours, st.settings.barbDensity, null, members = st.members)
             val f = plan?.flags
             // (what the GPU draws with the field - the outlook shapes too - is left off the picture)
-            val alertGpu = if (plan != null) globeKit.alertLayers(globeW, st.cam.radius) { outlookDrawsOn(outlook, valid, it) } else emptyList()
+            val alertGpu = if (plan != null) globeKit.alertLayers(globeW, st.cam.radius, outlineEdge()) { outlookDrawsOn(outlook, valid, it) } else emptyList()
             val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties,

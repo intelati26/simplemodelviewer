@@ -96,8 +96,8 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
      * Warning and outlook outlines: drawn by the GPU when it draws the field ([gf]), so they stay sharp at every zoom; else they go back to the bitmap.
      * Returns what the bitmap still has to draw.
      */
-    fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> {
-        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v) else null
+    fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>, edge: Int = 0): List<AlertDraw> {
+        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v, edge) else null
         return if (outlineLayers != null) emptyList() else draws
     }
 
