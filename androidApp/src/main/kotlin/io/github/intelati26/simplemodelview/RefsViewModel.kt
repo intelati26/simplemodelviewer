@@ -827,9 +827,12 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Not counted: HRRR (ended), REFS M04" over the members that are not in the probability's count at this time; null when all are, or when only one kind of member is looked at. */
     private fun memberNoteFor(product: Product, mask: FloatArray): String? {
-        if (!PaintballLines.isPaintballLines(product.id) || prefs.getInt("mpas_which", 0) != PaintballLines.BOTH) return null
+        if (!PaintballLines.isPaintballLines(product.id)) return null
+        val mpas = prefs.getBoolean("mpas_paintball", false)
+        val which = PaintballLines.effective(prefs.getInt("mpas_which", PaintballLines.SPC_ONLY), mpas)
+        if (product.id == "pbl_cref" && which == PaintballLines.MPAS_ONLY) return null
         // (the extra members exist for the reflectivity probability only: the helicity one is the store's members)
-        val shown = if (product.id == "pbl_cref") PaintballLines.extrasShown(prefs.getBoolean("mpas_paintball", false)) else emptyList()
+        val shown = if (product.id == "pbl_cref") PaintballLines.extrasFor(which, mpas) else emptyList()
         val missing = PaintballLines.missing(mask, _state.value.members, shown)
         return if (missing.isEmpty()) null else "Not counted at this time: " + missing.joinToString(", ") { simplemodelview.Palettes.memberDisplayName(it) } + " (" + (PaintballLines.STORE_MEMBERS + shown.size - missing.size) + " of " + (PaintballLines.STORE_MEMBERS + shown.size) + " members)"
     }

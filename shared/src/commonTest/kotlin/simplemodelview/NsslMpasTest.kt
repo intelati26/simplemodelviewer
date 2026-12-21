@@ -209,6 +209,21 @@ class NsslMpasTest {
         assertEquals(0f, PaintballLines.percent(none, 2)[0])
     }
 
+    @Test fun spcRefsIsTheStoresTenAloneAndTheDefault() {
+        val store = listOf(floatArrayOf(50f, 10f), floatArrayOf(10f, 10f))
+        val all = PaintballLines.mask(store, 40f, listOf(floatArrayOf(0f, 0f), floatArrayOf(45f, 45f), floatArrayOf(0f, 0f)))
+        val spc = PaintballLines.select(all, PaintballLines.SPC_ONLY)
+        assertEquals(listOf(0, 1), PaintballLines.memberBits(spc, 2))                       // M04 and the MPAS runs are not counted
+        assertEquals(50f, PaintballLines.percent(spc, 2)[0])
+        // with the MPAS runs off, "all" is REFS and "MPAS only" is SPC REFS
+        assertEquals(PaintballLines.REFS_ONLY, PaintballLines.effective(PaintballLines.BOTH, false))
+        assertEquals(PaintballLines.SPC_ONLY, PaintballLines.effective(PaintballLines.MPAS_ONLY, false))
+        assertEquals(PaintballLines.MPAS_ONLY, PaintballLines.effective(PaintballLines.MPAS_ONLY, true))
+        assertEquals(emptyList(), PaintballLines.extrasFor(PaintballLines.SPC_ONLY, true))
+        assertEquals(listOf("REFS M04"), PaintballLines.extrasFor(PaintballLines.REFS_ONLY, true))
+        assertEquals(listOf("REFS M04"), PaintballLines.extrasFor(PaintballLines.BOTH, false))
+    }
+
     @Test fun refsMemberFourIsAnExtraThatCountsAsRefsAndNotAsMpas() {
         val store = listOf(floatArrayOf(50f, 10f), floatArrayOf(10f, 10f))
         val m04 = floatArrayOf(45f, 0f)

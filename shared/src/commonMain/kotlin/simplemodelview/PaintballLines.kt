@@ -70,10 +70,17 @@ object PaintballLines {
     /** How many members count in [mask] (see [memberBits]); at least one, so a share is never a division by nothing. */
     fun memberTotal(mask: FloatArray, base: Int = STORE_MEMBERS): Int = memberBits(mask, base).size.coerceAtLeast(1)
 
-    /** Which members to look at: all, the REFS ones (the store's and M04), or the MPAS runs only. */
+    /** Which members to look at: all, the REFS ones (the store's and M04), the MPAS runs only, or SPC REFS (the store's ten alone: what SPC's own REFS picture counts; the default). */
     const val BOTH = 0
     const val REFS_ONLY = 1
     const val MPAS_ONLY = 2
+    const val SPC_ONLY = 3
+
+    /** [which] as it can apply: with the MPAS runs off, "all" is REFS and "MPAS only" falls back to SPC REFS. */
+    fun effective(which: Int, mpas: Boolean): Int = if (mpas) which else when (which) { BOTH -> REFS_ONLY; MPAS_ONLY -> SPC_ONLY; else -> which }
+
+    /** The extra members (after the store's ten) that [which] looks at, for the legend and the "not counted" note. */
+    fun extrasFor(which: Int, mpas: Boolean): List<String> = when (effective(which, mpas)) { SPC_ONLY -> emptyList(); REFS_ONLY -> extraNames.take(MPAS_FIRST); else -> extrasShown(mpas) }
 
     private const val STORE_BITS = (1 shl STORE_MEMBERS) - 1
 
@@ -83,6 +90,7 @@ object PaintballLines {
         val mpas = ((3 shl (STORE_MEMBERS + MPAS_FIRST)) or (3 shl (PRESENT_FIRST + MPAS_FIRST)))
         return when (which) {
             REFS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and (STORE_BITS or m04 or ABSENT_BITS)).toFloat() }
+            SPC_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else (m.toInt() and (STORE_BITS or ABSENT_BITS)).toFloat() }
             MPAS_ONLY -> FloatArray(mask.size) { val m = mask[it]; if (m.isNaN()) m else ((m.toInt() and mpas) or NO_STORE).toFloat() }
             else -> mask
         }
