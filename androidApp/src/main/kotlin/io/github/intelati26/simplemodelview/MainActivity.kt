@@ -400,14 +400,12 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 val mpasOn = AppContainer.prefs.getBoolean("mpas_paintball", false)
                 var which by remember { mutableIntStateOf(AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY)) }
                 val chosen = simplemodelview.PaintballLines.effective(which, mpasOn)
-                // SPC REFS: the store's ten, as SPC's own picture counts them; REFS adds M04 (the AWS member); All and MPAS need the MPAS runs on
-                val sets = buildList {
-                    add("SPC REFS" to simplemodelview.PaintballLines.SPC_ONLY); add("REFS" to simplemodelview.PaintballLines.REFS_ONLY)
-                    if (mpasOn) { add("All" to simplemodelview.PaintballLines.BOTH); add("MPAS" to simplemodelview.PaintballLines.MPAS_ONLY) }
-                }
+                // SPC REFS (the default): the store's ten, as SPC's own picture counts them. All members: those plus REFS M04 (AWS) and, with the MPAS runs on, the MPAS runs. MPAS: the MPAS runs alone.
+                val P = simplemodelview.PaintballLines
+                val sets = buildList { add("SPC REFS" to P.SPC_ONLY); add("All members" to P.BOTH); if (mpasOn) add("MPAS only" to P.MPAS_ONLY) }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Members", style = MaterialTheme.typography.labelSmall)
-                    for ((name, id) in sets) FilterChip(chosen == id, { which = id; vm.setMemberView(id) }, label = { Text(name, fontSize = 12.sp) }, modifier = Modifier.height(28.dp))
+                    for ((name, id) in sets) FilterChip(chosen == id || (id == P.BOTH && chosen == P.REFS_ONLY), { which = id; vm.setMemberView(id) }, label = { Text(name, fontSize = 12.sp) }, modifier = Modifier.height(28.dp))
                 }
             }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, s.members) }
