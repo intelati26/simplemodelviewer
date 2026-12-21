@@ -71,4 +71,18 @@ class PaintballLinesTest {
         val other = mask.copyOf()                                                      // another frame is worked out from its members
         assertEquals(computed.toList(), PaintballLines.share(other, cols, rows, 1).toList())
     }
+
+    @Test fun theMembersPastTheirLastHourAreTheOnesAskedAbout() {
+        // measured on SPC's 06Z run of 2026-12-21, the 4-hour helicity windows (index t ends at hour t + 4): HRRR is there to index 47 and empty from 48, HRRR TL06 to 41 and from 42,
+        // HRRR TL12 to 35 and from 36; the instant reflectivity (index t is hour t + 1) has the same indexes
+        fun gone(member: Int, hour: Long, window: Int) = member in PaintballLines.pastReach(hour, window)
+        for ((member, lastIndex) in listOf(0 to 47, 6 to 41, 8 to 35)) {
+            assertEquals(false, gone(member, lastIndex + 4L, 4), "4-h member $member index $lastIndex")
+            assertEquals(true, gone(member, lastIndex + 1 + 4L, 4), "4-h member $member index ${lastIndex + 1}")
+            assertEquals(false, gone(member, lastIndex + 1L, 1), "instant member $member index $lastIndex")
+            assertEquals(true, gone(member, lastIndex + 1 + 1L, 1), "instant member $member index ${lastIndex + 1}")
+        }
+        assertEquals(emptyList(), PaintballLines.pastReach(12, 1))                         // early: no member is asked about
+        assertTrue(PaintballLines.EMPTY_CHUNK_BYTES in 249..16_999)                       // above an empty chunk (248), below the smallest one with data seen (17 000)
+    }
 }

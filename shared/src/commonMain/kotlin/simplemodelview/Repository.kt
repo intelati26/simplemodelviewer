@@ -177,14 +177,13 @@ class RefsRepository(private val http: Http, private val core: Core) {
         val paintball = store.arrays.getValue(spec.mask!!)
         val source = store.arrays.getValue(spec.source)
         val fieldArray = spec.field?.let { store.arrays[it] }
-        val (stored, others, probability) = coroutineScope {
+        val (stored, absent, probability) = coroutineScope {
             val a = async { fetchChunk(store.cycle, paintball, listOf(timeIndex, 0, 0)) }
-            val b = PaintballLines.absentable.map { m -> async { m to fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0)) } }
+            val b = async { absentMembers(store, product, spec, source, timeIndex) }
             val c = async { fieldArray?.let { f -> runCatching { fetchChunk(store.cycle, f, listOf(timeIndex, 0, 0)) }.getOrNull() } }
-            Triple(a.await(), b.awaitAll(), c.await())
+            Triple(a.await(), b.await(), c.await())
         }
         val values = if (stored == null) FloatArray(cells) { Float.NaN } else try { core.decodeFloats(stored.body, paintball.dtype, paintball.compressed, cells) } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
-        val absent = others.filter { (_, chunk) -> chunk == null || core.decodeFloats(chunk.body, source.dtype, source.compressed, cells).all { it.isNaN() } }.map { it.first }
         val mask = PaintballLines.fromStore(values, absent)
         // SPC's own probability for the same frame, when it is written (it has been seen a frame behind the paintball): the lines are drawn from it, else from the members
         if (stored != null && probability != null && fieldArray != null) runCatching {
@@ -192,6 +191,33 @@ class RefsRepository(private val http: Http, private val core: Core) {
             PaintballLines.hold(mask, FloatArray(cells) { val v = p[it]; if (v.isNaN()) 0f else v * 100f })
         }
         return Frame(mask, stored?.lastModified)
+    }
+
+    /**
+     * The store members that have no data at this frame: only those past their last hour (see [PaintballLines.pastReach]) are asked about, with a one-byte request for the chunk's
+     * size (an empty chunk is tiny, see [PaintballLines.EMPTY_CHUNK_BYTES]); a member that is not past its hour is there, with no request. When the server cannot say the size
+     * the chunk is downloaded and looked at.
+     */
+    private suspend fun absentMembers(store: CycleStore, product: Product, spec: PaintballLines.Spec, source: ArrayInfo, timeIndex: Int): List<Int> {
+        val valid = validTimes(store, product).getOrNull(timeIndex) ?: return emptyList()
+        val late = PaintballLines.pastReach((valid - store.cycle.epochSeconds) / 3600, spec.hours)
+        if (late.isEmpty()) return emptyList()
+        val cells = product.grid.cells
+        return coroutineScope {
+            late.map { m ->
+                async {
+                    val index = listOf(m, timeIndex, 0, 0)
+                    val url = "${store.cycle.storeUrl(source.kind)}/${source.path}/${chunkKey(index)}"
+                    val answer = http.getRange(url, 0, 0)
+                    val size = answer.size
+                    when {
+                        answer.status == 404 || answer.status == 403 -> m
+                        (answer.status == 206 || answer.status == 200) && size != null -> if (size < PaintballLines.EMPTY_CHUNK_BYTES) m else null
+                        else -> fetchChunk(store.cycle, source, index).let { c -> if (c == null || core.decodeFloats(c.body, source.dtype, source.compressed, cells).all { it.isNaN() }) m else null }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
     }
 
     /** Downloads a frame's chunk without decoding it, so an HTTP cache has it for the loop. */
@@ -206,7 +232,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         PaintballLines.spec(product.id)?.let { spec ->
             val source = store.arrays.getValue(spec.source)
             if (usesStoredPaintball(store, spec)) {
-                fetchChunk(store.cycle, store.arrays.getValue(spec.mask!!), listOf(timeIndex, 0, 0)); for (m in PaintballLines.absentable) fetchChunk(store.cycle, source, listOf(m, timeIndex, 0, 0))
+                fetchChunk(store.cycle, store.arrays.getValue(spec.mask!!), listOf(timeIndex, 0, 0))
                 spec.field?.let { store.arrays[it] }?.let { runCatching { fetchChunk(store.cycle, it, listOf(timeIndex, 0, 0)) } }
                 return
             }

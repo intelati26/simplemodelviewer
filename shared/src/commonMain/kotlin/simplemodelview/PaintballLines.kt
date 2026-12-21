@@ -21,7 +21,7 @@ object PaintballLines {
 
     /** The updraft helicity lines are made from SPC's own percentile paintballs (99.85 and 99.95, 4 and 24 hours: the choices of SPC's viewer); there is no fixed-value one. */
     val specs = listOf(
-        Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours", mask = "cref_pb_t040", field = "cref_nmep_r013_t040"),
+        Spec("pbl_cref", "cref", 40f, "\u226540\u00A0dBZ", "Composite Reflectivity > 40 dBZ, Member Probability Contours", mask = "cref_pb_t040", hours = 1, field = "cref_nmep_r013_t040"),
         uh("pbl_uh25", 4, "99.85"), uh("pbl_uh25_p9995", 4, "99.95"), uh("pbl_uh25_24", 24, "99.85"), uh("pbl_uh25_24_p9995", 24, "99.95"),
     )
 
@@ -90,6 +90,22 @@ object PaintballLines {
      * lowers every probability after its last hour).
      */
     val absentable = listOf(0, 6, 8)
+    /** The names of [absentable] in the store's member order (for their last hours, see [Palettes.memberReach]). */
+    private val absentableNames = listOf("HRRR", "HRRR TL06", "HRRR TL12")
+
+    /**
+     * The members of [absentable] that are past their last hour at a frame of valid hour [hour] (forecast hours from the run) of a product whose frame is a maximum over [window] hours
+     * (1 for an instant field): a window is still there while it starts at or before the member's last hour. Checked on SPC's store: HRRR TL06 (last hour 42) still had the 4-hour window
+     * ending at hour 45 and none after it. These are the ones worth asking the server about; the others have data.
+     */
+    fun pastReach(hour: Long, window: Int): List<Int> = absentable.filterIndexed { j, _ ->
+        val reach = Palettes.memberReach(absentableNames[j]) ?: return@filterIndexed false
+        hour - (window - 1) > reach
+    }
+
+    /** A chunk this small (bytes) has no data: an empty one is 248 bytes, and the smallest one with data seen in five runs was 17 000. */
+    const val EMPTY_CHUNK_BYTES = 2000L
+
     const val ABSENT_FIRST = 17
     const val ABSENT_BITS = 7 shl ABSENT_FIRST
 

@@ -1,7 +1,8 @@
 package simplemodelview
 
 /** HTTP status, body and the server's Last-Modified time (when the file was uploaded). [status] 0 means no response (network error). */
-class HttpResult(val status: Int, val body: ByteArray, val lastModified: Long? = null)   // lastModified: epoch seconds
+/** [size]: the whole file's size in bytes when the server said (Content-Range of a range answer, else Content-Length); [lastModified]: epoch seconds. */
+class HttpResult(val status: Int, val body: ByteArray, val lastModified: Long? = null, val size: Long? = null)
 
 /** The platform's HTTP client (OkHttp on Android). Implementations should cache and send a descriptive User-Agent. */
 interface Http {

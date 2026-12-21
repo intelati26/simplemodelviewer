@@ -87,7 +87,7 @@ object Folds {
         windowed("fold-uh25", "2-5 km Updraft Helicity", "uh25", " pct", "uh25_04h_max_overlap_max", memberToo = true).let { base ->
             // (the app's member-probability lines, made from the store's percentile paintballs, are one more kind of this entry)
             FoldEntry(base.id, base.title, listOf(stats, hoursAxis(), FoldAxis(null) { v -> if (v.isEmpty()) "" else "> ${clean(v)} pct" }), base.defaults) { s ->
-                PaintballLines.spec(s)?.takeIf { it.mask != null }?.let { listOf("lines", it.hours.toString(), it.percentile) } ?: base.parse(s)
+                PaintballLines.spec(s)?.takeIf { it.id.startsWith("pbl_uh") }?.let { listOf("lines", it.hours.toString(), it.percentile) } ?: base.parse(s)
             }
         },
         windowed("fold-uh25min", "2-5 km Min Updraft Helicity", "uh25min", " m²/s²", "uh25min_04h_min_overlap_min", memberToo = true, below = true, longHour = "24h_min_overlap12h", shortHour = "04h_min_overlap"),
