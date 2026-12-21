@@ -106,8 +106,8 @@ Cleaned 2026-12-16 (the owner: "a lot of already done features"): every line bel
 - On hold: the GPU fuzz test; a Days 4-8 card with no local risk; Protomaps 404 (needs a screen from the owner).
 - Parked: GLM total lightning; mPING (waiting on a key); [NOMADS SPC products](nomads-spc-post.md); a [stable release channel](update-channels.md); Level II velocity in the app (wX does it; the link to wX declined for now).
 - Parked: sparse barbs over the moving particles (owner, 2026-12-11: particles show only on wind-speed maps, so the fill already gives the speed).
-- Waiting for the right feature (owner, 2026-12-21): notifications. Not declined, and not to be added on their own; a feature has to earn them. (Location-based alerts stay declined below.)
-- Declined: Vulkan (owner, 2026-12-12: tabled for good); the GPU layer stays OpenGL ES, and the Vulkan plan is kept only as history; location-based alerts (standing owner decision); more "bulging" work before the GPU engine.
+- Waiting for the right feature (owner, 2026-12-21): notifications and location-based alerts. Not declined, and not to be added on their own; a feature has to earn them.
+- Declined: Vulkan (owner, 2026-12-12: tabled for good); the GPU layer stays OpenGL ES, and the Vulkan plan is kept only as history; more "bulging" work before the GPU engine.
 
 # History and details
 
@@ -308,6 +308,6 @@ Results, definitions and caveats are in [tornado-signal-analysis.md](tornado-sig
 Owner: a "local threat" mode that focuses on the user's area while a severe threat is close, then opens back up to CONUS once the immediate threat has passed.
 - Parts that already exist: saved places, warnings and watches overlay, "Check velocity" (ProbSevere ProbTor list with the nearest radar), sectors, the MRMS rotation tracks, the lightning nest.
 - Open design questions: what counts as "immediate" (a warning polygon or watch containing the place, ProbTor at some % within some km, a storm path heading for it), what "clear" means (no warning/flag within N km for M minutes, so it doesn't flap), whether it changes the view by itself or only offers it, and which pages it touches.
-- Tension to settle first: the standing decision is no location alerts. This is a view mode on the user's own saved place (no notifications, no background location), so it may fit, but the owner should confirm.
+- Tension to settle first: location alerts wait for a feature that earns them (2026-12-21). This is a view mode on the user's own saved place (no notifications, no background location), so it may fit, but the owner should confirm.
 - Restraint note: build it from the existing pieces (one rule that picks the sector and the overlays) rather than a new page. Defines nothing until the "look here" signal choice is made (see the tornado-signal section above).
 - Purpose (owner, 2026-12-21): it solves being distracted during a local event. So the mode is first about focus: while the threat is close, show only what matters there (local radar, rotation tracks, warnings, the velocity link) and hide the rest; widening to CONUS afterwards is the return to normal. It is a declutter rule more than a detector, which keeps the "what counts as immediate" question simple (an existing warning or watch on the place is enough to start).
