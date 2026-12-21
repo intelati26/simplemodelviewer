@@ -213,6 +213,9 @@ private const val STAGE_WAIT_MS = 120L
 data class StationDetail(val metar: simplemodelview.Metar, val history: List<simplemodelview.Metar>?, val fiveMinute: List<simplemodelview.FiveMinute>?, val error: String?)
 
 /** The most cells of one field kept around the zoomed-in redraw: 4 bytes each, 10 MB. Twice this is kept over all fields. */
+/** How far from a tap a lightning strike still counts (the crosses on the map are about this wide). */
+private const val STRIKE_REACH_KM = 8.0
+
 private const val AROUND_CELLS = 2_500_000
 
 /** How long the map must rest before the zoomed-in redraw begins. */
@@ -2160,7 +2163,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val values = try { layer.values() } catch (e: CancellationException) { throw e } catch (_: Exception) { continue } catch (_: OutOfMemoryError) { continue }
                 val op = layer.product
                 val c = core.latLonToGrid(op.grid, lat, lon)
-                val v = shownValue(op.style, values, Math.round(c[0]).toInt(), Math.round(c[1]).toInt(), op.grid)
+                var v = shownValue(op.style, values, Math.round(c[0]).toInt(), Math.round(c[1]).toInt(), op.grid)
+                // strikes are points, drawn as crosses much larger than a cell: the tap takes the most within reach of the finger, not only the cell under it
+                if (op.id.startsWith("NLDN_")) {
+                    val a = core.gridToLatLon(op.grid, c[0], c[1]); val b = core.gridToLatLon(op.grid, c[0] + 1, c[1])
+                    val cellKm = Math.hypot((b[0] - a[0]) * 111.0, (b[1] - a[1]) * 111.0 * Math.cos(Math.toRadians(a[0])))
+                    val reach = if (cellKm > 0) Math.round(STRIKE_REACH_KM / cellKm).toInt() else 0
+                    for (dy in -reach..reach) for (dx in -reach..reach) {
+                        val near = shownValue(op.style, values, Math.round(c[0]).toInt() + dx, Math.round(c[1]).toInt() + dy, op.grid)
+                        if (!near.isNaN() && (v.isNaN() || near > v)) v = near
+                    }
+                }
                 read += simplemodelview.TapValue(op.id, layer.name, if (v.isNaN()) null else fixed(v, op.style.digits) + (if (op.style.units.isEmpty()) "" else " " + op.style.units))
                 if (_state.value.tapLatLon == lat to lon) update { it.copy(readout = simplemodelview.tapReadout(text, read)) }
             }

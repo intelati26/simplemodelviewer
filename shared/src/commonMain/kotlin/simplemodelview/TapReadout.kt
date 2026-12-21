@@ -32,7 +32,7 @@ fun tapReadout(head: String, values: List<TapValue>): String {
     if (strikes.isNotEmpty()) {
         val seen = strikes.filter { it.value != null }
         // the widest window comes first (it is drawn first, under the others)
-        lines += if (seen.isEmpty()) "Strikes: none in ${strikes.first().name.removePrefix("CG ")}"
+        lines += if (seen.isEmpty()) "Strikes: none within 8 km in ${strikes.first().name.removePrefix("CG ")}"
         else "Strikes: " + seen.joinToString(", ") { "${it.name} ${it.value}" }
     }
     return lines.joinToString("\n")
