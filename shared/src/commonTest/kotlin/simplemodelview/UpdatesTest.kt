@@ -49,4 +49,14 @@ class UpdatesTest {
             {"tag_name":"alpha","draft":false}, {"tag_name":"v0.5.2","draft":false}, {"tag_name":"v0.5.3","draft":true}, {"tag_name":"v0.5.1","draft":false}]""").jsonArray
         assertEquals("v0.5.2", Updates.newestRelease(all)!!["tag_name"].toString().trim('"'))
     }
+
+    @Test fun gitHubsOwnDigestIsUsedWhenLatestJsonHasNoChecksum() = kotlinx.coroutines.test.runTest {
+        val digest = "a".repeat(64)
+        val release = """{"tag_name":"v0.6.12","assets":[{"name":"app.apk","browser_download_url":"https://x/app.apk","digest":"sha256:$digest"}]}"""
+        val http = object : Http { override suspend fun get(url: String) = HttpResult(200, release.encodeToByteArray()) }
+        val info = Updates.latest(http, UpdateChannel.ALPHA)
+        assertNotNull(info)
+        assertEquals(digest, info.sha256)
+    }
 }
+

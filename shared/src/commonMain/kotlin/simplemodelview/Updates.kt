@@ -63,8 +63,11 @@ object Updates {
             val r = http.get(url)
             if (r.status == 200) parseLatest(r.body.decodeToString(), apkUrl, apkName) else null
         }
+        // GitHub works out a SHA-256 for every release asset itself ("digest": "sha256:..."): used when latest.json has none (a release made before it did)
+        val digest = apk["digest"]?.jsonPrimitive?.contentOrNull?.removePrefix("sha256:")?.takeIf { it.length == 64 }
         // a release made before latest.json existed: the number is worked out from the tag
-        return info ?: UpdateVersion.code(tag)?.let { UpdateInfo(it, tag.removePrefix("v"), apkUrl, apkName, null, emptyList(), null) }
+        return info?.let { if (it.sha256 == null) it.copy(sha256 = digest) else it }
+            ?: UpdateVersion.code(tag)?.let { UpdateInfo(it, tag.removePrefix("v"), apkUrl, apkName, digest, emptyList(), null) }
     }
 
     /** The release of the beta line to offer: the newest by version code among the published (not draft) "v" releases. */
