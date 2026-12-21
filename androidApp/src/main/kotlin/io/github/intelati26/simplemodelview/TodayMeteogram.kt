@@ -257,7 +257,7 @@ internal fun DrawScope.drawMeteogram(data: MeteogramData, hours: Int, measurer: 
     var lastRight = -1f
     for ((t, v, high) in dailyHighLows(data.meteogram.points, data.zone, t0, t1, data.meteogram.extremes)) {
         val tl = measurer.measure("$v", TextStyle(fontSize = 11.sp, color = if (high) hiColor else loColor, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-        val left = ((t - t0) / span * size.width - tl.size.width / 2f).coerceIn(0f, size.width - tl.size.width)
+        val left = ((t - t0) / span * size.width - tl.size.width / 2f).within(0f, size.width - tl.size.width)
         if (left < lastRight + 2.dp.toPx()) continue
         drawText(tl, topLeft = Offset(left, (band - tl.size.height) / 2f))
         lastRight = left + tl.size.width
@@ -322,12 +322,12 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 val shownFrom = maxOf(noon - 43200L, t0); val shownTo = minOf(noon + 43200L, t1)
                 val centerX = x((shownFrom + shownTo) / 2)
                 if (x(shownTo) - x(shownFrom) >= width + 2.dp.toPx() && centerX - width / 2f >= lastRight + 2.dp.toPx()) {
-                    val cx = centerX.coerceIn(width / 2f + 1f, w - width / 2f - 1f)
+                    val cx = centerX.within(width / 2f + 1f, w - width / 2f - 1f)
                     label(text, Offset(cx - width / 2f, axisY + (if (compact) 2 else 4).dp.toPx()), if (classic) lowInk else ink, if (compact) 9f else 11f)
                     lastRight = cx + width / 2f
                     if (stacked) {
                         val date = clockText(zone, noon, "M/d"); val dw = measurer.measure(date, TextStyle(fontSize = 8.sp)).size.width
-                        label(date, Offset((centerX.coerceIn(dw / 2f + 1f, w - dw / 2f - 1f)) - dw / 2f, axisY + 18.dp.toPx()), (if (classic) lowInk else ink).copy(alpha = 0.7f), 8f)
+                        label(date, Offset((centerX.within(dw / 2f + 1f, w - dw / 2f - 1f)) - dw / 2f, axisY + 18.dp.toPx()), (if (classic) lowInk else ink).copy(alpha = 0.7f), 8f)
                     }
                 }
             }
@@ -341,7 +341,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 if (classic) { drawLine(faintTop, Offset(x(t), 0f), Offset(x(t), topH), 1f); drawLine(faintLow, Offset(x(t), topH), Offset(x(t), axisY), 1f) } else drawLine(faint, Offset(x(t), 0f), Offset(x(t), axisY), 1f)
                 val text = clockText(zone, t, "h a").replace(" AM", "a").replace(" PM", "p")
                 val width = measurer.measure(text, TextStyle(fontSize = 11.sp)).size.width
-                label(text, Offset((x(t) - width / 2f).coerceIn(1f, w - width - 1f), axisY + 4.dp.toPx()), if (classic) lowInk else ink, 11f)
+                label(text, Offset((x(t) - width / 2f).within(1f, w - width - 1f), axisY + 4.dp.toPx()), if (classic) lowInk else ink, 11f)
                 t += 10800L
             }
         }
@@ -422,7 +422,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 val tl = measurer.measure(text, TextStyle(fontSize = 9.sp, color = color))
                 val pad = 2.dp.toPx(); val wide = tl.size.width.toFloat(); val tall = tl.size.height.toFloat()
                 last += {
-                    fun at(x0: Float, y0: Float) = Offset(x0.coerceIn(1f, w - wide - 1f), y0.coerceIn(0f, topH - tall))
+                    fun at(x0: Float, y0: Float) = Offset(x0.within(1f, w - wide - 1f), y0.within(0f, topH - tall))
                     val over = cy - tall - pad; val under = cy + pad; val centered = cx - wide / 2f; val right = cx + 4 * pad; val left = cx - wide - 4 * pad
                     val first = if (above) over else under; val other = if (above) under else over
                     val places = listOf(at(centered, first), at(centered, other), at(right, first), at(left, first), at(right, other), at(left, other))
@@ -491,8 +491,8 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                     drawCircle(if (classic) lowPanel else Color.Black.copy(alpha = 0.6f), 3.5f.dp.toPx(), Offset(cx, cy))
                     drawCircle(Color.White, 2.dp.toPx(), Offset(cx, cy))
                     val tl = measurer.measure("${markF.roundToInt()}°", TextStyle(fontSize = 9.sp, color = if (above) hiInk else loInk, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-                    val tx = (cx - tl.size.width / 2f).coerceIn(1f, w - tl.size.width - 1f)
-                    var ty = (if (above) cy - tl.size.height - 3.dp.toPx() else cy + 3.dp.toPx()).coerceIn(0f, size.height - axisBand - tl.size.height)
+                    val tx = (cx - tl.size.width / 2f).within(1f, w - tl.size.width - 1f)
+                    var ty = (if (above) cy - tl.size.height - 3.dp.toPx() else cy + 3.dp.toPx()).within(0f, size.height - axisBand - tl.size.height)
                     if (tx < titleEnd.x && ty < titleEnd.y) ty = (cy + 3.dp.toPx()).coerceAtLeast(titleEnd.y).coerceAtMost(size.height - axisBand - tl.size.height)      // (under the dot, not over the title)
                     val box = rect(tl, Offset(tx, ty))
                     taken += Rect(Offset(cx, cy), 3.5f.dp.toPx())
@@ -511,7 +511,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 for (v in rows) {
                     val text = "${v.roundToInt()}°"
                     val layout = measurer.measure(text, TextStyle(fontSize = 9.sp, color = if (classic) lowInk else ink))
-                    val py = (yt(v) - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height - axisBand)
+                    val py = (yt(v) - layout.size.height / 2f).within(0f, size.height - layout.size.height - axisBand)
                     if (py - lastY < layout.size.height + 1f) continue          // (never two on top of each other)
                     lastY = py
                     usedY += py to layout.size.height.toFloat()
@@ -526,7 +526,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 if (compact) for ((v, data) in listOf(hi to tHi, lo to tLo)) {
                     if (kotlin.math.abs(v - data) < 4f) continue
                     val layout = measurer.measure("${v.roundToInt()}\u00B0", TextStyle(fontSize = 8.sp, color = (if (classic) lowInk else ink).copy(alpha = 0.7f)))
-                    val py = (yt(v) - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height - axisBand)
+                    val py = (yt(v) - layout.size.height / 2f).within(0f, size.height - layout.size.height - axisBand)
                     if (usedY.any { (y0, h0) -> kotlin.math.abs(y0 - py) < h0 + 1f }) continue
                     val pad = 2.dp.toPx(); val px = w - layout.size.width - 2 * pad - 2.dp.toPx()
                     if (!free(rect(layout, Offset(px + pad, py)))) continue
@@ -575,7 +575,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
                 rain?.let { "rain %.2f in".format(it) }, p?.thunder?.takeIf { it >= 5f }?.let { "thunder ${it.roundToInt()}%" },
             ).joinToString("  ")
             val layout = measurer.measure(text, TextStyle(fontSize = 11.sp, color = ink))
-            val bx = (x(t) - layout.size.width / 2f).coerceIn(2f, w - layout.size.width - 2f)
+            val bx = (x(t) - layout.size.width / 2f).within(2f, w - layout.size.width - 2f)
             drawRect(Color.Black.copy(alpha = 0.0f), Offset(bx, 0f), Size(0f, 0f))
             drawRect(Color(0xE6FFFFFF).copy(alpha = if (ink.red > 0.5f) 0.15f else 0.85f), Offset(bx - 3f, topH - layout.size.height - 18.dp.toPx() - 3f), Size(layout.size.width + 6f, layout.size.height + 6f))
             drawText(layout, topLeft = Offset(bx, topH - layout.size.height - 18.dp.toPx()))
@@ -642,3 +642,6 @@ internal fun MeteogramCard(data: MeteogramData?, note: String?, busy: Boolean, p
         TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("The full table (Extended)") }
     }
 }
+
+/** [coerceIn] for a position: a label wider than the graph has no room to slide in (the range is empty), so it sits at the low end instead of crashing. */
+private fun Float.within(low: Float, high: Float): Float = coerceIn(low, maxOf(low, high))
