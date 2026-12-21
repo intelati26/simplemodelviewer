@@ -194,5 +194,18 @@ if md_out:
             d = arrays[a]['foldDefault']
             L.append(f'| {g["title"]} | `{a}` | `{d}` | ' + ('same' if d == a else 'differs') + ' |')
     L.append('')
+    # products whose id is no array the viewer names: the app's own (computed from several arrays, or another way of drawing a viewer array)
+    ours = [q for q in app['products'] if q['id'] not in viewer_arrays and q['id'].split('/')[-1] not in viewer_arrays]
+    L.append('')
+    L.append('## Not in SPC REFS')
+    L.append('')
+    L.append('Products the app lists whose id is no array the viewer names (computed). They are the app\'s own: built from several store arrays, or a member-probability / single-member way of drawing a viewer array.')
+    L.append('')
+    L.append('| Product id | Title |')
+    L.append('|---|---|')
+    for q in ours: L.append(f"| `{q['id']}` | {q['title']} |")
+    L.append('')
+    L.append('Not products, also not in the viewer: the member chooser\'s "All members" (REFS M04, MPAS-RN and MPAS-HT2 added to SPC\'s field), the member view chips (Both / REFS only / MPAS only / SPC only), the 24-h gap-fill and the Compare page.')
+    L.append('')
     open(md_out, 'w').write('\n'.join(L))
     print('wrote', md_out)

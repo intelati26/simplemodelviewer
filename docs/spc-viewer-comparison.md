@@ -128,6 +128,7 @@ Arrays named in a viewer layer that no app code reads beyond listing them (the f
 
 | Array | Drawn in the viewer over | Layer |
 |---|---|---|
+| `cref_max` | Mean Precipitable Water, 700 mb Winds; Precipitable Water Probability > 0.5 in and < 0.8 in, 700 mb Winds | Composite Reflectivity (Ensemble Max > 40 dBZ) |
 | `lr75_mean` | Mean 700 mb Heights and Winds | 700-500 mb Lapse Rate (Ensemble Mean) |
 | `pmsl_mean` | Mean 2-m Dewpoint, 10-m Winds, MSLP; Mean 2-m Temperature, 10-m Winds, MSLP | MSLP (Ensemble Mean) |
 | `qpf_03h_acc_nmep_r013_t>001` | Max 3-h QPF; Mean 3-h QPF; PM Mean 3-h QPF | ? |
@@ -207,3 +208,46 @@ The viewer has one menu entry per window or statistic; the app folds many of the
 | Blizzard Probability | `bliz_prob_t<0p250_t>035_t>0p010` | `bliz_prob_t<0p250_t>035_t>0p010` | same |
 | Composite Reflectivity | `cref` | `cref_max` | differs |
 | 4-h Max 2-5 km Updraft Helicity | `uh25min_04h_min_overlap` | `uh25min_04h_min_overlap_min` | differs |
+
+
+## Not in SPC REFS
+
+Products the app lists whose id is no array the viewer names (computed). They are the app's own: built from several store arrays, or a member-probability / single-member way of drawing a viewer array.
+
+| Product id | Title |
+|---|---|
+| `wind500_mean` | 500 mb Wind Speed, Barbs and Height (ensemble mean) |
+| `wind700_mean` | 700 mb Wind Speed, Barbs and Height (ensemble mean) |
+| `wind850_mean` | 850 mb Wind Speed, Barbs and Height (ensemble mean) |
+| `heightwind` | Heights and Winds: 500 / 700 / 850 mb over a color of your choice (ensemble mean) |
+| `cld_total_mean` | Total Cloud Cover (approximate, from low, mid and high) |
+| `wind500_rh2m_mean` | 500 mb Height and Wind Barbs over 2-m relative humidity |
+| `wind500_t2m_mean` | 500 mb Height and Wind Barbs over 2-m temperature |
+| `wind500_td2m_mean` | 500 mb Height and Wind Barbs over 2-m dewpoint |
+| `wind500_tlev_mean` | 500 mb Height and Wind Barbs over Temperature at the level |
+| `wind700_rh2m_mean` | 700 mb Height and Wind Barbs over 2-m relative humidity |
+| `wind700_t2m_mean` | 700 mb Height and Wind Barbs over 2-m temperature |
+| `wind700_td2m_mean` | 700 mb Height and Wind Barbs over 2-m dewpoint |
+| `wind700_tlev_mean` | 700 mb Height and Wind Barbs over Temperature at the level |
+| `wind850_rh2m_mean` | 850 mb Height and Wind Barbs over 2-m relative humidity |
+| `wind850_t2m_mean` | 850 mb Height and Wind Barbs over 2-m temperature |
+| `wind850_td2m_mean` | 850 mb Height and Wind Barbs over 2-m dewpoint |
+| `wind850_tlev_mean` | 850 mb Height and Wind Barbs over Temperature at the level |
+| `windstack_mean` | 500 mb Height with 850 / 700 / 500 mb Wind Barbs |
+| `windstack_rh2m_mean` | 500 mb Height with 850 / 700 / 500 mb Wind Barbs over 2-m relative humidity |
+| `windstack_t2m_mean` | 500 mb Height with 850 / 700 / 500 mb Wind Barbs over 2-m temperature |
+| `windstack_td2m_mean` | 500 mb Height with 850 / 700 / 500 mb Wind Barbs over 2-m dewpoint |
+| `windstack_tlev_mean` | 500 mb Height with 850 / 700 / 500 mb Wind Barbs over Temperature at the level |
+| `stp_fixed_24h_max_overlap12h_mean` | stp fixed 24h max overlap12h mean |
+| `frzr_qpf_24h_acc_overlap12h_prob_t>0p060` | 24-h Freezing Rain QPF > 0.06 in (ensemble probability) |
+| `pbl_cref` | Composite Reflectivity > 40 dBZ, Member Probability Contours |
+| `pbl_uh25` | 2-5 km UH > 99.85 percentile (4-h Max), Member Probability Contours |
+| `pbl_uh25_24` | 2-5 km UH > 99.85 percentile (24-h Max), Member Probability Contours |
+| `pbl_uh25_24_p9995` | 2-5 km UH > 99.95 percentile (24-h Max), Member Probability Contours |
+| `pbl_uh25_p9995` | 2-5 km UH > 99.95 percentile (4-h Max), Member Probability Contours |
+| `qpf_06h_acc` | 6-h QPF (one member) |
+| `qpf_24h_acc_overlap12h` | qpf 24h acc overlap12h |
+| `uh25_24h_max_overlap12h` | uh25 24h max overlap12h |
+| `uh25min_24h_min_overlap12h` | uh25min 24h min overlap12h |
+
+Not products, also not in the viewer: the member chooser's "All members" (REFS M04, MPAS-RN and MPAS-HT2 added to SPC's field), the member view chips (Both / REFS only / MPAS only / SPC only), the 24-h gap-fill and the Compare page.
