@@ -4,14 +4,14 @@ Generated 2026-12-21 by `scripts/viewer-audit.py` from SPC's viewer code (`spc-r
 
 ## In short
 
-- The viewer has 100 groups, 220 layers and 168 distinct arrays. The store has 181; the app lists 194 products (some built from several arrays).
+- The viewer has 100 groups, 220 layers and 174 distinct arrays. The store has 215; the app lists 203 products (some built from several arrays).
 - **Every array the viewer names is in the app.** Nothing the viewer draws is missing as a field.
 - **Groups:** 41 are a single array; of the 59 with several, 12 are read together by one app product, 12 are one fold entry (its chips are the choices), 6 partly, and 29 draw layers over a fill that the app has as separate products.
 - The remaining gap is the companion layers (shear, MSLP and winds, freezing line and so on): listed below.
 
 ## Arrays
 
-Named by the viewer but not in the main store (they come from the other stores the app reads, or are options and not arrays): `flat`, `hail_prob`, `radial`, `thunder_prob`, `tor_prob`, `wind_adj_prob`, `wind_prob`.
+Named by the viewer but in none of the six stores (`wind_adj_prob` is the adjusted wind probability of the viewer, not in any run checked; `flat` and `radial` are options of the ice-accretion layers, not arrays): `flat`, `grefs-24hr/wind_adj_prob`, `grefs-4hr/wind_adj_prob`, `radial`.
 
 In the store but never named by the viewer: `frzr_qpf_24h_acc_overlap12h_prob_t>0p060`, `ptype_consensus`, `qpf_06h_acc`, `qpf_24h_acc_overlap12h`, `stp_fixed_24h_max_overlap12h_mean`, `uh25_24h_max_overlap12h`, `uh25min_24h_min_overlap12h`. The app lists all of them.
 
@@ -99,26 +99,26 @@ How to read the last column: *together* = one app product reads all of the group
 | 3-hr Freezing Rain QPF Probability > 0.06 in | 3-h Freezing Rain QPF (Ensemble Probability > 0.06 in) | one array | product |
 | Mean 24-hr Freezing Rain QPF | 24-h Freezing Rain QPF (Ensemble Mean) | one array | product |
 | Max 24-hr Freezing Rain QPF | 24-h Freezing Rain QPF (Ensemble Max) | one array | product |
-| 4-h Tornado Probability [%] | GREFS 4-h Tornado Probability; GREFS 4-h Tornado Probability-labels | one array | NOT IN STORE |
-| 4-h Wind Probability [%] | GREFS 4-h Wind Probability; GREFS 4-h Wind Probability-labels | one array | NOT IN STORE |
-| 4-h Hail Probability [%] | GREFS 4-h Hail Probability; GREFS 4-h Hail Probability-labels | one array | NOT IN STORE |
-| 24-h Tornado Probability [%] | GREFS 24-h Tornado Probability; GREFS 24-h Tornado Probability-labels | one array | NOT IN STORE |
-| 24-h Wind Probability [%] | GREFS 24-h Wind Probability; GREFS 24-h Wind Probability-labels | one array | NOT IN STORE |
-| 24-h Hail Probability [%] | GREFS 24-h Hail Probability; GREFS 24-h Hail Probability-labels | one array | NOT IN STORE |
-| 1-h Thunder Probability [%] | REFSCT 1-h Thunder Probability | one array | NOT IN STORE |
-| 4-h Thunder Probability [%] | REFSCT 4-h Thunder Probability | one array | NOT IN STORE |
-| Remainder of Convective Day Thunder Probability [%] | REFSCT Remainder of Convective Day Thunder Probability | one array | NOT IN STORE |
-| 4-h Tornado Probability [%] | REFS Nadocast 4-h Tornado Probability; REFS Nadocast 4-h Tornado Probability-labels | one array | NOT IN STORE |
-| 4-h Hail Probability [%] | REFS Nadocast 4-h Hail Probability; REFS Nadocast 4-h Hail Probability-labels | one array | NOT IN STORE |
-| 4-h Wind Probability [%] | REFS Nadocast 4-h Wind Probability; REFS Nadocast 4-h Wind Probability-labels | one array | NOT IN STORE |
+| 4-h Tornado Probability [%] | GREFS 4-h Tornado Probability; GREFS 4-h Tornado Probability-labels | one array | product |
+| 4-h Wind Probability [%] | GREFS 4-h Wind Probability; GREFS 4-h Wind Probability-labels | one array | product |
+| 4-h Hail Probability [%] | GREFS 4-h Hail Probability; GREFS 4-h Hail Probability-labels | one array | product |
+| 24-h Tornado Probability [%] | GREFS 24-h Tornado Probability; GREFS 24-h Tornado Probability-labels | one array | product |
+| 24-h Wind Probability [%] | GREFS 24-h Wind Probability; GREFS 24-h Wind Probability-labels | one array | product |
+| 24-h Hail Probability [%] | GREFS 24-h Hail Probability; GREFS 24-h Hail Probability-labels | one array | product |
+| 1-h Thunder Probability [%] | REFSCT 1-h Thunder Probability | one array | product |
+| 4-h Thunder Probability [%] | REFSCT 4-h Thunder Probability | one array | product |
+| Remainder of Convective Day Thunder Probability [%] | REFSCT Remainder of Convective Day Thunder Probability | one array | product |
+| 4-h Tornado Probability [%] | REFS Nadocast 4-h Tornado Probability; REFS Nadocast 4-h Tornado Probability-labels | one array | product |
+| 4-h Hail Probability [%] | REFS Nadocast 4-h Hail Probability; REFS Nadocast 4-h Hail Probability-labels | one array | product |
+| 4-h Wind Probability [%] | REFS Nadocast 4-h Wind Probability; REFS Nadocast 4-h Wind Probability-labels | one array | product |
 | 4-h Adjusted Wind Probability [%] | REFS Nadocast 4-h Adjusted Wind Probability; REFS Nadocast 4-h Adjusted Wind Probability-labels | one array | NOT IN STORE |
-| 24-h Tornado Probability [%] | REFS Nadocast 24-h Tornado Probability; REFS Nadocast 24-h Tornado Probability-labels | one array | NOT IN STORE |
-| 24-h Hail Probability [%] | REFS Nadocast 24-h Hail Probability; REFS Nadocast 24-h Hail Probability-labels | one array | NOT IN STORE |
-| 24-h Wind Probability [%] | REFS Nadocast 24-h Wind Probability; REFS Nadocast 24-h Wind Probability-labels | one array | NOT IN STORE |
+| 24-h Tornado Probability [%] | REFS Nadocast 24-h Tornado Probability; REFS Nadocast 24-h Tornado Probability-labels | one array | product |
+| 24-h Hail Probability [%] | REFS Nadocast 24-h Hail Probability; REFS Nadocast 24-h Hail Probability-labels | one array | product |
+| 24-h Wind Probability [%] | REFS Nadocast 24-h Wind Probability; REFS Nadocast 24-h Wind Probability-labels | one array | product |
 | 24-h Adjusted Wind Probability [%] | REFS Nadocast 24-h Adjusted Wind Probability; REFS Nadocast 24-h Adjusted Wind Probability-labels | one array | NOT IN STORE |
-| 24-h Tornado Probability [%] | REFS Vancil 24-h Tornado Probability; REFS Vancil 24-h Tornado Probability-labels | one array | NOT IN STORE |
-| 24-h Hail Probability [%] | REFS Vancil 24-h Hail Probability; REFS Vancil 24-h Hail Probability-labels | one array | NOT IN STORE |
-| 24-h Wind Probability [%] | REFS Vancil 24-h Wind Probability; REFS Vancil 24-h Wind Probability-labels | one array | NOT IN STORE |
+| 24-h Tornado Probability [%] | REFS Vancil 24-h Tornado Probability; REFS Vancil 24-h Tornado Probability-labels | one array | product |
+| 24-h Hail Probability [%] | REFS Vancil 24-h Hail Probability; REFS Vancil 24-h Hail Probability-labels | one array | product |
+| 24-h Wind Probability [%] | REFS Vancil 24-h Wind Probability; REFS Vancil 24-h Wind Probability-labels | one array | product |
 | Composite Reflectivity | Composite Reflectivity; *2-5 km UH (40 km NMEP > 99.85 percentile)*; *2-5 km UH (40 km NMEP > 99.95 percentile)*; *Updraft Speed (40 km NMEP > 20 m/s)*; *Updraft Speed (40 km NMEP > 30 m/s)* | layers over a fill | fold-cref + fold-uh25 + fold-wmax |
 | 4-h Max 2-5 km Updraft Helicity | 2-5 km Updraft Helicity (4-h Min); 2-5 km Updraft Helicity (4-h Max); Composite Reflectivity > 40 dBZ; 0-3 km Updraft Helicity > 100 m²/s²; *2-5 km UH (40 km NMEP > 99.85 percentile)* | partly | pbl_uh25 reads 2 of 5; not drawn with it: cref, uh03_04h_max_overlap, uh25min_04h_min_overlap |
 

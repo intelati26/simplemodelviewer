@@ -25,6 +25,13 @@ for prod, names in reads.items():
 
 # the viewer's groups: new qm("Title",[ new Om("Layer", KIND, new Pm(new Tm("a") | new Sm("u","v")), ...), ... ], key)
 groups = []
+STORE_OF = {'tor_prob': 'grefs', 'hail_prob': 'grefs', 'wind_prob': 'grefs', 'wind_adj_prob': 'grefs', 'thunder_prob': 'refsct'}
+def store_name(name, group):
+    # the viewer names an array of a smaller store by its own name; the app's catalog prefixes it with the store (grefs-4hr/tor_prob), the window being in the group's title
+    kind = STORE_OF.get(name)
+    if not kind: return name
+    if kind == 'grefs': return ('grefs-24hr/' if group.startswith('24-h') else 'grefs-4hr/') + name
+    return ('refsct-1hr/' if group.startswith('1-h') else 'refsct-4hr/' if group.startswith('4-h') else 'refsct-full/') + name
 for m in re.finditer(r'new qm\((["`])(.+?)\1,\[', js):
     i, depth = m.end(), 1
     while i < len(js) and depth:
@@ -36,7 +43,7 @@ for m in re.finditer(r'new qm\((["`])(.+?)\1,\[', js):
         seg = body[st:(starts[k + 1] if k + 1 < len(starts) else len(body))]
         title = re.match(r'new Om\((["`])(.*?)\1', seg)
         names = re.findall(r'new (?:Tm|Sm)\(([^)]*)\)', seg)
-        arr = [a for grp in names for a in re.findall(r'"([^"]+)"', grp) if re.fullmatch(r'[A-Za-z0-9_<>.\-]+', a)]
+        arr = [store_name(a, m.group(2)) for grp in names for a in re.findall(r'"([^"]+)"', grp) if re.fullmatch(r'[A-Za-z0-9_<>.\-]+', a)]
         kind = re.match(r'new Om\((?:["`]).*?(?:["`]),(\w+),', seg)
         layers.append(dict(title=title.group(2) if title else '?', kind=kind.group(1) if kind else '?', arrays=arr, off='visible_default:!1' in seg))
     groups.append(dict(title=m.group(2), layers=layers))
@@ -138,7 +145,7 @@ if md_out:
     L.append('## Arrays')
     L.append('')
     other = [a for a in viewer_arrays if status(a) == 'NOT IN STORE']
-    L.append('Named by the viewer but not in the main store (they come from the other stores the app reads, or are options and not arrays): ' + (', '.join(f'`{a}`' for a in other) or 'none') + '.')
+    L.append('Named by the viewer but in none of the six stores (`wind_adj_prob` is the adjusted wind probability of the viewer, not in any run checked; `flat` and `radial` are options of the ice-accretion layers, not arrays): ' + (', '.join(f'`{a}`' for a in other) or 'none') + '.')
     L.append('')
     never = sorted(a for a in arrays if a not in viewer_arrays and arrays[a]['dims'] >= 3 and not a.startswith(('latitude', 'longitude')))
     L.append('In the store but never named by the viewer: ' + ', '.join(f'`{a}`' for a in never) + '. The app lists all of them.')

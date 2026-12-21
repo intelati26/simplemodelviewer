@@ -5,15 +5,19 @@ import kotlin.test.Test
 
 /**
  * Writes what the app's catalog makes of a store's metadata (every product, its fold, and the arrays each built product reads) as JSON, for `scripts/viewer-audit.py`.
- * It runs only when VIEWER_AUDIT_META (a store's .zmetadata) and VIEWER_AUDIT_OUT are set; otherwise it does nothing.
+ * It runs only when VIEWER_AUDIT_DIR (a folder with each store's .zmetadata saved as `<store>.json`: refs-spc, grefs-4hr, grefs-24hr, refsct-1hr, refsct-4hr, refsct-full;
+ * a missing file is skipped) and VIEWER_AUDIT_OUT are set; otherwise it does nothing.
  */
 class ViewerAuditDump {
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     @Test fun dump() {
-        val meta = System.getenv("VIEWER_AUDIT_META") ?: return
+        val dir = System.getenv("VIEWER_AUDIT_DIR") ?: return
         val out = System.getenv("VIEWER_AUDIT_OUT") ?: return
-        val arrays = parseZMetadata(File(meta).readText()).values
+        val arrays = StoreKind.values().flatMap { kind ->
+            val f = File(dir, kind.filePrefix + ".json")
+            if (f.exists()) parseZMetadata(f.readText(), kind).values else emptyList()
+        }
         val products = Catalog.build(arrays)
         val sb = StringBuilder("{\"products\":[")
         sb.append(products.joinToString(",") { p ->
