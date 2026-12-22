@@ -57,7 +57,6 @@ import simplemodelview.Grid
 import simplemodelview.Product
 import simplemodelview.Style
 import simplemodelview.WindProducts
-import simplemodelview.nbmFrameLabel
 import simplemodelview.nbmLoopSpans
 
 
@@ -168,7 +167,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         }
                     }
                     },
-                    timeText = s.file?.let { nbmFrameLabel(it) + "   frame ${s.index + 1}/${s.frames.size}" + (s.source?.let { src -> "   \u00B7 " + src } ?: "") } ?: "",
+                    timeText = s.file?.let { LocalTimes.frame(it) + "   frame ${s.index + 1}/${s.frames.size}" + (s.source?.let { src -> "   \u00B7 " + src } ?: "") } ?: "",
                     busy = s.busy && s.map != null,
                     run = {
                     var runMenu by remember { mutableStateOf(false) }
@@ -249,7 +248,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             wide = wide, head = head, foot = foot, onTopHeight = { topPx = it }, onBottomHeight = { bottomPx = it },
             minimal = {
                 MinimalChrome(
-            s.file?.let { nbmFrameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "gfs", onOpenPage = onOpen,
+            s.file?.let { LocalTimes.frame(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "gfs", onOpenPage = onOpen,
             onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, d)?.let(vm::pickIndex) },
             canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, vm.upperAir(s)), s.index, 1) != null, step = { TimeStepMenu(vm.upperAir(s), s.frames.map { it.valid }, vm::restartLoop) },
         )

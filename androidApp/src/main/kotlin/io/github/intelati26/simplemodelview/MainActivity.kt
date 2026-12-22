@@ -369,7 +369,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 Text(
                     listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" },
                         s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("   "),
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Modifier.weight(1f).tapLocalTimes(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
                 SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else { vm.setGlobe(false); vm.pickSector(it) } }, onMapHere = if (s.globe) vm::showMapHere else null)
@@ -425,7 +425,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             if (s.times.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = vm::goToNow, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Now") }
-                    TimeMenu(s.times, s.timeIndex, { i -> s.cycle?.let { c -> "${formatUtc(s.times[i])}  (f${((s.times[i] - c.epochSeconds) / 3600).toString().padStart(2, '0')})" } ?: formatUtc(s.times[i]) }, vm::pickTime)
+                    TimeMenu(s.times, s.timeIndex, { i -> s.cycle?.let { c -> "${LocalTimes.day(s.times[i])}  (f${((s.times[i] - c.epochSeconds) / 3600).toString().padStart(2, '0')})" } ?: LocalTimes.day(s.times[i]) }, vm::pickTime)
                     CompactSlider(
                         value = s.timeIndex.toFloat(), onValueChange = { vm.pickTime(it.toInt()) },
                         valueRange = 0f..(s.times.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -1528,7 +1528,7 @@ private fun TimesLine(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val style = MaterialTheme.typography.labelSmall
     val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp)
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Switch between UTC and local time") { LocalTimes.toggle() }) {
+    Column(Modifier.fillMaxWidth().tapLocalTimes()) {
     Text(
         buildString {
             append("Now ").append(LocalTimes.clock(now))

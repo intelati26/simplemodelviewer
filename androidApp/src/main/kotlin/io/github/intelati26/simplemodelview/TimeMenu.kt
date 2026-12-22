@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import simplemodelview.formatUtc
 
 /**
  * "Time": a drop list of every valid time of the model run (grouped by day, the shown one in bold and scrolled into view) to jump straight to one,
@@ -35,7 +34,7 @@ fun TimeMenu(times: List<Long>, selected: Int, label: (Int) -> String, onPick: (
         note?.let { DropdownMenuItem(text = { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }, onClick = {}, enabled = false) }
         var lastDay = ""
         times.forEachIndexed { i, t ->
-            val day = formatUtc(t).substringBeforeLast(' ')            // "Thu 15 Oct"
+            val day = LocalTimes.date(t)
             if (day != lastDay) {
                 if (lastDay.isNotEmpty()) HorizontalDivider()
                 DropdownMenuItem(text = { Text(day, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }, onClick = {}, enabled = false)
@@ -50,7 +49,7 @@ fun TimeMenu(times: List<Long>, selected: Int, label: (Int) -> String, onPick: (
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
         // about 48 dp an entry (a day header counts as one): put the shown time a little below the top
-        val days = times.take(selected + 1).map { formatUtc(it).substringBeforeLast(' ') }.distinct().size
+        val days = times.take(selected + 1).map { LocalTimes.date(it) }.distinct().size
         scroll.scrollTo(with(density) { (48.dp * maxOf(0, selected + days - 3)).roundToPx() })
     }
 }

@@ -38,7 +38,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import simplemodelview.HourlyModel
 import simplemodelview.Sector
-import simplemodelview.formatUtc
 
 private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs), and HRRRCast (NOAA GSL's experimental neural-network model: its ensemble mean, not a dynamical forecast). Experimental viewer, not a warning or decision-support tool."
 
@@ -110,7 +109,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         )
                     }
                 },
-                timeText = if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",
+                timeText = if (s.run != null && s.lead != null) "${LocalTimes.day(s.run!!.valid(s.lead!!))}  (+${s.lead} h)   hour ${s.index + 1}/${s.leads.size}" else "",
                 timeShort = if (s.run != null && s.lead != null) modelTimeShort(s.run!!.valid(s.lead!!), s.lead!!, "${s.index + 1}/${s.leads.size}") else emptyList(),
                 busy = s.busy && s.map != null,
                 run = {
@@ -157,7 +156,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
             wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
                 MinimalChrome(
-                    if (s.run != null && s.lead != null) "${formatUtc(s.run!!.valid(s.lead!!))}  ${s.index + 1}/${s.leads.size}" else "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() },
+                    if (s.run != null && s.lead != null) "${LocalTimes.day(s.run!!.valid(s.lead!!))}  ${s.index + 1}/${s.leads.size}" else "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() },
                     page = "hourly", onOpenPage = onOpen,
                     onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.leads.size - 1,
                 )

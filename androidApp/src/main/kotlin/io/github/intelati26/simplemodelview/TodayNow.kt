@@ -35,7 +35,6 @@ import simplemodelview.HourChance
 import simplemodelview.NowLadder
 import simplemodelview.MrmsCatalog
 import simplemodelview.Place
-import simplemodelview.formatClock
 import simplemodelview.lightningFrameFor
 import simplemodelview.metarTemp
 import simplemodelview.pointInRing
@@ -88,17 +87,17 @@ class NowReader(private val thunderReader: ThunderReader) {
         val api = async { tried { AppContainer.http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
         val map = async { tried { AlertsRepository(AppContainer.http).warningsAndWatches(now) } }
         fun covers(rings: List<DoubleArray>) = rings.any { pointInRing(p.lat, p.lon, it) }
-        fun until(t: Long?) = t?.let { " until ${formatClock(it, now)}" }.orEmpty()
+        fun until(t: Long?) = t?.let { " until ${LocalTimes.clock(it, now)}" }.orEmpty()
         val warned = ArrayList<NowLadder.Alert>(); val watched = ArrayList<NowLadder.Alert>()
         val a = api.await(); val m = map.await()
         val found = ArrayList<NowLine>()
         a?.filter { it.isWarning && covers(it.rings) }?.sortedByDescending { Danger.rank(it) }?.forEach { w ->
-            warned += NowLadder.Alert(w.event, w.expires?.let { formatClock(it, now) })
+            warned += NowLadder.Alert(w.event, w.expires?.let { LocalTimes.clock(it, now) })
             found += NowLine(w.event + until(w.expires) + if (w.note.isNotEmpty()) " · ${w.note}" else "", alarm = true)
         }
         // watches are by county in the alerts list, so their outlines come from the map service (which also stands in for the warnings when the list cannot be read)
         m?.filter { covers(it.rings) && (a == null || !it.title.endsWith("Warning")) }?.distinctBy { it.title }?.forEach { s ->
-            (if (s.title.endsWith("Warning")) warned else watched) += NowLadder.Alert(s.title, s.expires?.let { formatClock(it, now) })
+            (if (s.title.endsWith("Warning")) warned else watched) += NowLadder.Alert(s.title, s.expires?.let { LocalTimes.clock(it, now) })
             found += NowLine(s.title + until(s.expires), alarm = true)
         }
         if (a == null && m == null) found += NowLine("Warnings could not be read")
@@ -114,7 +113,7 @@ class NowReader(private val thunderReader: ThunderReader) {
 
     private fun strikeLine(s: Strikes?, now: Long): NowLine {
         if (s == null) return NowLine("Lightning could not be read")
-        val span = "15 minutes to ${formatClock(s.valid, now)}" + if (now - s.valid > OLD_SECONDS) " (old data)" else ""
+        val span = "15 minutes to ${LocalTimes.clock(s.valid, now)}" + if (now - s.valid > OLD_SECONDS) " (old data)" else ""
         return NowLine(if (s.struck) "Cloud-to-ground lightning within ${NEAR_KM.toInt()} km, $span" else "No cloud-to-ground lightning detected within ${NEAR_KM.toInt()} km, $span", alarm = s.struck)
     }
 
@@ -153,9 +152,9 @@ class NowReader(private val thunderReader: ThunderReader) {
         if (AppContainer.prefs.getString("lightningcast_url", null).isNullOrBlank()) return null
         val frames = tried { simplemodelview.LightningCastRepository(AppContainer.http) { AppContainer.prefs.getString("lightningcast_url", null) }.load() }
         val frame = frames?.let { lightningFrameFor(it, now) } ?: return NowLine("LightningCast could not be read")
-        if (now - frame.start > OLD_SECONDS) return NowLine("LightningCast is old (${formatClock(frame.start, now)})")
+        if (now - frame.start > OLD_SECONDS) return NowLine("LightningCast is old (${LocalTimes.clock(frame.start, now)})")
         val percent = frame.contours.filter { pointInRing(p.lat, p.lon, it.points) }.maxOfOrNull { it.percent }
-        return NowLine("LightningCast, next hour: " + (percent?.let { "$it% or more" } ?: "under 10%") + " (${formatClock(frame.start, now)})" + if (coolSeason(now)) " · reads high in winter" else "")
+        return NowLine("LightningCast, next hour: " + (percent?.let { "$it% or more" } ?: "under 10%") + " (${LocalTimes.clock(frame.start, now)})" + if (coolSeason(now)) " · reads high in winter" else "")
     }
 
     private suspend fun thunder(p: Place, now: Long): Pair<NowLine, ThunderData?> {
@@ -165,7 +164,7 @@ class NowReader(private val thunderReader: ThunderReader) {
         val hour = data.hours.firstOrNull { it.valid >= now + 1800 } ?: data.hours.first()
         val possible = listOfNotNull(hour.percent, data.next4.percent).any { it >= 10.0 }
         val line = NowLine((if (possible) "Thunder possible" else "Thunder chance low, not ruled out") +
-            ": ${hour.percent.roundToInt()}% in the hour to ${formatClock(hour.valid, now)} · ${words(data.next4)} in 4 hours · REFS ${data.run}")
+            ": ${hour.percent.roundToInt()}% in the hour to ${LocalTimes.clock(hour.valid, now)} · ${words(data.next4)} in 4 hours · REFS ${data.run}")
         return line to data
     }
 
@@ -181,7 +180,7 @@ class NowReader(private val thunderReader: ThunderReader) {
         val wind = m.windKt?.let { kt ->
             if (kt == 0) "calm" else "wind ${(kt * 1.15078).roundToInt()} mph" + (m.gustKt?.let { " gusting ${(it * 1.15078).roundToInt()}" } ?: "")
         }
-        return NowLine(listOfNotNull("${m.id} ($miles mi) ${formatClock(m.time, now)}", metarTemp(m.tempC, celsius)?.let { "$it°" }, wind, m.weather?.takeIf { it.isNotBlank() }).joinToString(" · "))
+        return NowLine(listOfNotNull("${m.id} ($miles mi) ${LocalTimes.clock(m.time, now)}", metarTemp(m.tempC, celsius)?.let { "$it°" }, wind, m.weather?.takeIf { it.isNotBlank() }).joinToString(" · "))
     }
 }
 
@@ -194,7 +193,7 @@ internal fun NowCard(data: NowData?, placeName: String?, outlook: String?, onOpe
     if (placeName == null) return
     var open by rememberSaveable { mutableStateOf(false) }
     val now = System.currentTimeMillis() / 1000
-    val result = data?.let { d -> NowLadder.decide(NowLadder.Inputs(d.warningAlerts, d.watchAlerts, d.struck, d.struckBefore, d.hours, d.fullDay), now) { formatClock(it, now) } }
+    val result = data?.let { d -> NowLadder.decide(NowLadder.Inputs(d.warningAlerts, d.watchAlerts, d.struck, d.struckBefore, d.hours, d.fullDay), now) { LocalTimes.clock(it, now) } }
     // while something is still on its way, "not enough data" would be premature
     val reading = data == null || data.warnings == null || (result?.state == NowLadder.State.UNKNOWN && (data.strikes == null || data.thunder == null))
     val alarm = result?.state == NowLadder.State.WARNING || result?.state == NowLadder.State.ACTIVE
@@ -205,7 +204,7 @@ internal fun NowCard(data: NowData?, placeName: String?, outlook: String?, onOpe
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Now at $placeName" + (data?.let { " · ${formatClock(it.read, now)}" } ?: "") + if (open) "  ▴" else "  ▾", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("Now at $placeName" + (data?.let { " · ${LocalTimes.clock(it.read, now)}" } ?: "") + if (open) "  ▴" else "  ▾", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             // the way to the radar (warnings, lightning), one tap from the card that says what is happening now
             Text("Radar ›", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { onOpen("mrms") }.padding(start = 12.dp, top = 2.dp, bottom = 2.dp))
         }

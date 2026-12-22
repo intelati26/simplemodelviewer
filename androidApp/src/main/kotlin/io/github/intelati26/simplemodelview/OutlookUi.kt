@@ -66,7 +66,7 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
             )
         } }
         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }
-        val keyValid = if (layers != null && choice != null) loaded?.data?.valid?.let { v -> "Valid ${formatClock(v, now)}" + (loaded.data.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "") } else null
+        val keyValid = if (layers != null && choice != null) loaded?.data?.valid?.let { v -> "Valid ${LocalTimes.clock(v, now)}" + (loaded.data.expires?.let { e -> " to ${LocalTimes.clock(e, now)}" } ?: "") } else null
         if (shapes.isNotEmpty() || keyValid != null) {
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             androidx.compose.foundation.layout.FlowRow(

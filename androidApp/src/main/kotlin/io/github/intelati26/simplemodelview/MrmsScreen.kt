@@ -605,7 +605,7 @@ private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, so
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val style = MaterialTheme.typography.labelSmall
     val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp)
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Switch between UTC and local time") { LocalTimes.toggle() }) {
+    Column(Modifier.fillMaxWidth().tapLocalTimes()) {
     Text(
         buildString {
             append("Now ").append(LocalTimes.clock(now))

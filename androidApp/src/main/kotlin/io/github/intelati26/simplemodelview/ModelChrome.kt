@@ -62,7 +62,7 @@ internal fun ModelHeader(
     extra: (@Composable () -> Unit)? = null,
     /** True inside a layout that already gives the panel its background and the status bar's room (ModelLayout). */
     bare: Boolean = false,
-    /** Tapping the time line (a page with a time picker). */
+    /** Tapping the time line: UTC or local time, unless the page gives it another job (MRMS opens its time picker). */
     onTimeClick: (() -> Unit)? = null,
     /** Shorter forms of [timeText], longest first, for when it does not fit the line ("F002: 17Z"). */
     timeShort: List<String> = emptyList(),
@@ -86,7 +86,7 @@ internal fun ModelHeader(
             if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FitText(listOf(timeText) + timeShort, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it }, MaterialTheme.typography.bodySmall)
+            FitText(listOf(timeText) + timeShort, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it.tapLocalTimes() }, MaterialTheme.typography.bodySmall)
             if (busy) BusySpinner(Modifier.padding(end = 2.dp))
             run()
             if (inline) actions()
@@ -144,7 +144,7 @@ internal fun ModelShareDialog(
 internal fun modelTimeShort(valid: Long, leadHours: Int, position: String): List<String> {
     val c = simplemodelview.civilFromEpoch(valid)
     fun p(n: Int, w: Int = 2) = n.toString().padStart(w, '0')
-    val when_ = "${p(c[1])}/${p(c[2])} ${p(c[3])}Z"
+    val when_ = if (LocalTimes.on) LocalTimes.day(valid) else "${p(c[1])}/${p(c[2])} ${p(c[3])}Z"
     return listOf("$when_ (+$leadHours h)  $position", "F${p(leadHours, 3)}: $when_")
 }
 
@@ -199,7 +199,7 @@ internal fun ModelTimeControls(
 ) {
     val valids = frames.map { it.valid }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TimeMenu(valids, index, { i -> simplemodelview.nbmFrameLabel(frames[i]) }, onPick, note = note)
+        TimeMenu(valids, index, { i -> LocalTimes.frame(frames[i]) }, onPick, note = note)
         CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(frames.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp))
     }
     LoopRangeBar(valids, loopWindow, index, loopTimes, onLoopTimes) { onSpan(0) }

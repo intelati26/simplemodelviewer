@@ -64,10 +64,8 @@ import simplemodelview.NbmCycle
 import simplemodelview.NbmFile
 import simplemodelview.Product
 import simplemodelview.formatAge
-import simplemodelview.formatClock
 import simplemodelview.formatUtc
 import simplemodelview.nbmCycleNote
-import simplemodelview.nbmFrameLabel
 import simplemodelview.nbmIsExtended
 import simplemodelview.nbmLoopSpans
 import simplemodelview.placeLabel
@@ -151,7 +149,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                     },
                     product = { NbmVariantRow(family, activeProduct, vm::pickProduct) },
                     menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }, diff = s.diff, onDiff = vm::setDifference) },
-                    timeText = s.file?.let { nbmFrameLabel(it) + "   frame ${s.index + 1}/${s.frames.size}" } ?: "",
+                    timeText = s.file?.let { LocalTimes.frame(it) + "   frame ${s.index + 1}/${s.frames.size}" } ?: "",
                     busy = s.busy && s.map != null,
                     run = {
                         AssistChip(
@@ -202,7 +200,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
                 MinimalChrome(
-            s.file?.let { nbmFrameLabel(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "nbm", onOpenPage = onOpen,
+            s.file?.let { LocalTimes.frame(it) + "  ${s.index + 1}/${s.frames.size}" } ?: "", s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "nbm", onOpenPage = onOpen,
             onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, d)?.let(vm::pickIndex) },
             canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.frames.map { it.valid }, false), s.index, 1) != null, step = { TimeStepMenu(false, s.frames.map { it.valid }, vm::restartLoop) },
         )
@@ -328,12 +326,12 @@ private fun NbmTimesLine(cycle: NbmCycle?, file: NbmFile?) {
     val style = MaterialTheme.typography.labelSmall
     Text(
         buildString {
-            append("Now ").append(formatClock(now))
+            append("Now ").append(LocalTimes.clock(now))
             if (cycle != null) append(" · Run ").append(cycle.label)
             val uploaded = file?.uploaded
-            if (uploaded != null) append(" · file uploaded ").append(formatClock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
+            if (uploaded != null) append(" · file uploaded ").append(LocalTimes.clock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
         },
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Modifier.fillMaxWidth().tapLocalTimes().padding(start = 12.dp, end = 8.dp, bottom = 2.dp), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
