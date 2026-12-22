@@ -570,7 +570,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompare(on: Boolean) {
         if (_state.value.compare == on) return
         val last = if (on) rememberedPane()?.takeIf { it != specOf(_state.value) } else null      // the second pane as it was last
-        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, other = last ?: it.other) }
+        // (a first compare, with no second product yet, starts with the same one in the lower pane, to be changed there)
+        update { it.copy(compare = on, paneB = null, titleB = null, styleB = null, activePane = 0, notice = null, other = last ?: it.other ?: if (on) specOf(it) else null) }
         if (on && _state.value.globe) { showMapHere(); return }      // the globe has no compare: on to the flat map of the region it is looking at
         if (on) showFrame()
     }

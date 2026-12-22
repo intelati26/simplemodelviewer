@@ -143,15 +143,16 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 s.product.analysisId != null && !s.busy && s.file?.validTime in s.missing && bitmap == null ->
                     Text("No analysis file for this time. Step to another one.", Modifier.padding(24.dp))
                 s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub, gpuLines = vm.globeGpuLines(s) + s.globeBarbs, gpuFields = s.globeFields, under = s.globeUnder, mapCam = s.mapCam)
-                bitmap != null && s.compare && s.paneB != null && s.other != null && !s.playing ->
-                    ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB!!, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
-                        loadingA = vm.activeTitle(s.copy(activePane = 0)).takeIf { s.busy && !s.playing }, loadingB = (s.titleB ?: vm.specTitle(s.other!!)).takeIf { s.busy && !s.playing },
+                // (both panes from the tap on: the lower one fills when its picture is ready, so the tap is seen to have done something)
+                bitmap != null && s.compare && s.other != null && !s.playing ->
+                    ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
+                        loadingA = vm.activeTitle(s.copy(activePane = 0)).takeIf { s.busy && !s.playing }, loadingB = (s.titleB ?: vm.specTitle(s.other!!)).takeIf { !s.playing && (s.busy || s.paneB == null && s.notice == null && s.error == null) },
                         gpuA = vm.gpuLayers()?.takeIf { s.gpuField != null }?.let { GpuPane(it + s.gpuAlerts + s.gpuMarks, s.gpuFields, s.gpuText) },
                         gpuB = vm.gpuLayers()?.takeIf { s.gpuB != null }?.let { GpuPane(it + s.gpuAlerts, listOfNotNull(s.gpuB), s.gpuText) }, onGpuFailed = vm::gpuFailed)
                 bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuAlerts + s.gpuMarks }, gpuField = s.gpuField, gpuFields = s.gpuFields, gpuParticles = s.gpuParticles, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
                 else -> BusySpinner(big = true)
             }
-            if (bitmap != null && !(s.compare && s.paneB != null) && !s.globe) LoadingCover(vm.activeTitle(s).takeIf { s.busy && !s.playing && s.error == null })
+            if (bitmap != null && !(s.compare && s.other != null) && !s.globe) LoadingCover(vm.activeTitle(s).takeIf { s.busy && !s.playing && s.error == null })
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
@@ -177,9 +178,9 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
                         // compare in one tap: two panes, one over the other (the menu has it too, with the swap and the difference)
                         if (!AppMode.simple) TextButton(
-                            onClick = { (vm::setCompare)(!s.compare) }, enabled = s.compare || s.other != null,
+                            onClick = { (vm::setCompare)(!s.compare) },
                             modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) { TwoPanes(filled = s.compare, faded = !(s.compare || s.other != null)) }
+                        ) { TwoPanes(filled = s.compare, faded = false) }
                     },
                     sector = s.sector.name,
                     region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
