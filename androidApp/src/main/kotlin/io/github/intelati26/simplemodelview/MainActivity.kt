@@ -367,7 +367,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" },
+                    listOfNotNull(s.cycle?.let { "Run ${it.label.substringAfterLast(' ')}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" },
                         s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("   "),
                     Modifier.weight(1f).tapLocalTimes(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -444,7 +444,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             wide = wide, head = head, foot = foot, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
             MinimalChrome(
-                listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
+                listOfNotNull(s.cycle?.let { "Run ${it.label.substringAfterLast(' ')}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
                 s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "spc", onOpenPage = onOpen,
                 onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, d)?.let(vm::pickTime) },
                 canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, 1) != null, step = { TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop) },
