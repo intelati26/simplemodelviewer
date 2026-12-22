@@ -39,6 +39,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
     var paintballWhich: () -> Int = { PaintballLines.SPC_ONLY }
 
     var paintballExtras: (suspend (Cycle, Long) -> List<FloatArray?>)? = null
+    var extraMember: (suspend (Cycle, Long, Int) -> FloatArray?)? = null
 
     private val validTimes = SyncCache<String, List<Long>>()          // (the pages' coroutines run on several threads: SyncCache takes the reads and writes one at a time)
     private val memberNames = SyncCache<String, List<String>>()
@@ -95,7 +96,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         if (product.id == CloudTotal.ID) return readCloudTotal(store, product, timeIndex)
         // a member after the store's own (the NSSL MPAS runs the app lists as more members of the reflectivity): read through the same hook as the member probability's
         if (product.hasMembers && memberIndex >= PaintballLines.STORE_MEMBERS) {
-            val field = if (product.id == "cref") extrasAt(store, product, timeIndex).getOrNull(memberIndex - PaintballLines.STORE_MEMBERS) else null
+            val field = if (product.id == "cref") extraAt(store, product, timeIndex, memberIndex - PaintballLines.STORE_MEMBERS) else null
             return Frame(field ?: FloatArray(product.grid.cells) { Float.NaN }, if (field != null) cycleStart(store.cycle) else null)
         }
         val array = store.arrays.getValue(product.id)
@@ -126,6 +127,15 @@ class RefsRepository(private val http: Http, private val core: Core) {
         }
         val packed = if (stack) WindProducts.packStack(cells, planes[0], planes.subList(1, 7), planes.getOrNull(7)) else WindProducts.pack(cells, planes[0], planes[1], planes[2], planes.getOrNull(3))
         return Frame(packed, fetched[1].second?.lastModified)
+    }
+
+    /** One of the extra members by itself: through [extraMember] when it is set (it may wait longer than the probability's read), else out of the whole set. */
+    private suspend fun extraAt(store: CycleStore, product: Product, timeIndex: Int, which: Int): FloatArray? {
+        val hook = extraMember ?: return extrasAt(store, product, timeIndex).getOrNull(which)
+        return try {
+            val valid = validTimes(store, product).getOrNull(timeIndex) ?: return null
+            hook(store.cycle, valid, which)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     private suspend fun extrasAt(store: CycleStore, product: Product, timeIndex: Int): List<FloatArray?> {

@@ -115,7 +115,7 @@ object AppContainer {
     val places by lazy { PlacesStore(prefs) }
     val placeSearch by lazy { simplemodelview.PlaceSearch(SearchHttp()) }
     val http by lazy { OkHttpHttp(app, prefs.getInt("cache_mb", 150).toLong()) { prefs.getString("contact_email", "").orEmpty() } }   // a new cache size applies on the next launch
-    val repo by lazy { RefsRepository(http, core).also { it.paintballExtras = MpasPaintball::fields; it.paintballWhich = { simplemodelview.PaintballLines.effective(prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY), prefs.getBoolean("mpas_paintball", false)) } } }
+    val repo by lazy { RefsRepository(http, core).also { it.paintballExtras = MpasPaintball::fields; it.extraMember = MpasPaintball::one; it.paintballWhich = { simplemodelview.PaintballLines.effective(prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY), prefs.getBoolean("mpas_paintball", false)) } } }
     val mrms by lazy { MrmsRepository(http, core, analysis) { System.currentTimeMillis() / 1000 } }
     val awsMember by lazy { simplemodelview.RefsAwsMember(http, core) }
     val mpas by lazy { simplemodelview.MpasSource(http, core, FileTarIndexStore(File(app.filesDir, "mpas_index")), gribStore, ::gunzipPrefix) }

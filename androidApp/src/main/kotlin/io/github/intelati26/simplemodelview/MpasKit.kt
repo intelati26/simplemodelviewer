@@ -47,25 +47,36 @@ object MpasPaintball {
         listOf(m04.await()) + mpas.await()
     }
 
+    /** One model's field at [valid], from its newest posted run no later than the REFS run; null when no run reaches the hour. */
+    private suspend fun mpasField(model: simplemodelview.MpasModel, refsStart: Long, valid: Long, now: Long): FloatArray? {
+        for (run in simplemodelview.NsslMpas.lastRuns(now, 6).filter { simplemodelview.cycleStart(it) <= refsStart }) {
+            val hour = (valid - simplemodelview.cycleStart(run)) / 3600
+            if (hour < 0 || hour > 84 || (valid - simplemodelview.cycleStart(run)) % 3600 != 0L) continue
+            if (!AppContainer.mpas.isPosted(model, run, now)) continue
+            return AppContainer.mpas.compositeReflectivity(model, run, hour.toInt())
+        }
+        return null
+    }
+
+    /**
+     * One extra member on its own, for the member viewer ([which] is its place in [simplemodelview.PaintballLines.extraNames]). Unlike the paintball's read it
+     * waits: the first look at a run steps through its tar, longer than a few seconds on a phone, and nothing asks again, so the member stayed blank.
+     */
+    suspend fun one(refs: simplemodelview.Cycle, valid: Long, which: Int): FloatArray? {
+        if (which < simplemodelview.PaintballLines.MPAS_FIRST) return fields(refs, valid).getOrNull(which)
+        if (!AppContainer.prefs.getBoolean("mpas_paintball", false)) return null
+        val model = simplemodelview.MpasModel.values().getOrNull(which - simplemodelview.PaintballLines.MPAS_FIRST) ?: return null
+        return kotlinx.coroutines.withTimeoutOrNull(3 * 60_000L) { mpasField(model, simplemodelview.cycleStart(refs), valid, System.currentTimeMillis() / 1000) }
+    }
+
     private suspend fun mpasFields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> {
         if (!AppContainer.prefs.getBoolean("mpas_paintball", false)) return emptyList()
         val now = System.currentTimeMillis() / 1000
         val refsStart = simplemodelview.cycleStart(refs)
-        val runs = simplemodelview.NsslMpas.lastRuns(now, 6).filter { simplemodelview.cycleStart(it) <= refsStart }
         // (a first look walks a tar's headers, some seconds: it is given a few seconds a frame and goes on where it stopped, so the field comes in with the next frames)
         return kotlinx.coroutines.withTimeoutOrNull(5000) {
             kotlinx.coroutines.coroutineScope {
-                simplemodelview.MpasModel.values().map { model ->
-                    this.async {
-                        for (run in runs) {
-                            val hour = (valid - simplemodelview.cycleStart(run)) / 3600
-                            if (hour < 0 || hour > 84 || (valid - simplemodelview.cycleStart(run)) % 3600 != 0L) continue
-                            if (!AppContainer.mpas.isPosted(model, run, now)) continue
-                            return@async AppContainer.mpas.compositeReflectivity(model, run, hour.toInt())
-                        }
-                        null
-                    }
-                }.map { it.await() }
+                simplemodelview.MpasModel.values().map { model -> this.async { mpasField(model, refsStart, valid, now) } }.map { it.await() }
             }
         } ?: emptyList()
     }
