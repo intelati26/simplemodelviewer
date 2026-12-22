@@ -2123,6 +2123,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var text = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon)
         outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "\n$it" }
         stormLine(lat, lon)?.let { text += "\n$it" }
+        lightningLine(lat, lon)?.let { text += "\n$it" }
         val near = reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()
@@ -2141,6 +2142,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis() / 1000
         val site = AppContainer.radarSites.sites.filter { it.active(now) }.minByOrNull { simplemodelview.distanceKm(storm.lat, storm.lon, it.lat, it.lon) }
         return simplemodelview.stormReadout(storm, site, site?.let { simplemodelview.distanceKm(storm.lat, storm.lon, it.lat, it.lon) })
+    }
+
+    /** LightningCast's chance at a tap, while its lines are drawn: the highest contour around the spot, of the scan drawn for the frame shown. */
+    private fun lightningLine(lat: Double, lon: Double): String? {
+        val cast = AppContainer.lightning.state.value
+        if (!cast.enabled) return null
+        val frame = simplemodelview.lightningFrameFor(cast.frames, _state.value.file?.validTime) ?: return null
+        val percent = frame.contours.filter { simplemodelview.pointInRing(lat, lon, it.points) }.maxOfOrNull { it.percent }
+        return "LightningCast, next hour: " + (percent?.let { "$it% or more" } ?: "under 10%") + " (scan ${LocalTimes.clock(frame.start)})"
     }
 
     /** The storm reports within [km] of a tap, newest first, a line or two each. */
@@ -2212,6 +2222,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             "${placeLabel(ll[0], ll[1])}   outside the MRMS area" else readout(core, product, values, emptyList(), column, row)
         outlook.readoutAt(ll[0], ll[1], _state.value.file?.validTime)?.let { text += "\n$it" }
         stormLine(ll[0], ll[1])?.let { text += "\n$it" }
+        lightningLine(ll[0], ll[1])?.let { text += "\n$it" }
         val near = reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)
         val hits = _state.value.file?.let { f -> shapesAt(alertShapesNow(f), ll[0], ll[1]) } ?: emptyList()
         update { it.copy(readout = text, nearReports = near, tapLatLon = ll[0] to ll[1], alertHits = hits, nearStation = station) }
