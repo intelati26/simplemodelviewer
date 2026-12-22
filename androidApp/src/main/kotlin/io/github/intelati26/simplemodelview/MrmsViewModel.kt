@@ -245,6 +245,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private var dark = false
     private var frameJob: Job? = null
+    /** The [load] that has not listed its scans yet (null once it has, or has given up): a redraw must not cancel it, or nothing ever lists them. */
+    private var listJob: Job? = null
     private var preloadJob: Job? = null
     private var mapRegion: String? = null           // the region the picture on screen (or the bare map standing in) is of
     private var shownIndex = 0                      // the frame shown before this one: preloading goes the way of travel
@@ -473,6 +475,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         stopPlaying()
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
+            listJob = coroutineContext[Job]
             update { it.copy(busy = true, error = null) }
             placeholder()
             var failure: Exception? = null
@@ -496,6 +499,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     pickTime = null
                     val pickedIndex = picked?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) } }
                     update { it.copy(files = listed, index = pickedIndex ?: near ?: (listed.size - 1)) }
+                    listJob = null
                     refreshOverlayFiles()
                     showCurrent()
                     preload()
@@ -507,6 +511,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     if (attempt < 3) delay(2000L shl attempt)
                 }
             }
+            listJob = null
             update { it.copy(busy = false, error = failure?.message ?: "Something went wrong") }
         }
     }
@@ -881,6 +886,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit { putString("mrms_overlays", encodeOverlays(layers.map { OverlaySpec(it.product.id, it.product.level, it.thresholdIndex, it.opacity) })) }
         shownOverlays = emptyList()
         update { it.copy(overlays = layers, overlayFiles = emptyMap(), overlayStyles = emptyList(), overlayInfo = null) }
+        if (listJob?.isActive == true) return      // (the load under way reads the layers' files and draws them)
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             refreshOverlayFiles()
@@ -988,7 +994,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (st.history != null || st.rainSince != null) setHistory(null) else hardRefresh()
         // everything the page draws is looked at again, not only the scan list: the feeds, the alerts, the outlook
         AppContainer.lightning.refresh(); AppContainer.probSevere.refresh(); AppContainer.outlook.refreshAll()
-        viewModelScope.launch { try { refreshAlerts(force = true) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+        viewModelScope.launch { try { refreshAlerts(force = true); showFrameIfNewest() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
     }
 
     /**
@@ -1701,6 +1707,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun showFrame() {
+        // no scan list yet: the load reading it draws with what is chosen by then; one that was cut off (the page was left) starts again
+        if (listJob != null && _state.value.rainSince == null) {
+            if (listJob?.isActive != true) load()
+            return
+        }
         frameJob?.cancel()
         preloadJob?.cancel()
         frameJob = viewModelScope.launch {
