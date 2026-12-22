@@ -367,7 +367,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" },
+                    listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" },
                         s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("   "),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -444,7 +444,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             wide = wide, head = head, foot = foot, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
             MinimalChrome(
-                listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.validLabel.takeIf { it.isNotEmpty() }?.let { "Valid $it" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
+                listOfNotNull(s.cycle?.let { "Run ${it.label}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" }, s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("  "),
                 s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "spc", onOpenPage = onOpen,
                 onStep = { d -> simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, d)?.let(vm::pickTime) },
                 canBack = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, -1) != null, canForward = simplemodelview.stepNeighbor(TimeStep.frames(s.times, vm.upperAir(s)), s.timeIndex, 1) != null, step = { TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop) },
@@ -1528,15 +1528,16 @@ private fun TimesLine(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val style = MaterialTheme.typography.labelSmall
     val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp)
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Switch between UTC and local time") { LocalTimes.toggle() }) {
     Text(
         buildString {
-            append("Now ").append(formatClock(now))
-            if (fileTime != null) append(" \u00B7 File ").append(formatClock(fileTime, now)).append(" (").append(formatAge(now - fileTime)).append(" ago)")
+            append("Now ").append(LocalTimes.clock(now))
+            if (fileTime != null) append(" \u00B7 File ").append(LocalTimes.clock(fileTime, now)).append(" (").append(formatAge(now - fileTime)).append(" ago)")
             if (progress != null) {
                 val end = progress.expectedDone
                 append(
-                    if (progress.complete) " \u00B7 Done " + formatClock(progress.lastFile, now)
-                    else if (end == null) " \u00B7 Not done" else if (end <= now) " \u00B7 Done any minute" else " \u00B7 Done ~" + formatClock(end, now),
+                    if (progress.complete) " \u00B7 Done " + LocalTimes.clock(progress.lastFile, now)
+                    else if (end == null) " \u00B7 Not done" else if (end <= now) " \u00B7 Done any minute" else " \u00B7 Done ~" + LocalTimes.clock(end, now),
                 )
             }
         },
@@ -1550,11 +1551,12 @@ private fun TimesLine(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress
                 if (fileTime != null && validTime != null) append(": file ").append(formatPlus(validTime, fileTime - validTime))
                 if (progress != null && !progress.complete) {
                     append(" \u00B7 run ").append(progress.posted).append(" of ").append(progress.total)
-                    if (progress.expectedDone == null) append(", last ").append(formatClock(progress.lastFile, now))
+                    if (progress.expectedDone == null) append(", last ").append(LocalTimes.clock(progress.lastFile, now))
                 } else if (progress != null && cycle != null) append(" \u00B7 run done ").append(formatPlus(cycle.epochSeconds, progress.lastFile - cycle.epochSeconds))
             },
             pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+    }
     }
 }
 

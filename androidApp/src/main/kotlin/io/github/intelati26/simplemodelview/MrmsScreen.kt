@@ -171,7 +171,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
                     },
                     menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
-                    timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
+                    timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
                     onTimeClick = { timePicker = true },
                     busy = s.busy && s.map != null,
                     run = {
@@ -347,7 +347,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             wide = wide, head = head, foot = { readoutBlock(); controlsBlock() }, onTopHeight = { topPx = it; vm.setGlobeInsets(topPx, bottomPx) }, onBottomHeight = { bottomPx = it; vm.setGlobeInsets(topPx, bottomPx) },
             minimal = {
                 MinimalChrome(
-            s.file?.let { "${if (spacingChip != null) "" else "Valid at "}${formatClock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
+            s.file?.let { "${if (spacingChip != null) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}  ${s.index + 1}/${s.files.size}" + if (s.live && s.history == null && s.index == s.files.size - 1) "  \u25CF" else "" } ?: "",
             s.busy && s.map != null, panel, readoutBlock, { head(); controlsBlock() }, page = "mrms", onOpenPage = onOpen, trailing = spacingChip,
             onStep = { d -> vm.pickIndex(s.index + d) }, canBack = s.index > 0, canForward = s.index < s.files.size - 1,
         )
@@ -605,10 +605,11 @@ private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, so
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val style = MaterialTheme.typography.labelSmall
     val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp)
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Switch between UTC and local time") { LocalTimes.toggle() }) {
     Text(
         buildString {
-            append("Now ").append(formatClock(now))
-            if (uploaded != null) append(" · File ").append(formatClock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
+            append("Now ").append(LocalTimes.clock(now))
+            if (uploaded != null) append(" · File ").append(LocalTimes.clock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
             if (source != null) append(" · analysis ").append(source)      // (an analysis field has no file time: its source stands there)
         },
         pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -621,6 +622,7 @@ private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, so
             },
             pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+    }
     }
 }
 
