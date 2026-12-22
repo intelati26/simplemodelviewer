@@ -56,6 +56,7 @@ data class HourlyState(
     val globe: Boolean = false,                  // the field on a globe that turns, in place of the flat map
     val globeField: GpuField? = null,             // the globe's field, contour lines and barbs drawn by the GPU (see GlobeGpuKit), with the sphere under the field
     val globeUnder: android.graphics.Bitmap? = null,
+    val globeUhFill: GpuField? = null,             // the updraft helicity's faint fill over the composite reflectivity, on the globe
     val globeContours: List<GpuLayer> = emptyList(),
     val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
     val globeBarbs: List<GpuLayer> = emptyList(),
@@ -210,7 +211,9 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val valid = run.valid(lead)
         outlook.want(valid, run.epoch)
         val settings = PageSettings.read(prefs)
-        class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>)
+        class Drawn(val bitmap: Bitmap, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>, val uhFill: GpuField?)
+        val uh = shownUh?.takeIf { product.id == HourlyCatalog.COMPOSITE_UH && it.values.size >= it.grid.cells }
+        val uhContours = uhLines(run, lead, uh)
         val drawn = withContext(Dispatchers.Default) {
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
             val plan = globeKit.plan(product.grid, values, product.style, product, st.cam, globe.w, globe.h, dark, settings.contours, settings.barbDensity, shownWind)
@@ -219,12 +222,13 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid, run.epoch) { lat, lon -> simplemodelview.globeForward(st.cam, globe.w, globe.h, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, values, product.style, emptyList(), st.cam, globe.w, globe.h, stride, dark, product, settings.contours, settings.barbDensity, alerts = alerts, surfaceWind = shownWind, counties = settings.counties,
-                gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2, gpuBorders = globeKit.mode() >= 2,
+                fieldLines = uhContours, gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuSurfaceWind = f?.surfaceWind == true, gpuStates = globeKit.mode() >= 2, gpuBorders = globeKit.mode() >= 2,
             )
-            Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList())
+            Drawn(bitmap, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList(),
+                if (plan != null && uh != null) globeKit.field(uh.grid, UH_FILL_STYLE, uh.values.copyOfRange(0, uh.grid.cells)) else null)
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = drawn.bitmap, mapCam = st.cam, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        update { it.copy(map = drawn.bitmap, mapCam = st.cam, busy = false, status = null, globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs, globeUhFill = drawn.uhFill) }
         // the tapped place keeps its read-out through a new time or product
         _state.value.tapLatLon?.let { (la, lo) -> simplemodelview.globeForward(_state.value.cam, globe.w, globe.h, la, lo)?.let { onGlobeTap(it[0].toFloat(), it[1].toFloat()) } }
     }
@@ -238,7 +242,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val column = Math.round(c).toInt()
         val row = Math.round(r).toInt()
         val text = if (column !in 0 until grid.columns || row !in 0 until grid.rows)
-            "${simplemodelview.placeLabel(ll[0], ll[1])}   outside the ${_state.value.model.title} area" else readout(core, product, values, emptyList(), column, row)
+            "${simplemodelview.placeLabel(ll[0], ll[1])}   outside the ${_state.value.model.title} area" else readout(core, product, values, emptyList(), column, row) + rotationAt(product, column, row)
         update { it.copy(readout = text, tapLatLon = ll[0] to ll[1]) }
     }
 
@@ -424,10 +428,11 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             // the 10 m wind on the wind and the gust: barbs drawn by the GPU, or by the bitmap (the globe, Share, and the map when the GPU does not draw them)
             val uv = if (HourlyCatalog.hasBarbs(st.product.id)) repo.loadWind10(run, lead) else null
             shownWind = uv?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) }
-            if (st.globe) { update { it.copy(style = product.style) }; if (globe.w > 0) renderGlobeNow(1) else update { it.copy(busy = false, status = null) }; return }
-            // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
+            // the composite's updraft helicity (lines, fill and tap read-out), read before the globe or the flat map is drawn: both show it
             val uhField = if (st.product.id == HourlyCatalog.COMPOSITE_UH || st.product.id == "refc_gfs") loadUh(run, lead) else null
             shownUh = uhField                                        // (for the tap readout: the value of the helicity where a storm is rotating)
+            if (st.globe) { update { it.copy(style = product.style) }; if (globe.w > 0) renderGlobeNow(1) else update { it.copy(busy = false, status = null) }; return }
+            // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
             val lines = if (st.product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead, uhField) else emptyList()
             // the GPU draws the field, the borders and the contours when it can; the bitmap then holds only what goes over them (the updraft helicity lines, the names).
             // The contours and counties follow the settings every model page shares.
@@ -675,10 +680,13 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val valid = st.lead?.let { st.run?.valid(it) }
         val said = outlook.readoutAt(at[0], at[1], valid, st.run?.epoch)?.let { t -> "   \u00B7 $t" } ?: ""
-        val rotation = shownUh?.takeIf { it.grid.cells == product.grid.cells && it.values.size >= product.grid.cells }?.values?.getOrNull(row * product.grid.columns + column)
-            ?.takeIf { !it.isNaN() && it >= 1f }?.let { "   \u00B7 UH ${it.toInt()} m\u00B2/s\u00B2" } ?: ""
-        update { it.copy(readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { st.compare }, at[0], at[1]) + rotation + said, crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
+        update { it.copy(readout = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { st.compare }, at[0], at[1]) + rotationAt(product, column, row) + said, crosshair = fx to fy, tapLatLon = at[0] to at[1]) }
     }
+
+    /** The updraft helicity at a cell, for the read-out of the reflectivity products; empty where there is none. */
+    private fun rotationAt(product: Product, column: Int, row: Int): String =
+        shownUh?.takeIf { it.grid.cells == product.grid.cells && it.values.size >= product.grid.cells }?.values?.getOrNull(row * product.grid.columns + column)
+            ?.takeIf { !it.isNaN() && it >= 1f }?.let { "   \u00B7 UH ${it.toInt()} m\u00B2/s\u00B2" } ?: ""
 
     fun clearTap() = update { it.copy(readout = null, crosshair = null, tapLatLon = null) }
 
