@@ -10,6 +10,25 @@ class RefsAwsMember(private val http: Http, private val core: Core, private val 
     /** Hours that were not there (or could not be read), until when they are not asked for again: a loop asks every frame, and a run still being written fills in within minutes. */
     private val misses = SyncCache<String, Long>(64, accessOrder = true)
 
+    /** The hourly helicity fields: four make one frame's maximum, and the next frame uses three of them again. */
+    private val hours = SyncCache<String, FloatArray>(5, accessOrder = true)
+
+    /**
+     * The strongest 2 to 5 km updraft helicity (m2/s2) of [member] over the four hours ending at [lead], as SPC's store gives it for its own members; null when
+     * one of the hours cannot be had. About 85 KB an hour.
+     */
+    suspend fun maxHelicity4h(cycle: Cycle, member: Int, lead: Int): FloatArray? {
+        if (lead < 4 || lead > 60) return null
+        var out: FloatArray? = null
+        for (hour in lead - 3..lead) {
+            val url = url(cycle, member, hour)
+            val field = hours.get(url) ?: (read(url, "MXUPHL", "5000-2000 m above ground") ?: return null).also { hours.put(url, it) }
+            val max = out ?: field.copyOf().also { out = it }
+            for (i in max.indices) if (field[i] > max[i] || max[i].isNaN()) max[i] = field[i]
+        }
+        return out
+    }
+
     fun url(cycle: Cycle, member: Int, lead: Int): String {
         fun two(n: Int) = n.toString().padStart(2, '0')
         val day = "${cycle.year}${two(cycle.month)}${two(cycle.day)}"
@@ -23,14 +42,14 @@ class RefsAwsMember(private val http: Http, private val core: Core, private val 
         val url = url(cycle, member, lead)
         fields.get(url)?.let { return it }
         if ((misses.get(url) ?: 0L) > now()) return null
-        val found = try { read(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { misses.put(url, now() + ERROR_WAIT); return null }
+        val found = try { read(url, "REFC") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { misses.put(url, now() + ERROR_WAIT); return null }
         if (found == null) misses.put(url, now() + MISS_WAIT) else fields.put(url, found)
         return found
     }
 
-    private suspend fun read(url: String): FloatArray? {
+    private suspend fun read(url: String, variable: String, level: String? = null): FloatArray? {
         val index = http.get("$url.idx").takeIf { it.status == 200 }?.let { parseGribIndex(it.body.decodeToString()) } ?: return null
-        val at = index.indexOfFirst { it.variable == "REFC" }
+        val at = index.indexOfFirst { it.variable == variable && (level == null || it.level == level) }
         if (at < 0) return null
         val end = index.getOrNull(at + 1)?.offset?.minus(1) ?: return null
         val part = http.getRange(url, index[at].offset, end)

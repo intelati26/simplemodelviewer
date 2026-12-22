@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import simplemodelview.ContourSpec
 import simplemodelview.Cycle
 import simplemodelview.CycleStore
 import simplemodelview.GlobeCamera
@@ -111,6 +112,7 @@ data class UiState(
     val globe: Boolean = false,
     val globeField: GpuField? = null,             // the globe's field, contour lines and barbs drawn by the GPU (see GlobeGpuKit), with the sphere under the field
     val globeUnder: android.graphics.Bitmap? = null,
+    val globeUhFill: GpuField? = null,             // a member's updraft helicity, the faint fill over its composite reflectivity on the globe
     val globeContours: List<GpuLayer> = emptyList(),
     val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
     val globeBarbs: List<GpuLayer> = emptyList(),
@@ -154,6 +156,9 @@ private const val YOUNG_RUN_SECONDS = 10 * 3600L
 /** The level of the synoptic set up the extended point view opens. */
 private const val WIND_LEVEL_FOR_SETUP = 500
 
+/** The store's per-member 2-5 km updraft helicity: the maximum of the four hours ending at each time, from f04. */
+private const val MEMBER_UH = "uh25_04h_max_overlap"
+
 /** The member the member viewer opens on: the RRFS control member (shown as "RRFS Ctl"). */
 private const val DEFAULT_MEMBER = "RRFS"
 
@@ -173,6 +178,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     private var store: CycleStore? = null
     private var values: FloatArray? = null
+    private var memberUh: FloatArray? = null        // the 2-5 km updraft helicity of the member on screen (its 4-hour maximum), on the composite reflectivity only
     private var view: View = View.CONUS
     private var dark = false
     /** The map: what is on screen, the finer redraw, and what the GPU draws (shared by every model page). */
@@ -772,11 +778,37 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(busy = true, error = null) }
         placeholder()
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
+        memberUh = loadMemberUh(s, product, st.timeIndex, st.member)
         values = frame.values
         update { it.copy(fileTime = frame.fileTime, memberNote = memberNoteFor(product, frame.values)) }
         rerender()
         preload()
     }
+
+    /**
+     * The helicity to lay over a member's composite reflectivity: the strongest of the four hours ending at the frame's time (SPC's store holds each member's so; M04
+     * is made the same way from NOAA's hourly files). Null on other products, before f04, for the MPAS runs, or when it cannot be read.
+     */
+    private suspend fun loadMemberUh(s: CycleStore, product: Product, timeIndex: Int, member: Int): FloatArray? {
+        if (product.id != "cref" || !product.hasMembers) return null
+        return try {
+            val valid = repo.validTimes(s, product).getOrNull(timeIndex) ?: return null
+            if (member < PaintballLines.STORE_MEMBERS) {
+                val uh = s.products.firstOrNull { it.id == MEMBER_UH } ?: return null
+                val at = repo.validTimes(s, uh).indexOf(valid).takeIf { it >= 0 } ?: return null
+                repo.readFrame(s, uh, at, member)
+            } else if (member == PaintballLines.STORE_MEMBERS)
+                AppContainer.awsMember.maxHelicity4h(s.cycle, 4, ((valid - simplemodelview.cycleStart(s.cycle)) / 3600).toInt())
+            else null
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("RefsUh", "the member helicity could not be read: $e"); null }
+    }
+
+    /** Its lines, 50 (thin) and 100 (heavy), as on the HRRR page. */
+    private fun uhLines(grid: Grid, uh: FloatArray?, key: String): List<FieldLines> =
+        if (uh == null) emptyList() else listOf(FieldLines(uh, grid, Style(simplemodelview.Kind.Banded, simplemodelview.Palettes.updraftHelicity, hideBelow = 25.0, units = "m2/s2", digits = 0), ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|$key", labeled = false))
+
+    private fun uhNote(product: Product, column: Int, row: Int): String =
+        memberUh?.getOrNull(row * product.grid.columns + column)?.takeIf { !it.isNaN() && it >= 1f }?.let { "   \u00B7 UH ${it.toInt()} m\u00B2/s\u00B2 (4 h max)" } ?: ""
 
     /** With a frame on screen, the ones the arrows would show next are downloaded (not while a loop runs, which downloads its own). */
     private fun preload() {
@@ -789,6 +821,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         preloadJob = viewModelScope.launch {
             for (t in next) {
                 try { repo.prefetchFrame(s, product, t, st.member) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                loadMemberUh(s, product, t, st.member)
                 val valid = st.times.getOrNull(t)
                 if (valid != null) st.overlay?.let { guidanceDrawer.ready(it, valid, ending = true) }
             }
@@ -808,6 +841,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val guide = overlayLines(valid, product.grid)
         var windFields: List<GpuField>? = null
         var particles: GpuParticles? = null
+        var uhFill: GpuField? = null
+        val uh = memberUh
         val (bitmap, style, v, gf) = withContext(Dispatchers.Default) {
             val g = product.grid
             val v = if (sector.name == "CONUS") View.whole(g) else sector.view(core, g)
@@ -818,12 +853,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             map.barbs = if (windFields != null && !windStreamlines(product) && particles == null) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
             var gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
             if (gf != null && PaintballLines.isPaintballLines(product.id) && !map.gpuPaintballLines(product, data, members.size, v, dark)) gf = null
-            val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
+            // the member's helicity: a faint fill (a second GPU field) and its lines, GPU layers where they can be, else on the picture
+            uhFill = if (uh != null && gf != null && !_state.value.compare && !gpu.off && gpu.mode() == 4 && map.contoursOwned()) gpu.field(UH_FILL_STYLE, uh, v) else null
+            val rotation = uhLines(product.grid, uh, "${_state.value.cycle?.label}|${_state.value.timeIndex}|${_state.value.member}")
+            val rotationOnGpu = gf != null && !_state.value.compare && map.gpuFieldLines(rotation, v, dark)
+            if (rotation.isEmpty()) map.gpuFieldLines(rotation, v, dark)
+            val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines) + (if (rotationOnGpu) emptyList() else rotation), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
             Four(picture, style, v, gf)
         }
         view = v
         mapRegion = sector.name
-        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
+        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: (uhFill?.let { fill -> gf?.let { listOf(it, fill) } } ?: emptyList()), gpuParticles = particles, style = style, busy = false, detail = null, focus = handoff.takeFocus(v), overlayNote = overlayNote(overlay, guide)) }
         computePaneB(product, data, v, valid, gf, bitmap)
         scheduleDetail()
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
@@ -891,7 +931,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 kotlin.math.abs(ll[0]), if (ll[0] >= 0) "N" else "S", kotlin.math.abs(ll[1]), if (ll[1] < 0) "W" else "E")) }
             return
         }
-        update { it.copy(readout = readout(core, product, data, it.members, column, row), tapLatLon = ll[0] to ll[1]) }
+        update { it.copy(readout = readout(core, product, data, it.members, column, row) + uhNote(product, column, row), tapLatLon = ll[0] to ll[1]) }
     }
 
     private fun requestGlobe(coarse: Boolean) = globe.request(coarse)
@@ -904,7 +944,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val valid = st.times.getOrNull(st.timeIndex)
         outlook.want(valid)
         val guide = overlayLines(valid, null)
-        class Drawn(val bitmap: Bitmap, val style: Style, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>)
+        class Drawn(val bitmap: Bitmap, val style: Style, val field: GpuField?, val under: Bitmap?, val contours: List<GpuLayer>, val barbs: List<GpuLayer>, val uhFill: GpuField?)
+        val uh = memberUh
+        val rotation = uhLines(product.grid, uh, "${st.cycle?.label}|${st.timeIndex}|${st.member}")
         val drawn = withContext(Dispatchers.Default) {
             val style = withAutoStops(product.style, data)
             // the GPU draws the field (and with it the contour lines and the barbs) when it can; the picture then holds what goes over them
@@ -915,17 +957,17 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val alerts = if (plan != null) emptyList() else outlookDrawsOn(outlook, valid) { lat, lon -> globeForward(st.cam, globeW, globeH, lat, lon) }
             val bitmap = globeRenderer.render(
                 product.grid, data, style, st.members, st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties,
-                fieldLines = listOfNotNull(guide?.lines), gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuStates = globeKit.mode() >= 2, gpuBorders = globeKit.mode() >= 2,
+                fieldLines = listOfNotNull(guide?.lines) + rotation, gpuField = f != null, gpuContours = f?.contours == true, gpuBarbs = f?.barbs == true, gpuStates = globeKit.mode() >= 2, gpuBorders = globeKit.mode() >= 2,
             )
-            Drawn(bitmap, style, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList())
+            Drawn(bitmap, style, plan?.field, if (plan != null) globeRenderer.splitUnder else null, (plan?.contours ?: emptyList()) + alertGpu, plan?.barbs ?: emptyList(), if (plan != null && uh != null) globeKit.field(product.grid, UH_FILL_STYLE, uh) else null)
         }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = drawn.bitmap, mapCam = st.cam, style = drawn.style, busy = false, overlayNote = overlayNote(st.overlay, guide), globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs) }
+        update { it.copy(map = drawn.bitmap, mapCam = st.cam, style = drawn.style, busy = false, overlayNote = overlayNote(st.overlay, guide), globeField = drawn.field, globeUnder = drawn.under, globeContours = drawn.contours, globeBarbs = drawn.barbs, globeUhFill = drawn.uhFill) }
         // the tapped place keeps its read-out through a new time, product or member (the flat map does this at the end of its own draw)
         _state.value.tapLatLon?.let { (la, lo) ->
             val (c, r) = core.latLonToGrid(product.grid, la, lo)
             val column = Math.round(c).toInt(); val row = Math.round(r).toInt()
-            if (column in 0 until product.grid.columns && row in 0 until product.grid.rows) update { it.copy(readout = readout(core, product, data, it.members, column, row)) }
+            if (column in 0 until product.grid.columns && row in 0 until product.grid.rows) update { it.copy(readout = readout(core, product, data, it.members, column, row) + uhNote(product, column, row)) }
         }
     }
 
@@ -935,7 +977,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val data = values ?: return
         val (column, row) = map.cellAt(view, fx, fy) ?: run { update { it.copy(crosshair = null, readout = null) }; return }
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
-        update { it.copy(crosshair = fx to fy, readout = paneReadout(readout(core, product, data, it.members, column, row), core, secondShown.takeIf { _ -> it.compare }, lat, lon) + (outlook.readoutAt(lat, lon, _state.value.times.getOrNull(_state.value.timeIndex))?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
+        update { it.copy(crosshair = fx to fy, readout = paneReadout(readout(core, product, data, it.members, column, row), core, secondShown.takeIf { _ -> it.compare }, lat, lon) + uhNote(product, column, row) + (outlook.readoutAt(lat, lon, _state.value.times.getOrNull(_state.value.timeIndex))?.let { t -> "   \u00B7 $t" } ?: ""), tapLatLon = lat to lon) }
     }
 
     fun clearTap() = update { it.copy(crosshair = null, readout = null, tapLatLon = null) }
@@ -1157,7 +1199,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 // downloaded in order, a few at a time (politely), while the slideshow runs on the frames that have arrived (the HTTP cache then serves each pass)
                 playWhileLoading(window, st.times.size, { _state.value.timeIndex },
-                    fetch = { t -> repo.prefetchFrame(s, product, t, st.member); true },
+                    fetch = { t -> repo.prefetchFrame(s, product, t, st.member); loadMemberUh(s, product, t, st.member); true },
                     onProgress = { p -> update { it.copy(prefetch = p) } },
                     show = { next -> update { it.copy(timeIndex = next) }; loadFrame() },
                     dwell = { 250L })
@@ -1184,7 +1226,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val v = view
         val (l, t, r, b) = viewport.toList()
         val window = if (product == null || data == null || st.globe || st.playing || data.size < product.grid.cells) null else detailWindow(v, l, t, r, b)
-        val windOver = st.gpuFields.isNotEmpty()       // (the GPU draws the fields; the heights and barbs are laid out again for the zoom)
+        val windOver = st.gpuFields.isNotEmpty() && WindProducts.planeLevel(product?.id ?: "") != null       // (the GPU draws the fields; the heights and barbs are laid out again for the zoom)
         if (st.gpuField != null && !windOver) { if (st.detail != null) update { it.copy(detail = null) }; return }      // (the GPU draws the zoomed picture itself)
         if (window == null) { if (st.detail != null) update { it.copy(detail = null) }; return }
         map.detail.schedule(250) {
@@ -1266,16 +1308,16 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val timesB = other?.let { repo.validTimes(sB, it) } ?: emptyList()
         fun runTag(c: Cycle, valid: Long?) = " \u00B7 ${c.hour.toString().padStart(2, '0')}Z" + (valid?.let { " f${(it - c.epochSeconds) / 3600}" } ?: "")
         // the vorticity layer (drawn on the winds of the REFS grid) is on the exported picture too: it gets a color key
-        fun extras(valid: Long?, drawn: Product): suspend (View) -> RenderExtras = { v ->
+        fun extras(valid: Long?, drawn: Product, rotation: List<FieldLines> = emptyList()): suspend (View) -> RenderExtras = { v ->
             val vorticity = WindDraw.vorticity && drawn.grid == Grid.REFS && WindProducts.planeLevel(drawn.id) != null
-            RenderExtras(alerts = outlookDraws(core, outlook, v, valid), fieldLines = listOfNotNull(overlayLines(valid, v.grid, st.overlay)?.lines), keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
+            RenderExtras(alerts = outlookDraws(core, outlook, v, valid), fieldLines = listOfNotNull(overlayLines(valid, v.grid, st.overlay)?.lines) + rotation, keys = if (vorticity) listOf(ColorKey("Absolute vorticity", simplemodelview.GfsCatalog.colorStyle("absv"))) else emptyList())
         }
         val panes = buildList {
             val first = ExportPane(product.title + memberTag(st, st.member.takeIf { st.otherMember != null }) + (if (runB != null) runTag(cycle, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val t = ts[i]
                 val data = if (picture) values ?: return@ExportPane null else repo.readFrame(s, product, t, st.member)
                 outlook.ensure(st.times.getOrNull(t))
-                PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t), product))
+                PaneField(product.grid, data, product, withAutoStops(product.style, data), st.members, extras(st.times.getOrNull(t), product, uhLines(product.grid, loadMemberUh(s, product, t, st.member), "${cycle.label}|$t|${st.member}")))
             }
             add(first)
             if (other != null) add(ExportPane((if (st.diff) (if (product.id == other.id) "1 minus 2 \u00B7 " else product.title + " minus ") else "") + other.title + memberTag(st, st.otherMember) + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->

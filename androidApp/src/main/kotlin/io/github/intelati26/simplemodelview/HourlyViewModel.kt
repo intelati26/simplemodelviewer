@@ -738,5 +738,5 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** The updraft helicity as a faint fill over the composite reflectivity: a gray shadow at 25 and 50, then pink to purple at 75 and up (hues the reflectivity palette does not use), the rest left quiet. */
-private val UH_FILL_STYLE = Style(simplemodelview.Kind.Banded, listOf(simplemodelview.Stop(25.0, 0x616161), simplemodelview.Stop(50.0, 0x212121), simplemodelview.Stop(75.0, 0xFF4081), simplemodelview.Stop(100.0, 0xF50057), simplemodelview.Stop(150.0, 0xAA00FF)),
+internal val UH_FILL_STYLE = Style(simplemodelview.Kind.Banded, listOf(simplemodelview.Stop(25.0, 0x616161), simplemodelview.Stop(50.0, 0x212121), simplemodelview.Stop(75.0, 0xFF4081), simplemodelview.Stop(100.0, 0xF50057), simplemodelview.Stop(150.0, 0xAA00FF)),
     hideBelow = 25.0, units = "m2/s2", digits = 0, top = 250.0, opacity = 0.6)
