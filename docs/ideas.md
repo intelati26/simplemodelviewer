@@ -89,6 +89,7 @@ Costs to know: a stack frame is about 4.5 MB (5 MB with a color), so a 6-hour lo
 | Location markers, the rest | Bitmap fallback map, GPS accuracy circle, tap to name |
 | Coverage shading elsewhere | Shaded on Compare today; the radar page could show where radar ends too |
 | Library updates | activity, lifecycle, core, work: small steps; the Android build plugin 8 to 9 separate |
+| MPAS updrafts and helicity without reading the whole hour (owner, 2026-12-22: the MPAS win is in the cells and updrafts) | tested on one hour, not built. **A jump into the middle of the gzip member works:** range-read from a point in the compressed file, try each byte and bit for a deflate block start, inflate with an empty 32 KB window, and look for the GRIB header. On 26122100 f61 the 2-5 km helicity message (64) came out byte-identical from 7 jumps, the closest with 0.29 MB of lead: about 1-3 MB instead of 48. To settle: other hours and runs, finding the target when its position shifts (land, read which message you are in, adjust), and a validity check (GRIB has no checksum). Message list: docs/originals/mpas-messages.csv |
 
 ## Small (hours)
 
