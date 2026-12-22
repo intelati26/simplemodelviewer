@@ -1,5 +1,7 @@
 package simplemodelview
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -410,7 +412,7 @@ class AlertsRepository(private val http: Http) {
         val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,url")}&outSR=4326&f=geojson"
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
-        val shapes = parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds)
+        val shapes = withContext(Dispatchers.Default) { parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds) }
         if (shapes.none { it.title == "Severe Thunderstorm Warning" }) return shapes
         // the flags are only in the NWS alerts API; when it cannot be read the outlines are drawn without them
         val flagged = try {
@@ -422,10 +424,13 @@ class AlertsRepository(private val http: Http) {
     /** The forecast hazards in force or coming (high wind, winter storm, red flag ...) as outlines, from the same service as [warningsAndWatches]. */
     suspend fun hazards(nowEpochSeconds: Long): List<AlertShape> {
         val types = Danger.forecastEvents.joinToString(",") { "'$it'" }
-        val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,onset,ends,url")}&outSR=4326&f=geojson"
+        val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,onset,ends,url")}&outSR=4326&f=geojson" +
+            // thinned by the server to about 1 km: these outlines cover counties by the thousand (42 MB and a million points on a winter day, which ran the
+            // phone out of memory), and the national map cannot show finer
+            "&maxAllowableOffset=0.01&geometryPrecision=3"
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the forecast hazards (HTTP ${result.status})")
-        return parseHazardGeoJson(result.body.decodeToString(), nowEpochSeconds)
+        return withContext(Dispatchers.Default) { parseHazardGeoJson(result.body.decodeToString(), nowEpochSeconds) }
     }
 
     /**
