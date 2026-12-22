@@ -368,7 +368,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     // the saved places are one list for every page: this page's copy follows it
     // memory is short (the system says so): the decoded windows and the surface fields are let go; they are read again when the page needs them
-    private val trim: () -> Unit = { synchronized(underValues) { underValues.clear() }; decoded.clear(); around.clear() }
+    private val trim: () -> Unit = { synchronized(underValues) { underValues.clear() }; synchronized(underWinds) { underWinds.clear() }; decoded.clear(); around.clear() }
     init { MemoryTrim.callbacks += trim }
     override fun onCleared() { MemoryTrim.callbacks -= trim; super.onCleared() }
 
@@ -1460,7 +1460,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val gust = if (st.underBarbs == "gust") withContext(Dispatchers.IO) { surface.raw(t.pick, "GUST") } else null
             withContext(Dispatchers.Default) { SurfaceWind(from.grid, Underlay.windPlanes(from.values, speed.values), gust?.let { Underlay.windPlanes(from.values, it.values) }) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
-        synchronized(underWinds) { underWinds[key] = wind; while (underWinds.size > 3) underWinds.remove(underWinds.keys.first()) }
+        // only one is kept: each is 60 MB on the analysis' grid (120 with the gust), and three of them in a loop took the heap most of the way to its limit
+        synchronized(underWinds) { underWinds.clear(); underWinds[key] = wind }
+        synchronized(movingWinds) { movingWinds.keys.removeAll { it.first !== wind } }          // (their keys would hold the old winds)
         return wind
     }
 
