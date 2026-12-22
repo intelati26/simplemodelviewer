@@ -2548,6 +2548,32 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() { if (_state.value.playing) stopPlaying() else startPlaying() }
 
+    private var asleep = false
+
+    /**
+     * The page was left: what it holds of the frames is let go (a few full grids of some 28 MB and the wind's 60 MB stayed behind, and another page ran out of memory
+     * beside them). The picture stays in the state for the return, which reads the frame again ([wake]); the files are on the device.
+     */
+    fun sleep() {
+        if (asleep || shown == null) return
+        asleep = true
+        stopPlaying()
+        frameJob?.cancel(); preloadJob?.cancel(); readoutJob?.cancel(); globeDetailJob?.cancel()
+        trim()
+        synchronized(underWinds) { underWinds.clear() }
+        shown = null; secondShown = null; shownOverlays = emptyList(); shownPlots = emptyList()
+        globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); globeWind = null; globeReports = emptyList(); globeDetail = null
+        globeKit.drop()
+        update { it.copy(gpuField = null, gpuFields = emptyList(), globeFields = emptyList(), gpuParticles = null, detail = null, crosshair = null, readout = null, tapLatLon = null) }
+    }
+
+    /** The page is shown again after [sleep]: the frame it was on is read and drawn anew. */
+    fun wake() {
+        if (!asleep) return
+        asleep = false
+        showFrame()
+    }
+
     private fun stopPlaying() {
         playJob?.cancel()
         playJob = null

@@ -156,6 +156,12 @@ class MainActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme()
             var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf("today", "spc", "mrms", "nbm", "gfs", "hourly", "point", "compare", "overview").firstOrNull { it == start && (AppMode.offers(it) || asked != null) } ?: "today") }
             fun open(p: String) { AppContainer.prefs.edit { putString("page", p) }; page = p }
+            // the radar page holds large grids: let go of them while another page is up, however that page was reached (only once it has been opened: the page's
+            // model is made, and reads its data, when first used)
+            val radarSeen = remember { booleanArrayOf(false) }
+            androidx.compose.runtime.LaunchedEffect(page) {
+                if (page == "mrms") { radarSeen[0] = true; mrmsViewModel.wake() } else if (radarSeen[0]) mrmsViewModel.sleep()
+            }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 // the last run ended in a crash: offer to report it (a GitHub issue the user sends)
                 val crashContext = LocalContext.current

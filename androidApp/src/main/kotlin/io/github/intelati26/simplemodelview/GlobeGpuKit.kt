@@ -281,6 +281,10 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     // a few fields at once (the MRMS globe draws the temperature fill, the radar and up to two overlay fields), kept by the identity of their values: one slot would rebuild a texture every frame
     private val fieldCache = ArrayList<Triple<FloatArray, Style, GpuField>>()
 
+    /** Lets go of the fields kept for the GPU (and the grids they hold). */
+    @Synchronized
+    fun drop() = fieldCache.clear()
+
     /** The field of a frame for the GPU (the first plane of [values]); null when the style is one the shader does not draw or the grid has no table. */
     @Synchronized
     fun field(grid: Grid, style: Style, values: FloatArray, effect: Int = 0, members: List<String> = emptyList()): GpuField? {
