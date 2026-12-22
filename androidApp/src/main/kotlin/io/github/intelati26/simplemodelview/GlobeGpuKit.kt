@@ -136,7 +136,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         fun mix(v: Long) { fp = (fp xor v) * 1099511628211L }
         mix(edge.toLong())
         for (a in draws) {
-            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0) + (if (a.holes) 128 else 0)).toLong())
+            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0) + (if (a.holes) 128 else 0) + a.warning * 256).toLong())
             if (a.dashed) mix(dashStep)
             for (r in a.rings) { mix(r.size.toLong()); if (r.size >= 2) { mix(r[0].toRawBits().toLong()); mix(r[1].toRawBits().toLong()); mix(r[r.size - 2].toRawBits().toLong()); mix(r[r.size / 2].toRawBits().toLong()) } }
         }
@@ -201,7 +201,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                 }
             }
         }
-        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean)
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean, val warning: Int)
         val groups = LinkedHashMap<Key, ArrayList<Float>>()
         val fills = ArrayList<GpuLayer>()
         for (a in draws) {
@@ -216,23 +216,27 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                 fills += GpuLayer(flat, shade, 0f, sphere = true, ringSizes = IntArray(units.size) { units[it].size }, clip = if (a.strong) 1 else 0)
                 if (a.strong) fills += GpuLayer(FloatArray(6), 0x99000000.toInt() or a.color, baseHatch * 1.8f, sphere = true, hatch = a.hatch, hatchGap = gap, clip = 3)
             }
-            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed)
+            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed, a.warning)
             val out = groups.getOrPut(key) { ArrayList() }
             val outer = if (a.shade && !a.holes && rings.size > 1) alertUnion(rings) else null
             if (outer != null) for (ring in outer) walk(out, ringUnits(ring, true), true, a.dashed)
             else for (r in rings) walk(out, ringUnits(r, !a.open), !a.open, a.dashed)
         }
         val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
-        for ((k, segs) in groups) {
+        var others = -1; var otherInks = 0      // where the warnings' layers begin: all of them above everything else's
+        for ((k, segs) in groups.entries.sortedBy { if (it.key.warning > 0) 1 else 0 }.map { it.key to it.value }) {
+            if (k.warning > 0 && others < 0) { others = casings.size; otherInks = inks.size }
             if (segs.isEmpty()) continue
             val arr = segs.toFloatArray()
             val width = lineW * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
             val strong = k.weight > 1f
             // (the same light edge as the flat map's outlines, see GpuMapEngine.alertLayers)
-            casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * lineW, sphere = true) else GpuLayer(arr, if (strong) 0x99000000.toInt() else 0x4D000000, width + 2f, sphere = true)
-            inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, sphere = true)
+            if (k.warning == 1) casings += GpuLayer(arr, 0xFF000000.toInt(), width + 1.2f * lineW, sphere = true)
+            else if (k.warning == 0) casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * lineW, sphere = true) else GpuLayer(arr, if (strong) 0x99000000.toInt() else 0x4D000000, width + 2f, sphere = true)
+            inks += GpuLayer(arr, (if (k.warning > 0) 0xFF000000.toInt() else if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, sphere = true)
         }
-        return fills + casings + inks
+        if (others < 0) return fills + casings + inks
+        return fills + casings.take(others) + inks.take(otherInks) + casings.drop(others) + inks.drop(otherInks)
     }
 
     /** The outer edge of a watch's counties taken together (as the picture draws it), as rings on the latitude / longitude plane; null when it cannot be made. */

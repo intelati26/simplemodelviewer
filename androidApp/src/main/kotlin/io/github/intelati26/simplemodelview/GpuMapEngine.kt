@@ -576,7 +576,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val dashOn = maxOf(2f, w / 600f) * 4f; val dashOff = maxOf(2f, w / 600f) * 3f
         val gap = maxOf(12f, w / 80f)
         val fills = ArrayList<GpuLayer>()
-        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean)
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean, val warning: Int)
         val groups = LinkedHashMap<Key, ArrayList<Float>>()
         fun frac(r: FloatArray) = FloatArray(r.size) { if (it % 2 == 0) r[it] / w else r[it] / h }
         fun seg(out: ArrayList<Float>, x1: Float, y1: Float, x2: Float, y2: Float) { out += x1 / w; out += y1 / h; out += x2 / w; out += y2 / h }
@@ -619,7 +619,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 }
             }
             // outline
-            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed)
+            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed, a.warning)
             val out = groups.getOrPut(key) { ArrayList() }
             val outer = if (a.shade && !a.holes && rings.size > 1) renderer.unionOf(rings) else null
             if (outer != null) {
@@ -634,15 +634,19 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             } else for (r in rings) walk(out, r, !a.open, a.dashed)
         }
         val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
-        for ((k, segs) in groups) {
+        var others = -1; var otherInks = 0      // where the warnings' layers begin: all of them above everything else's
+        for ((k, segs) in groups.entries.sortedBy { if (it.key.warning > 0) 1 else 0 }.map { it.key to it.value }) {
+            if (k.warning > 0 && others < 0) { others = casings.size; otherInks = inks.size }
             if (segs.isEmpty()) continue
             val arr = segs.toFloatArray()
             val width = unit * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
             val strong = k.weight > 1f
-            casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * unit) else GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
-            inks += GpuLayer(arr, (if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
+            if (k.warning == 1) casings += GpuLayer(arr, 0xFF000000.toInt(), width + 1.2f * unit)
+            else if (k.warning == 0) casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * unit) else GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
+            inks += GpuLayer(arr, (if (k.warning > 0) 0xFF000000.toInt() else if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
         }
-        return fills + casings + inks
+        if (others < 0) return fills + casings + inks
+        return fills + casings.take(others) + inks.take(otherInks) + casings.drop(others) + inks.drop(otherInks)
     }
 
     /**

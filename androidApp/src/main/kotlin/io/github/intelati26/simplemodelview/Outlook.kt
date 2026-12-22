@@ -647,14 +647,19 @@ internal fun lightningDrawsOn(state: LightningState, at: Long?, project: PlacePr
     }
 }
 
+/** Warnings' outlines, a little heavier than LightningCast's lines, which run beside them. */
+private const val WARNING_WEIGHT = 1.5f
+
 /** The same outlines for any picture ([project] puts a place on it; an outline that goes over a globe's horizon is drawn as lines). */
 internal fun alertDrawsWith(shapes: List<AlertShape>, project: PlaceProjection): List<AlertDraw> {
     val drawn = shapes.map { shape ->
         val parts = shape.rings.map { projectRing(it, project) }
         val rings = parts.flatMap { it.first }
         val watch = shape.kind == AlertKind.Watch
-        shape to (if (parts.all { it.second }) AlertDraw(rings, shape.color, shape.dashed, fill = watch, shade = watch, heavy = shape.kind == AlertKind.Warning)   // watches: shaded and hatched; warnings and discussions: outlines
-            else AlertDraw(rings, shape.color, shape.dashed, fill = false, open = true, heavy = shape.kind == AlertKind.Warning))
+        // the urgent outlines, not the advisories or a river's flood warning, which cover whole counties for hours
+        val warning = if (shape.kind == AlertKind.Warning && shape.title.endsWith("Warning") && shape.title != "Flood Warning") 1 else 0
+        shape to (if (parts.all { it.second }) AlertDraw(rings, shape.color, shape.dashed, fill = watch, shade = watch, heavy = shape.kind == AlertKind.Warning, weight = if (warning > 0) WARNING_WEIGHT else 1f, warning = warning)   // watches: shaded and hatched; warnings and discussions: outlines
+            else AlertDraw(rings, shape.color, shape.dashed, fill = false, open = true, heavy = shape.kind == AlertKind.Warning, weight = if (warning > 0) WARNING_WEIGHT else 1f, warning = warning))
     }
     // a watch comes county by county: the counties of one watch are one area, so only its outer edge gets an outline
     val (watches, others) = drawn.partition { it.first.kind == AlertKind.Watch && !it.second.open }
@@ -665,6 +670,6 @@ internal fun alertDrawsWith(shapes: List<AlertShape>, project: PlaceProjection):
     // a flagged severe thunderstorm warning: its outline again, dashed in the flag's color
     return merged + others.filter { it.second.rings.isNotEmpty() }.flatMap { (shape, draw) ->
         val flag = shape.tag?.let { simplemodelview.SvrTag.colors[it] }
-        if (flag == null) listOf(draw) else listOf(draw, AlertDraw(draw.rings, flag, dashed = true, fill = false, open = draw.open, heavy = true))
+        if (flag == null) listOf(draw) else listOf(draw, AlertDraw(draw.rings, flag, dashed = true, fill = false, open = draw.open, heavy = true, weight = draw.weight, warning = if (draw.warning > 0) 2 else 0))
     }
 }
