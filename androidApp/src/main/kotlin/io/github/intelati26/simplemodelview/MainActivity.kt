@@ -341,10 +341,14 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 PanLockButton()
                 MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }, diff = s.diff, onDiff = vm::setDifference)
             }
-            RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
-            RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
-            RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
-            if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id == "cref") s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
+            // one row of chips for whatever the product offers, scrolled sideways when they do not fit
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
+                RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
+                RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
+                if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id == "cref") s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
+            }
+            RefsNotes(s, vm.activeProduct(s))
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
 
@@ -721,7 +725,7 @@ internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, 
 @Composable
 private fun MemberMenu(members: List<String>, current: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 12.dp)) {
+    Box {
         AssistChip(onClick = { open = true }, label = { Text("Member: " + Palettes.memberDisplayName(members.getOrElse(current) { "?" })) })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             members.forEachIndexed { i, name ->
@@ -760,20 +764,23 @@ private fun RefsHazardRow(s: UiState, shown: Product?, onProduct: (String) -> Un
     val guidance = simplemodelview.RefsGuidance.of(shown?.id)
     val overlayChip = !AppMode.simple || s.overlay != null
     if (guidance == null && !overlayChip) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            guidance?.let { g -> RefsWindowChips(g, { onProduct(it.productId) }, s.products.mapTo(HashSet()) { it.id }) }
-            if (overlayChip) AssistChip(onClick = { choosing = true }, label = { Text(s.overlay?.let { "+ ${it.hazard.label} ${it.window.chip} \u25BE" } ?: "Overlay \u25BE", maxLines = 1) })
-        }
-        val valid = s.times.getOrNull(s.timeIndex)
-        if (guidance != null && valid != null && shown?.id == s.product?.id) Text("For ${guidance.span(valid, System.currentTimeMillis() / 1000)}", style = MaterialTheme.typography.bodySmall)
-    }
+    guidance?.let { g -> RefsWindowChips(g, { onProduct(it.productId) }, s.products.mapTo(HashSet()) { it.id }) }
+    if (overlayChip) AssistChip(onClick = { choosing = true }, label = { Text(s.overlay?.let { "+ ${it.hazard.label} ${it.window.chip} \u25BE" } ?: "Overlay \u25BE", maxLines = 1) })
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
         title = { Text("REFS guidance overlay") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { RefsGuidancePicker(s.overlay, onOverlay) } },
         confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
     )
+}
+
+/** Under the chips: what the choice means (a hazard's period, a winter amount in words). */
+@Composable
+private fun RefsNotes(s: UiState, shown: Product?) {
+    val pad = Modifier.padding(horizontal = 8.dp)
+    val valid = s.times.getOrNull(s.timeIndex)
+    simplemodelview.RefsGuidance.of(shown?.id)?.let { g -> if (valid != null && shown?.id == s.product?.id) Text("For ${g.span(valid, System.currentTimeMillis() / 1000)}", pad, style = MaterialTheme.typography.bodySmall) }
+    shown?.id?.let(simplemodelview.Amounts::parse)?.let { Text(it.sentence, pad, style = MaterialTheme.typography.bodySmall) }
 }
 
 /**
@@ -789,20 +796,15 @@ private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String)
     val durations = simplemodelview.Amounts.durations(now, all)
     val values = simplemodelview.Amounts.values(now, all)
     fun held(a: simplemodelview.Amount?) = a != null && a.id in ids
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // read left to right: "Mean over 12 h", "Over 12 h chance of > 8 in"; each is a dropdown
-            if (stats.size > 1) AmountDrop(now.stat.chip, stats.map { it.chip }, stats.indexOf(now.stat), { i -> held(simplemodelview.Amounts.withStat(now, stats[i], all)) }) { i -> simplemodelview.Amounts.withStat(now, stats[i], all)?.let { onProduct(it.id) } }
-            if (durations.size > 1) {
-                Text(if (now.stat.isProbability) "Over" else "over", style = MaterialTheme.typography.labelMedium)
-                AmountDrop("${now.hours} h", durations.map { "$it h" }, durations.indexOf(now.hours), { i -> held(simplemodelview.Amounts.withHours(now, durations[i], all)) }) { i -> simplemodelview.Amounts.withHours(now, durations[i], all)?.let { onProduct(it.id) } }
-            }
-            if (values.size > 1) {
-                Text("chance of", style = MaterialTheme.typography.labelMedium)
-                AmountDrop("> ${now.valueLabel} in", values.map { "> ${it.valueLabel} in" }, values.indexOfFirst { it.id == now.id }, { i -> held(values[i]) }) { i -> onProduct(values[i].id) }
-            }
-        }
-        Text(now.sentence, style = MaterialTheme.typography.bodySmall)
+    // read left to right: "Mean over 12 h", "Over 12 h chance of > 8 in"; each is a dropdown
+    if (stats.size > 1) AmountDrop(now.stat.chip, stats.map { it.chip }, stats.indexOf(now.stat), { i -> held(simplemodelview.Amounts.withStat(now, stats[i], all)) }) { i -> simplemodelview.Amounts.withStat(now, stats[i], all)?.let { onProduct(it.id) } }
+    if (durations.size > 1) {
+        Text(if (now.stat.isProbability) "Over" else "over", style = MaterialTheme.typography.labelMedium)
+        AmountDrop("${now.hours} h", durations.map { "$it h" }, durations.indexOf(now.hours), { i -> held(simplemodelview.Amounts.withHours(now, durations[i], all)) }) { i -> simplemodelview.Amounts.withHours(now, durations[i], all)?.let { onProduct(it.id) } }
+    }
+    if (values.size > 1) {
+        Text("chance of", style = MaterialTheme.typography.labelMedium)
+        AmountDrop("> ${now.valueLabel} in", values.map { "> ${it.valueLabel} in" }, values.indexOfFirst { it.id == now.id }, { i -> held(values[i]) }) { i -> onProduct(values[i].id) }
     }
 }
 
@@ -814,7 +816,7 @@ private fun RefsAmountRow(shown: Product?, ids: Set<String>, onProduct: (String)
 private fun RefsFoldRow(shown: Product?, ids: Set<String>, onProduct: (String) -> Unit) {
     val now = simplemodelview.Folds.parse(shown?.id ?: return) ?: return
     val all = remember(ids) { simplemodelview.Folds.known(ids) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    run {
         for (k in now.entry.axes.indices) {
             val axis = now.entry.axes[k]
             val options = simplemodelview.Folds.choices(now, k, all).filter { axis.label(it).isNotEmpty() }
