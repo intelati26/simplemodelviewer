@@ -74,11 +74,13 @@ object MpasPaintball {
         val now = System.currentTimeMillis() / 1000
         val refsStart = simplemodelview.cycleStart(refs)
         // (a first look walks a tar's headers, some seconds: it is given a few seconds a frame and goes on where it stopped, so the field comes in with the next frames)
-        return kotlinx.coroutines.withTimeoutOrNull(5000) {
+        val read = kotlinx.coroutines.withTimeoutOrNull(5000) {
             kotlinx.coroutines.coroutineScope {
                 simplemodelview.MpasModel.values().map { model -> this.async { mpasField(model, refsStart, valid, now) } }.map { it.await() }
             }
-        } ?: emptyList()
+        }
+        Timings.mpasLeftOut.value = read == null
+        return read ?: emptyList()
     }
 }
 

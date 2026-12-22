@@ -777,6 +777,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
         placeholder()
+        Timings.mpasLeftOut.value = false
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
         memberUh = loadMemberUh(s, product, st.timeIndex, st.member)
         values = frame.values

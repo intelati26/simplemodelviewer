@@ -38,7 +38,10 @@ object Timings {
     private val drawing = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var lastFrame = 0L
     fun frameStarted() { drawing.incrementAndGet() }
-    fun frameEnded(moving: Boolean) { if (!moving) lastFrame = android.os.SystemClock.elapsedRealtime(); drawing.decrementAndGet() }
+
+    /** The last paintball frame was drawn without the MPAS runs: reading them took longer than a frame is given (the next frames go on with it). */
+    val mpasLeftOut = MutableStateFlow(false)
+    fun frameEnded() { lastFrame = android.os.SystemClock.elapsedRealtime(); drawing.decrementAndGet() }
     /** When the GPU's drawing last ended, or null while a frame is being drawn or one ended less than [quiet] ms ago. */
     fun drawnSince(quiet: Long): Long? = lastFrame.takeIf { drawing.get() == 0 && android.os.SystemClock.elapsedRealtime() - it >= quiet }
 
@@ -96,8 +99,12 @@ internal fun LoadFlag(page: String, busy: Boolean, failed: Boolean, modifier: Mo
             }
         }
     }
+    // work that goes on after the page itself is in: a background task (Compare's scoring, a render), or MPAS runs not read in time for the frame
+    val work by AppContainer.work.items.collectAsStateWithLifecycle()
+    val mpasOut by Timings.mpasLeftOut.collectAsStateWithLifecycle()
+    val more = listOfNotNull("still working".takeIf { work.any { !it.finished } }, "without MPAS".takeIf { mpasOut && page == "spc" })
     Text(
-        took?.let { (if (failed) "Failed after %.1f s" else "Loaded in %.1f s").format(it / 1000.0) } ?: "Loading…",
+        (took?.let { (if (failed) "Failed after %.1f s" else "Loaded in %.1f s").format(it / 1000.0) } ?: "Loading…") + more.joinToString("") { " · $it" },
         modifier.navigationBarsPadding().padding(4.dp).background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
     )
