@@ -1,5 +1,7 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -177,10 +179,12 @@ internal fun ModelReadout(
         BackgroundWorkLine()          // (the standard line for what runs off this page: scoring, renders)
         before()
         text?.let {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                if (onSave != null) TextButton(onClick = onSave, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
-                TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Clear") }
+            // tight on purpose: it covers the map it describes. Clear is a cross and Save is narrow, so the lines have the width, and no room is reserved above or below
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                val action = MaterialTheme.typography.labelLarge
+                if (onSave != null) Text("Save", Modifier.clickable(onClick = onSave).padding(horizontal = 8.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.primary, style = action)
+                Text("\u2715", Modifier.clickable(onClickLabel = "Clear", onClick = onClear).semantics { contentDescription = "Clear" }.padding(horizontal = 14.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.primary, style = action)
             }
             after()
         }

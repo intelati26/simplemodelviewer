@@ -606,9 +606,11 @@ private fun HeightRow(product: MrmsProduct, onPick: (Int) -> Unit) {
 @Composable
 private fun NearStation(m: simplemodelview.Metar, celsius: Boolean, onOpen: () -> Unit) {
     val temps = listOf(m.tempC, m.dewC).joinToString("/") { c -> simplemodelview.metarTemp(c, celsius)?.let { "$it\u00B0" } ?: "--" }
-    TextButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant), contentPadding = PaddingValues(horizontal = 12.dp)) {
-        Text(listOfNotNull(m.id, temps, m.weather?.takeIf { it.isNotBlank() }).joinToString("  ") + "  \u00B7 reports \u203A", Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    Text(
+        listOfNotNull(m.id, temps, m.weather?.takeIf { it.isNotBlank() }).joinToString("  ") + "  \u00B7 reports \u203A",
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
