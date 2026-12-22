@@ -298,6 +298,7 @@ The owner's spec (docs/originals/vad-hrrr-spec.md) describes a standalone tool: 
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
 | On-phone event log | not started | "Another project in itself": what loaded, failed, stalled, viewable/shareable from Settings |
 | HRRR archive picker | checked, not built | HRRR back to 2014 on AWS; RRFS only from about Oct 2026 |
+| MRMS loop: redo the RTMA surface only when needed (owner, 2026-12-21) | **Workaround: turn off Surface fill and Barbs; the 1 h loop is then smooth.** Not built. RTMA changes every 15 min, scans every 2 min, yet each frame rebuilds the CPU fill picture (unused when the GPU draws the map) and recalculates the barbs (from reading the flat map's code, not timed; globe not checked) | After the storms: skip the unused fill picture, reuse the barbs until the analysis time or view changes; time a loop before and after |
 
 ## Earlier tornado signals (analysis done 2026-12-21; nothing built)
 
