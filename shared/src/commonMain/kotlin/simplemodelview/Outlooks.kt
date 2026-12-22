@@ -111,8 +111,11 @@ fun convectiveDayStart(epoch: Long): Long = floorDiv(epoch - 12 * 3600L, 86400L)
  * of [valid] counted from today's, and the file is the kind's own where SPC issues one. The hazard maps (tornado, wind, hail) exist for Days 1 and 2 only, and
  * the categorical map for Days 1 to 3; every later day, and the hazards on Day 3, show the total severe chance. Null when no outlook covers the time (earlier
  * than today's convective day, or past Day 8).
+ *
+ * SPC issues the next day's set from about 06Z, hours before that day starts at 12Z, so its file numbers run one ahead of the clock's until then. [validOf] gives the
+ * start time written in a file already read (null: not read), which settles the number; until one is read the hour decides.
  */
-fun outlookChoiceFor(type: OutlookType, valid: Long, now: Long): OutlookChoice? {
+fun outlookChoiceFor(type: OutlookType, valid: Long, now: Long, validOf: (OutlookChoice) -> Long? = { null }): OutlookChoice? {
     val day = ((convectiveDayStart(valid) - convectiveDayStart(now)) / 86400L).toInt() + 1
     if (type == OutlookType.Rainfall) return if (day in 1..5) OutlookChoice(day, OutlookType.Rainfall) else null      // the WPC's outlook covers Days 1 to 5
     if (type == OutlookType.WinterStorm) return if (day in 1..3) OutlookChoice(day, OutlookType.WinterStorm) else null      // and its winter storm severity Days 1 to 3
@@ -122,6 +125,26 @@ fun outlookChoiceFor(type: OutlookType, valid: Long, now: Long): OutlookChoice? 
     }
     if (type == OutlookType.MlSevere) return if (day in 3..8) OutlookChoice(day, OutlookType.MlSevere) else null
     if (type == OutlookType.MlThunder) return if (day in 2..8) OutlookChoice(day, OutlookType.MlThunder) else null      // the thunder chance: Days 2 to 8      // the machine-learning probabilities: Days 4 to 8 (3 with the 12Z run)
+    val rolled = now - convectiveDayStart(now) >= 18 * 3600L
+    val guess = spcChoice(type, if (rolled) day - 1 else day)
+    val other = spcChoice(type, if (rolled) day else day - 1)
+    val target = convectiveDayStart(valid)
+    fun holds(c: OutlookChoice) = validOf(c)?.let { convectiveDayStart(it) } == target
+    listOfNotNull(guess, other).firstOrNull(::holds)?.let { return it }
+    if (guess == null) return null
+    return if (validOf(guess) == null) guess else other?.takeIf { validOf(it) == null }
+}
+
+/** The files a frame valid at [valid] may be in: both numbers, so the one with the right dates is at hand (see [outlookChoiceFor]). */
+fun outlookCandidates(type: OutlookType, valid: Long, now: Long): List<OutlookChoice> {
+    if (type !in SPC_TYPES) return listOfNotNull(outlookChoiceFor(type, valid, now))
+    val day = ((convectiveDayStart(valid) - convectiveDayStart(now)) / 86400L).toInt() + 1
+    return listOfNotNull(spcChoice(type, day), spcChoice(type, day - 1))
+}
+
+private val SPC_TYPES = setOf(OutlookType.Categorical, OutlookType.Tornado, OutlookType.Wind, OutlookType.Hail, OutlookType.Probability)
+
+private fun spcChoice(type: OutlookType, day: Int): OutlookChoice? {
     if (day !in 1..8) return null
     val actual = when {
         day >= 4 -> OutlookType.Probability

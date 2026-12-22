@@ -51,7 +51,6 @@ import simplemodelview.Stop
 import simplemodelview.Style
 import simplemodelview.formatClock
 import simplemodelview.lightningFrameFor
-import simplemodelview.outlookChoiceFor
 import simplemodelview.overlayName
 import simplemodelview.overlayThresholdChoices
 
@@ -64,7 +63,7 @@ internal fun overlaySummary(
     val parts = buildList {
         if (layers.isNotEmpty()) add(overlayName(layers))
         if (alertKinds.isNotEmpty()) add(alertKinds.sortedBy { it.ordinal }.joinToString(", ") { it.label })
-        outlook.type?.let { add(outlookChoiceFor(it, valid ?: now, now)?.label ?: it.label) }
+        outlook.type?.let { add(outlook.current(it, valid ?: now, now)?.label ?: it.label) }
         if (lightning.enabled) add("LightningCast")
         if (probSevere.enabled) add("ProbSevere")
         if (stormMotion) add("Storm motion")
@@ -199,7 +198,7 @@ internal fun OverlayTreeDialog(
                         Note("Tap an outline for its text. Unofficial copy of public NWS, SPC and WPC data, can be late or incomplete: use weather.gov for warnings.")
                     }
                     // SPC outlook
-                    val choice = outlook.type?.let { outlookChoiceFor(it, valid ?: now, now) }
+                    val choice = outlook.type?.let { outlook.current(it, valid ?: now, now) }
                     TreeNode("SPC / WPC outlook", outlook.type?.let { choice?.label ?: it.label } ?: "off", "outlook" in open, { toggle("outlook") }) {
                         Choice("No outlook", null, outlook.type == null) { onOutlook(null) }
                         Choice("Categorical risk", "Days 1-3; later days show the chance of severe weather", outlook.type == OutlookType.Categorical) { onOutlook(OutlookType.Categorical) }

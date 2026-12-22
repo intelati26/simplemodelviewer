@@ -20,7 +20,9 @@ import simplemodelview.OutlookChoice
 import simplemodelview.OutlookData
 import simplemodelview.OutlookType
 import simplemodelview.outlookArchiveFor
+import simplemodelview.outlookCandidates
 import simplemodelview.outlookChoiceFor
+import simplemodelview.convectiveDayStart
 import simplemodelview.OutlookRepository
 import simplemodelview.View
 import simplemodelview.outlookAt
@@ -40,7 +42,17 @@ data class OutlookState(
     val notes: Map<String, String> = emptyMap(),     // why a file could not be read (by id)
     val reading: Set<String> = emptySet(),
     val version: Int = 0,                            // counts the changes that alter a picture
-)
+) {
+    /** The start time written in [choice]'s file, when it has been read. */
+    fun validOf(choice: OutlookChoice): Long? = loaded[choice.id]?.data?.valid
+
+    /**
+     * The outlook for a frame at [valid] out of SPC's current files; a time before the files' first day (early morning, once the new set is out) has the day before's,
+     * from the archive as it stood at [asOf]. The map and the layer lines both ask here, so they name the same one.
+     */
+    fun current(type: OutlookType, valid: Long, now: Long, asOf: Long = valid): OutlookChoice? =
+        outlookChoiceFor(type, valid, now, ::validOf) ?: if (valid < convectiveDayStart(now) + 86400L) outlookArchiveFor(type, valid, asOf) else null
+}
 
 /**
  * Holds the chosen kind of SPC outlook for the whole process, so the REFS, MRMS and NBM pages draw the same one (the choice is saved). Files are read when a
@@ -71,24 +83,35 @@ class OutlookModel(private val repo: OutlookRepository, private val prefs: Share
         val anchor = asOf ?: v
         val current = anchor > at - (if (asOf == null) 3600L else 8 * 3600L)       // a recent time or run: SPC's current files; an older one: the archive's outlook of that time
         // (the files of the CPC and the machine-learning probabilities are not in the archive: the current ones serve a run that is older than the window, for a time still ahead)
-        return if (current) outlookChoiceFor(type, v, at) else outlookArchiveFor(type, v, anchor)
+        // (a time before the files' first day, such as early morning after the new set is out, comes from the archive)
+        if (current) return _state.value.current(type, v, at, anchor)
+        return outlookArchiveFor(type, v, anchor)
             ?: if (type == OutlookType.CpcTemp || type == OutlookType.CpcPrecip || type == OutlookType.MlSevere || type == OutlookType.MlThunder) outlookChoiceFor(type, v, at) else null
     }
 
     /** Makes sure the outlook for a frame valid at [valid] is read (or being read); the page redraws when it arrives. */
     fun want(valid: Long?, asOf: Long? = null) {
-        val choice = choiceFor(valid, asOf) ?: return
-        load(choice)
+        for (choice in filesFor(valid, asOf)) load(choice)
+    }
+
+    /** The files to read for a frame: the one [choiceFor] picks, and for SPC's current ones its neighbor, whose dates may be the right ones. */
+    private fun filesFor(valid: Long?, asOf: Long?): List<OutlookChoice> {
+        val choice = choiceFor(valid, asOf)
+        if (choice?.archive?.isNotEmpty() == true) return listOf(choice)
+        val type = _state.value.type ?: return emptyList()
+        val at = now()
+        if ((asOf ?: valid ?: at) <= at - (if (asOf == null) 3600L else 8 * 3600L)) return listOfNotNull(choice)
+        return (listOfNotNull(choice) + outlookCandidates(type, valid ?: at, at)).distinct()
     }
 
     /** The same for every time of a loop, so the polygons are ready when the loop reaches them. */
     fun wantAll(valids: Collection<Long>) {
-        for (choice in valids.mapNotNull { choiceFor(it) }.toSet()) load(choice)
+        for (choice in valids.flatMap { filesFor(it, null) }.toSet()) load(choice)
     }
 
     /** [wantAll] for frames that each belong to a run: (valid time, run start). */
     fun wantAllAs(frames: Collection<Pair<Long, Long?>>) {
-        for (choice in frames.mapNotNull { (valid, run) -> choiceFor(valid, run) }.toSet()) load(choice)
+        for (choice in frames.flatMap { (valid, run) -> filesFor(valid, run) }.toSet()) load(choice)
     }
 
     private fun load(choice: OutlookChoice, force: Boolean = false) {
@@ -119,7 +142,10 @@ class OutlookModel(private val repo: OutlookRepository, private val prefs: Share
 
     /** Reads the outlook for a frame valid at [valid] now and waits for it (an export needs every frame's outlook in hand); a failure is a note, not an exception. */
     suspend fun ensure(valid: Long?, asOf: Long? = null) {
-        val choice = choiceFor(valid, asOf) ?: return
+        for (choice in filesFor(valid, asOf)) ensureFile(choice)
+    }
+
+    private suspend fun ensureFile(choice: OutlookChoice) {
         if (choice.archive.isNotEmpty() && (choice.id in _state.value.loaded || choice.id in _state.value.notes)) return
         if (_state.value.loaded[choice.id]?.let { now() - it.asOf < 15 * 60 } == true) return
         change { it.copy(reading = it.reading + choice.id, notes = it.notes - choice.id) }

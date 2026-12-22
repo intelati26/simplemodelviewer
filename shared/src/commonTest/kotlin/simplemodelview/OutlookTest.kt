@@ -171,4 +171,20 @@ class OutlookTest {
         val days = (0..10).map { outlookChoiceFor(OutlookType.Categorical, now + it * 86400L, now)?.day }
         assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, null, null, null), days)
     }
+
+    /** 2026-12-22 10:54Z: SPC's new Day 1 (from 12Z today) is out, and a frame at 21Z today is in it, not in Day 2. */
+    @Test
+    fun theNewSetBeforeTwelveZ() {
+        val now = epochOf(2026, 12, 22, 10, 54, 0)
+        val today = epochOf(2026, 12, 22, 21, 0, 0)
+        assertEquals(1, outlookChoiceFor(OutlookType.Wind, today, now)?.day)
+        val files = mapOf(1 to epochOf(2026, 12, 22, 12, 0, 0), 2 to epochOf(2026, 12, 23, 12, 0, 0))
+        assertEquals(1, outlookChoiceFor(OutlookType.Wind, today, now) { files[it.day] }?.day)
+        // a file that has not rolled yet (yesterday's numbers) is passed over for the next
+        val old = mapOf(1 to epochOf(2026, 12, 21, 12, 0, 0), 2 to epochOf(2026, 12, 22, 12, 0, 0))
+        assertEquals(2, outlookChoiceFor(OutlookType.Wind, today, now) { old[it.day] }?.day)
+        // an 11Z frame belongs to the convective day that the current files no longer hold
+        assertNull(outlookChoiceFor(OutlookType.Wind, epochOf(2026, 12, 22, 11, 0, 0), now) { files[it.day] })
+        assertEquals(listOf(2, 1), outlookCandidates(OutlookType.Wind, today, now).map { it.day })
+    }
 }

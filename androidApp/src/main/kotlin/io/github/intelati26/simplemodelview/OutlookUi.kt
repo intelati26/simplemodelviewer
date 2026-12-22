@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import simplemodelview.OutlookType
-import simplemodelview.outlookChoiceFor
 import simplemodelview.formatClock
 
 /**
@@ -48,7 +47,7 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
 ) {
     val now = System.currentTimeMillis() / 1000
     val type = state.type
-    val choice = type?.let { outlookChoiceFor(it, valid ?: now, now) }
+    val choice = type?.let { state.current(it, valid ?: now, now) }
     val loaded = choice?.let { state.loaded[it.id] }
     Column(Modifier.fillMaxWidth()) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = onClick, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
