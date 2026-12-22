@@ -145,7 +145,7 @@ data class OverviewState(
 )
 
 /** What the everything-together map of a day is drawn from. */
-class AllDraw(val outlooks: List<OutlookData>, val alerts: List<AlertShape>, val under: GustField?)
+class AllDraw(val outlooks: List<OutlookData>, val alerts: List<AlertShape>, val under: GustField?, val rain: OutlookData?)
 
 /** What the map of a day shows (CPC hazards: Days 4 to 8 only, the hazards of days 3 to 7 that cover the day): SPC's convective outlook with WPC's excessive rain over it (dotted blue), or either one alone (rain to Day 5), or on Days 1 to 3 WPC's winter storm severity alone, or SPC's fire weather outlook (Days 1 to 8). */
 enum class MapMode(val label: String) { Both("All"), Convective("Convective"), Rain("Rainfall"), Winter("Winter"), Fire("Fire"), Hazards("CPC hazards") }
@@ -570,7 +570,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val base = st.copy(kind = wanted, mode = mode, times = times, places = places, crosshair = null, tapped = null,
             lines = if (fireOnly && data == null) listOf(OverviewLine(fireNote)) + lines else lines)
         if (wanted == null) {
-            val all = st.allMap ?: st.allDraw?.let { d -> withContext(Dispatchers.Default) { draw(d.outlooks, d.alerts, d.under) } }
+            val all = st.allMap ?: st.allDraw?.let { d -> withContext(Dispatchers.Default) { draw(d.outlooks, d.alerts, d.under, extra = d.rain?.let { rainOutlines(core, it, view) }.orEmpty()) } }
             return base.copy(map = all, allMap = all, legend = st.allLegend, areas = st.allAreas)
         }
         val rainShown = if (!rainOnly && mode == MapMode.Both) st.outlooks[OutlookType.Rainfall]?.takeIf { it.shapes.any { s -> !s.hatched && s.rank >= 1 } } else null
@@ -718,7 +718,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val watches = service.orEmpty().filter { it.kind == AlertKind.Watch }
         // special weather statements: outlined in their own color beside the warnings (listed below, not counted as warnings)
         val notices = statements.orEmpty().filter { it.rings.isNotEmpty() && AlertTypes.shown(it.event, hidden) }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
-        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc, ero), discussions.orEmpty() + notices + watches + warnings) }
+        val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc), discussions.orEmpty() + notices + watches + warnings, extra = ero?.let { rainOutlines(core, it, view) }.orEmpty()) }
         val lines = ArrayList<OverviewLine>()
         spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
         ero?.let { lines += OverviewLine(rainLine("WPC excessive rain today", it)) }
@@ -733,7 +733,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val items = withRings(alerts, service.orEmpty()).filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it) } +
             discussions.orEmpty().map { d -> simplemodelview.AlertGroups.Item(DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings), simplemodelview.AlertGroups.Kind.Discussion) } +
             statements.orEmpty().filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it, simplemodelview.AlertGroups.Kind.Statement) }
-        return OverviewState(0, false, null, bitmap, lines, emptyList(), legendOf(listOfNotNull(spc, ero), watches + warnings + notices + discussions.orEmpty()), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)), items = items)
+        return OverviewState(0, false, null, bitmap, lines, emptyList(), legendOf(listOfNotNull(spc), watches + warnings + notices + discussions.orEmpty(), rain = ero), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)), items = items)
     }
 
     // ---- the days ahead ----
@@ -810,7 +810,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             group("Flooding", inDay.filter { it.event.contains("Flood") }),
             group("Fog", inDay.filter { it.event.contains("Fog") }),
         ).filter { it.alerts.isNotEmpty() }.let(::ranked)
-        val legend = legendOf(listOfNotNull(cat, ero, fire, wssi), shapes) + gust?.legend.orEmpty()
+        val legend = legendOf(listOfNotNull(cat, fire, wssi), shapes, rain = ero) + gust?.legend.orEmpty()
         val areas = areasOf(listOfNotNull(cat, ero, fire, wssi))
         val outlooks = buildMap {
             cat?.let { put(OutlookType.Categorical, it) }
@@ -820,7 +820,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             for ((t, d) in hazardMaps) d?.let { put(t, it) }
         }
         return OverviewState(day, false, null, null, lines, groups, legend, api != null, now, hazardAreas = hazardRegions(listOfNotNull(cat, ero, fire, wssi) + hazardMaps.mapNotNull { it.second }, shapes, cat), areas = areas,
-            outlooks = outlooks, allMap = null, allDraw = AllDraw(listOfNotNull(wssi, cat, ero, fire), shapes, gust), allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust,
+            outlooks = outlooks, allMap = null, allDraw = AllDraw(listOfNotNull(wssi, cat, fire), shapes, gust, ero), allLegend = legend, allAreas = areas, urgent = urgent, discussions = listed, shading = shading, under = gust,
             fireAlerts = shapes.filter { it.title.contains("Red Flag") || it.title.contains("Fire Weather") })
     }
 
@@ -879,8 +879,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The legend of a map: the outlook levels and the alert kinds that are drawn, each once; a gust-colored wind product is named by its gust. */
-    private fun legendOf(outlooks: List<OutlookData>, alerts: List<AlertShape>): List<Pair<String, Int>> =
+    /** The key of a map: [rain] is WPC's excessive rain where it lies over other outlooks, named as it is drawn there (dotted blue). */
+    private fun legendOf(outlooks: List<OutlookData>, alerts: List<AlertShape>, rain: OutlookData? = null): List<Pair<String, Int>> =
         outlooks.flatMap { o -> o.shapes.filter { !it.hatched && it.rank >= 1 }.map { it.title.removeSuffix(" Risk") to it.color } } +
+            rain?.shapes?.filter { !it.hatched && it.rank >= 1 }?.map { legendNames(it)[1] to it.color }.orEmpty() +
             alerts.map { a -> (if (a.kind == AlertKind.Discussion) (if (a.color == AlertTypes.SPC_DISCUSSION) "SPC mesoscale discussion" else "WPC precipitation discussion") else if (a.title.contains("Wind") && a.color == 0xFF0000) "Wind gusts 58+ mph" else if (a.title.contains("Wind") && a.color == 0xFF8C00) "Wind gusts 50+ mph" else a.title) to a.color } +
             alerts.mapNotNull { a -> a.tag?.let { t -> simplemodelview.SvrTag.colors[t]?.let { t to it } } }
 
@@ -913,7 +915,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val g = core.latLonToGrid(grid, lat, lon)
             doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
         }
-        val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + alertDrawsWith(alerts, project) + extra
+        val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + extra + alertDrawsWith(alerts, project)    // warnings go on top
         // the model's gusts are the picture itself (the outlines go over it); without them the picture is the empty map
         return if (gust != null) renderer.render(gust.product, gust.style, gust.values, emptyList(), view, dark, alerts = draws, counties = 2, gpu = true)
         else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2, gpu = true)
