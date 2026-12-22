@@ -1,5 +1,17 @@
 package io.github.intelati26.simplemodelview
 
+import android.content.SharedPreferences
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +34,14 @@ object Timings {
     /** Settings → "Log timings": every stage time also goes to Logcat (tag "Timings"), for measuring a drag or a loop with `adb logcat -s Timings`. */
     @Volatile var logging = false
 
+    // the GPU's frames, for LoadFlag: how many are being drawn now, and when the last still one ended (frames of moving particles never stop, so they do not count)
+    private val drawing = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var lastFrame = 0L
+    fun frameStarted() { drawing.incrementAndGet() }
+    fun frameEnded(moving: Boolean) { if (!moving) lastFrame = android.os.SystemClock.elapsedRealtime(); drawing.decrementAndGet() }
+    /** When the GPU's drawing last ended, or null while a frame is being drawn or one ended less than [quiet] ms ago. */
+    fun drawnSince(quiet: Long): Long? = lastFrame.takeIf { drawing.get() == 0 && android.os.SystemClock.elapsedRealtime() - it >= quiet }
+
     @Synchronized
     fun record(stage: String, millis: Long) {
         times[stage] = millis
@@ -43,3 +63,45 @@ internal fun TimingsLine(show: Boolean) {
     val text by Timings.line.collectAsStateWithLifecycle()
     if (text.isNotEmpty()) Text(text, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+
+/**
+ * With "Show timings" on: "Loading…" while the page is busy, then how long it took (or that it ended in an error), also in Logcat ("loaded <page> <ms> ms" or "failed ...", tag Timings; scripts/random_walk.sh waits
+ * for it). The time counts from the page being opened, or from it turning busy again, to the later of the page's busy state clearing and the GPU's last frame. A layer
+ * read on its own that arrives after that is not counted.
+ */
+@Composable
+internal fun LoadFlag(page: String, busy: Boolean, failed: Boolean, modifier: Modifier = Modifier) {
+    var show by remember { mutableStateOf(AppContainer.prefs.getBoolean("show_timings", false)) }
+    DisposableEffect(Unit) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key -> if (key == "show_timings") show = p.getBoolean(key, false) }
+        AppContainer.prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { AppContainer.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    if (!show) return
+    var since by remember(page) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var took by remember(page) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(page, busy, failed) {
+        if (busy) {
+            if (took != null) { since = SystemClock.elapsedRealtime(); took = null }
+        } else {
+            val idle = SystemClock.elapsedRealtime()
+            delay(SETTLE_MS)         // (a page is briefly idle between one part of a load and the next)
+            if (took == null) {
+                // the data is in; wait for the GPU to finish drawing it (a playing loop draws all the time: given up after a while)
+                var drawn = Timings.drawnSince(SETTLE_MS)
+                while (drawn == null && SystemClock.elapsedRealtime() - idle < DRAW_LIMIT_MS) { delay(100); drawn = Timings.drawnSince(SETTLE_MS) }
+                val millis = maxOf(idle, drawn ?: SystemClock.elapsedRealtime()) - since
+                took = millis.coerceAtLeast(0)
+                android.util.Log.d("Timings", "${if (failed) "failed" else "loaded"} $page $took ms")
+            }
+        }
+    }
+    Text(
+        took?.let { (if (failed) "Failed after %.1f s" else "Loaded in %.1f s").format(it / 1000.0) } ?: "Loading…",
+        modifier.navigationBarsPadding().padding(4.dp).background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
+}
+
+private const val SETTLE_MS = 1000L
+private const val DRAW_LIMIT_MS = 30_000L

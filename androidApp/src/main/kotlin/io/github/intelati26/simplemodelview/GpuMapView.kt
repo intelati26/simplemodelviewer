@@ -470,7 +470,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
     private fun draw() {
+        Timings.frameStarted()
         try { drawNow() } catch (e: Throwable) { fail("drawing failed: $e") }   // (an out-of-memory upload or a lost context must not take the app down: the page falls back to the bitmap lines)
+        finally { Timings.frameEnded(moving = scene?.particles != null) }
     }
 
     private fun drawNow() {

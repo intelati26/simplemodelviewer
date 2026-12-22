@@ -287,6 +287,19 @@ class MainActivity : ComponentActivity() {
                     }
                     if (page == "today" || page == "point" || page == "overview")
                         BackgroundWorkLine(Modifier.align(Alignment.BottomCenter).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)).navigationBarsPadding())
+                    // Settings > Developer > Timings on: says when the page has finished loading (only the shown page's model is read: reading another would start it)
+                    val (busy, failed) = when (page) {
+                        "today" -> todayViewModel.state.collectAsStateWithLifecycle().value.let { (it.busy || it.thunderBusy || it.windBusy || it.pointBusy || it.precipBusy || it.meteoBusy) to (it.error != null) }
+                        "point" -> pointViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "gfs" -> gfsViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "nbm" -> nbmViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "hourly" -> hourlyViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "mrms" -> mrmsViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "compare" -> compareViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "overview" -> overviewViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.note != null && it.map == null) }
+                        else -> viewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                    }
+                    LoadFlag(page, busy, failed, Modifier.align(Alignment.BottomEnd))
                     }
                 }
             }
