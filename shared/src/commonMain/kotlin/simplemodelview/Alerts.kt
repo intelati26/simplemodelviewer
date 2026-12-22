@@ -381,7 +381,31 @@ object AlertArchive {
 }
 
 /** Reads the watches, warnings and discussions from NOAA's public services over [http]. Never holds state. */
-class AlertsRepository(private val http: Http) {
+/**
+ * The last lists the watch and warning service gave. It now and then answers 200 with no features at all for a stretch, though warnings
+ * are in force; every page shares this, so what one of them read stands in for the next.
+ */
+class LastAlerts {
+    class Read(val at: Long, val shapes: List<AlertShape>)
+    var warnings: Read? = null
+    var hazards: Read? = null
+    companion object {
+        val shared = LastAlerts()
+        /** How long a list may stand in for an empty answer. */
+        const val KEEP_SECONDS = 15 * 60L
+    }
+}
+
+class AlertsRepository(private val http: Http, private val last: LastAlerts = LastAlerts.shared) {
+    /** An answer with nothing in it: with these types asked for across the whole country, the service failing rather than a quiet day. */
+    private fun emptyAnswer(body: ByteArray) = body.size < 200 && "\"features\":[]" in body.decodeToString().filterNot { it.isWhitespace() }
+
+    /** What [read] still holds in force at [now], when it is recent enough to stand in for an empty answer; an error otherwise, so that nothing is taken to mean "no warnings". */
+    private fun standIn(read: LastAlerts.Read?, now: Long, what: String): List<AlertShape> {
+        if (read == null || now - read.at > LastAlerts.KEEP_SECONDS) throw RefsException("could not read the $what (the service answered with nothing)")
+        return read.shapes.filter { (it.expires ?: Long.MAX_VALUE) > now }
+    }
+
     /** The warnings and SPC watches (of the kinds asked for) that were in force at [valid], from the archive. A part that cannot be read is skipped; all parts failing is an error. */
     suspend fun archived(valid: Long, kinds: Set<AlertKind>): List<AlertShape> {
         val out = ArrayList<AlertShape>()
@@ -412,13 +436,14 @@ class AlertsRepository(private val http: Http) {
         val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,url")}&outSR=4326&f=geojson"
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
+        if (emptyAnswer(result.body)) return standIn(last.warnings, nowEpochSeconds, "watches and warnings")
         val shapes = withContext(Dispatchers.Default) { parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds) }
-        if (shapes.none { it.title == "Severe Thunderstorm Warning" }) return shapes
+        if (shapes.none { it.title == "Severe Thunderstorm Warning" }) return shapes.also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
         // the flags are only in the NWS alerts API; when it cannot be read the outlines are drawn without them
         val flagged = try {
             http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), nowEpochSeconds) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-        return if (flagged == null) shapes else SvrTag.apply(shapes, flagged)
+        return (if (flagged == null) shapes else SvrTag.apply(shapes, flagged)).also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
     }
 
     /** The forecast hazards in force or coming (high wind, winter storm, red flag ...) as outlines, from the same service as [warningsAndWatches]. */
@@ -430,7 +455,8 @@ class AlertsRepository(private val http: Http) {
             "&maxAllowableOffset=0.01&geometryPrecision=3"
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the forecast hazards (HTTP ${result.status})")
-        return withContext(Dispatchers.Default) { parseHazardGeoJson(result.body.decodeToString(), nowEpochSeconds) }
+        if (emptyAnswer(result.body)) return standIn(last.hazards, nowEpochSeconds, "forecast hazards")
+        return withContext(Dispatchers.Default) { parseHazardGeoJson(result.body.decodeToString(), nowEpochSeconds) }.also { last.hazards = LastAlerts.Read(nowEpochSeconds, it) }
     }
 
     /**

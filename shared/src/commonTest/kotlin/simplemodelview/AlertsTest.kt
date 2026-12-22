@@ -3,6 +3,7 @@ package simplemodelview
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -104,6 +105,21 @@ LAT...LON   32279675 31549647 30229670 29249734 29029813
         """{"type":"Feature","properties":{"prod_type":"$type","issuance":"$issued","expiration":"$expires","url":"https://api.weather.gov/alerts/x"},""" +
             """"geometry":{"type":"Polygon","coordinates":[[[-81.81,37.28],[-81.79,37.28],[-81.79,37.30],[-81.81,37.30],[-81.81,37.28]]]}}"""
 
+    @Test fun anEmptyAnswerKeepsTheWarningsStillInForce() = runTest {
+        var body = """{"type":"FeatureCollection","features":[]}"""
+        val http = object : Http { override suspend fun get(url: String) = HttpResult(200, body.encodeToByteArray()) }
+        val repo = AlertsRepository(http, LastAlerts())
+        val at = epochOf(2026, 10, 3, 0, 30, 0)
+        assertFailsWith<RefsException> { repo.warningsAndWatches(at) }          // nothing read before: an error, not a clear map
+        val full = """{"type":"FeatureCollection","features":[""" + feature("Flash Flood Warning", "2026-10-02T20:17:00-04:00", "2026-10-02T21:45:00-04:00") + "]}"
+        val empty = body
+        body = full
+        assertEquals(1, repo.warningsAndWatches(at).size)
+        body = empty
+        assertEquals(1, repo.warningsAndWatches(at + 60).size)
+        assertFailsWith<RefsException> { repo.warningsAndWatches(at + LastAlerts.KEEP_SECONDS + 1) }
+    }
+
     @Test fun warningsAndWatchesAreReadFromTheServiceReply() {
         val reply = """{"type":"FeatureCollection","features":[""" + listOf(
             feature("Flash Flood Warning", "2026-10-02T20:17:00-04:00", "2026-10-02T21:45:00-04:00"),
@@ -171,7 +187,7 @@ LAT...LON   32279675 31549647 30229670 29249734 29029813
     @Test fun theRepositoryAsksForOnlyTheDrawnProducts() = runTest {
         var url = ""
         val http = object : Http { override suspend fun get(url0: String): HttpResult { url = url0; return HttpResult(200, """{"features":[]}""".encodeToByteArray()) } }
-        assertEquals(emptyList(), AlertsRepository(http).warningsAndWatches(now))
+        assertFailsWith<RefsException> { AlertsRepository(http, LastAlerts()).warningsAndWatches(now) }
         assertTrue("watch_warn_adv/MapServer/1/query" in url && "f=geojson" in url && "outSR=4326" in url, url)
         assertTrue("Tornude" !in url && "Tornado%20Warning" in url && "Wind%20Advisory" !in url, url)
         val failing = object : Http { override suspend fun get(url: String) = HttpResult(500, ByteArray(0)) }
