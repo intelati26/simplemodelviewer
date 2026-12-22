@@ -647,8 +647,9 @@ internal fun lightningDrawsOn(state: LightningState, at: Long?, project: PlacePr
     }
 }
 
-/** Warnings' outlines, a little heavier than LightningCast's lines, which run beside them. */
-private const val WARNING_WEIGHT = 1.5f
+/** Warnings' outlines, heavier than LightningCast's lines, which run beside them; a flag's dashes stay narrow, so the warning's color shows on both sides. */
+private const val WARNING_WEIGHT = 1.9f
+private const val FLAG_WEIGHT = 0.8f
 
 /** The same outlines for any picture ([project] puts a place on it; an outline that goes over a globe's horizon is drawn as lines). */
 internal fun alertDrawsWith(shapes: List<AlertShape>, project: PlaceProjection): List<AlertDraw> {
@@ -670,6 +671,6 @@ internal fun alertDrawsWith(shapes: List<AlertShape>, project: PlaceProjection):
     // a flagged severe thunderstorm warning: its outline again, dashed in the flag's color
     return merged + others.filter { it.second.rings.isNotEmpty() }.flatMap { (shape, draw) ->
         val flag = shape.tag?.let { simplemodelview.SvrTag.colors[it] }
-        if (flag == null) listOf(draw) else listOf(draw, AlertDraw(draw.rings, flag, dashed = true, fill = false, open = draw.open, heavy = true, weight = draw.weight, warning = if (draw.warning > 0) 2 else 0))
+        if (flag == null) listOf(draw) else listOf(draw, AlertDraw(draw.rings, flag, dashed = true, fill = false, open = draw.open, heavy = true, weight = if (draw.warning > 0) FLAG_WEIGHT else 1f, warning = if (draw.warning > 0) 2 else 0))
     }
 }
