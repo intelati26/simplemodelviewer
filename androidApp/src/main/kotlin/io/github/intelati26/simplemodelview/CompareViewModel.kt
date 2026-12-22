@@ -183,7 +183,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The newest posted MPAS run of each model that began before the REFS run [start] (they are posted about 15 hours late, so this is the lagged run the REFS run is set against). */
     private suspend fun findMpas(start: Long, now: Long): List<MpasEntry> {
-        if (!AppContainer.prefs.getBoolean("mpas_record", false)) return emptyList()
+        if (!mpasOn()) return emptyList()
         val runs = simplemodelview.NsslMpas.lastRuns(now, 6).filter { cycleStart(it) <= start }
         return simplemodelview.MpasModel.values().mapNotNull { model ->
             try { runs.firstOrNull { AppContainer.mpas.isPosted(model, it, now) }?.let { MpasEntry(model, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
@@ -593,8 +593,8 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
                 // the first four hours always; the first day (every third hour: a third of a day's data) only off a metered connection
                 val windows = if (only != null) listOf(only) else simplemodelview.CompareWindow.values().filter { it == simplemodelview.CompareWindow.Early || !AppContainer.isMetered() || AppContainer.prefs.getBoolean("compare_day_any_network", false) }          // (the preference is for a test, and for anyone on an unlimited plan that Android calls metered)
                 // by run, oldest first: a run's REFS members for each window, then the MPAS tars of that run, before the next run (a stopped backfill leaves matched lines)
-                val mpasOn = AppContainer.prefs.getBoolean("mpas_record", false)
-                val mpasCycles = if (mpasOn) simplemodelview.NsslMpas.lastRuns(now, if (days > 0) days * 2 else AppContainer.prefs.getInt("mpas_runs", 4)).filter { days <= 0 || cycleStart(it) >= now - days * 86400L } else emptyList()
+                val withMpas = mpasOn()
+                val mpasCycles = if (withMpas) simplemodelview.NsslMpas.lastRuns(now, if (days > 0) days * 2 else AppContainer.prefs.getInt("mpas_runs", 4)).filter { days <= 0 || cycleStart(it) >= now - days * 86400L } else emptyList()
                 fun due(cycle: Cycle, window: simplemodelview.CompareWindow): Boolean {
                     val lastHour = window.hours?.last() ?: simplemodelview.EARLY_HOURS
                     return cycle.label !in recordOf(window).map { it.run }.toSet() && cycleStart(cycle) + lastHour * 3600L + 300 < now

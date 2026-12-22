@@ -406,16 +406,16 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             TimingsLine(s.settings.showTimings)
             s.style?.let {
                 val which = AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY)
-                val names = if (s.product?.id == "pbl_cref") simplemodelview.PaintballLines.legendNames(which, AppContainer.prefs.getBoolean("mpas_paintball", false), s.members) else s.members.take(10)
+                val names = if (s.product?.id == "pbl_cref") simplemodelview.PaintballLines.legendNames(which, mpasOn(), s.members) else s.members.take(10)
                 Legend(it, names, withMembers = s.product?.id?.let(simplemodelview.PaintballLines::isPaintballLines) == true) }
             s.memberNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp)) }
             if (s.product?.id == "pbl_cref") {
-                val mpasOn = AppContainer.prefs.getBoolean("mpas_paintball", false)
+                val withMpas = mpasOn()
                 var which by remember { mutableIntStateOf(AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY)) }
-                val chosen = simplemodelview.PaintballLines.effective(which, mpasOn)
+                val chosen = simplemodelview.PaintballLines.effective(which, withMpas)
                 // SPC REFS (the default): the store's ten, as SPC's own picture counts them. All members: those plus REFS M04 (AWS) and, with the MPAS runs on, the MPAS runs. MPAS: the MPAS runs alone.
                 val P = simplemodelview.PaintballLines
-                val sets = buildList { add("SPC REFS" to P.SPC_ONLY); add("All members" to P.BOTH); if (mpasOn) add("MPAS only" to P.MPAS_ONLY) }
+                val sets = buildList { add("SPC REFS" to P.SPC_ONLY); add("All members" to P.BOTH); if (withMpas) add("MPAS only" to P.MPAS_ONLY) }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Members", style = MaterialTheme.typography.labelSmall)
                     for ((name, id) in sets) FilterChip(chosen == id || (id == P.BOTH && chosen == P.REFS_ONLY), { which = id; vm.setMemberView(id) }, label = { Text(name, fontSize = 12.sp) }, modifier = Modifier.height(28.dp))
@@ -1275,25 +1275,18 @@ internal fun SettingsDialog(
                     }
                 }
                 run {
-                    var mpasOn by remember { mutableStateOf(AppContainer.prefs.getBoolean("mpas_record", false)) }
-                    SwitchRow("NSSL MPAS in the Compare record", "\"Score the earlier runs\" on the Compare page also scores NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z) against the radar and adds them to the record, about 7 MB a tar. They are posted about 15 hours after the run, so the live Compare page also lists the newest posted run of each (\"latest posted\") as two more entries, set against the radar at its hour.", mpasOn) {
-                        mpasOn = it
-                        AppContainer.prefs.edit { putBoolean("mpas_record", it) }
+                    var on by remember { mutableStateOf(mpasOn()) }
+                    SwitchRow("NSSL MPAS (tar reader)", "NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
+                        on = it
+                        AppContainer.prefs.edit { putBoolean("mpas", it) }
                     }
-                    if (mpasOn) {
+                    if (on) {
                         var runs by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_runs", 4)) }
-                        Row(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Last", fontSize = 12.sp)
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Score last (runs)", Modifier.align(Alignment.CenterVertically), fontSize = 12.sp)
                             for (n in listOf(2, 4, 8, 16, 30)) FilterChip(runs == n, { runs = n; AppContainer.prefs.edit { putInt("mpas_runs", n) } }, label = { Text("$n") })
-                            Text("runs", fontSize = 12.sp)
                         }
-                    }
-                }
-                run {
-                    var mpasPaint by remember { mutableStateOf(AppContainer.prefs.getBoolean("mpas_paintball", false)) }
-                    SwitchRow("NSSL MPAS in the member probability (REFS)", "The reflectivity member-probability product (cells and lines) counts NSSL's MPAS-RN and MPAS-HT2 as two more members: the newest posted run of each, no later than the REFS run, at the same valid time (to 84 hours). The first look at a run walks its tar for some seconds, so the field comes in with the next frames.", mpasPaint) {
-                        mpasPaint = it
-                        AppContainer.prefs.edit { putBoolean("mpas_paintball", it) }
                     }
                 }
                 run {

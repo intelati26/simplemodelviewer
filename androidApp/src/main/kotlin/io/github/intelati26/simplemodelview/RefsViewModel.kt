@@ -400,7 +400,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val product = named ?: wind ?: opened.products.firstOrNull { it.id == last }
             ?: sameHazard?.let { g -> opened.products.firstOrNull { it.id == g.productId } }
             ?: opened.products.firstOrNull { it.id == "cref" } ?: opened.products.firstOrNull { it.id == "cref_max" } ?: opened.products.first()   // (starts at F000 / F001, unlike the 4-h products)
-        val members = repo.members(opened) + simplemodelview.PaintballLines.extrasShown(prefs.getBoolean("mpas_paintball", false))          // (REFS M04 from AWS, and NSSL's MPAS runs when they are on, as more members of the reflectivity)
+        val members = repo.members(opened) + simplemodelview.PaintballLines.extrasShown(mpasOn(prefs))          // (REFS M04 from AWS, and NSSL's MPAS runs when they are on, as more members of the reflectivity)
         // a (new) run always opens at its earliest time step: F000 / F001, not wherever the previous run's slider was
         // the member shown is remembered by name (default: the RRFS control member, "RRFS Ctl"), so it survives a new run
         val wanted = prefs.getString("member_name", DEFAULT_MEMBER)
@@ -872,7 +872,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     /** "Not counted: HRRR (ended), REFS M04" over the members that are not in the probability's count at this time; null when all are, or when only one kind of member is looked at. */
     private fun memberNoteFor(product: Product, mask: FloatArray): String? {
         if (!PaintballLines.isPaintballLines(product.id)) return null
-        val mpas = prefs.getBoolean("mpas_paintball", false)
+        val mpas = mpasOn(prefs)
         val which = PaintballLines.effective(prefs.getInt("mpas_which", PaintballLines.SPC_ONLY), mpas)
         if (product.id == "pbl_cref" && which == PaintballLines.MPAS_ONLY) return null
         // (the extra members exist for the reflectivity probability only: the helicity one is the store's members)

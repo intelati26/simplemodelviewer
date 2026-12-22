@@ -64,13 +64,13 @@ object MpasPaintball {
      */
     suspend fun one(refs: simplemodelview.Cycle, valid: Long, which: Int): FloatArray? {
         if (which < simplemodelview.PaintballLines.MPAS_FIRST) return fields(refs, valid).getOrNull(which)
-        if (!AppContainer.prefs.getBoolean("mpas_paintball", false)) return null
+        if (!mpasOn()) return null
         val model = simplemodelview.MpasModel.values().getOrNull(which - simplemodelview.PaintballLines.MPAS_FIRST) ?: return null
         return kotlinx.coroutines.withTimeoutOrNull(3 * 60_000L) { mpasField(model, simplemodelview.cycleStart(refs), valid, System.currentTimeMillis() / 1000) }
     }
 
     private suspend fun mpasFields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> {
-        if (!AppContainer.prefs.getBoolean("mpas_paintball", false)) return emptyList()
+        if (!mpasOn()) return emptyList()
         val now = System.currentTimeMillis() / 1000
         val refsStart = simplemodelview.cycleStart(refs)
         // (a first look walks a tar's headers, some seconds: it is given a few seconds a frame and goes on where it stopped, so the field comes in with the next frames)
@@ -81,3 +81,10 @@ object MpasPaintball {
         } ?: emptyList()
     }
 }
+
+/**
+ * The one switch for NSSL's MPAS runs (Settings): on, the tar reader brings them to the REFS members, the member probability and the Compare page. It
+ * starts on where either of the two switches it replaces was on.
+ */
+internal fun mpasOn(prefs: android.content.SharedPreferences = AppContainer.prefs): Boolean =
+    prefs.getBoolean("mpas", prefs.getBoolean("mpas_record", false) || prefs.getBoolean("mpas_paintball", false))
