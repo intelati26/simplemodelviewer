@@ -232,7 +232,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             ModelReadout(
                 s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap,
                 before = { for (shape in s.alertHits.take(3)) AlertCard(shape, seenBefore = remember(shape) { vm.alertSeenBefore(shape) }, onShown = { vm.markAlertSeen(shape) }, onRead = { vm.showAlertText(shape) }) },
-                after = { NearReports(s.nearReports) },
+                after = {
+                    s.nearStation?.let { m -> NearStation(m, s.units.celsius) { vm.openStation(m) } }
+                    NearReports(s.nearReports)
+                },
             )
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
@@ -599,6 +602,15 @@ private fun HeightRow(product: MrmsProduct, onPick: (Int) -> Unit) {
 }
 
 /** "Now 13:04Z · File 13:01Z (3 min ago)" and "Delay: file 13Z+0:46 · 1.1 km cells". */
+/** The station plot under the tap, with its temperature, dewpoint and weather; the button opens its reports. */
+@Composable
+private fun NearStation(m: simplemodelview.Metar, celsius: Boolean, onOpen: () -> Unit) {
+    val temps = listOf(m.tempC, m.dewC).joinToString("/") { c -> simplemodelview.metarTemp(c, celsius)?.let { "$it\u00B0" } ?: "--" }
+    TextButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        Text(listOfNotNull(m.id, temps, m.weather?.takeIf { it.isNotBlank() }).joinToString("  ") + "  \u00B7 reports \u203A", Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, source: String? = null) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }

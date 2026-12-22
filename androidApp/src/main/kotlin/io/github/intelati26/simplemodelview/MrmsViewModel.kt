@@ -179,7 +179,8 @@ data class MrmsState(
     val underHeight850: Boolean = false,              // the 850 mb height, the same way
     val stations: Boolean = false,                    // METAR station plots over everything (aviationweather.gov)
     val stationDensity: Int = 2,                      // 1 as before, 2 and 3 closer up and down
-    val station: StationDetail? = null,               // the station tapped: its reports and chart
+    val station: StationDetail? = null,               // the station whose reports are open (from the read-out's button)
+    val nearStation: simplemodelview.Metar? = null,  // the station plot under the last tap: the read-out offers its reports
     val activePane: Int = 0,                          // the compare pane the product controls change: 0 above, 1 below (a tap on a pane selects it)
     val compare: Boolean = false,                     // the previous product shown under this one (same area, same time), sharing zoom and crosshair
     val paneB: List<Bitmap>? = null,                  // the second product's own field and, over it, the shared lines (null: not ready or no scan near this time)
@@ -2099,21 +2100,22 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     fun onScrub(fx: Float, fy: Float) = onTap(fx, fy)
 
     /**
-     * A tap of the finger on the map: the read-out, and the station under it opens. Only this opens one: the page re-reads the crosshair itself after every redraw
-     * (each newer scan), after a place is chosen and as the live position moves, and a station popping up then covered whatever was open (a model sounding).
+     * A tap on the map (or the crosshair read again after a new scan): the value, the storm, the warnings and, where a station plot is under it, that station,
+     * which the read-out offers on a button. Nothing opens by itself: a tap meant for a storm must not be answered by the station beside it.
      */
-    fun onMapTap(fx: Float, fy: Float) = onTap(fx, fy, openStations = true)
+    fun onMapTap(fx: Float, fy: Float) = onTap(fx, fy)
 
-    fun onTap(fx: Float, fy: Float, openStations: Boolean = false) {
+    fun onTap(fx: Float, fy: Float) {
         val (product, values) = shown ?: return
         val v = view ?: return
         if (fx !in 0f..1f || fy !in 0f..1f) { clearTap(); return }
-        if (openStations && _state.value.stations && shownPlots.isNotEmpty()) {
+        var station: simplemodelview.Metar? = null
+        if (_state.value.stations && shownPlots.isNotEmpty()) {
             val px = fx * v.pixelWidth; val py = fy * v.pixelHeight
             // (a plot covers less of the picture the further it is zoomed into)
             val reach = stationTextSize(v.pixelWidth) * 1.6f * ((viewport[2] - viewport[0]) * ZOOMED_STATIONS).coerceIn(0.05f, 1f)
             shownPlots.minByOrNull { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) }
-                ?.takeIf { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) <= reach * reach }?.let { openStation(it.metar) }
+                ?.takeIf { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) <= reach * reach }?.let { station = it.metar }
         }
         val column = floor(fx * v.cols).toInt().coerceIn(0, v.cols - 1)
         val row = v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
@@ -2124,7 +2126,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val near = reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
         val st = _state.value
         val hits = st.file?.let { f -> shapesAt(alertShapesNow(f), lat, lon) } ?: emptyList()
-        update { it.copy(crosshair = fx to fy, readout = text, nearReports = near, tapLatLon = lat to lon, alertHits = hits) }
+        update { it.copy(crosshair = fx to fy, readout = text, nearReports = near, tapLatLon = lat to lon, alertHits = hits, nearStation = station) }
         appendOverlayReadouts(text, lat, lon)
     }
 
@@ -2186,18 +2188,19 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onGlobeTap(px: Float, py: Float) = globeRead(px, py, openStations = true)
+    fun onGlobeTap(px: Float, py: Float) = globeRead(px, py)
 
-    /** The held finger moving: the read-out only (a station would pop up under it, as on the flat map). */
-    fun onGlobeScrub(px: Float, py: Float) = globeRead(px, py, openStations = false)
+    /** The held finger moving: the same read-out. */
+    fun onGlobeScrub(px: Float, py: Float) = globeRead(px, py)
 
-    private fun globeRead(px: Float, py: Float, openStations: Boolean) {
+    private fun globeRead(px: Float, py: Float) {
         var (product, values) = shown ?: return
         globeDetailFor(_state.value)?.let { product = it.product; values = it.values }       // the cells that are drawn
-        if (openStations && _state.value.stations && shownPlots.isNotEmpty()) {
+        var station: simplemodelview.Metar? = null
+        if (_state.value.stations && shownPlots.isNotEmpty()) {
             val reach = stationTextSize(globeW) * 1.6f
             shownPlots.minByOrNull { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) }
-                ?.takeIf { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) <= reach * reach }?.let { openStation(it.metar) }
+                ?.takeIf { (it.x - px) * (it.x - px) + (it.y - py) * (it.y - py) <= reach * reach }?.let { station = it.metar }
         }
         val ll = globeInverse(_state.value.cam, globeW, globeH, px.toDouble(), py.toDouble())
         if (ll == null) { clearTap(); return }
@@ -2211,7 +2214,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         stormLine(ll[0], ll[1])?.let { text += "\n$it" }
         val near = reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)
         val hits = _state.value.file?.let { f -> shapesAt(alertShapesNow(f), ll[0], ll[1]) } ?: emptyList()
-        update { it.copy(readout = text, nearReports = near, tapLatLon = ll[0] to ll[1], alertHits = hits) }
+        update { it.copy(readout = text, nearReports = near, tapLatLon = ll[0] to ll[1], alertHits = hits, nearStation = station) }
         appendOverlayReadouts(text, ll[0], ll[1])
     }
 
