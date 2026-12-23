@@ -234,7 +234,7 @@ internal fun OverlayTreeDialog(
                         Note("SPC's REFS-based probabilities as labeled contours, from the newest run that has the scan's time. A forecast, not an observation: the line under the map names the run and the time.")
                     }
                     // ProbSevere
-                    TreeNode("ProbSevere", listOfNotNull("outlines".takeIf { probSevere.enabled }, "arrows".takeIf { stormMotion.enabled }, stormMotion.checkAt.takeIf { it > 0 }?.let { "$it%+" }).joinToString(", "), "probsevere" in open, { toggle("probsevere") },
+                    TreeNode("ProbSevere", listOfNotNull("outlines".takeIf { probSevere.enabled }, "arrows".takeIf { stormMotion.enabled }, stormMotion.checkAt.takeIf { it > 0 }?.let { "$it%+" }).joinToString(", ").let { on -> if (on.isEmpty()) "" else "${simplemodelview.ShortNames.PROBSEVERE} $on" }, "probsevere" in open, { toggle("probsevere") },
                         switch = (probSevere.enabled || stormMotion.enabled || stormMotion.checkAt > 0) to { on: Boolean ->
                             if (on) {
                                 val last = lastChoice("probsevere")?.split(",") ?: listOf("true", "false", "0")
@@ -283,7 +283,7 @@ internal fun OverlayTreeDialog(
                     }
                     // LightningCast
                     val frame = lightningFrameFor(lightning.frames, null)
-                    TreeNode("LightningCast", "", switch = lightning.enabled to onLightning, expanded = "lightning" in open, onToggle = { toggle("lightning") }) {
+                    TreeNode("LightningCast", if (lightning.enabled) simplemodelview.ShortNames.LIGHTNINGCAST else "", switch = lightning.enabled to onLightning, expanded = "lightning" in open, onToggle = { toggle("lightning") }) {
                         Text("Lightning chance in the next 60 min from GOES-East (NOAA and CIMSS): lines at 10, 30, 50, 70 and 90 %" + (frame?.takeIf { lightning.enabled }?.let { " \u00B7 scan ${formatClock(it.start)}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val levels = frame?.contours.orEmpty().distinctBy { it.percent }.sortedBy { it.percent }
                         if (lightning.enabled && levels.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
