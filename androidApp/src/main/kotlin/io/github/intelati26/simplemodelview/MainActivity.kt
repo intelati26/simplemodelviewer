@@ -626,7 +626,9 @@ private fun MemberKey(members: List<String>, lines: Boolean, onDismiss: () -> Un
 }
 
 @Composable
-internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false) {
+internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false,
+    /** A thin bar alone, for scales that share a row of numbers (winter's three); its colors, dimming and popup are the full bar's. */
+    bare: Boolean = false) {
     // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
     val colorsVersion by ColorChoices.version.collectAsState()
     val choice = remember(given, colorsVersion) { ColorChoices.of(given) }
@@ -658,6 +660,12 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
                         Text(" " + style.labels.getOrElse(i) { "" }, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+            }
+            return
+        }
+        if (bare) {
+            Row(Modifier.fillMaxWidth()) {
+                for ((i, stop) in style.stops.withIndex()) Box(Modifier.weight(1f).height(5.dp).background(Color(0xFF000000.toInt() or stop.rgb).copy(alpha = if (hiddenBand(i, shownRange)) 0.15f else 1f)))
             }
             return
         }

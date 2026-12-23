@@ -693,9 +693,18 @@ private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Lon
 /** The color keys of winter mode: one bar per precipitation type, each named. */
 @Composable
 private fun WinterLegend() {
-    for ((family, style) in WinterRadar.keys) Row(verticalAlignment = Alignment.Top) {
-        Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(48.dp).padding(start = 12.dp), style = MaterialTheme.typography.labelSmall)
-        Box(Modifier.weight(1f)) { Legend(style, emptyList()) }
+    // three thin bars over one scale: rain, snow and hail share their steps, so the numbers are written once
+    val style = MaterialTheme.typography.labelSmall
+    Column(Modifier.fillMaxWidth()) {
+        for ((family, key) in WinterRadar.keys) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(48.dp).padding(start = 12.dp), style = style, maxLines = 1)
+            Box(Modifier.weight(1f)) { Legend(key, emptyList(), bare = true) }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(30.dp))
+        }
+        Row(Modifier.padding(start = 60.dp)) {
+            for ((i, stop) in WinterRadar.keys.first().second.stops.withIndex()) Text(if (i % 2 == 0) fixed(stop.value, 0) else "", Modifier.weight(1f), style = style, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+            Text("dBZ", Modifier.width(42.dp).padding(start = 8.dp), style = style, maxLines = 1)
+        }
     }
 }
 
