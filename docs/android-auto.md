@@ -8,8 +8,9 @@ category, in which an app may draw its own map (radar, temperature, wind) on the
 This is an **initial sketch**. It compiles in CI but has not been run on a car or on the Desktop Head Unit, so the host may reject a template
 or a button that the library accepts at build time.
 
-Google's weather category is in **beta**: apps can be published to Play's internal, closed and open testing tracks; production release is to
-follow. Check the Play Console policy pages before planning a launch.
+Google's weather category left beta on 2025-05-21: apps in it can be published to production ([What's new](https://developer.android.com/training/cars/whats-new), checked 2026-12-23).
+Before a launch, read the current [car app quality rules](https://developer.android.com/docs/quality-guidelines/car-app-quality?category=weather): a May 2026 rule (TH-1) wants light and dark themes
+from apps that theme Car App Library 1.9+ components, and there are August 2026 changes we have not read.
 
 ## What it does now
 
