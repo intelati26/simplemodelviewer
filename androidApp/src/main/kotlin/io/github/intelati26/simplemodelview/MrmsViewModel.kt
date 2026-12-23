@@ -1967,6 +1967,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (final) update { it.copy(busy = false) }
             }
             suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
+            // the radar first: on screen before any layer is read, however quickly the layers would come (the final paint draws again with them)
+            if (progressive && (st.overlays.isNotEmpty() || st.underAny || st.refsGuidance != null || st.stations)) { paint(final = false); dirty = true }
             val layers = stage { globeOverlays(file, grid) }
             if (layers.isNotEmpty()) { globeLayers = layers.map { it.first }; overlayShown = layers.map { it.second }; dirty = true }
             if (st.overlays.isNotEmpty()) {
@@ -2505,13 +2507,15 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Decodes what is on screen at the finest step that fits (1 km at these widths) once the view has rested, and draws the globe again with it. */
     private fun scheduleGlobeDetail() {
-        globeDetailJob?.cancel()
         val st = _state.value
+        // a sharp drawing that still holds the view needs nothing new, and the job that made it may still be reading its layers: leave it
+        if (st.globe && !st.playing && globeDetailFor(st) != null) return
+        globeDetailJob?.cancel()
         val file = st.file ?: return
         val product = st.product
         val view = globeDetailView(st.cam)
         if (view == null) { globeDetail = null; return }
-        if (!st.globe || st.playing || st.rainSince != null || product.analysisId != null || globeStep(product) <= 1 || globeDetailFor(st) != null) return
+        if (!st.globe || st.playing || st.rainSince != null || product.analysisId != null || globeStep(product) <= 1) return
         val key = globeDetailKey(st)
         globeDetailJob = viewModelScope.launch {
             delay(250)
@@ -2525,12 +2529,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val margin = ((sqrt(AROUND_CELLS / (width / cell * (height / cell))) - 1.0) / 2.0).coerceIn(0.15, 1.0)
                 val box = doubleArrayOf(view[0] - width * margin, view[1] - height * margin, view[2] + width * margin, view[3] + height * margin)
                 val frame = decode(product, file, "globe-detail", box, step, cache = false)
-                // the overlays at the same cells, as the flat map's zoomed drawing has them
-                val over = globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, west, east, 3500) }, "globe-detail|overlay", cache = false).map { it.first }
-                val now = _state.value
-                if (!now.globe || globeDetailKey(now) != key) return@launch
-                globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0, over)
-                requestGlobe(coarse = false)
+                // the radar first: its own cells go on screen with the overlays as they were, then the overlays are read at the same cells
+                fun show(over: List<GlobeOverlay>): Boolean {
+                    val now = _state.value
+                    if (!now.globe || globeDetailKey(now) != key) return false
+                    globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0, over)
+                    requestGlobe(coarse = false)
+                    return true
+                }
+                if (!show(globeLayers) || st.overlays.isEmpty()) return@launch
+                show(globeOverlays(file, frame.window.grid, st, { p -> mrmsStep(p.cellDegrees, west, east, 3500) }, "globe-detail|overlay", cache = false).map { it.first })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { globeDetail = null }
         }
     }
