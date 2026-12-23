@@ -48,13 +48,13 @@ class RefsAwsMember(private val http: Http, private val core: Core, private val 
     }
 
     private suspend fun read(url: String, variable: String, level: String? = null): FloatArray? {
-        val index = http.get("$url.idx").takeIf { it.status == 200 }?.let { parseGribIndex(it.body.decodeToString()) } ?: return null
+        val index = http.get("$url.idx").takeIf { it.status == 200 }?.let { r -> reading { parseGribIndex(r.body.decodeToString()) } } ?: return null
         val at = index.indexOfFirst { it.variable == variable && (level == null || it.level == level) }
         if (at < 0) return null
         val end = index.getOrNull(at + 1)?.offset?.minus(1) ?: return null
         val part = http.getRange(url, index[at].offset, end)
         if ((part.status != 200 && part.status != 206) || part.body.isEmpty()) return null
-        val field = core.decodeGrib(part.body)
+        val field = decoding { core.decodeGrib(part.body) }
         if (field.grid.cells != REFS_CELLS) return null
         return field.values
     }

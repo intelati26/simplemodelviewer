@@ -236,7 +236,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         val count = (2 * tolerance / (product.cadenceMinutes * 60L) + 3).coerceAtMost(100L)
         val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=$count&prefix=$prefix&start-after=$after")
         if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
-        return nearestFile(parseMrmsListing(result.body.decodeToString()), time, tolerance)
+        return nearestFile(reading { parseMrmsListing(result.body.decodeToString()) }, time, tolerance)
     }
 
     /**
@@ -281,7 +281,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
             val after = "$prefix${four(c[0])}${two(c[1])}${two(c[2])}/MRMS_${product.directory}_${four(c[0])}${two(c[1])}${two(c[2])}-${two(c[3])}${two(c[4])}${two(c[5])}.grib2.gz"
             val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=1000&prefix=$prefix&start-after=$after")
             if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
-            val files = parseMrmsListing(result.body.decodeToString()).filter { it.validTime <= nowEpochSeconds + 300 }
+            val files = reading { parseMrmsListing(result.body.decodeToString()) }.filter { it.validTime <= nowEpochSeconds + 300 }
             if (files.isNotEmpty()) return files.takeLast(product.frames)
         }
         return emptyList()
@@ -305,7 +305,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         val after = "$prefix${four(c[0])}${two(c[1])}${two(c[2])}/MRMS_${product.directory}_${four(c[0])}${two(c[1])}${two(c[2])}-${two(c[3])}${two(c[4])}${two(c[5])}.grib2.gz"
         val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=1000&prefix=$prefix&start-after=$after")
         if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
-        return parseMrmsListing(result.body.decodeToString()).filter { it.validTime >= sinceEpochSeconds - product.cadenceMinutes * 60 && it.validTime <= nowEpochSeconds + 300 }
+        return reading { parseMrmsListing(result.body.decodeToString()) }.filter { it.validTime >= sinceEpochSeconds - product.cadenceMinutes * 60 && it.validTime <= nowEpochSeconds + 300 }
     }
 
     /** Downloads the file (an HTTP cache keeps it) and decodes the [west]..[east] x [south]..[north] window, every [step]-th cell. */

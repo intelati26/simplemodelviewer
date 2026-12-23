@@ -50,7 +50,7 @@ class StormReportRepository(private val http: Http) {
         val name = if (dayStart == reportDayStart(now)) "today.csv" else civilFromEpoch(dayStart).let { d -> "${two(d[0] % 100)}${two(d[1])}${two(d[2])}_rpts.csv" }
         val result = http.get("https://www.spc.noaa.gov/climo/reports/$name")
         if (result.status != 200) throw RefsException("storm reports could not be read (HTTP ${result.status})")
-        return parseStormReports(result.body.decodeToString(), dayStart)
+        return reading { parseStormReports(result.body.decodeToString(), dayStart) }
     }
 
     private fun two(n: Int) = n.toString().padStart(2, '0')

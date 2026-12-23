@@ -161,7 +161,7 @@ class SurfaceRepository(private val http: Http, private val core: Core, private 
             missing[url]?.let { if (nowEpoch - it < 180) return null }
         }
         val result = try { http.get("$url.idx") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-        val parsed = if (result?.status == 200) parseGribIndex(result.body.decodeToString()).takeIf { it.isNotEmpty() } else null
+        val parsed = if (result?.status == 200) reading { parseGribIndex(result.body.decodeToString()) }.takeIf { it.isNotEmpty() } else null
         lock.withLock {
             if (parsed != null) { indexes[url] = parsed; missing.remove(url); while (indexes.size > 48) indexes.remove(indexes.keys.first()) }
             else if (result != null) missing[url] = nowEpoch
@@ -182,7 +182,7 @@ class SurfaceRepository(private val http: Http, private val core: Core, private 
     suspend fun raw(pick: SurfacePick, name: String): GridField {
         if (!pick.rtma) throw RefsException("no $name without an analysis (the forecast standing in has only the temperature and dewpoint)")
         val bytes = message(pick, GribField(name, ""))
-        return try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the $name message: ${e.message}") }
+        return decoding { try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the $name message: ${e.message}") } }
     }
 
     /** Downloads both messages of [pick] (a loop's prefetch), without decoding them. */
@@ -190,10 +190,12 @@ class SurfaceRepository(private val http: Http, private val core: Core, private 
 
     private suspend fun field(pick: SurfacePick, f: GribField): GridField {
         val bytes = message(pick, f)
-        val decoded = try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the ${f.variable} message: ${e.message}") }
-        val v = decoded.values
-        for (i in v.indices) v[i] = v[i] - 273.15f
-        return GridField(decoded.grid, v)
+        return decoding {
+            val decoded = try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the ${f.variable} message: ${e.message}") }
+            val v = decoded.values
+            for (i in v.indices) v[i] = v[i] - 273.15f
+            GridField(decoded.grid, v)
+        }
     }
 
     private suspend fun message(pick: SurfacePick, f: GribField): ByteArray {

@@ -214,7 +214,7 @@ class AnalysisRepository(private val http: Http, private val core: Core, private
                 val bytes = try { names.map { message(url, it, status) ?: return@map null } } catch (e: Missing) { lock.withLock { missing[url] = nowEpoch }; continue }
                 if (bytes.any { it == null }) continue
                 status("Decoding…")
-                val fields = bytes.map { core.decodeGrib(it!!) }
+                val fields = bytes.map { b -> decoding { core.decodeGrib(b!!) } }
                 return Read(source, url, fields)
             }
         }

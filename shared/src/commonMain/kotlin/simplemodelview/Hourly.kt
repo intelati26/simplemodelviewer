@@ -292,7 +292,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
             status("Reading the GRIB index\u2026")
             val result = http.get("$url.idx")
             if (result.status != 200) throw RefsException("the ${run.model.title} index could not be read (HTTP ${result.status})")
-            parseGribIndex(result.body.decodeToString()).also { indexes.put(url, it) }
+            reading { parseGribIndex(result.body.decodeToString()) }.also { indexes.put(url, it) }
         }
         val (first, last) = findGfsMessage(index, message, lead) ?: throw RefsException("that hour has no ${message.variable} message")
         val end = last ?: throw RefsException("the last message of the file cannot be sized")

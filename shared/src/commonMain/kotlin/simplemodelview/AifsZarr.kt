@@ -21,8 +21,9 @@ class AifsZarr(private val http: Http, private val inflate: (ByteArray) -> ByteA
     fun refresh() { metadata = null; starts = null }
 
     private suspend fun meta(name: String): JsonObject {
-        val all = metadata ?: Json.parseToJsonElement(whole("$base/zarr.json").decodeToString())
-            .jsonObject.getValue("consolidated_metadata").jsonObject.getValue("metadata").jsonObject.also { metadata = it }
+        val all = metadata ?: whole("$base/zarr.json").let { bytes ->
+            reading { Json.parseToJsonElement(bytes.decodeToString()).jsonObject.getValue("consolidated_metadata").jsonObject.getValue("metadata").jsonObject }
+        }.also { metadata = it }
         return all[name]?.jsonObject ?: throw RefsException("AIFS has no $name")
     }
 

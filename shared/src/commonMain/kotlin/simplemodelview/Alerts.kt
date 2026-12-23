@@ -416,14 +416,14 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
             tried += 1
             try {
                 val r = http.get(AlertArchive.warningsUrl(valid))
-                if (r.status == 200) { out += AlertArchive.parseWarnings(r.body.decodeToString(), valid); answered += 1 } else failure = RefsException("the archived warnings could not be read (HTTP ${r.status})")
+                if (r.status == 200) { out += reading { AlertArchive.parseWarnings(r.body.decodeToString(), valid) }; answered += 1 } else failure = RefsException("the archived warnings could not be read (HTTP ${r.status})")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
         }
         if (AlertKind.Watch in kinds) {
             tried += 1
             try {
                 val r = http.get(AlertArchive.watchesUrl(valid))
-                if (r.status == 200) { out += AlertArchive.parseWatches(r.body.decodeToString(), valid); answered += 1 } else failure = RefsException("the archived watches could not be read (HTTP ${r.status})")
+                if (r.status == 200) { out += reading { AlertArchive.parseWatches(r.body.decodeToString(), valid) }; answered += 1 } else failure = RefsException("the archived watches could not be read (HTTP ${r.status})")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
         }
         if (tried > 0 && answered == 0 && failure != null) throw failure       // every part failed: a note, not "nothing was in force"

@@ -66,7 +66,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         if (result.status != 200 || result.body.isEmpty())
             throw RefsException("no Zarr metadata for ${cycle.label} (HTTP ${result.status})")
         val arrays = try {
-            parseZMetadata(result.body.decodeToString()).toMutableMap()
+            reading { parseZMetadata(result.body.decodeToString()).toMutableMap() }
         } catch (e: IllegalStateException) {
             throw RefsException("unknown layout for ${cycle.label}: ${e.message}")
         } catch (e: Exception) {
@@ -77,10 +77,10 @@ class RefsRepository(private val http: Http, private val core: Core) {
         for (kind in extras) {
             val extra = try { http.get(cycle.storeUrl(kind) + "/.zmetadata") } catch (e: Exception) { null }
             if (extra != null && extra.status == 200 && extra.body.isNotEmpty()) {
-                try { arrays += parseZMetadata(extra.body.decodeToString(), kind) } catch (_: Exception) { }
+                try { arrays += reading { parseZMetadata(extra.body.decodeToString(), kind) } } catch (_: Exception) { }
             }
         }
-        val products = Catalog.build(arrays.values)
+        val products = reading { Catalog.build(arrays.values) }
         if (products.isEmpty()) throw RefsException("no products found in ${cycle.label}")
         return CycleStore(cycle, arrays, products)
     }
@@ -104,7 +104,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
         val cells = product.grid.cells
         val fetched = fetchChunk(store.cycle, array, index) ?: return Frame(FloatArray(cells) { Float.NaN }, null)
         return try {
-            Frame(core.decodeFloats(fetched.body, array.dtype, array.compressed, cells), fetched.lastModified)
+            decoding { Frame(core.decodeFloats(fetched.body, array.dtype, array.compressed, cells), fetched.lastModified) }
         } catch (e: Exception) {
             throw RefsException("could not decode ${product.id}: ${e.message}")
         }
@@ -121,11 +121,11 @@ class RefsRepository(private val http: Http, private val core: Core) {
         }
         if (fetched.any { it.second == null }) return Frame(FloatArray(cells * (if (stack) WindProducts.STACK_PLANES else WindProducts.PLANES)) { Float.NaN }, null)
         val planes = try {
-            fetched.map { (array, chunk) -> core.decodeFloats(chunk!!.body, array.dtype, array.compressed, cells) }
+            decoding { fetched.map { (array, chunk) -> core.decodeFloats(chunk!!.body, array.dtype, array.compressed, cells) } }
         } catch (e: Exception) {
             throw RefsException("could not decode ${product.id}: ${e.message}")
         }
-        val packed = if (stack) WindProducts.packStack(cells, planes[0], planes.subList(1, 7), planes.getOrNull(7)) else WindProducts.pack(cells, planes[0], planes[1], planes[2], planes.getOrNull(3))
+        val packed = reading { if (stack) WindProducts.packStack(cells, planes[0], planes.subList(1, 7), planes.getOrNull(7)) else WindProducts.pack(cells, planes[0], planes[1], planes[2], planes.getOrNull(3)) }
         return Frame(packed, fetched[1].second?.lastModified)
     }
 
@@ -153,8 +153,8 @@ class RefsRepository(private val http: Http, private val core: Core) {
             CloudTotal.sources.map { name -> async { store.arrays.getValue(name).let { a -> a to fetchChunk(store.cycle, a, listOf(timeIndex, 0, 0)) } } }.awaitAll()
         }
         if (fetched.any { it.second == null }) return Frame(FloatArray(cells) { Float.NaN }, null)
-        val layers = try { fetched.map { (a, chunk) -> core.decodeFloats(chunk!!.body, a.dtype, a.compressed, cells) } } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
-        return Frame(CloudTotal.total(layers[0], layers[1], layers[2]), fetched[0].second?.lastModified)
+        val layers = try { decoding { fetched.map { (a, chunk) -> core.decodeFloats(chunk!!.body, a.dtype, a.compressed, cells) } } } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
+        return Frame(reading { CloudTotal.total(layers[0], layers[1], layers[2]) }, fetched[0].second?.lastModified)
     }
 
     /** A paintball-contour product's frame: every member's chunk of one time, folded into the member bit mask (see [PaintballLines.mask]); all NaN if none is there. */
@@ -168,12 +168,12 @@ class RefsRepository(private val http: Http, private val core: Core) {
         val chunks = coroutineScope { (0 until count).map { m -> async { fetchChunk(store.cycle, array, listOf(m, timeIndex, 0, 0)) } }.awaitAll() }
         val fields = ArrayList<FloatArray>()
         try {
-            for (chunk in chunks) fields += if (chunk == null) FloatArray(cells) { Float.NaN } else core.decodeFloats(chunk.body, array.dtype, array.compressed, cells)
+            for (chunk in chunks) fields += decoding { if (chunk == null) FloatArray(cells) { Float.NaN } else core.decodeFloats(chunk.body, array.dtype, array.compressed, cells) }
         } catch (e: Exception) {
             throw RefsException("could not decode ${product.id}: ${e.message}")
         }
         val extra = if (spec.id == "pbl_cref" && paintballWhich() != PaintballLines.SPC_ONLY) extrasAt(store, product, timeIndex) else emptyList()   // (SPC REFS is the store's ten alone: nothing more to read)
-        return Frame(PaintballLines.mask(fields, spec.threshold, extra).let { if (spec.id == "pbl_cref") PaintballLines.select(it, paintballWhich()) else it }, chunks.firstNotNullOfOrNull { it?.lastModified })
+        return Frame(reading { PaintballLines.mask(fields, spec.threshold, extra).let { if (spec.id == "pbl_cref") PaintballLines.select(it, paintballWhich()) else it } }, chunks.firstNotNullOfOrNull { it?.lastModified })
     }
 
     /** The store's own paintball is read whenever the store has it, except for the MPAS runs alone (reflectivity): SPC's mask and, where it is there, SPC's own probability; the extra members are added to them. */
@@ -195,15 +195,15 @@ class RefsRepository(private val http: Http, private val core: Core) {
             val c = async { fieldArray?.let { f -> runCatching { fetchChunk(store.cycle, f, listOf(timeIndex, 0, 0)) }.getOrNull() } }
             Triple(a.await(), b.await(), c.await())
         }
-        val values = if (stored == null) FloatArray(cells) { Float.NaN } else try { core.decodeFloats(stored.body, paintball.dtype, paintball.compressed, cells) } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
+        val values = if (stored == null) FloatArray(cells) { Float.NaN } else try { decoding { core.decodeFloats(stored.body, paintball.dtype, paintball.compressed, cells) } } catch (e: Exception) { throw RefsException("could not decode ${product.id}: ${e.message}") }
         val extra = if (spec.id == "pbl_cref" && paintballWhich() != PaintballLines.SPC_ONLY) extrasAt(store, product, timeIndex) else emptyList()
-        val mask = PaintballLines.fromStore(values, absent).let { if (extra.isEmpty()) it else PaintballLines.withExtras(it, cells, extra, spec.threshold, paintballWhich()) }
+        val mask = reading { PaintballLines.fromStore(values, absent).let { if (extra.isEmpty()) it else PaintballLines.withExtras(it, cells, extra, spec.threshold, paintballWhich()) } }
         // SPC's own probability for the same frame, when it is written (it has been seen a frame behind the paintball): the lines are drawn from it, else from the members
-        if (stored != null && probability != null && fieldArray != null) runCatching {
+        if (stored != null && probability != null && fieldArray != null) decoding { runCatching {
             val p = core.decodeFloats(probability.body, fieldArray.dtype, fieldArray.compressed, cells)
             val spc = FloatArray(cells) { val v = p[it]; if (v.isNaN()) 0f else v * 100f }
             PaintballLines.hold(mask, PaintballLines.addExtras(spc, mask, product.grid.columns, product.grid.rows))
-        }
+        } }
         return Frame(mask, stored?.lastModified)
     }
 
@@ -228,7 +228,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
                     when {
                         answer.status == 404 || answer.status == 403 -> m
                         (answer.status == 206 || answer.status == 200) && size != null -> if (size < PaintballLines.EMPTY_CHUNK_BYTES) m else null
-                        else -> fetchChunk(store.cycle, source, index).let { c -> if (c == null || core.decodeFloats(c.body, source.dtype, source.compressed, cells).all { it.isNaN() }) m else null }
+                        else -> fetchChunk(store.cycle, source, index).let { c -> if (c == null || decoding { core.decodeFloats(c.body, source.dtype, source.compressed, cells).all { it.isNaN() } }) m else null }
                     }
                 }
             }.awaitAll().filterNotNull()

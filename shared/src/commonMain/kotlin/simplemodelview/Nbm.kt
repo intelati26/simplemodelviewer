@@ -366,20 +366,20 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
 
     /** The bytes of the file's message: from the cache, or its index and then just its byte range. [status] says which step is running. */
     private suspend fun gribMessage(file: NbmFile, status: (String) -> Unit, fieldId: String = file.field): ByteArray {
-        store.get(file.url, fieldId)?.let { return it }
+        reading { store.get(file.url, fieldId) }?.let { return it }
         val field = NbmGribFields.field(fieldId) ?: throw RefsException("that field is not in NOAA's GRIB files")
         val index = indexes.get(file.url) ?: run {
             status("Reading the GRIB index\u2026")
             val result = http.get(file.url + ".idx")
             if (result.status != 200) throw RefsException("the GRIB index could not be read (HTTP ${result.status})")
-            parseGribIndex(result.body.decodeToString()).also { indexes.put(file.url, it) }
+            reading { parseGribIndex(result.body.decodeToString()) }.also { indexes.put(file.url, it) }
         }
         val (first, last) = findGribMessage(index, field, file.leadHours) ?: throw RefsException("that hour has no ${field.variable} message")
         val end = last ?: (file.size - 1)
         status("Downloading ${field.variable} (${(end - first + 1) / 1000} kB)\u2026")
         val part = http.getRange(file.url, first, end)
         if (part.status != 200 && part.status != 206 || part.body.isEmpty()) throw RefsException("the GRIB message could not be downloaded (HTTP ${part.status})")
-        store.put(file.url, fieldId, part.body)
+        reading { store.put(file.url, fieldId, part.body) }
         return part.body
     }
 

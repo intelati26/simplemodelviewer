@@ -84,7 +84,7 @@ class NowReader(private val thunderReader: ThunderReader) {
     private class Warnings(val lines: List<NowLine>, val warnings: List<NowLadder.Alert>?, val watches: List<NowLadder.Alert>?)
 
     private suspend fun warnings(p: Place, now: Long): Warnings = coroutineScope {
-        val api = async { tried { AppContainer.http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
+        val api = async { tried { AppContainer.http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
         val map = async { tried { AlertsRepository(AppContainer.http).warningsAndWatches(now) } }
         fun covers(rings: List<DoubleArray>) = rings.any { pointInRing(p.lat, p.lon, it) }
         fun until(t: Long?) = t?.let { " until ${LocalTimes.clock(it, now)}" }.orEmpty()

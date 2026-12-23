@@ -190,7 +190,7 @@ internal object NbmUnderlay {
             // the rain chance has 24 hours ending at 12Z; the gust chance's 24 hours end at 06Z (checked on the bucket 2026-12-10): the nearest, up to 6 hours off
             val file = frames.minByOrNull { Math.abs(it.valid - dayEnd) }?.takeIf { Math.abs(it.valid - dayEnd) <= 6 * 3600L } ?: continue
             val loaded = try { repo.loadFrame(file) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
-            val values = AppContainer.core.reproject(loaded.values, loaded.grid, Grid.REFS)
+            val values = withContext(Dispatchers.Default) { AppContainer.core.reproject(loaded.values, loaded.grid, Grid.REFS) }
             val style = Style(Kind.Banded, stops.map { (p, rgb) -> Stop(p.toDouble(), rgb) }, hideBelow = 10.0, units = "%", digits = 0, opacity = 0.6)
             val legend = stops.mapIndexed { i, (p, rgb) -> (if (i == 0) "Chance of $name " else "") + (stops.getOrNull(i + 1)?.let { "$p-${it.first}%" } ?: "$p%+") to rgb }
             return GustField(Product("nbm_$field", name, "", style, false, null, Grid.REFS), values, style, legend,
@@ -219,8 +219,8 @@ internal object MlUnderlay {
         val file = SpcPostMl.pick(files, dayEnd) ?: return null
         val got = try { http.get(file.url) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
         if (got.status != 200 || got.body.isEmpty()) return null
-        val field = try { AppContainer.core.decodeGrib(got.body) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        val values = AppContainer.core.reproject(field.values, field.grid, Grid.REFS)
+        val field = try { withContext(Dispatchers.Default) { AppContainer.core.decodeGrib(got.body) } } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        val values = withContext(Dispatchers.Default) { AppContainer.core.reproject(field.values, field.grid, Grid.REFS) }
         val stops = SpcPostMl.scaleOf(product)
         val style = Style(Kind.Banded, stops.map { (p, rgb) -> Stop(p.toDouble(), rgb) }, hideBelow = stops.first().first.toDouble(), units = "%", digits = 0, opacity = 0.6)
         val label = if (shading == Shading.Thunder) "Chance of a thunderstorm " else "ML chance of $name "
@@ -465,7 +465,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
 
     /** CPC's hazards of the outlook that starts at [day] (3 or 8), every layer; null when none could be read, a layer that fails is left out. */
     private suspend fun readHazards(day: Int): List<CpcHazards.Hazard>? = coroutineScope {
-        val layers = CpcHazards.layers(day).map { l -> async { tryRead { http.get(CpcHazards.url(l)).takeIf { it.status == 200 }?.let { CpcHazards.parse(it.body.decodeToString()) } } } }.map { it.await() }
+        val layers = CpcHazards.layers(day).map { l -> async { tryRead { http.get(CpcHazards.url(l)).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { CpcHazards.parse(r.body.decodeToString()) } } } } }.map { it.await() }
         if (layers.all { it == null }) null else layers.filterNotNull().flatten()
     }
 
