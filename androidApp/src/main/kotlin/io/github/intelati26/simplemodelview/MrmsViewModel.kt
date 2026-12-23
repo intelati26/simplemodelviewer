@@ -2155,7 +2155,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val row = v.rows - 1 - floor(fy * v.rows).toInt().coerceIn(0, v.rows - 1)
         val (lat, lon) = core.gridToLatLon(product.grid, column.toDouble(), row.toDouble())
         var text = paneReadout(readout(core, product, values, emptyList(), column, row), core, secondShown.takeIf { _state.value.compare }, lat, lon)
-        outlook.readoutAt(lat, lon, _state.value.file?.validTime)?.let { text += "\n$it" }
         stormLine(lat, lon)?.let { text += "\n$it" }
         lightningLine(lat, lon)?.let { text += "\n$it" }
         val near = reportsNear(lat, lon, v.cols * v.step * 1.1 * (viewport[2] - viewport[0]) / 25.0)
@@ -2254,7 +2253,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val row = Math.round(r).toInt()
         var text = if (column !in 0 until grid.columns || row !in 0 until grid.rows)
             "${placeLabel(ll[0], ll[1])}   outside the MRMS area" else readout(core, product, values, emptyList(), column, row)
-        outlook.readoutAt(ll[0], ll[1], _state.value.file?.validTime)?.let { text += "\n$it" }
         stormLine(ll[0], ll[1])?.let { text += "\n$it" }
         lightningLine(ll[0], ll[1])?.let { text += "\n$it" }
         val near = reportsNear(ll[0], ll[1], 6371.0 * globeW / _state.value.cam.radius / 25.0)

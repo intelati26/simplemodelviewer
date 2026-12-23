@@ -57,9 +57,10 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                 val value = card.text.substringAfter("   ")
                 Column(Modifier.padding(start = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
-                        Text(value, Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(value.substringBefore('\n'), Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("\u2715", Modifier.clickable(onClickLabel = "Close", onClick = card.onClose).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
                     }
+                    value.substringAfter('\n', "").takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
                     card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
                     card.source?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
                     Row(verticalAlignment = Alignment.CenterVertically) {

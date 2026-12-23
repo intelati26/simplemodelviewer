@@ -135,6 +135,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         LaunchedEffect(wide) { if (wide) { topPx = 0; bottomPx = 0 } }
         Box(Modifier.fillMaxSize().padding(start = if (wide && !MinimalUi.on) 380.dp else 0.dp), contentAlignment = Alignment.Center) {
             val bitmap = s.map
+            val card = s.readout?.let {
+                TapCard(it, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap, topPx, bottomPx,
+                    time = s.file?.let { f -> LocalTimes.clock(f.validTime, System.currentTimeMillis() / 1000) }, source = vm.activeTitle(s))
+            }
             when {
                 s.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                     Text(s.error!!, color = MaterialTheme.colorScheme.error)
@@ -142,14 +146,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 s.product.analysisId != null && !s.busy && s.file?.validTime in s.missing && bitmap == null ->
                     Text("No analysis file for this time. Step to another one.", Modifier.padding(24.dp))
-                s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub, gpuLines = vm.globeGpuLines(s) + s.globeBarbs, gpuFields = s.globeFields, under = s.globeUnder, mapCam = s.mapCam)
+                s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", card = card, onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub, gpuLines = vm.globeGpuLines(s) + s.globeBarbs, gpuFields = s.globeFields, under = s.globeUnder, mapCam = s.mapCam)
                 // (both panes from the tap on: the lower one fills when its picture is ready, so the tap is seen to have done something)
                 bitmap != null && s.compare && s.other != null && !s.playing ->
                     ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
                         loadingA = vm.activeTitle(s.copy(activePane = 0)).takeIf { s.busy && !s.playing }, loadingB = (s.titleB ?: vm.specTitle(s.other!!)).takeIf { !s.playing && (s.busy || s.paneB == null && s.notice == null && s.error == null) },
                         gpuA = vm.gpuLayers()?.takeIf { s.gpuField != null }?.let { GpuPane(it + s.gpuAlerts + s.gpuMarks, s.gpuFields, s.gpuText) },
                         gpuB = vm.gpuLayers()?.takeIf { s.gpuB != null }?.let { GpuPane(it + s.gpuAlerts, listOfNotNull(s.gpuB), s.gpuText) }, onGpuFailed = vm::gpuFailed)
-                bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuAlerts + s.gpuMarks }, gpuField = s.gpuField, gpuFields = s.gpuFields, gpuParticles = s.gpuParticles, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
+                bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", card = card, detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuAlerts + s.gpuMarks }, gpuField = s.gpuField, gpuFields = s.gpuFields, gpuParticles = s.gpuParticles, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
                 else -> BusySpinner(big = true)
             }
             if (bitmap != null && !(s.compare && s.other != null) && !s.globe) LoadingCover(vm.activeTitle(s).takeIf { s.busy && !s.playing && s.error == null })
@@ -199,7 +203,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { vm.setRainSince(null) }) { Text("Radar") }
                     }
                 }
-                        MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
+                // the file's times are in the Overlays panel; on screen only when the newest scan has gone old, so a stalled feed is not taken for quiet weather
+                StaleScanLine(s.file?.validTime.takeIf { s.live && s.history == null && s.rainSince == null && s.product.analysisId == null && s.index == s.files.lastIndex })
                 // the surface lines in one tap (the same switches as under Overlays): with an analysis field on show, and over the radar while one is on
                 if (vm.activeProduct(s).analysisId != null || s.underTLines || s.underDew || s.underRh) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -229,14 +234,14 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             }
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            ModelReadout(
-                s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap,
-                before = { for (shape in s.alertHits.take(3)) AlertCard(shape, seenBefore = remember(shape) { vm.alertSeenBefore(shape) }, onShown = { vm.markAlertSeen(shape) }, onRead = { vm.showAlertText(shape) }) },
-                after = {
-                    s.nearStation?.let { m -> NearStation(m, s.units.celsius) { vm.openStation(m) } }
-                    NearReports(s.nearReports)
-                },
-            )
+            val alerts: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = { for (shape in s.alertHits.take(3)) AlertCard(shape, seenBefore = remember(shape) { vm.alertSeenBefore(shape) }, onShown = { vm.markAlertSeen(shape) }, onRead = { vm.showAlertText(shape) }) }
+            val near: @Composable () -> Unit = {
+                s.nearStation?.let { m -> NearStation(m, s.units.celsius) { vm.openStation(m) } }
+                NearReports(s.nearReports)
+            }
+            // (the bar is left for where there is no one point: a compare's panes, or no crosshair)
+            if (if (s.globe) s.tapLatLon == null else s.compare || s.crosshair == null) ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap, before = alerts, after = { near() })
+            else { BackgroundWorkLine(); alerts(); if (s.readout != null) near() }
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             vm.activeProduct(s).let { ap -> if (ap.levels.isNotEmpty()) HeightRow(ap, vm::pickLevel) }
@@ -474,6 +479,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         stations = s.stations, onStations = vm::setStations, stationDensity = s.stationDensity, onStationDensity = vm::setStationDensity,
         extras = extrasState, onReports = { AppContainer.extras.setReports(it) }, onRoads = { AppContainer.extras.setRoads(it) }, onCities = { AppContainer.extras.setCities(it) },
         onDismiss = { overlayTree = false },
+        info = { MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource) },
     )
     s.alertDetail?.let { (title, text) ->
         AlertDialog(
@@ -612,6 +618,20 @@ private fun NearStation(m: simplemodelview.Metar, celsius: Boolean, onOpen: () -
         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
+
+/** "Newest scan is 14 min old", when the radar's newest has gone old; nothing while it is current. */
+@Composable
+private fun StaleScanLine(validTime: Long?) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
+    if (validTime != null && now - validTime > STALE_SCAN) Text(
+        "Newest scan is ${(now - validTime) / 60} min old", Modifier.fillMaxWidth().background(Color(0xFF5C4008)).padding(horizontal = 12.dp, vertical = 2.dp),
+        color = Color(0xFFFFCD64), style = MaterialTheme.typography.labelMedium,
+    )
+}
+
+/** A scan comes every two minutes and is a minute or two late: past this the feed has stopped. */
+private const val STALE_SCAN = 10 * 60L
 
 @Composable
 private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, source: String? = null) {

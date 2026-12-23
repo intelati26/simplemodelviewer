@@ -103,6 +103,8 @@ internal fun OverlayTreeDialog(
     /** Storm reports, highways and city names (MRMS page only; null: not offered). */
     extras: MapExtrasState? = null, onReports: (Boolean) -> Unit = {}, onRoads: (Boolean) -> Unit = {}, onCities: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
+    /** What the page knows of the file on show, at the foot of the panel. */
+    info: (@Composable () -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(key: String) { open = if (key in open) open - key else open + key }
@@ -400,6 +402,11 @@ internal fun OverlayTreeDialog(
                             }
                             Switch(checked = contours, onCheckedChange = onContours, enabled = contoursAvailable || contours)
                         }
+                    }
+                    if (info != null) {
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        Text("File info", Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.titleSmall)
+                        info()
                     }
                 }
     }
