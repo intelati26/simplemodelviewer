@@ -923,6 +923,17 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         setOverlays(layers)
     }
 
+    /** The overlays panel's Radar fields switch: off keeps what was on, on brings it back (rotation the first time). */
+    fun switchOverlays(on: Boolean) {
+        if (!on) {
+            prefs.edit { putString("mrms_overlays_last", prefs.getString("mrms_overlays", null)) }
+            pickOverlay(null)
+        } else {
+            val last = layersFrom(decodeOverlays(prefs.getString("mrms_overlays_last", null)))
+            if (last.isEmpty()) pickOverlayCombo(rotation = true, hail = false, lightning = false) else setOverlays(last)
+        }
+    }
+
     /** Any mix of rotation, hail and lightning (none: no overlay); a switch that is already on keeps its product. */
     fun pickOverlayCombo(rotation: Boolean, hail: Boolean, lightning: Boolean) {
         val st = _state.value

@@ -469,7 +469,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         refs = s.refsGuidance, onRefs = vm::setRefsGuidance,
         stations = s.stations, onStations = vm::setStations, stationDensity = s.stationDensity, onStationDensity = vm::setStationDensity,
         extras = extrasState, onReports = { AppContainer.extras.setReports(it) }, onRoads = { AppContainer.extras.setRoads(it) }, onCities = { AppContainer.extras.setCities(it) },
-        onDismiss = { overlayTree = false },
+        onDismiss = { overlayTree = false }, onRadarSwitch = vm::switchOverlays,
         info = {
             MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
             s.overlayInfo?.let { Text(it, Modifier.padding(start = 12.dp, end = 8.dp), style = MaterialTheme.typography.labelSmall) }

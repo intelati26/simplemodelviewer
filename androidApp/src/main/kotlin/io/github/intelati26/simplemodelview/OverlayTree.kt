@@ -1,5 +1,6 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.core.content.edit
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +84,8 @@ internal fun OverlayTreeDialog(
     onDismiss: () -> Unit,
     /** What the page knows of the file on show, at the foot of the panel. */
     info: (@Composable () -> Unit)? = null,
+    /** The Radar fields row's switch: off clears the overlays, on brings back the last ones. */
+    onRadarSwitch: (Boolean) -> Unit = {},
 ) {
     var open by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(key: String) { open = if (key in open) open - key else open + key }
@@ -91,7 +94,7 @@ internal fun OverlayTreeDialog(
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Group("Radar")
                     // radar fields
-                    TreeNode("Radar fields", if (layers.isEmpty()) "off" else simplemodelview.shortProductTitle(overlayName(layers)), "radar" in open, { toggle("radar") }) {
+                    TreeNode("Radar fields", if (layers.isEmpty()) "" else simplemodelview.shortProductTitle(overlayName(layers)), "radar" in open, { toggle("radar") }, switch = layers.isNotEmpty() to onRadarSwitch) {
                         val current = overlayName(layers)
                         val combo = OverlayPresets.comboOf(layers.map { it.product.id })
                         val rotation = combo?.rotation != null
@@ -166,7 +169,12 @@ internal fun OverlayTreeDialog(
                     SwitchRow("Contours", contours, onContours, enabled = contoursAvailable || contours, note = if (contoursAvailable) null else "none for this field")
                     Group("Warnings and guidance")
                     // alerts
-                    TreeNode("Alerts", if (alertKinds.isEmpty()) "off" else alertKinds.sortedBy { it.ordinal }.joinToString(", ") { it.label }, "alerts" in open, { toggle("alerts") }) {
+                    TreeNode("Alerts", alertKinds.sortedBy { it.ordinal }.joinToString(", ") { it.label }, "alerts" in open, { toggle("alerts") }, switch = alertKinds.isNotEmpty() to { on: Boolean ->
+                        if (on) {
+                            val last = lastChoice("alerts")?.split(",").orEmpty()
+                            onAlertKinds(AlertKind.entries.filter { it.name in last }.toSet().ifEmpty { setOf(AlertKind.Warning, AlertKind.Watch) })
+                        } else { keepChoice("alerts", alertKinds.joinToString(",") { it.name }); onAlertKinds(emptySet()) }
+                    }) {
                         val detail = mapOf(
                             AlertKind.Warning to "Tornado, severe thunderstorm, flash flood and other warnings (NWS)",
                             AlertKind.Watch to "Tornado, severe thunderstorm and flash flood watches (NWS / SPC)",
@@ -200,7 +208,10 @@ internal fun OverlayTreeDialog(
                     }
                     // SPC outlook
                     val choice = outlook.type?.let { outlook.current(it, valid ?: now, now) }
-                    TreeNode("SPC / WPC outlook", outlook.type?.let { choice?.label ?: it.label } ?: "off", "outlook" in open, { toggle("outlook") }) {
+                    TreeNode("Outlook", outlook.type?.let { choice?.label ?: it.label }.orEmpty(), "outlook" in open, { toggle("outlook") }, switch = (outlook.type != null) to { on: Boolean ->
+                        if (on) onOutlook(OutlookType.entries.firstOrNull { it.name == lastChoice("outlook") } ?: OutlookType.Categorical)
+                        else { outlook.type?.let { keepChoice("outlook", it.name) }; onOutlook(null) }
+                    }) {
                         OutlookChoices(outlook.type, onOutlook)
                         val loaded = choice?.let { outlook.loaded[it.id] }
                         loaded?.data?.valid?.let { v -> Note("${choice?.label}: valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "")) }
@@ -215,12 +226,26 @@ internal fun OverlayTreeDialog(
                         if (choice != null && choice.id in outlook.reading) Note("Reading…")
                         note?.let { Note(it, true) }
                     }
-                    if (onRefs != null) TreeNode("REFS guidance", refs?.label ?: "off", "refs" in open, { toggle("refs") }) {
+                    if (onRefs != null) TreeNode("REFS guidance", refs?.label.orEmpty(), "refs" in open, { toggle("refs") }, switch = (refs != null) to { on: Boolean ->
+                        if (on) onRefs(simplemodelview.RefsGuidance.entries.firstOrNull { it.name == lastChoice("refs") } ?: simplemodelview.RefsGuidance.Thunder4)
+                        else { refs?.let { keepChoice("refs", it.name) }; onRefs(null) }
+                    }) {
                         RefsGuidancePicker(refs, onRefs)
                         Note("SPC's REFS-based probabilities as labeled contours, from the newest run that has the scan's time. A forecast, not an observation: the line under the map names the run and the time.")
                     }
                     // ProbSevere
-                    TreeNode("ProbSevere and motion", listOfNotNull(if (probSevere.enabled) "on" else "off", "arrows".takeIf { stormMotion.enabled }, stormMotion.checkAt.takeIf { it > 0 }?.let { "ProbTor $it%+" }).joinToString(", "), "probsevere" in open, { toggle("probsevere") }) {
+                    TreeNode("ProbSevere", listOfNotNull("outlines".takeIf { probSevere.enabled }, "arrows".takeIf { stormMotion.enabled }, stormMotion.checkAt.takeIf { it > 0 }?.let { "$it%+" }).joinToString(", "), "probsevere" in open, { toggle("probsevere") },
+                        switch = (probSevere.enabled || stormMotion.enabled || stormMotion.checkAt > 0) to { on: Boolean ->
+                            if (on) {
+                                val last = lastChoice("probsevere")?.split(",") ?: listOf("true", "false", "0")
+                                if (last.getOrNull(0) == "true") onProbSevere(true)
+                                if (last.getOrNull(1) == "true") onStormMotion(true)
+                                last.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }?.let(onCheckAt)
+                            } else {
+                                keepChoice("probsevere", "${probSevere.enabled},${stormMotion.enabled},${stormMotion.checkAt}")
+                                onProbSevere(false); onStormMotion(false); onCheckAt(0)
+                            }
+                        }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Storm objects", fontWeight = FontWeight.Bold)
@@ -274,8 +299,21 @@ internal fun OverlayTreeDialog(
                     Group("Surface")
                     // the surface under the radar
                     if (underTemp != null) {
-                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, (if (underBarbs == "moving") "moving wind" else "$underBarbs barbs").takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }, "850 mb".takeIf { underHeight850 }).joinToString(" + ").ifEmpty { "off" }
-                        TreeNode("Fill and lines", summary, "surface" in open, { toggle("surface") }) {
+                        val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, (if (underBarbs == "moving") "moving wind" else "$underBarbs barbs").takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }, "850 mb".takeIf { underHeight850 }).joinToString(" + ")
+                        val surface = listOf(underTemp, underBarbs != "off", underDew, underTLines, underRh, underHeight, underHeight850)
+                        TreeNode("Fill and lines", summary, "surface" in open, { toggle("surface") }, switch = surface.any { it } to { on: Boolean ->
+                            if (on) {
+                                val last = lastChoice("surface")?.split(",") ?: listOf("true", "off")
+                                if (last.getOrNull(0) == "true") onUnderTemp(true)
+                                last.getOrNull(1)?.takeIf { it != "off" }?.let(onUnderBarbs)
+                                for ((i, set) in listOf(onUnderDew, onUnderTLines, onUnderRh, onUnderHeight, onUnderHeight850).withIndex()) if (last.getOrNull(i + 2) == "true") set(true)
+                            } else {
+                                keepChoice("surface", listOf(underTemp, underBarbs, underDew, underTLines, underRh, underHeight, underHeight850).joinToString(","))
+                                if (underTemp) onUnderTemp(false)
+                                if (underBarbs != "off") onUnderBarbs("off")
+                                for ((was, set) in listOf(underDew to onUnderDew, underTLines to onUnderTLines, underRh to onUnderRh, underHeight to onUnderHeight, underHeight850 to onUnderHeight850)) if (was) set(false)
+                            }
+                        }) {
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Fill", fontWeight = FontWeight.Bold)
@@ -331,7 +369,7 @@ internal fun OverlayTreeDialog(
                         }
                     }
                     // METAR stations
-                    if (stations != null) TreeNode("Stations", if (stations) "METAR" else "off", "stations" in open, { toggle("stations") }) {
+                    if (stations != null) TreeNode("Stations", if (stations) "METAR" else "", "stations" in open, { toggle("stations") }, switch = stations to onStations) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("METAR station plots", fontWeight = FontWeight.Bold)
@@ -346,7 +384,16 @@ internal fun OverlayTreeDialog(
                         Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). The chart's 5-minute wind is from the Iowa Environmental Mesonet, which has it.")
                     }
                     Group("Map")
-                    if (extras != null) TreeNode("Reports and places", listOfNotNull("reports".takeIf { extras.reports }, "roads".takeIf { extras.roads }, "cities".takeIf { extras.cities }).joinToString(", ").ifEmpty { "off" }, "extras" in open, { toggle("extras") }) {
+                    if (extras != null) TreeNode("Places", listOfNotNull("reports".takeIf { extras.reports }, "roads".takeIf { extras.roads }, "cities".takeIf { extras.cities }).joinToString(", "), "extras" in open, { toggle("extras") },
+                        switch = (extras.reports || extras.roads || extras.cities) to { on: Boolean ->
+                            if (on) {
+                                val last = lastChoice("extras")?.split(",") ?: listOf("true", "false", "false")
+                                for ((i, set) in listOf(onReports, onRoads, onCities).withIndex()) if (last.getOrNull(i) == "true") set(true)
+                            } else {
+                                keepChoice("extras", "${extras.reports},${extras.roads},${extras.cities}")
+                                onReports(false); onRoads(false); onCities(false)
+                            }
+                        }) {
                         for ((title, on, set) in listOf(Triple("SPC storm reports", extras.reports, onReports), Triple("Highways", extras.roads, onRoads), Triple("City names", extras.cities, onCities)))
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold)
@@ -363,6 +410,11 @@ internal fun OverlayTreeDialog(
                 }
     }
 }
+
+/** What a row of the panel had when its switch was turned off, to bring back when it is turned on again. */
+private fun lastChoice(row: String): String? = AppContainer.prefs.getString("overlay_last_$row", null)
+
+private fun keepChoice(row: String, value: String) = AppContainer.prefs.edit { putString("overlay_last_$row", value) }
 
 /** The short name of a fill field, for the summaries. */
 internal fun surfaceFillName(id: String): String = when (id) {
@@ -406,8 +458,8 @@ private fun thresholdLabel(value: Double, style: Style) = "${MapRenderer.label(S
 private fun TreeNode(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, switch: Pair<Boolean, (Boolean) -> Unit>? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), fontSize = 15.sp)
-            if (summary.isNotEmpty()) Text(summary, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 15.sp, maxLines = 1)
+            Text(summary, Modifier.padding(start = 8.dp).weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (expanded) " \u25BE" else " \u25B8", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             switch?.let { (on, set) -> Switch(on, set, Modifier.padding(start = 8.dp).height(32.dp)) }
         }
