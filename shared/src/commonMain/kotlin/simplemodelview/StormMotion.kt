@@ -110,6 +110,10 @@ class StormMotionRepository(private val http: Http) {
 fun stormAt(storms: List<StormTrack>, lat: Double, lon: Double, km: Double = 8.0): StormTrack? =
     storms.firstOrNull { it.contains(lat, lon) } ?: storms.minByOrNull { distanceKm(lat, lon, it.lat, it.lon) }?.takeIf { distanceKm(lat, lon, it.lat, it.lon) <= km }
 
+/** How the two lines of [stormReadout] begin (its summary, [shortReadout], knows them by it). */
+internal const val STORM = "ProbSevere storm: "
+internal const val STORM_SHEAR = "shear 0-2 km "
+
 /**
  * A storm's ProbSevere numbers as the tap read-out shows them: the four chances, then the shear (x10^-3 /s, as the rotation products show it), hail size and
  * strongest echo, and the closest working radar ([site], [km]) to look at its velocity.
@@ -117,9 +121,9 @@ fun stormAt(storms: List<StormTrack>, lat: Double, lon: Double, km: Double = 8.0
 fun stormReadout(s: StormTrack, site: RadarSite?, km: Double?): String {
     fun pct(v: Int?) = v?.let { "$it%" } ?: "?"
     fun shear(v: Double?) = v?.let { ((it * 1000 * 10).toLong() / 10.0).toString() } ?: "?"
-    val first = "ProbSevere storm: Tor ${pct(s.probTor)} · Hail ${pct(s.probHail)} · Wind ${pct(s.probWind)} · any ${pct(s.probSevere)}"
+    val first = "${STORM}Tor ${pct(s.probTor)} · Hail ${pct(s.probHail)} · Wind ${pct(s.probWind)} · any ${pct(s.probSevere)}"
     val second = listOfNotNull(
-        "shear 0-2 km ${shear(s.lowShear)}, 3-6 km ${shear(s.midShear)} (x10⁻³ /s)",
+        "$STORM_SHEAR${shear(s.lowShear)}, 3-6 km ${shear(s.midShear)} (x10⁻³ /s)",
         s.meshInches?.takeIf { it > 0.0 }?.let { "hail ${((it * 100).toLong() / 100.0)} in" },
         s.maxDbz?.let { "${it.toInt()} dBZ" },
         site?.let { "open ${it.id}" + (km?.let { k -> " (${k.toInt()} km)" } ?: "") },

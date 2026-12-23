@@ -39,3 +39,40 @@ fun tapReadout(head: String, values: List<TapValue>): String {
 }
 
 private const val SEPARATOR = "   · "
+
+private const val LIGHTNING = "LightningCast: "
+/** The chances of [stormReadout] by their short names; the feed is ProbSevere version 3, whose chance of any severe weather is PsV3. */
+private val STORM_NAMES = listOf("Wind" to ShortNames.PROB_WIND, "Hail" to ShortNames.PROB_HAIL, "Tor" to ShortNames.PROB_TORNADO, "any" to ShortNames.PROBSEVERE)
+/** How far a radar reads velocity, in km: past it the summary does not name one to open. */
+private const val VELOCITY_KM = 230
+private const val NO_STRIKES = "Strikes: none"
+
+/** LightningCast's chance at a tap: the highest contour around it ([percent], null when it is inside none, the lowest being 10%) and the time of the scan. */
+fun lightningReadout(percent: Int?, scan: String): String = LIGHTNING + (percent?.let { "$it%" } ?: "under 10%") + " next hour (scan $scan)"
+
+/**
+ * The further lines of a tap read-out ([details]: [stormReadout], [lightningReadout], [tapReadout]) as a summary: short names and values only, and the layers that have nothing
+ * at the place together on one line (they still say so). A line it does not know stays as it is.
+ */
+fun shortReadout(details: String): String {
+    val lines = ArrayList<String>()
+    val values = ArrayList<String>()
+    val empty = ArrayList<String>()
+    for (line in details.split('\n').filter { it.isNotBlank() }) when {
+        line.startsWith(LIGHTNING) -> values += "${ShortNames.LIGHTNINGCAST}: " + line.removePrefix(LIGHTNING).substringBefore(" next hour").replace("under ", "<")
+        line.startsWith(NO_STRIKES) -> empty += "strikes"
+        line.startsWith(STORM) -> {
+            val chance = line.removePrefix(STORM).split(" \u00B7 ").associate { it.substringBeforeLast(' ') to it.substringAfterLast(' ') }
+            lines += STORM_NAMES.mapNotNull { (long, short) -> chance[long]?.let { "$short $it" } }.joinToString(SEPARATOR)
+        }
+        line.startsWith(STORM_SHEAR) -> line.split(" \u00B7 ").firstOrNull { it.startsWith("open ") }
+            ?.takeIf { (it.substringAfter('(', "").substringBefore(" km").toIntOrNull() ?: 0) <= VELOCITY_KM }?.let { values += it.substringBefore(" (") }
+        else -> for (item in line.split(SEPARATOR)) {
+            val short = shortProductTitle(item).removeSuffix(" x10^-3 /s")
+            if (item.endsWith(": none")) empty += short.removeSuffix(": none") else values += short
+        }
+    }
+    if (values.isNotEmpty()) lines += values.joinToString(SEPARATOR)
+    if (empty.isNotEmpty()) lines += empty.joinToString(", ").replaceFirstChar { it.uppercase() } + ": none"
+    return lines.joinToString("\n")
+}

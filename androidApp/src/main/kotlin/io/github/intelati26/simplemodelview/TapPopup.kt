@@ -16,6 +16,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -42,7 +49,7 @@ private val SHORT_ASIDE = Regex("\\([^()\n]{1,16}\\)")
  * between two items ends a line instead of starting the next.
  */
 internal fun keptTogether(text: String): String = text.split('\n').joinToString("\n") { line ->
-    line.split(Regex(" *\u00B7 *")).filter { it.isNotBlank() }.joinToString("\u00A0\u00B7 ") { item ->
+    line.replace("x10^-3 /s", "x10\u207B\u00B3\u00A0/\u2060s").split(Regex(" *\u00B7 *")).filter { it.isNotBlank() }.joinToString("\u00A0\u00B7 ") { item ->
         val t = item.trim()
         if (t.length <= 20) t.replace(' ', '\u00A0')
         else t.replace(UNIT_GAP, "\u00A0").replace(SHORT_ASIDE) { it.value.replace(' ', '\u00A0') }
@@ -70,22 +77,34 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
         content = {
             // (a touch on the card is the card's: it must not read the map under it)
             Surface(
-                Modifier.width(IntrinsicSize.Max).widthIn(min = 150.dp, max = 280.dp).pointerInput(Unit) { detectTapGestures { } },
+                Modifier.width(IntrinsicSize.Max).widthIn(min = 150.dp, max = 300.dp).pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(10.dp), color = fill, shadowElevation = 4.dp,
             ) {
                 // "39.10N 97.20W   42.5 dBZ": the value reads first, where it was taken under it
                 val where = card.text.substringBefore("   ", "")
                 val value = card.text.substringAfter("   ")
+                // a summary first, the full wording when asked for (it stays while the point is moved, until the card is closed)
+                var full by remember { mutableStateOf(false) }
+                val details = value.substringAfter('\n', "")
+                val summary = simplemodelview.shortReadout(details)
+                val source = card.source?.let { simplemodelview.shortProductTitle(it) }
+                val more = summary != details || source != card.source
                 Column(Modifier.padding(start = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Text(keptTogether(value.substringBefore('\n')), Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("\u2715", Modifier.clickable(onClickLabel = "Close", onClick = card.onClose).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
                     }
-                    value.substringAfter('\n', "").takeIf { it.isNotEmpty() }?.let { Text(keptTogether(it), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
-                    card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
-                    card.source?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                    (if (full) details else summary).takeIf { it.isNotEmpty() }?.let { Text(keptTogether(it), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                    if (full || card.time == null) {
+                        card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
+                        card.source?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                    } else Text(buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(card.time) }
+                        source?.let { append(" \u00B7 "); append(it) }
+                    }, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(where, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (more) Text(if (full) "View less" else "View more", Modifier.clickable { full = !full }.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         card.onSave?.let { Text("Save", Modifier.clickable(onClick = it).padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                     }
                 }

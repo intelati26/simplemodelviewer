@@ -2206,7 +2206,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (!cast.enabled) return null
         val frame = simplemodelview.lightningFrameFor(cast.frames, _state.value.file?.validTime) ?: return null
         val percent = frame.contours.filter { simplemodelview.pointInRing(lat, lon, it.points) }.maxOfOrNull { it.percent }
-        return "LightningCast, next hour: " + (percent?.let { "$it% or more" } ?: "under 10%") + " (scan ${LocalTimes.clock(frame.start)})"
+        return simplemodelview.lightningReadout(percent, LocalTimes.clock(frame.start))
     }
 
     /** The storm reports within [km] of a tap, newest first, a line or two each. */
