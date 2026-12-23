@@ -167,7 +167,9 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     top = {
                         val (at, stepCount) = vm.stepPosition(s)
                         ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
-                        AssistChip(onClick = { picker = true }, label = { Text(vm.activeTitle(s), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { picker = true }, modifier = Modifier.weight(1f).height(32.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
+                        ) { Text(vm.activeTitle(s), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         if (!AppMode.simple) TextButton(
                             onClick = vm::flipProduct, enabled = s.other != null,
                             modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
@@ -175,15 +177,20 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
                     },
                     menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
-                    timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) "  " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) "  \u25CF" else "   \u25CF live" else "" } ?: "",
+                    timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) " " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) " \u25CF" else "   \u25CF live" else "" } ?: "",
                     onTimeClick = { timePicker = true },
                     busy = s.busy && s.map != null,
                     run = {
                         if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
+                        // the overlays panel: here, so nothing sits over the map for it
+                        TextButton(
+                            onClick = { overlayTree = true },
+                            modifier = Modifier.height(32.dp).widthIn(min = 26.dp).semantics { contentDescription = "Overlays" }, contentPadding = PaddingValues(horizontal = 3.dp),
+                        ) { LayersIcon() }
                         // compare in one tap: two panes, one over the other (the menu has it too, with the swap and the difference)
                         if (!AppMode.simple) TextButton(
                             onClick = { (vm::setCompare)(!s.compare) },
-                            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 3.dp),
                         ) { TwoPanes(filled = s.compare, faded = false) }
                     },
                     sector = s.sector.name,
@@ -203,8 +210,6 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         TextButton(onClick = { vm.setRainSince(null) }) { Text("Radar") }
                     }
                 }
-                // the file's times are in the Overlays panel; on screen only when the newest scan has gone old, so a stalled feed is not taken for quiet weather
-                StaleScanLine(s.file?.validTime.takeIf { s.live && s.history == null && s.rainSince == null && s.product.analysisId == null && s.index == s.files.lastIndex })
                 // the surface lines in one tap (the same switches as under Overlays): with an analysis field on show, and over the radar while one is on
                 if (vm.activeProduct(s).analysisId != null || s.underTLines || s.underDew || s.underRh) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -239,6 +244,9 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 s.nearStation?.let { m -> NearStation(m, s.units.celsius) { vm.openStation(m) } }
                 NearReports(s.nearReports)
             }
+            // the file's times are in the Overlays panel; over the map's strips only what is wrong: a layer that could not be had, a radar whose newest scan has gone old
+            s.overlayInfo?.takeIf { it.startsWith("No ") || "without data" in it || "  \u00B7  No " in it }?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium) }
+            StaleScanLine(s.file?.validTime.takeIf { s.live && s.history == null && s.rainSince == null && s.product.analysisId == null && s.index == s.files.lastIndex })
             // (the bar is left for where there is no one point: a compare's panes, or no crosshair)
             if (if (s.globe) s.tapLatLon == null else s.compare || s.crosshair == null) ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap, before = alerts, after = { near() })
             else { BackgroundWorkLine(); alerts(); if (s.readout != null) near() }
@@ -246,29 +254,6 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             vm.activeProduct(s).let { ap -> if (ap.levels.isNotEmpty()) HeightRow(ap, vm::pickLevel) }
             val contoursAvailable = simplemodelview.Contours.specFor(s.product.directory, s.style?.units.orEmpty()) != null
-            // every overlay lives in one tree popup, so the strip under the map is a single line
-            // one line: what is over the map (a tap opens the overlay tree) and, to its right, the file times (a tap opens all of them)
-            var infoOpen by remember { mutableStateOf(false) }
-            val info = s.overlayInfo
-            // (without the 48 dp a button reserves around itself: it left a band of empty space above and below the line)
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // the summary takes the room there is; the note (the analysis time, what could not be had) stays at the right at its own width, and a tap opens it
-                Box(Modifier.weight(1f)) {
-                    TextButton(onClick = { overlayTree = true }, modifier = Modifier.height(28.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        Text(overlaySummary(s.overlays, s.alertKinds, outlookState, s.file?.validTime, lightningState, s.settings.contours && contoursAvailable, probSevereState, stormMotion = stormMotionState.enabled, extras = extrasState, refs = s.refsGuidance?.title, surface = listOfNotNull(surfaceFillName(s.underFill).takeIf { s.underTemp }, "${s.underBarbs} barbs".takeIf { s.underBarbs != "off" }, "Td".takeIf { s.underDew }, "T lines".takeIf { s.underTLines }, "RH".takeIf { s.underRh }, "500 mb".takeIf { s.underHeight }, "850 mb".takeIf { s.underHeight850 }, "METAR".takeIf { s.stations }).joinToString(" + ").ifEmpty { null }), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (info != null) {
-                    // the last part (the surface analysis' time) is never cut; what comes before it (data that could not be had) shortens, and a tap shows it all
-                    val at = info.lastIndexOf("  \u00B7  ")
-                    val open = Modifier.clickable { infoOpen = !infoOpen }
-                    if (infoOpen || at < 0) Text(info, open.widthIn(max = 200.dp).padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = if (infoOpen) 6 else 1, overflow = TextOverflow.Ellipsis)
-                    else {
-                        Text(info.substring(0, at), open.widthIn(max = 90.dp).padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(info.substring(at).trim(' ', '\u00B7'), open.padding(end = 12.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                    }
-                }
-            } }
             // "check velocity": the storms over the ProbTor limit at this frame, each with the closest radar scanning now (open its velocity in wX)
             val sitesVersion by AppContainer.radarSites.version.collectAsStateWithLifecycle()
             val frameAt = s.file?.validTime
@@ -479,7 +464,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         stations = s.stations, onStations = vm::setStations, stationDensity = s.stationDensity, onStationDensity = vm::setStationDensity,
         extras = extrasState, onReports = { AppContainer.extras.setReports(it) }, onRoads = { AppContainer.extras.setRoads(it) }, onCities = { AppContainer.extras.setCities(it) },
         onDismiss = { overlayTree = false },
-        info = { MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource) },
+        info = {
+            MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
+            s.overlayInfo?.let { Text(it, Modifier.padding(start = 12.dp, end = 8.dp), style = MaterialTheme.typography.labelSmall) }
+        },
     )
     s.alertDetail?.let { (title, text) ->
         AlertDialog(
@@ -516,6 +504,19 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
 }
 
 private data class LineButton(val label: String, val on: Boolean, val set: (Boolean) -> Unit, val color: Int)
+
+/** The overlays button's picture: two sheets, one over the other. */
+@Composable
+private fun LayersIcon() {
+    val color = MaterialTheme.colorScheme.primary
+    androidx.compose.foundation.Canvas(Modifier.size(width = 18.dp, height = 18.dp)) {
+        val line = 1.6.dp.toPx(); val w = size.width; val h = size.height
+        fun sheet(top: Float) = androidx.compose.ui.graphics.Path().apply { moveTo(w / 2, top); lineTo(w - line, top + h * 0.25f); lineTo(w / 2, top + h * 0.5f); lineTo(line, top + h * 0.25f); close() }
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(line)
+        drawPath(sheet(line), color, style = stroke)
+        drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(line, h * 0.6f); lineTo(w / 2, h * 0.85f); lineTo(w - line, h * 0.6f) }, color, style = stroke)
+    }
+}
 
 /** The compare button's picture: two panes, one over the other (filled while they are on show). */
 @Composable

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -54,31 +55,8 @@ import simplemodelview.lightningFrameFor
 import simplemodelview.overlayName
 import simplemodelview.overlayThresholdChoices
 
-/** One line for the strip under the map: what is drawn over it ("Overlays: Rotation, Warnings, Day 2 tornado, LightningCast"), or "Overlays: none". */
-internal fun overlaySummary(
-    layers: List<OverlayLayer>, alertKinds: Set<AlertKind>, outlook: OutlookState, valid: Long?, lightning: LightningState, contours: Boolean = false,
-    probSevere: ProbSevereState = ProbSevereState(), stormMotion: Boolean = false, surface: String? = null, refs: String? = null, extras: MapExtrasState = MapExtrasState(),
-): String {
-    val now = System.currentTimeMillis() / 1000
-    val parts = buildList {
-        if (layers.isNotEmpty()) add(overlayName(layers))
-        if (alertKinds.isNotEmpty()) add(alertKinds.sortedBy { it.ordinal }.joinToString(", ") { it.label })
-        outlook.type?.let { add(outlook.current(it, valid ?: now, now)?.label ?: it.label) }
-        if (lightning.enabled) add("LightningCast")
-        if (probSevere.enabled) add("ProbSevere")
-        if (stormMotion) add("Storm motion")
-        if (extras.reports) add("Storm reports")
-        if (extras.roads) add("Roads")
-        if (extras.cities) add("Cities")
-        if (contours) add("Contours")
-        surface?.let { add(it) }
-        refs?.let { add(it) }
-    }
-    return if (parts.isEmpty()) "Overlays: none" else "Overlays: " + parts.joinToString(", ")
-}
-
 /**
- * Every overlay in one tree, so the page can keep the map clear: a strip under the map shows what is on ([overlaySummary]), and this popup holds the controls.
+ * Every overlay in one tree, so the page can keep the map clear: a button in the header opens this panel.
  * Four branches, each opening to its own choices, color key and notes: radar fields (any MRMS product, the lightning nest), alerts, the SPC outlook and
  * LightningCast.
  */
@@ -111,6 +89,7 @@ internal fun OverlayTreeDialog(
     val now = System.currentTimeMillis() / 1000
     SidePanel("Overlays", onDismiss) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    Group("Radar")
                     // radar fields
                     TreeNode("Radar fields", if (layers.isEmpty()) "off" else overlayName(layers), "radar" in open, { toggle("radar") }) {
                         val current = overlayName(layers)
@@ -158,7 +137,34 @@ internal fun OverlayTreeDialog(
                                 }
                             }
                         }
+                        if (rotationEcho != null) {
+                            Text("Rotation noise", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Only where the radar saw an echo", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Drops shear where the composite reflectivity (the scan and the hour before) never reached ${simplemodelview.MrmsCatalog.ECHO_GATE_DBZ.toInt()} dBZ: clear-air, bird and clutter noise. Applies to the shear now and to tracks of an hour or less.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = rotationEcho, onCheckedChange = onRotationEcho)
+                        }
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Only where a storm had depth (VIL)", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Stricter: drops shear more than ${simplemodelview.MrmsCatalog.VIL_GATE_KM.toInt()} km from any storm that held some water (VIL swath), such as the speckle of a snow shield. Applies to every track length.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = rotationVil, onCheckedChange = onRotationVil)
+                        }
+                        }
                     }
+                    if (winter != null) SwitchRow("Winter colors", winter, onWinter)
+                    // contours
+                    SwitchRow("Contours", contours, onContours, enabled = contoursAvailable || contours, note = if (contoursAvailable) null else "none for this field")
+                    Group("Warnings and guidance")
                     // alerts
                     TreeNode("Alerts", if (alertKinds.isEmpty()) "off" else alertKinds.sortedBy { it.ordinal }.joinToString(", ") { it.label }, "alerts" in open, { toggle("alerts") }) {
                         val detail = mapOf(
@@ -209,29 +215,12 @@ internal fun OverlayTreeDialog(
                         if (choice != null && choice.id in outlook.reading) Note("Reading…")
                         note?.let { Note(it, true) }
                     }
-                    // LightningCast
-                    val frame = lightningFrameFor(lightning.frames, null)
-                    TreeNode("LightningCast", if (lightning.enabled) "on" else "off", "lightning" in open, { toggle("lightning") }) {
-                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Lightning chance, next 60 min", fontWeight = FontWeight.Bold)
-                                Text("GOES-East, NOAA and CIMSS: lines at 10, 30, 50, 70 and 90 %" + (frame?.takeIf { lightning.enabled }?.let { " · scan ${formatClock(it.start)}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(checked = lightning.enabled, onCheckedChange = onLightning)
-                        }
-                        val levels = frame?.contours.orEmpty().distinctBy { it.percent }.sortedBy { it.percent }
-                        if (lightning.enabled && levels.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            for (c in levels) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF000000.toInt() or c.color)))
-                                Text(" ${c.percent}%", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        TextButton(onClick = onLightningLink, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Placefile link\u2026") }
-                        if (lightning.busy) Note("Reading…")
-                        if (lightning.enabled) lightning.note?.let { Note(it, true) }
+                    if (onRefs != null) TreeNode("REFS guidance", refs?.label ?: "off", "refs" in open, { toggle("refs") }) {
+                        RefsGuidancePicker(refs, onRefs)
+                        Note("SPC's REFS-based probabilities as labeled contours, from the newest run that has the scan's time. A forecast, not an observation: the line under the map names the run and the time.")
                     }
                     // ProbSevere
-                    TreeNode("ProbSevere", listOfNotNull(if (probSevere.enabled) "on" else "off", stormMotion.checkAt.takeIf { it > 0 }?.let { "check ProbTor $it%+" }).joinToString(", "), "probsevere" in open, { toggle("probsevere") }) {
+                    TreeNode("ProbSevere and motion", listOfNotNull(if (probSevere.enabled) "on" else "off", "arrows".takeIf { stormMotion.enabled }, stormMotion.checkAt.takeIf { it > 0 }?.let { "ProbTor $it%+" }).joinToString(", "), "probsevere" in open, { toggle("probsevere") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Storm objects", fontWeight = FontWeight.Bold)
@@ -252,9 +241,6 @@ internal fun OverlayTreeDialog(
                             for (p in listOf(0, 5, 10, 20, 30, 50)) FilterChip(selected = stormMotion.checkAt == p, onClick = { onCheckAt(p) }, label = { Text(if (p == 0) "Off" else "$p%+") })
                         }
                         Note("Unofficial copy: use the NWS warnings for decisions.")
-                    }
-                    // storm motion
-                    TreeNode("Storm motion", if (stormMotion.enabled) "arrows" else "off", "stormmotion" in open, { toggle("stormmotion") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Arrows from each storm", fontWeight = FontWeight.Bold)
@@ -270,10 +256,26 @@ internal fun OverlayTreeDialog(
                         Note("A straight-line extension, not a forecast: storms turn, grow and die.")
                         Note("With the arrows or Check velocity on, a tap on a storm reads its ProbSevere chances (tornado, hail, wind), shear, hail size and the closest working radar.")
                     }
+                    // LightningCast
+                    val frame = lightningFrameFor(lightning.frames, null)
+                    TreeNode("LightningCast", "", switch = lightning.enabled to onLightning, expanded = "lightning" in open, onToggle = { toggle("lightning") }) {
+                        Text("Lightning chance in the next 60 min from GOES-East (NOAA and CIMSS): lines at 10, 30, 50, 70 and 90 %" + (frame?.takeIf { lightning.enabled }?.let { " \u00B7 scan ${formatClock(it.start)}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val levels = frame?.contours.orEmpty().distinctBy { it.percent }.sortedBy { it.percent }
+                        if (lightning.enabled && levels.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            for (c in levels) Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF000000.toInt() or c.color)))
+                                Text(" ${c.percent}%", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        TextButton(onClick = onLightningLink, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Placefile link\u2026") }
+                        if (lightning.busy) Note("Reading…")
+                        if (lightning.enabled) lightning.note?.let { Note(it, true) }
+                    }
+                    Group("Surface")
                     // the surface under the radar
                     if (underTemp != null) {
                         val summary = listOfNotNull(surfaceFillName(underFill).takeIf { underTemp }, (if (underBarbs == "moving") "moving wind" else "$underBarbs barbs").takeIf { underBarbs != "off" }, "Td lines".takeIf { underDew }, "T lines".takeIf { underTLines }, "RH lines".takeIf { underRh }, "500 mb".takeIf { underHeight }, "850 mb".takeIf { underHeight850 }).joinToString(" + ").ifEmpty { "off" }
-                        TreeNode("Surface", summary, "surface" in open, { toggle("surface") }) {
+                        TreeNode("Fill and lines", summary, "surface" in open, { toggle("surface") }) {
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Fill", fontWeight = FontWeight.Bold)
@@ -328,10 +330,6 @@ internal fun OverlayTreeDialog(
                             Note("Drawn after the radar and its overlays: they show first, the surface follows as it arrives. Each scan takes the newest analysis at or before it (about 6 MB per field, one per 15 minutes); when there is none, the National Blend of Models' forecast for that hour.")
                         }
                     }
-                    if (onRefs != null) TreeNode("REFS guidance", refs?.label ?: "off", "refs" in open, { toggle("refs") }) {
-                        RefsGuidancePicker(refs, onRefs)
-                        Note("SPC's REFS-based probabilities as labeled contours, from the newest run that has the scan's time. A forecast, not an observation: the line under the map names the run and the time.")
-                    }
                     // METAR stations
                     if (stations != null) TreeNode("Stations", if (stations) "METAR" else "off", "stations" in open, { toggle("stations") }) {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -347,6 +345,7 @@ internal fun OverlayTreeDialog(
                         }
                         Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). The chart's 5-minute wind is from the Iowa Environmental Mesonet, which has it.")
                     }
+                    Group("Map")
                     if (extras != null) TreeNode("Reports and places", listOfNotNull("reports".takeIf { extras.reports }, "roads".takeIf { extras.roads }, "cities".takeIf { extras.cities }).joinToString(", ").ifEmpty { "off" }, "extras" in open, { toggle("extras") }) {
                         for ((title, on, set) in listOf(Triple("SPC storm reports", extras.reports, onReports), Triple("Highways", extras.roads, onRoads), Triple("City names", extras.cities, onCities)))
                             Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -355,53 +354,6 @@ internal fun OverlayTreeDialog(
                             }
                         Note("Reports: a red triangle is a tornado, a blue square wind, a green circle hail; tap near one to read it. They are those of the frame's day (12Z to 12Z) up to its time, from SPC's unfiltered list, so one storm can be reported more than once. Highways and cities are the wX project's.")
                         extras.note?.let { Note(it) }
-                    }
-                    // winter mode
-                    if (winter != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Winter mode", fontWeight = FontWeight.Bold)
-                            Text(
-                                "Reflectivity colored by MRMS' precipitation type: rain, snow, hail. It does not tell sleet or freezing rain apart.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = winter, onCheckedChange = onWinter)
-                    }
-                    // rotation
-                    if (rotationEcho != null) TreeNode("Rotation", listOfNotNull("needs an echo".takeIf { rotationEcho }, "needs storm depth".takeIf { rotationVil }).joinToString(", ").ifEmpty { "as is" }, "rotation" in open, { toggle("rotation") }) {
-                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Only where the radar saw an echo", fontWeight = FontWeight.Bold)
-                                Text(
-                                    "Drops shear where the composite reflectivity (the scan and the hour before) never reached ${simplemodelview.MrmsCatalog.ECHO_GATE_DBZ.toInt()} dBZ: clear-air, bird and clutter noise. Applies to the shear now and to tracks of an hour or less.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = rotationEcho, onCheckedChange = onRotationEcho)
-                        }
-                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Only where a storm had depth (VIL)", fontWeight = FontWeight.Bold)
-                                Text(
-                                    "Stricter: drops shear more than ${simplemodelview.MrmsCatalog.VIL_GATE_KM.toInt()} km from any storm that held some water (VIL swath), such as the speckle of a snow shield. Applies to every track length.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = rotationVil, onCheckedChange = onRotationVil)
-                        }
-                    }
-                    // contours
-                    TreeNode("Contours", if (!contoursAvailable) "none for this field" else if (contours) "on" else "off", "contours" in open, { toggle("contours") }) {
-                        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Lines of equal value", fontWeight = FontWeight.Bold)
-                                Text(
-                                    if (contoursAvailable) "Smoothed lines over the field, the freezing level and the 32 F line drawn heavier" else "This field has no contour lines; temperatures, heights and pressure do",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = contours, onCheckedChange = onContours, enabled = contoursAvailable || contours)
-                        }
                     }
                     if (info != null) {
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -449,18 +401,35 @@ private fun ProductChoice(selected: String, ids: List<String>, onPick: (String) 
 
 private fun thresholdLabel(value: Double, style: Style) = "${MapRenderer.label(Stop(value, 0), style)} ${style.units}"
 
-/** A branch of the tree: a tappable header (arrow, name, what is on) that opens to [content], indented. */
+/** A branch of the tree: a tappable header (arrow, name, what is on, or a switch) that opens to [content], indented. */
 @Composable
-private fun TreeNode(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun TreeNode(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, switch: Pair<Boolean, (Boolean) -> Unit>? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (expanded) "▾" else "▸", Modifier.padding(end = 10.dp), fontSize = 16.sp)
-            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(summary, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), fontSize = 15.sp)
+            if (summary.isNotEmpty()) Text(summary, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (expanded) " \u25BE" else " \u25B8", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            switch?.let { (on, set) -> Switch(on, set, Modifier.padding(start = 8.dp).height(32.dp)) }
         }
         if (expanded) Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 8.dp, bottom = 12.dp), content = content)
-        HorizontalDivider()
     }
+}
+
+/** A row that is only a switch. */
+@Composable
+private fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit, enabled: Boolean = true, note: String? = null) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { set(!on) }.padding(horizontal = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), fontSize = 15.sp)
+        note?.let { Text(it, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        Switch(on, set, Modifier.height(32.dp), enabled = enabled)
+    }
+}
+
+/** The name over a group of rows. */
+@Composable
+private fun Group(title: String) {
+    HorizontalDivider()
+    Text(title, Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
