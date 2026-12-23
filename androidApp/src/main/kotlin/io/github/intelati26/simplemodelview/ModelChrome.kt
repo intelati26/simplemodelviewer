@@ -262,8 +262,8 @@ internal fun androidx.compose.foundation.layout.BoxScope.ModelLayout(
             .verticalScroll(androidx.compose.foundation.rememberScrollState()),
     ) { head(); foot() }
     else {
-        Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).onSizeChanged { onTopHeight(it.height) }.statusBarsPadding()) { head() }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).onSizeChanged { onBottomHeight(it.height) }.navigationBarsPadding()) { foot() }
+        Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(panel).blockTaps().onSizeChanged { onTopHeight(it.height) }.statusBarsPadding()) { head() }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(panel).blockTaps().onSizeChanged { onBottomHeight(it.height) }.navigationBarsPadding()) { foot() }
     }
 }
 
