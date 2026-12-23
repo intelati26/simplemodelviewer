@@ -1,0 +1,90 @@
+package io.github.intelati26.simplemodelview
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+
+/** What a tapped point reads, for a card beside the point. [top] and [bottom] are the pixels of the map that strips float over. */
+internal class TapCard(
+    val text: String, val onSave: (() -> Unit)?, val onClose: () -> Unit, val top: Int = 0, val bottom: Int = 0,
+    /** The time of the frame read, and what it was read from. */
+    val time: String? = null, val source: String? = null,
+)
+
+/**
+ * The card of [card] above the point at [anchor] (pixels of the map), with a pointer to it, where a finger does not cover it; below where there is no room above.
+ * Kept inside the map. A callout as radar apps draw one: the value as its title, then the time and the source.
+ */
+@Composable
+internal fun TapPopup(card: TapCard, anchor: Offset) {
+    val fill = MaterialTheme.colorScheme.surfaceVariant
+    @Composable fun pointer(down: Boolean) = Canvas(Modifier.size(width = 16.dp, height = 8.dp)) {
+        val tip = if (down) size.height else 0f
+        val base = size.height - tip
+        drawPath(Path().apply { moveTo(0f, base); lineTo(size.width, base); lineTo(size.width / 2f, tip); close() }, fill)
+    }
+    Layout(
+        content = {
+            // (a touch on the card is the card's: it must not read the map under it)
+            Surface(
+                Modifier.width(IntrinsicSize.Max).widthIn(min = 150.dp, max = 280.dp).pointerInput(Unit) { detectTapGestures { } },
+                shape = RoundedCornerShape(10.dp), color = fill, shadowElevation = 4.dp,
+            ) {
+                // "39.10N 97.20W   42.5 dBZ": the value reads first, where it was taken under it
+                val where = card.text.substringBefore("   ", "")
+                val value = card.text.substringAfter("   ")
+                Column(Modifier.padding(start = 10.dp, bottom = 2.dp)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(value, Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("\u2715", Modifier.clickable(onClickLabel = "Close", onClick = card.onClose).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
+                    card.source?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(where, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        card.onSave?.let { Text("Save", Modifier.clickable(onClick = it).padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                    }
+                }
+            }
+            pointer(down = true)
+            pointer(down = false)
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val free = constraints.copy(minWidth = 0, minHeight = 0)
+        val (box, downward, upward) = measurables.map { it.measure(free) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val edge = 8.dp.roundToPx()
+            val gap = 10.dp.roundToPx()                  // the arm of the crosshair
+            val x = (anchor.x.roundToInt() - box.width / 2).coerceIn(edge, maxOf(edge, constraints.maxWidth - box.width - edge))
+            val above = anchor.y.roundToInt() - gap - downward.height - box.height
+            val fits = above >= card.top + edge
+            val y = if (fits) above else anchor.y.roundToInt() + gap + upward.height
+            box.place(x, y.coerceAtMost(maxOf(card.top + edge, constraints.maxHeight - card.bottom - edge - box.height)))
+            val tail = (anchor.x.roundToInt() - downward.width / 2).coerceIn(x + edge, maxOf(x + edge, x + box.width - edge - downward.width))
+            if (fits) downward.place(tail, above + box.height) else upward.place(tail, y - upward.height)
+        }
+    }
+}

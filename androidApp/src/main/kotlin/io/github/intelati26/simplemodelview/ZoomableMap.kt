@@ -83,6 +83,8 @@ internal fun ZoomableMap(
     gpuField: GpuField? = null, gpuFields: List<GpuField> = emptyList(), gpuText: List<GpuTextLayer> = emptyList(), onGpuFailed: () -> Unit = {},
     /** The wind as moving particles, drawn by the GPU over the field (only with [gpuLayers]). */
     gpuParticles: GpuParticles? = null,
+    /** The read-out of the crosshair's point, as a card beside it. */
+    card: TapCard? = null,
 ) {
     // keyed to the picture's shape (not its pixel count): another product over the same area comes with other cells, and keeps the zoom
     val shape = (bitmap.width.toFloat() / bitmap.height * 1000f).roundToInt()
@@ -242,6 +244,11 @@ internal fun ZoomableMap(
             }
         }
         if (!gpuBelow) gpuView()
+        if (card != null && crosshair != null && size.width > 0) {
+            val fitW = if (size.width.toFloat() / size.height > aspect) size.height * aspect else size.width.toFloat()
+            val s = follow?.scale ?: scale
+            TapPopup(card, Offset(size.width / 2f + (follow?.offX ?: offset.x) + s * (crosshair.first - 0.5f) * fitW, size.height / 2f + (follow?.offY ?: offset.y) + s * (crosshair.second - 0.5f) * fitW / aspect))
+        }
     }
 }
 
@@ -335,6 +342,8 @@ internal fun GlobeSurface(
     mapCam: GlobeCamera? = null,
     /** The polar map [bitmap] was drawn for (null: it is a sphere's). */
     mapPolar: simplemodelview.PolarCamera? = null,
+    /** The read-out of the tapped point, as a card beside it. */
+    card: TapCard? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -364,6 +373,7 @@ internal fun GlobeSurface(
                 drawLine(Color.Black, Offset(x - r, y), Offset(x + r, y), w * 2.4f); drawLine(Color.Black, Offset(x, y - r), Offset(x, y + r), w * 2.4f)
                 drawLine(Color.White, Offset(x - r, y), Offset(x + r, y), w); drawLine(Color.White, Offset(x, y - r), Offset(x, y + r), w)
             }
+            if (p != null && card != null) TapPopup(card, Offset(p[0].toFloat(), p[1].toFloat()))
         }
     }
 }

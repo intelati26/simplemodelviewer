@@ -401,7 +401,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                         Text(s.error!!, color = MaterialTheme.colorScheme.error)
                         Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
                     }
-                    s.map != null || s.globe -> if (s.globe) GlobeView(s, vm) else MapView(s, vm, (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() }))
+                    s.map != null || s.globe -> if (s.globe) GlobeView(s, vm, tapCard(s, vm, topPx, bottomPx) { savingPlace = true }) else MapView(s, vm, tapCard(s, vm, topPx, bottomPx) { savingPlace = true }, (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() }))
                     else -> BusySpinner(big = true)
                 }
             }
@@ -418,7 +418,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 }
                 text?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
             }
-            s.readout?.let {
+            // the read-out is a card at the point on the map; the bar is left for where there is no one point: a compare's panes, or no crosshair
+            s.readout?.takeIf { if (s.globe) s.tapLatLon == null else s.compare || s.crosshair == null }?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     if (s.tapLatLon != null) TextButton(onClick = { savingPlace = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Save") }
@@ -531,15 +532,21 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
     )
 }
 
+private fun tapCard(s: UiState, vm: RefsViewModel, top: Int, bottom: Int, onSave: () -> Unit): TapCard? =
+    s.readout?.let {
+        TapCard(it, onSave.takeIf { s.tapLatLon != null }, vm::clearTap, top, bottom,
+            time = s.times.getOrNull(s.timeIndex)?.let { t -> LocalTimes.day(t) }, source = vm.activeProduct(s)?.title)
+    }
+
 /** The REFS globe (see [GlobeSurface]). */
 @Composable
-private fun GlobeView(s: UiState, vm: RefsViewModel) {
-    GlobeSurface(s.map, s.cam, s.tapLatLon, "SPC REFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam)
+private fun GlobeView(s: UiState, vm: RefsViewModel, card: TapCard?) {
+    GlobeSurface(s.map, s.cam, s.tapLatLon, "SPC REFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam, card = card)
 }
 
 /** The REFS map picture (see [ZoomableMap]). */
 @Composable
-private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBottom: Dp = 0.dp) {
+private fun MapView(s: UiState, vm: RefsViewModel, card: TapCard?, insetTop: Dp = 0.dp, insetBottom: Dp = 0.dp) {
     LocationMarks.watch()
     val bitmap = s.map ?: return
     val second = s.paneB
@@ -549,7 +556,7 @@ private fun MapView(s: UiState, vm: RefsViewModel, insetTop: Dp = 0.dp, insetBot
             gpuA = vm.gpuLayers()?.let { GpuPane(it, listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed)
         return
     }
-    ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuFields = s.gpuFields, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed, gpuParticles = s.gpuParticles)
+    ZoomableMap(bitmap, s.crosshair, "SPC REFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuFields = s.gpuFields, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed, gpuParticles = s.gpuParticles, card = card)
     LoadingCover(s.product?.title.orEmpty().takeIf { s.busy && !s.playing })
 }
 
