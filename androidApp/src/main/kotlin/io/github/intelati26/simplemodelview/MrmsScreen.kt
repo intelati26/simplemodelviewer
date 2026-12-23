@@ -702,13 +702,15 @@ private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Lon
 private fun WinterLegend() {
     // three thin bars over one scale: rain, snow and hail share their steps, so the numbers are written once
     val style = MaterialTheme.typography.labelSmall
+    // the names' column grows with the system's text size, or "Snow" is cut
+    val names = 48.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(Modifier.fillMaxWidth()) {
         for ((family, key) in WinterRadar.keys) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(48.dp).padding(start = 12.dp), style = style, maxLines = 1)
+            Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(names).padding(start = 12.dp), style = style, maxLines = 1)
             Box(Modifier.weight(1f)) { Legend(key, emptyList(), bare = true) }
             androidx.compose.foundation.layout.Spacer(Modifier.width(30.dp))
         }
-        Row(Modifier.padding(start = 60.dp)) {
+        Row(Modifier.padding(start = names + 12.dp)) {
             for ((i, stop) in WinterRadar.keys.first().second.stops.withIndex()) Text(if (i % 2 == 0) fixed(stop.value, 0) else "", Modifier.weight(1f), style = style, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
             Text("dBZ", Modifier.width(42.dp).padding(start = 8.dp), style = style, maxLines = 1)
         }
