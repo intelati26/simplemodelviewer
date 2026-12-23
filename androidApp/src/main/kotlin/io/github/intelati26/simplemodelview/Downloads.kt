@@ -47,7 +47,7 @@ data class DownloadEntry(
     val status: Int = 0,                  // the HTTP status once answered
     val finished: Long = 0,               // when it ended (ms), 0 while running
 ) {
-    enum class State { Connecting, Downloading, Done, Cached, Failed }
+    enum class State { Connecting, Downloading, Done, Cached, Failed, Stopped }
     val running: Boolean get() = state == State.Connecting || state == State.Downloading
 }
 
@@ -180,6 +180,7 @@ private fun DownloadRow(e: DownloadEntry, now: Long) {
             DownloadEntry.State.Done -> "${formatBytes(e.received)} in ${"%.1f".format(seconds)} s"
             DownloadEntry.State.Cached -> "${formatBytes(e.received)} from the phone's cache"
             DownloadEntry.State.Failed -> if (e.status > 0) "HTTP ${e.status}" + (if (e.status == 404) " (not there)" else "") else "no answer (network)"
+            DownloadEntry.State.Stopped -> "stopped (no longer needed)"
         }
         Text(detail, style = MaterialTheme.typography.labelSmall, color = if (e.state == DownloadEntry.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         if (e.state == DownloadEntry.State.Downloading && e.total > 0) LinearProgressIndicator(progress = { (e.received.toFloat() / e.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 3.dp))
