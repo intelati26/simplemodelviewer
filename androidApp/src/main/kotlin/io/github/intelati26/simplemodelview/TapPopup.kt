@@ -34,6 +34,21 @@ internal class TapCard(
     val time: String? = null, val source: String? = null,
 )
 
+private val UNIT_GAP = Regex("(?<=\\d) (?=[A-Za-z]{1,4}\\b)")
+private val SHORT_ASIDE = Regex("\\([^()\n]{1,16}\\)")
+
+/**
+ * [text] with its lines broken only where a reader would: a number stays with its unit, a short item ("T: 66 F") and a short aside ("(scan 20:36Z)") stay whole, and the dot
+ * between two items ends a line instead of starting the next.
+ */
+internal fun keptTogether(text: String): String = text.split('\n').joinToString("\n") { line ->
+    line.split(Regex(" *\u00B7 *")).filter { it.isNotBlank() }.joinToString("\u00A0\u00B7 ") { item ->
+        val t = item.trim()
+        if (t.length <= 20) t.replace(' ', '\u00A0')
+        else t.replace(UNIT_GAP, "\u00A0").replace(SHORT_ASIDE) { it.value.replace(' ', '\u00A0') }
+    }
+}
+
 /**
  * The card of [card] above the point at [anchor] (pixels of the map), with a pointer to it, where a finger does not cover it; below where there is no room above.
  * Kept inside the map. A callout as radar apps draw one: the value as its title, then the time and the source.
@@ -63,10 +78,10 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                 val value = card.text.substringAfter("   ")
                 Column(Modifier.padding(start = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
-                        Text(value.substringBefore('\n'), Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(keptTogether(value.substringBefore('\n')), Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("\u2715", Modifier.clickable(onClickLabel = "Close", onClick = card.onClose).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
                     }
-                    value.substringAfter('\n', "").takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                    value.substringAfter('\n', "").takeIf { it.isNotEmpty() }?.let { Text(keptTogether(it), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
                     card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
                     card.source?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
