@@ -66,18 +66,19 @@ internal fun MapLayersRow(
     )
     Column(Modifier.fillMaxWidth()) {
         val summary = "Map layers: " + on.ifEmpty { listOf("none") }.joinToString(", ")
+        // (beside the outlook's key only the panel's name fits: what is on is in the panel)
         // one row for the layers and the outlook (both open the same dialog); a text row, not a 48 dp touch target, as the MRMS footer's
-        if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true }, layers = summary)
+        if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true }, layers = "Layers")
         else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } }
     }
-    if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false }, info = info)
+    if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false }, info = info, valid = valid)
 }
 
 /** The page's map layers: switches for the lines it can draw, and the outlook kinds when it has the outlook. Every choice applies to every page. */
 @Composable
-internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit, info: (@Composable () -> Unit)? = null) {
+internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit, info: (@Composable () -> Unit)? = null, valid: Long? = null) {
     val extras by AppContainer.extras.state.collectAsStateWithLifecycle()
     val outlook by AppContainer.outlook.state.collectAsStateWithLifecycle()
     SidePanel("Map layers", onDismiss) {
@@ -94,6 +95,7 @@ internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onCon
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("SPC / WPC outlook", style = MaterialTheme.typography.titleSmall)
                 OutlookChoices(outlook.type) { AppContainer.outlook.setType(it) }
+                outlookHours(outlook, valid)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             if (info != null) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))

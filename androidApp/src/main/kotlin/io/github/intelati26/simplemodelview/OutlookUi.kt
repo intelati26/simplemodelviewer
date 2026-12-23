@@ -47,41 +47,40 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
 ) {
     val now = System.currentTimeMillis() / 1000
     val type = state.type
-    val choice = type?.let { state.current(it, valid ?: now, now) }
+    val choice = type?.let { AppContainer.outlook.choiceFor(valid) }      // the one the map draws: for a time gone by that is the archive's
     val loaded = choice?.let { state.loaded[it.id] }
     Column(Modifier.fillMaxWidth()) {
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = onClick, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-            val validText = loaded?.data?.valid?.let { v -> "valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "") }
-            val source = if (type == simplemodelview.OutlookType.CpcTemp || type == simplemodelview.OutlookType.CpcPrecip) "CPC" else "SPC"
-            val head = if (layers != null) "$layers \u00B7 $source " else "$source outlook: "
-            Text(
-                when {
-                    type == null -> head + "off"
-                    choice == null -> head + "${type.label} \u00B7 none covers this time"
-                    else -> head + choice.label +
-                        (validText?.takeIf { layers == null }?.let { " \u00B7 $it" } ?: "") +
-                        if (choice.id in state.reading) " \u00B7 reading\u2026" else ""
-                },
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        } }
         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }
-        val keyValid = if (layers != null && choice != null) loaded?.data?.valid?.let { v -> "Valid ${LocalTimes.clock(v, now)}" + (loaded.data.expires?.let { e -> " to ${LocalTimes.clock(e, now)}" } ?: "") } else null
-        if (shapes.isNotEmpty() || keyValid != null) {
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                keyValid?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                for (shape in shapes) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
-                    Text(" " + shape.title, style = MaterialTheme.typography.labelSmall)
-                }
+        val source = if (type == simplemodelview.OutlookType.CpcTemp || type == simplemodelview.OutlookType.CpcPrecip) "CPC" else "SPC"
+        val head = (if (layers != null) "$layers \u00B7 " else "") + source + " " + when {
+            type == null -> "off"
+            choice == null -> "${type.label} \u00B7 none covers this time"
+            source == "CPC" -> choice.label
+            else -> "D${choice.day}" + (if (type == simplemodelview.OutlookType.Categorical) "" else " " + type.label.lowercase()) + if (choice.id in state.reading) " \u2026" else ""
+        }
+        // one line: what is on, then the color key in the outlook's short names; the hours it is valid for are in the panel
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
+                TextButton(onClick = onClick, modifier = Modifier.height(32.dp).align(Alignment.CenterVertically), contentPadding = PaddingValues(start = 12.dp)) { Text(head, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            for (shape in shapes) Row(Modifier.height(32.dp).align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
+                Text(" " + simplemodelview.outlookShortTitle(shape.title), style = MaterialTheme.typography.labelSmall)
             }
         }
         val note = choice?.let { state.notes[it.id] } ?: if (loaded != null && loaded.data.shapes.isEmpty()) "No risk areas in this outlook" else null
         note?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
     }
+}
+
+/** "Day 1 categorical risk · valid 8:00 AM to Thu 7:00 AM" for the outlook that covers [valid]; null when none is shown or read. */
+internal fun outlookHours(state: OutlookState, valid: Long?): String? {
+    val now = System.currentTimeMillis() / 1000
+    val choice = state.type?.let { AppContainer.outlook.choiceFor(valid) } ?: return null
+    val data = state.loaded[choice.id]?.data ?: return null
+    val from = data.valid ?: return null
+    return "${choice.label} \u00B7 valid ${LocalTimes.clock(from, now)}" + (data.expires?.let { " to ${LocalTimes.clock(it, now)}" } ?: "")
 }
 
 /** The outlook kinds as short chips by group, with one line about the one picked; the day comes from the time of the frame shown. */

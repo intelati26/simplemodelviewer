@@ -263,6 +263,13 @@ fun outlookAt(shapes: List<OutlookShape>, lat: Double, lon: Double): OutlookShap
     shapes.filter { !it.hatched && it.polygons.any { rings -> pointInRing(lat, lon, rings[0]) && rings.drop(1).none { hole -> pointInRing(lat, lon, hole) } } }
         .maxByOrNull { it.rank }
 
+/** An area's name as short as the map's key can have it: SPC's own abbreviations, or just the percent of a probability. */
+fun outlookShortTitle(title: String): String {
+    Regex("^\\d+%").find(title)?.let { return it.value }
+    return listOf("General Thunder" to "TSTM", "Marginal" to "MRGL", "Slight" to "SLGT", "Enhanced" to "ENH", "Moderate" to "MDT", "High" to "HIGH")
+        .firstOrNull { title.startsWith(it.first) }?.second ?: title
+}
+
 /** "Slight Risk" -> "Day 1 categorical risk: Slight Risk", for the tap read-out. */
 fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String =
     (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else if (choice.type == OutlookType.CpcTemp || choice.type == OutlookType.CpcPrecip) "CPC" else "SPC") + " ${choice.label}: " +
