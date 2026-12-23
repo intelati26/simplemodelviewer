@@ -33,7 +33,7 @@ internal class GlyphAtlas(val sizePx: Float) {
 
     companion object {
         const val DOT = '\u0001'
-        val chars: List<Char> = (32..126).map { it.toChar() } + (160..255).map { it.toChar() } + DOT
+        val chars: List<Char> = (32..126).map { it.toChar() } + (160..255).map { it.toChar() } + '\u2033' + DOT
     }
 
     init {
