@@ -721,7 +721,7 @@ private fun FrameSpacingChip(frames15: Boolean, onPick: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-            Text(if (frames15) "15m \u25BE" else "2m \u25BE", fontSize = 13.sp, maxLines = 1)
+            Text(if (frames15) "15 min \u25BE" else "2 min \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for ((value, label) in listOf(false to "Radar scans (2 min)", true to "Analysis times (15 min, ${simplemodelview.SPACED_HOURS} h)")) DropdownMenuItem(
