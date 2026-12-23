@@ -91,7 +91,7 @@ internal fun OverlayTreeDialog(
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Group("Radar")
                     // radar fields
-                    TreeNode("Radar fields", if (layers.isEmpty()) "off" else overlayName(layers), "radar" in open, { toggle("radar") }) {
+                    TreeNode("Radar fields", if (layers.isEmpty()) "off" else simplemodelview.shortProductTitle(overlayName(layers)), "radar" in open, { toggle("radar") }) {
                         val current = overlayName(layers)
                         val combo = OverlayPresets.comboOf(layers.map { it.product.id })
                         val rotation = combo?.rotation != null

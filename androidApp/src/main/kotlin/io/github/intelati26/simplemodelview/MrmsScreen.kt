@@ -169,7 +169,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
                         androidx.compose.material3.OutlinedButton(
                             onClick = { picker = true }, modifier = Modifier.weight(1f).height(32.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
-                        ) { Text(vm.activeTitle(s), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        ) { Text(simplemodelview.shortProductTitle(vm.activeTitle(s)), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         if (!AppMode.simple) TextButton(
                             onClick = vm::flipProduct, enabled = s.other != null,
                             modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),

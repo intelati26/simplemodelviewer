@@ -45,6 +45,18 @@ data class MrmsProduct(
     val displayTitle: String get() = if (levels.isEmpty()) title else "$title, $levelLabel"
 }
 
+/** A radar product's title cut down for a button or a row's end ("Comp. Refl."); the picker and the callout keep the full one. */
+fun shortProductTitle(title: String): String = SHORT_TITLES.fold(title) { t, (long, short) -> t.replace(long, short) }.replace(Regex(" \\([0-9.]+ kft\\)"), "").trim()
+
+private val SHORT_TITLES = listOf(
+    "3D Differential Reflectivity, ZDR (by height)," to "ZDR", "3D Correlation Coefficient, RhoHV (by height)," to "CC", " (by height)," to "",
+    "Composite Reflectivity" to "Comp. Refl.", "Reflectivity" to "Refl.", "(raw, no QC)" to "(raw)", " (lowest tilt)" to "", "Lowest Altitude" to "Lowest Alt.",
+    "Rotation Track, " to "Rot. ", " (0-2 km)" to "", "Azimuthal Shear" to "Shear",
+    "Hail Size (MESH)" to "MESH", "Hail Swath, " to "Hail ", "Vertically Integrated Liquid" to "VIL", "Vertically Integrated Ice" to "VII",
+    "Cloud-to-Ground Lightning, " to "CG Ltg ", "Probability of" to "Prob.", "Rainfall" to "Rain", "Precipitation" to "Precip.",
+    "(radar only)" to "(radar)", " (multi-sensor, best)" to "", "(multi-sensor, quicker)" to "(quick)", " (high resolution)" to " (hi-res)",
+)
+
 /** A level's directory suffix as the bucket spells it: 0.5 -> "00.50", 3.0 -> "03.00", 19.0 -> "19.00". */
 fun levelName(km: Double): String {
     val hundredths = kotlin.math.round(km * 100).toInt()
