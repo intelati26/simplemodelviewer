@@ -337,6 +337,8 @@ internal fun GlobeSurface(
     gpuLines: List<GpuLayer> = emptyList(),
     /** Names and station texts the GPU draws on the globe (see [GpuTextLayer.sphere]). */
     gpuText: List<GpuTextLayer> = emptyList(),
+    /** [bitmap] is empty (the GPU draws all of it): it is not laid over the globe, which saves a pass over the screen every frame. */
+    blank: Boolean = false,
     /** The field drawn by the GPU on the globe (with [under], the sphere below it, and the bitmap then only what goes over it). */
     gpuFields: List<GpuField> = emptyList(),
     under: android.graphics.Bitmap? = null,
@@ -364,9 +366,10 @@ internal fun GlobeSurface(
         // (the GPU lays the picture, drawn for an earlier camera, on the sphere again every frame, so its labels and marks turn with the globe exactly until the next picture)
         val pictureFrom = mapPolar?.let { GpuGlobe.ofPolar(it) } ?: mapCam?.let { GpuGlobe.of(it) }
         val gpuPicture = backdrop != 0 && bitmap != null && pictureFrom != null && gpuHere
-        val overlay = if (gpuPicture) GpuOverlay(bitmap!!, pictureFrom!!) else null
+        val skip = blank && gpuUnder && gpuHere
+        val overlay = if (gpuPicture && !skip) GpuOverlay(bitmap!!, pictureFrom!!) else null
         if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop, overlay, gpuText)
-        if (!gpuPicture) bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+        if (!gpuPicture && !skip) bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
         if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, 0, null, gpuText)
         tapLatLon?.let { (lat, lon) ->
             val p = if (polar != null) polar.project(size.width, size.height, lat, lon) else globeForward(cam, size.width, size.height, lat, lon)

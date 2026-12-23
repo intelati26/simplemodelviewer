@@ -168,6 +168,9 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         }
     }
 
+    /** Whether [render] with contours on draws lines of [product] itself. */
+    internal fun hasContours(grid: Grid, values: FloatArray, style: Style, product: Product): Boolean = contourSpecFor(grid, values, style, product) != null
+
     /** A frame's contour lines as segments on the sphere for the GPU ([SpherePoints] pairs: six numbers each), the ordinary levels and the bold ones apart, with the lines' color. */
     class ContourSegments(val normal: FloatArray, val bold: FloatArray, val color: Int)
 

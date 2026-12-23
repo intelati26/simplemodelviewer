@@ -123,6 +123,7 @@ data class MrmsState(
     val globeUnder: Bitmap? = null,
     val globeBarbs: List<GpuLayer> = emptyList(),
     val globeText: List<GpuTextLayer> = emptyList(),    // the names and station texts the GPU draws on the globe
+    val globeBlank: Boolean = false,                    // the globe's picture has nothing on it (the GPU draws everything): the screen leaves it out
     val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
 
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
@@ -2457,7 +2458,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val alertShapes = if (file == null) emptyList() else alertShapesFor(file)
         val reports = if (st.stations) globeReports else emptyList()
         val width = globeW; val height = globeH
-        class Drawn(val bitmap: Bitmap, val fields: List<GpuField>, val under: Bitmap?, val barbs: List<GpuLayer>, val texts: List<GpuTextLayer>)
+        class Drawn(val bitmap: Bitmap, val fields: List<GpuField>, val under: Bitmap?, val barbs: List<GpuLayer>, val texts: List<GpuTextLayer>, val blank: Boolean)
         val shownOverlays = detail?.overlays ?: globeLayers
         val gpuMarks = GLOBE_ON_GPU && globeKit.mode() >= 2 && shownOverlays.any { it.marker }
         val drawn = withContext(Dispatchers.Default) {
@@ -2497,12 +2498,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             }
             val lineMarks = if (gf == null) GlobeMarks.NONE else globeRenderer.fieldLineMarks(globeLines, st.cam, width, height, dark)
             val over = lineMarks.layers + windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + roads + alertGpu + stationMarks.layers + reportMarks.layers
-            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, over, lineMarks.texts + stationMarks.texts + cityMarks.texts + reportMarks.texts)
+            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, over, lineMarks.texts + stationMarks.texts + cityMarks.texts + reportMarks.texts,
+                blank = gf != null && pictureOverlays.all { it.marker && gpuMarks } && (windGpu.isNotEmpty() || globeWind == null) && !(st.settings.contours && globeRenderer.hasContours(product.grid, values, style, product)))
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeFields = drawn.fields, globeUnder = drawn.under, globeBarbs = drawn.barbs, globeText = drawn.texts) }
+        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeFields = drawn.fields, globeUnder = drawn.under, globeBarbs = drawn.barbs, globeText = drawn.texts, globeBlank = drawn.blank) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }
 
@@ -2655,7 +2657,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         shown = null; secondShown = null; shownOverlays = emptyList(); shownPlots = emptyList()
         globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); globeWind = null; globeReports = emptyList(); globeDetail = null
         globeKit.drop()
-        update { it.copy(gpuField = null, gpuFields = emptyList(), globeFields = emptyList(), globeText = emptyList(), gpuParticles = null, detail = null, crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(gpuField = null, gpuFields = emptyList(), globeFields = emptyList(), globeText = emptyList(), globeBlank = false, gpuParticles = null, detail = null, crosshair = null, readout = null, tapLatLon = null) }
     }
 
     /** The page is shown again after [sleep]: the frame it was on is read and drawn anew. */
