@@ -116,9 +116,19 @@ internal fun TimeStepMenu(upperAir: Boolean, valid: List<Long>, onChange: () -> 
             Text((if (simplemodelview.stepsEveryFrame(valid, TimeStep.hours(upperAir))) "Every frame" else "Step ${TimeStep.hours(upperAir)} h") + " \u25BE", fontSize = 12.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (h in simplemodelview.TIME_STEPS) DropdownMenuItem(text = { Text((if (h == TimeStep.hours(upperAir)) "\u2713 " else "") + if (h <= 1) "Every frame" else "$h h") }, onClick = { open = false; TimeStep.set(upperAir, h); onChange() })
+            TimeStepChoices(upperAir, valid) { open = false; onChange() }
         }
     }
+}
+
+/** The step choices as menu rows, for a menu that has other things too. */
+@Composable
+internal fun TimeStepChoices(upperAir: Boolean, valid: List<Long>, onChange: () -> Unit) {
+    HorizontalDivider()
+    for (h in simplemodelview.TIME_STEPS) DropdownMenuItem(
+        text = { Text((if (h == TimeStep.hours(upperAir)) "\u2713 " else "") + if (h <= 1) "Every frame" else "Step $h h") },
+        onClick = { TimeStep.set(upperAir, h); onChange() },
+    )
 }
 
 /** The small Loop button on the line with the arrows: opens and folds the range bar above it. */

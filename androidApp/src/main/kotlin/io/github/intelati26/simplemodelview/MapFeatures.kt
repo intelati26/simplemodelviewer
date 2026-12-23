@@ -51,7 +51,12 @@ object PageMapFeatures {
  * has the outlook. Either opens [MapLayersDialog].
  */
 @Composable
-internal fun MapLayersRow(features: Set<MapFeature>, valid: Long?, contours: Boolean, onContours: (Boolean) -> Unit) {
+internal fun MapLayersRow(
+    features: Set<MapFeature>, valid: Long?, contours: Boolean,
+    /** What the page knows of the file and run on show, at the foot of the panel. */
+    info: (@Composable () -> Unit)? = null,
+    onContours: (Boolean) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val extras by AppContainer.extras.state.collectAsStateWithLifecycle()
     val outlook by AppContainer.outlook.state.collectAsStateWithLifecycle()
@@ -67,12 +72,12 @@ internal fun MapLayersRow(features: Set<MapFeature>, valid: Long?, contours: Boo
             Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } }
     }
-    if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false })
+    if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false }, info = info)
 }
 
 /** The page's map layers: switches for the lines it can draw, and the outlook kinds when it has the outlook. Every choice applies to every page. */
 @Composable
-internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit, info: (@Composable () -> Unit)? = null) {
     val extras by AppContainer.extras.state.collectAsStateWithLifecycle()
     val outlook by AppContainer.outlook.state.collectAsStateWithLifecycle()
     SidePanel("Map layers", onDismiss) {
@@ -89,6 +94,11 @@ internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onCon
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("SPC / WPC outlook", style = MaterialTheme.typography.titleSmall)
                 OutlookChoices(outlook.type) { AppContainer.outlook.setType(it) }
+            }
+            if (info != null) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("File info", style = MaterialTheme.typography.titleSmall)
+                info()
             }
         }
     }

@@ -361,7 +361,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
                 if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id == "cref") s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
             }
-            RefsNotes(s, vm.activeProduct(s))
+            vm.activeProduct(s)?.id?.let(simplemodelview.Amounts::parse)?.let { Text(it.sentence, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall) }
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
 
@@ -379,16 +379,17 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 }
             }
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    listOfNotNull(s.cycle?.let { "Run ${it.label.substringAfterLast(' ')}" }, s.times.getOrNull(s.timeIndex)?.let { "Valid ${LocalTimes.day(it)}" },
-                        s.forecastHour?.let { "f${it.toString().padStart(2, '0')}" }).joinToString("   "),
-                    Modifier.weight(1f).tapLocalTimes(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                // the time on show (the run is on its own chip); a probability over a span of hours says which hours
+                val valid = s.times.getOrNull(s.timeIndex)
+                val hour = s.forecastHour?.let { "  f${it.toString().padStart(2, '0')}" }.orEmpty()
+                val guidance = simplemodelview.RefsGuidance.of(vm.activeProduct(s)?.id)?.takeIf { vm.activeProduct(s)?.id == s.product?.id }
+                val whole = valid?.let { (guidance?.span(it, System.currentTimeMillis() / 1000) ?: LocalTimes.day(it)) + hour }.orEmpty()
+                FitText(listOfNotNull(whole, valid?.takeIf { guidance == null }?.let { LocalTimes.day(it) }), Modifier.weight(1f).tapLocalTimes(), MaterialTheme.typography.bodySmall)
                 if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
                 SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else { vm.setGlobe(false); vm.pickSector(it) } }, onMapHere = if (s.globe) vm::showMapHere else null)
-                TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Share") }
+                TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
+                TextButton(onClick = vm::goToNow, enabled = s.times.size > 1, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Now") }
             }
-            TimesLine(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id })
           }
         }
         val mapArea: @Composable (Modifier) -> Unit = { modifier ->
@@ -405,7 +406,16 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         }
         val readoutBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             BackgroundWorkLine()
-            s.overlayNote?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
+            s.overlayNote?.let { note ->
+                // (which run and hours the laid-over contours are from is in the panel; on screen only when there are none, or they are from another run than the map)
+                val from = Regex("""^REFS (\d\dZ) run""").find(note)?.groupValues?.get(1)
+                val text = when {
+                    note.startsWith("No ") -> note
+                    from != null && s.cycle?.label?.endsWith(from) == false -> "Contours are from the $from run"
+                    else -> null
+                }
+                text?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
+            }
             s.readout?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -415,7 +425,9 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
+            MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours, info = {
+                RefsFileInfo(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote)
+            }) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let {
                 val which = AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY)
@@ -436,16 +448,15 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, s.members) }
             if (s.times.size > 1) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = vm::goToNow, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Now") }
-                    TimeMenu(s.times, s.timeIndex, { i -> s.cycle?.let { c -> "${LocalTimes.day(s.times[i])}  (f${((s.times[i] - c.epochSeconds) / 3600).toString().padStart(2, '0')})" } ?: LocalTimes.day(s.times[i]) }, vm::pickTime)
-                    CompactSlider(
-                        value = s.timeIndex.toFloat(), onValueChange = { vm.pickTime(it.toInt()) },
-                        valueRange = 0f..(s.times.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    )
-                }
                 if (!AppMode.simple) LoopRangeBar(s.times, { vm.loopWindowFor(s) }, s.timeIndex, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
-                TimeStepRow(s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loop = if (AppMode.simple) null else ({ LoopLengthMenu(s.loopLength, s.times.size, vm::setLoopLength) }), kept = TimeStep.frames(s.times, vm.upperAir(s))) { TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop) }
+                TimeBar(
+                    s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength,
+                    more = { close -> TimeStepChoices(vm.upperAir(s), s.times) { close(); vm.restartLoop() } },
+                    kept = TimeStep.frames(s.times, vm.upperAir(s)),
+                ) {
+                    TimeMenu(s.times, s.timeIndex, { i -> s.cycle?.let { c -> "${LocalTimes.day(s.times[i])}  (f${((s.times[i] - c.epochSeconds) / 3600).toString().padStart(2, '0')})" } ?: LocalTimes.day(s.times[i]) }, vm::pickTime)
+                    if (AppMode.simple) TimeStepMenu(vm.upperAir(s), s.times, vm::restartLoop)
+                }
             }
             s.prefetch?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         }
@@ -785,15 +796,6 @@ private fun RefsHazardRow(s: UiState, shown: Product?, onProduct: (String) -> Un
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { RefsGuidancePicker(s.overlay, onOverlay) } },
         confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
     )
-}
-
-/** Under the chips: what the choice means (a hazard's period, a winter amount in words). */
-@Composable
-private fun RefsNotes(s: UiState, shown: Product?) {
-    val pad = Modifier.padding(horizontal = 8.dp)
-    val valid = s.times.getOrNull(s.timeIndex)
-    simplemodelview.RefsGuidance.of(shown?.id)?.let { g -> if (valid != null && shown?.id == s.product?.id) Text("For ${g.span(valid, System.currentTimeMillis() / 1000)}", pad, style = MaterialTheme.typography.bodySmall) }
-    shown?.id?.let(simplemodelview.Amounts::parse)?.let { Text(it.sentence, pad, style = MaterialTheme.typography.bodySmall) }
 }
 
 /**
@@ -1525,45 +1527,29 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
 }
 
 /**
- * The UTC clock, always visible, next to when the shown frame's file was uploaded and when the run finished, for comparison; and
- * the delays after the frame's valid time and the run's cycle time, for any run.
+ * The clock, when the shown frame's file was uploaded and when the run finished, for comparison; and the delays after the frame's valid time and the run's cycle
+ * time, for any run. [note]: which run and hours the contours laid over the map come from.
  */
 @Composable
-private fun TimesLine(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress: simplemodelview.RunProgress?) {
+private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress: simplemodelview.RunProgress?, note: String?) {
     var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
-    val style = MaterialTheme.typography.labelSmall
-    val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp)
-    Column(Modifier.fillMaxWidth().tapLocalTimes()) {
-    Text(
-        buildString {
-            append("Now ").append(LocalTimes.clock(now))
-            if (fileTime != null) append(" \u00B7 File ").append(LocalTimes.clock(fileTime, now)).append(" (").append(formatAge(now - fileTime)).append(" ago)")
-            if (progress != null) {
+    val lines = buildList {
+        add("Now " + LocalTimes.clock(now))
+        if (cycle != null) add("Run " + cycle.label)
+        if (fileTime != null) add("File " + LocalTimes.clock(fileTime, now) + " (" + formatAge(now - fileTime) + " ago)")
+        if (fileTime != null && validTime != null) add("File delay " + formatPlus(validTime, fileTime - validTime))
+        if (progress != null) {
+            if (progress.complete) {
+                add("Run done " + LocalTimes.clock(progress.lastFile, now) + if (cycle != null) " (" + formatPlus(cycle.epochSeconds, progress.lastFile - cycle.epochSeconds) + ")" else "")
+            } else {
                 val end = progress.expectedDone
-                append(
-                    if (progress.complete) " \u00B7 Done " + LocalTimes.clock(progress.lastFile, now)
-                    else if (end == null) " \u00B7 Not done" else if (end <= now) " \u00B7 Done any minute" else " \u00B7 Done ~" + LocalTimes.clock(end, now),
-                )
+                add("Run " + progress.posted + " of " + progress.total + if (end == null) ", last " + LocalTimes.clock(progress.lastFile, now) else if (end <= now) ", done any minute" else ", done ~" + LocalTimes.clock(end, now))
             }
-        },
-        pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
-    if (fileTime != null || progress != null) {
-        // how long after the frame's valid time its file appeared, and after the run's cycle time the run was complete
-        Text(
-            buildString {
-                append("Delay")
-                if (fileTime != null && validTime != null) append(": file ").append(formatPlus(validTime, fileTime - validTime))
-                if (progress != null && !progress.complete) {
-                    append(" \u00B7 run ").append(progress.posted).append(" of ").append(progress.total)
-                    if (progress.expectedDone == null) append(", last ").append(LocalTimes.clock(progress.lastFile, now))
-                } else if (progress != null && cycle != null) append(" \u00B7 run done ").append(formatPlus(cycle.epochSeconds, progress.lastFile - cycle.epochSeconds))
-            },
-            pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        }
+        if (note != null) add(note)
     }
-    }
+    Column(Modifier.fillMaxWidth().tapLocalTimes()) { for (line in lines) Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
 }
 
 
