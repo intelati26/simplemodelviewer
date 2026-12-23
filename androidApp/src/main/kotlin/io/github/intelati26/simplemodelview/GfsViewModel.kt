@@ -276,7 +276,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(
         GfsState(
-            product = if (prefs.getBoolean("gfs_aifs", false)) prefs.getString("aifs_product", null)?.takeIf { id -> AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else (prefs.getString("gfs_product", "hw") ?: "hw").let { if (it == GfsHistory.SINCE_ID) "hw" else it },      // the since product needs a start time, which is not kept
+            product = if (prefs.getBoolean("gfs_aifs", false)) prefs.getString("aifs_product", null)?.takeIf { id -> id == "hw" || AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else (prefs.getString("gfs_product", "hw") ?: "hw").let { if (it == GfsHistory.SINCE_ID) "hw" else it },      // the since product needs a start time, which is not kept
             level = prefs.getInt("gfs_level", 500).takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: 500,
             color = prefs.getString("gfs_color", "speed")?.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed",
             vorticity = prefs.getBoolean("gfs_vorticity", false),
@@ -324,7 +324,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** AIFS or GFS on this page. Each keeps its own product; what AIFS has no data for (winds, history, compare, the polar and worldwide views) is left. */
     fun setAifs(on: Boolean) {
         if (_state.value.aifs == on) return
-        leaveFor(on, if (on) prefs.getString("aifs_product", null)?.takeIf { id -> AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else prefs.getString("gfs_product", null) ?: "hw")
+        leaveFor(on, if (on) prefs.getString("aifs_product", null)?.takeIf { id -> id == "hw" || AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else prefs.getString("gfs_product", null) ?: "hw")
         load()
     }
 
@@ -336,6 +336,11 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(aifs = on, product = product, cycles = emptyList(), cycle = null, following = true, frames = emptyList(), index = 0, history = false, historyRange = null,
             compare = false, diff = false, other = null, otherCycle = null, paneB = null, paneBLoading = false, titleB = null, styleB = null, activePane = 0, worldwide = false, polar = null,
             source = null, notice = null, crosshair = null, readout = null, tapLatLon = null) }
+        // AIFS has fewer levels and colors: what was chosen for the GFS may not be there
+        if (on) update { st ->
+            val level = st.level.takeIf { simplemodelview.AifsOpenData.has(it, "speed") } ?: 500
+            st.copy(level = level, color = st.color.takeIf { simplemodelview.AifsOpenData.has(level, it) } ?: "speed")
+        }
     }
 
     fun load() {
@@ -503,7 +508,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
-    fun pickHeightsAndWinds() { if (forPaneB { it.copy(product = "hw") }) return; prefs.edit { putString("gfs_product", "hw") }; update { it.copy(product = "hw") }; showFrame() }
+    fun pickHeightsAndWinds() { if (forPaneB { it.copy(product = "hw") }) return; prefs.edit { putString(if (_state.value.aifs) "aifs_product" else "gfs_product", "hw") }; update { it.copy(product = "hw") }; showFrame() }
     private fun sinceTitle(st: GfsState, file: NbmFile) = "Precipitation from ${formatUtc((st.since ?: 0L) / 21600L * 21600L)} to ${formatUtc(file.valid)}"
 
     /** Precipitation from [start] (epoch seconds, back to 2021-03-23) to the time of the frame shown: it follows the slider and plays as a loop. */
@@ -543,7 +548,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The vorticity values and their colors for what [st] shows, or null when the layer is off or not for it, or cannot be read. */
     private suspend fun vorticityField(st: GfsState, file: NbmFile, target: Grid): Pair<FloatArray, Style>? {
-        if (!st.vorticity || st.product != "hw" || st.color == "absv") return null
+        if (st.aifs || !st.vorticity || st.product != "hw" || st.color == "absv") return null
         val level = if (st.level == WindProducts.STACK) 500 else st.level
         val style = GfsCatalog.colorStyle("absv").copy(opacity = 0.75)
         val product = simplemodelview.GfsProduct("absv_layer", "Absolute vorticity", GfsCatalog.SURFACE, style, simplemodelview.FloatMap { it * 1e5f }, simplemodelview.GfsMessage("ABSV", "$level mb"))

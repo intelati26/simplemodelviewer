@@ -130,7 +130,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     Box(Modifier.weight(1f)) {
                         AssistChip(onClick = { intoPane = if (s.compare) s.activePane else 0; productMenu = true }, label = { Text((if (s.compare && s.activePane == 1) s.titleB.orEmpty().ifEmpty { s.title } else s.title).ifEmpty { "Product" }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         if (productMenu) ModelProductPicker(
-                            if (s.aifs) simplemodelview.AifsCatalog.products else GfsCatalog.surface, extra = if (s.aifs) emptyList() else listOf("hw" to "Heights and winds (250 to 850 mb)"), current = if (vm.activePick(s).product == "hw") "hw" else vm.activePick(s).product,
+                            if (s.aifs) simplemodelview.AifsCatalog.products else GfsCatalog.surface, extra = listOf("hw" to "Heights and winds (250 to 850 mb)"), current = if (vm.activePick(s).product == "hw") "hw" else vm.activePick(s).product,
                             favorites = s.favorites, onToggle = vm::toggleFavorite, onDismiss = { productMenu = false },
                             onPick = { id -> productMenu = false; vm.usePane(intoPane); if (id == "hw") vm.pickHeightsAndWinds() else vm.pickSurface(id) },
                             topItem = {
@@ -146,7 +146,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                                 androidx.compose.material3.FilterChip(!s.aifs, { vm.setAifs(false) }, label = { Text("GFS") }, modifier = Modifier.height(32.dp))
                                 androidx.compose.material3.FilterChip(s.aifs, { vm.setAifs(true) }, label = { Text("AIFS") }, modifier = Modifier.height(32.dp))
                             }
-                vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(windProducts, ap.level, ap.color, vm::pickLevel, vm::pickColor, vorticity = s.vorticity, onVorticity = vm::setVorticity,
+                vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(if (!s.aifs) windProducts else windProducts.filter { p -> simplemodelview.WindProducts.parse(p.id)?.let { (l, c) -> simplemodelview.AifsOpenData.has(l, c.key) } ?: true }, ap.level, ap.color, vm::pickLevel, vm::pickColor, vorticity = !s.aifs && s.vorticity, onVorticity = if (s.aifs) null else vm::setVorticity,
                 otherLabel = "REFS, same time", onOther = s.file?.valid?.let { valid -> { onRefs(valid, ap.color, s.vorticity || ap.color == "absv", s.sector.name) } }) }
                         }
                     },

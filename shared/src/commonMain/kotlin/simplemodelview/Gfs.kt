@@ -230,7 +230,7 @@ const val MAX_PRECIPITATION_STEPS = 240   // 60 days of 6-hour runs
 /** Loads GFS runs, frames and fields over [http] (messages by byte range, kept in [store]) and puts them on a sector's Lambert grid with [core]. */
 class GfsRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore(24)) {
     /** ECMWF's AIFS, offered on the same page; its "files" are told apart by their bucket and read here instead of as GRIB. */
-    private val aifs = AifsSource(http, core)
+    private val aifs = AifsSource(http, core, store)
 
     /** The runs within [hours] of now, newest first. */
     suspend fun listCycles(nowEpochSeconds: Long, hours: Int = 72, useAifs: Boolean = false): List<NbmCycle> {
@@ -439,6 +439,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
      * that is not given or NOMADS does not deliver (the reason is passed to [status]).
      */
     private suspend fun fields(file: NbmFile, wanted: List<GfsMessage>, region: DoubleArray?, crop: Boolean, status: (String) -> Unit): Map<String, GridField> {
+        if (AifsSource.owns(file)) return aifs.messages(file, wanted, status)
         if (region != null && crop) {
             try {
                 val bytes = cropDownload(file, wanted, region, status)
@@ -486,7 +487,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** Downloads (and keeps) what a frame of a product needs, so a loop plays without waiting; a wind product when [product] is null. */
     suspend fun prefetch(file: NbmFile, level: Int, colorKey: String, product: GfsProduct?, region: DoubleArray? = null, crop: Boolean = true) {
-        if (AifsSource.owns(file)) { if (product != null && region != null) aifs.field(file, product, region) { }; return }
+        if (AifsSource.owns(file)) { if (product == null) aifs.messages(file, windMessages(level, colorKey)) else if (region != null) aifs.field(file, product, region) { }; return }
         val wanted = if (product != null) product.wanted else windMessages(level, colorKey)
         if (region != null && crop) {
             try { cropDownload(file, wanted, region) { }; return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* AWS below */ }
