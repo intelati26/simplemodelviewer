@@ -170,10 +170,12 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         androidx.compose.material3.OutlinedButton(
                             onClick = { picker = true }, modifier = Modifier.weight(1f).height(32.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
                         ) { Text(simplemodelview.shortProductTitle(vm.activeTitle(s)), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        if (!AppMode.simple) TextButton(
-                            onClick = vm::flipProduct, enabled = s.other != null,
-                            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) { Text("\u21C4", fontSize = 20.sp) }
+                        if (!AppMode.simple) Hint("Flip to the previous product") {
+                                                 TextButton(
+                                onClick = vm::flipProduct, enabled = s.other != null,
+                                modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
+                            ) { Text("\u21C4", fontSize = 20.sp) }
+                                             }
                         ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
                     },
                     menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
@@ -183,15 +185,19 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     run = {
                         if (spacing) FrameSpacingChip(s.frames15, vm::setFrames15)
                         // the overlays panel: here, so nothing sits over the map for it
-                        TextButton(
-                            onClick = { overlayTree = true },
-                            modifier = Modifier.height(32.dp).widthIn(min = 26.dp).semantics { contentDescription = "Overlays" }, contentPadding = PaddingValues(horizontal = 3.dp),
-                        ) { LayersIcon() }
+                        Hint("Overlays") {
+                            TextButton(
+                                onClick = { overlayTree = true },
+                                modifier = Modifier.height(32.dp).widthIn(min = 26.dp).semantics { contentDescription = "Overlays" }, contentPadding = PaddingValues(horizontal = 3.dp),
+                            ) { LayersIcon() }
+                        }
                         // compare in one tap: two panes, one over the other (the menu has it too, with the swap and the difference)
-                        if (!AppMode.simple) TextButton(
-                            onClick = { (vm::setCompare)(!s.compare) },
-                            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 3.dp),
-                        ) { TwoPanes(filled = s.compare, faded = false) }
+                        if (!AppMode.simple) Hint(if (s.compare) "One picture" else "Compare two products") {
+                                                 TextButton(
+                                onClick = { (vm::setCompare)(!s.compare) },
+                                modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 3.dp),
+                            ) { TwoPanes(filled = s.compare, faded = false) }
+                                             }
                     },
                     sector = s.sector.name,
                     region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },

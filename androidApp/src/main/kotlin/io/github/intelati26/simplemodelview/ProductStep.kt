@@ -18,11 +18,13 @@ import androidx.compose.ui.unit.sp
 /** A small arrow beside the product chip that steps to the previous (‹) or next (›) product in the picker's order. */
 @Composable
 internal fun ProductStepButton(next: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick, enabled = enabled,
-        modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (next) "Next product" else "Previous product" },
-        contentPadding = PaddingValues(horizontal = 6.dp),
-    ) { Text(if (next) "›" else "‹", fontSize = 24.sp) }
+    Hint(if (next) "Next product" else "Previous product") {
+        TextButton(
+            onClick = onClick, enabled = enabled,
+            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (next) "Next product" else "Previous product" },
+            contentPadding = PaddingValues(horizontal = 6.dp),
+        ) { Text(if (next) "›" else "‹", fontSize = 24.sp) }
+    }
 }
 
 /** A line under the timeline: back (‹), Play / Pause and forward (›) one time step, with the place in the list ("12 / 48"). Used by the model pages and MRMS. */

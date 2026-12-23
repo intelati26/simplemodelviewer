@@ -48,8 +48,10 @@ internal fun LockIcon(locked: Boolean, modifier: Modifier = Modifier) {
 /** The pan lock's button, for a page's header (or the minimal layout's top row): the animated padlock on a 32 dp toggle. */
 @Composable
 internal fun PanLockButton(modifier: Modifier = Modifier) {
-    androidx.compose.material3.IconToggleButton(
-        checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
-        modifier = modifier.size(32.dp).semantics { contentDescription = if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Pan lock off" },
-    ) { LockIcon(PanLock.on) }
+    Hint(if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Lock the map to read by dragging") {
+        androidx.compose.material3.IconToggleButton(
+            checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
+            modifier = modifier.size(32.dp).semantics { contentDescription = if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Pan lock off" },
+        ) { LockIcon(PanLock.on) }
+    }
 }
