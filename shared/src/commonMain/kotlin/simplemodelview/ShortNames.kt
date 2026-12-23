@@ -26,9 +26,20 @@ object ShortNames {
         "Rotation " to "Rot. ",
     )
 
+    /** Watches, warnings and discussions on a card's summary. One not listed keeps its full title. */
+    val alerts = mapOf(
+        "Tornado Warning" to "TOR", "Severe Thunderstorm Warning" to "SVR", "Flash Flood Warning" to "FFlood", "Extreme Wind Warning" to "EWind",
+        "Snow Squall Warning" to "Squall", "Special Weather Statement" to "SPS", "Special Marine Warning" to "Marine", "Dust Storm Warning" to "Dust",
+        "Tornado Watch" to "TWatch", "Severe Thunderstorm Watch" to "SvrWatch", "Flash Flood Watch" to "FFWatch",
+    )
+
     /** SPC's and WPC's own abbreviations of the risk areas, by how the area's title begins. */
     val risks = listOf("General Thunder" to "TSTM", "Marginal" to "MRGL", "Slight" to "SLGT", "Enhanced" to "ENH", "Moderate" to "MDT", "High" to "HIGH")
 }
+
+/** An alert's title as short as a card's summary wants it: a watch keeps its number, a discussion drops "SPC". */
+fun shortAlertTitle(title: String): String =
+    ShortNames.alerts.entries.firstOrNull { title == it.key || title.startsWith(it.key + " ") }?.let { it.value + title.removePrefix(it.key) } ?: title.removePrefix("SPC ").removePrefix("WPC ")
 
 /** A radar product's title cut down for a button or a row's end ("Comp. Refl."); the picker and the callout's full text keep the full one. */
 fun shortProductTitle(title: String): String = ShortNames.products.fold(title) { t, (long, short) -> t.replace(long, short) }.replace(Regex(" \\([0-9.]+ kft\\)"), "").trim()

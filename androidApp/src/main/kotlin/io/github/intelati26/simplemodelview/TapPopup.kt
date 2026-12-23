@@ -1,10 +1,12 @@
 package io.github.intelati26.simplemodelview
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,11 +28,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -39,6 +43,8 @@ internal class TapCard(
     val text: String, val onSave: (() -> Unit)?, val onClose: () -> Unit, val top: Int = 0, val bottom: Int = 0,
     /** The time of the frame read, and what it was read from. */
     val time: String? = null, val source: String? = null,
+    /** The watches and warnings over the point, and what "Read" on one opens. */
+    val alerts: List<simplemodelview.AlertShape> = emptyList(), val onReadAlert: (simplemodelview.AlertShape) -> Unit = {},
 )
 
 private val UNIT_GAP = Regex("(?<=\\d) (?=[A-Za-z]{1,4}\\b)")
@@ -88,12 +94,30 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                 val details = value.substringAfter('\n', "")
                 val summary = simplemodelview.shortReadout(details)
                 val source = card.source?.let { simplemodelview.shortProductTitle(it) }
-                val more = summary != details || source != card.source
+                val more = summary != details || source != card.source || card.alerts.isNotEmpty()
                 Column(Modifier.padding(start = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Text(keptTogether(value.substringBefore('\n')), Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("\u2715", Modifier.clickable(onClickLabel = "Close", onClick = card.onClose).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
                     }
+                    // the summary names what is in force on one line; the full view lists each with its times and its text
+                    if (!full && card.alerts.isNotEmpty()) Text(buildAnnotatedString {
+                        card.alerts.forEachIndexed { i, shape ->
+                            if (i > 0) append("  ")
+                            withStyle(SpanStyle(color = Color(0xFF000000.toInt() or shape.color))) { append("\u25A0\u00A0") }
+                            append((shape.tag ?: simplemodelview.shortAlertTitle(shape.title)).replace(' ', '\u00A0'))
+                        }
+                    }, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    if (full) for (shape in card.alerts.take(8)) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(listOfNotNull(shape.tag, shape.title).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                            if (shape.summary.isNotEmpty()) Text(shape.summary, style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("Read", Modifier.clickable(onClickLabel = "Read ${shape.title}") { card.onReadAlert(shape) }.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    val hidden = card.alerts.size - 8
+                    if (full && hidden > 0) Text("+ $hidden more", style = MaterialTheme.typography.labelSmall)
                     (if (full) details else summary).takeIf { it.isNotEmpty() }?.let { Text(keptTogether(it), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
                     if (full || card.time == null) {
                         card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }

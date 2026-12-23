@@ -137,7 +137,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             val bitmap = s.map
             val card = s.readout?.let {
                 TapCard(it, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap, topPx, bottomPx,
-                    time = s.file?.let { f -> LocalTimes.clock(f.validTime, System.currentTimeMillis() / 1000) }, source = vm.activeTitle(s))
+                    time = s.file?.let { f -> LocalTimes.clock(f.validTime, System.currentTimeMillis() / 1000) }, source = vm.activeTitle(s),
+                    alerts = s.alertHits, onReadAlert = vm::showAlertText)
             }
             when {
                 s.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -255,7 +256,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
             StaleScanLine(s.file?.validTime.takeIf { s.live && s.history == null && s.rainSince == null && s.product.analysisId == null && s.index == s.files.lastIndex })
             // (the bar is left for where there is no one point: a compare's panes, or no crosshair)
             if (if (s.globe) s.tapLatLon == null else s.compare || s.crosshair == null) ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap, before = alerts, after = { near() })
-            else { BackgroundWorkLine(); alerts(); if (s.readout != null) near() }
+            else { BackgroundWorkLine(); if (s.readout != null) near() }      // (the card beside the point has the watches and warnings)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             vm.activeProduct(s).let { ap -> if (ap.levels.isNotEmpty()) HeightRow(ap, vm::pickLevel) }
