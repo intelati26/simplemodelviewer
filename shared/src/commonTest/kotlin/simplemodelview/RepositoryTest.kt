@@ -70,7 +70,7 @@ class MetaTest {
         assertEquals("grefs-4hr/valid_time", p.timeDimension)
         assertEquals(Kind.Banded, p.style.kind)
         assertEquals(1.0, p.style.factor)                           // GREFS values are already percent (unlike REFS probability fractions)
-        assertEquals(2.0, p.style.stops.first().value)             // tornado probabilities start at 2% (the viewer's own table: nothing is drawn below it)
+        assertEquals(1.0, p.style.stops.first().value)             // tornado probabilities start at 2% (the viewer's own table: nothing is drawn below it)
         assertEquals(5.0, products.first { it.id == "grefs-4hr/wind_prob" }.style.stops.first().value)
         // buckets follow the site's menu order: Guidance (GREFS) comes first
         assertEquals(Groups.GUIDANCE, products.first().group)

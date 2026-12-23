@@ -33,4 +33,11 @@ class RefsGuidanceTest {
         assertEquals(RefsGuidance.Wind4.levels, RefsGuidance.Wind4.drawn(low = true))
         assertEquals(RefsGuidance.Tornado4.levels, RefsGuidance.Tornado4.drawn(low = false))     // (the radar)
     }
+
+    @Test fun theFilledGuidanceMapsStartAtTheSameLevels() {
+        fun first(id: String) = siteStyle(id, Catalog.styleFor(id, "%")).stops.first().value      // (SPC's viewer tables, as a product is styled)
+        assertEquals(1.0, first("grefs-4hr/tor_prob"))
+        assertEquals(2.0, first("grefs-24hr/hail_prob"))
+        assertEquals(5.0, first("grefs-4hr/wind_prob"))
+    }
 }

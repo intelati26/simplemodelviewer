@@ -35,7 +35,7 @@ class SpcStylesTest {
         assertTrue(temp.under != null && temp.over != null)                  // colors beyond both ends, as the viewer has
         assertEquals(1.0, temp.opacity, 0.0)                                 // (no opacity set: fully opaque)
         val tor = siteStyle("grefs-4hr/tor_prob", Style(Kind.Banded, emptyList(), units = "%", digits = 0))
-        assertEquals(listOf(2.0, 5.0, 10.0, 15.0, 30.0, 45.0), tor.stops.map { it.value })
+        assertEquals(listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 45.0), tor.stops.map { it.value })   // (the viewer's, plus our 1% under it)
         assertEquals(60.0, tor.top)
         assertTrue(tor.over != null)
     }

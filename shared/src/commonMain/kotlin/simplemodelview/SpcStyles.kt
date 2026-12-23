@@ -19,7 +19,8 @@ internal fun siteStyle(id: String, base: Style): Style {
     val t = SpcColormaps.tables[key] ?: return base
     val styled = base.copy(
         kind = Kind.Banded,
-        stops = t.levels.dropLast(1).mapIndexed { i, level -> Stop(level, t.colors[i]) },
+        // the guidance's tornado and hail maps start one step under SPC's lowest level, in a quiet gray-blue so it does not read as a risk area
+        stops = listOfNotNull(RefsGuidance.of(id)?.below?.let { Stop(it, 0x5F6E87) }) + t.levels.dropLast(1).mapIndexed { i, level -> Stop(level, t.colors[i]) },
         hideBelow = -1e30, top = t.levels.last(), under = t.under, over = t.over, opacity = t.opacity,
     )
     return when {
