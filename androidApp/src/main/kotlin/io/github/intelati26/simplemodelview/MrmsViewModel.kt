@@ -1166,6 +1166,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val metars = AppContainer.metars
     private var shownPlots: List<StationPlot> = emptyList()
     private var stationMarks = GlobeMarks.NONE
+    private var cityMarks = GlobeMarks.NONE
+    private var reportMarks = GlobeMarks.NONE
     private var globeReports: List<simplemodelview.Metar> = emptyList()       // the globe places its station plots afresh for every view
     private var globeWind: SurfaceWind? = null
 
@@ -2475,11 +2477,23 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 alertDrawsWith(alertShapes, p) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p) + stormDrawsOnSphere(AppContainer.stormMotion, file.validTime, width, st.cam.radius)
             }
             val alerts = if (file == null || gf != null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = pictureOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = if (gf != null) emptyList() else plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = pictureOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = if (gf != null) emptyList() else plots, extras = if (gf != null) null else file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
             // the stations on the GPU too, placed for this view; while the globe is dragged the last ones stay, turning with it
             if (gf == null || plots.isEmpty() && (stride == 1 || reports.isEmpty())) stationMarks = GlobeMarks.NONE
             else if (plots.isNotEmpty()) stationMarks = globeStations(gpu, plots, dark, (width * stationGrowth(width, st.cam.radius.toFloat())).toInt())
-            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu + stationMarks.layers, stationMarks.texts)
+            // highways, city names and storm reports on the GPU too (chosen for this view; the names and reports wait while the globe is dragged, the last ones staying)
+            val extras = if (gf == null) null else file?.let { AppContainer.extras.of(it.validTime) }
+            val roads = if (extras?.roads == true && width / st.cam.radius * 6371.0 <= ROADS_MAX_KM) listOf(globeRoads(width, height, st.cam.radius)) else emptyList()
+            val grow = stationGrowth(width, st.cam.radius.toFloat())
+            val size = stationTextSize(width) * grow
+            if (extras == null) { cityMarks = GlobeMarks.NONE; reportMarks = GlobeMarks.NONE }
+            else if (stride == 1) {
+                // (names only once the map is close enough for them to mean a place)
+                cityMarks = if (grow > 1f) globeCities(extras.cities, project, width, height, size, dark, plots.map { it.x to it.y } + extras.reports.mapNotNull { rep -> project(rep.lat, rep.lon)?.let { it[0].toFloat() to it[1].toFloat() } }) else GlobeMarks.NONE
+                reportMarks = globeReports(extras.reports, dark, size, labels = grow > 1f)
+            }
+            val over = windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + roads + alertGpu + stationMarks.layers + reportMarks.layers
+            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, over, stationMarks.texts + cityMarks.texts + reportMarks.texts)
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }

@@ -43,6 +43,8 @@ class GpuLayer(
     val ringSizes: IntArray? = null,
     /** With [sphere]: diagonal lines every [hatchGap] pixels over the area the layer before it marked ([clip] 3): 1 "/", 2 "\\", 3 both; [argb] is their color and [widthPx] their width. */
     val hatch: Int = 0, val hatchGap: Float = 0f,
+    /** With [sphere]: drawn after the names, so no station text covers it (a storm report's mark). */
+    val top: Boolean = false,
 )
 
 /**
@@ -526,6 +528,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         val names = sc.text
         val atlasSize = names.maxOfOrNull { it.sizePx } ?: 0f
         for ((i, l) in names.withIndex()) drawText(i, l, atlasSize, t)
+        sc.globe?.let { drawSphere(now, it, beneath = false, top = true) }
         capture?.let { cb ->
             val buf = ByteBuffer.allocateDirect(surfW * surfH * 4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, 0, surfW, surfH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
@@ -562,14 +565,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
     }
 
-    private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe, beneath: Boolean) {
+    private fun drawSphere(now: List<GpuLayer>, g: GpuGlobe, beneath: Boolean, top: Boolean = false) {
         if (barbProgram == 0 && now.any { it.sphere && it.barb != 0 }) {
             barbProgram = link(BARB_VERTEX, GLOBE_FRAGMENT); barbFlagProgram = link(BARB_FLAG_VERTEX, GLOBE_FRAGMENT)
             if (barbProgram == 0 || barbFlagProgram == 0) return fail("barb shaders did not build")
         }
         var current = -1
         for ((i, l) in now.withIndex()) {
-            if (!l.sphere || l.beneath != beneath) continue
+            if (!l.sphere || l.beneath != beneath || l.top != top) continue
             if (l.ringSizes != null) { drawSphereFill(i, l, g); current = -1; continue }
             if (l.hatch != 0) { drawHatch(l); current = -1; continue }
             val prog = when (l.barb) { 1 -> barbProgram; 2 -> barbFlagProgram; else -> globeProgram }

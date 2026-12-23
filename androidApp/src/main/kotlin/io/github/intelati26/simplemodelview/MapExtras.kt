@@ -98,7 +98,21 @@ internal fun drawCities(canvas: Canvas, cities: List<City>, project: PlaceProjec
     val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     val ink = if (dark) 0xFFE8E8E8.toInt() else 0xFF202020.toInt()
     val halo = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
+    for ((city, x, y) in pickCities(cities, project, width, height, size, avoid)) {
+        dot.color = halo; canvas.drawCircle(x, y, size * 0.28f, dot)
+        dot.color = ink; canvas.drawCircle(x, y, size * 0.18f, dot)
+        text.style = Paint.Style.STROKE; text.strokeWidth = size / 5f; text.color = halo; canvas.drawText(city.name, x, y - size * 0.45f, text)
+        text.style = Paint.Style.FILL; text.color = ink; canvas.drawText(city.name, x, y - size * 0.45f, text)
+    }
+}
+
+/** A city that gets a name, and where it lies on the picture. */
+internal data class PickedCity(val city: City, val x: Float, val y: Float)
+
+/** The [cities] (in population order) that get a name on a picture [width] x [height] with text [size] tall: not too near a bigger one, nor on anything in [avoid]. */
+internal fun pickCities(cities: List<City>, project: PlaceProjection, width: Int, height: Int, size: Float, avoid: List<Pair<Float, Float>>): List<PickedCity> {
     val taken = ArrayList<Pair<Float, Float>>()
+    val out = ArrayList<PickedCity>()
     for (city in cities) {
         val p = project(city.lat, city.lon) ?: continue
         val x = p[0].toFloat(); val y = p[1].toFloat()
@@ -106,12 +120,10 @@ internal fun drawCities(canvas: Canvas, cities: List<City>, project: PlaceProjec
         if (taken.any { kotlin.math.abs(it.first - x) < size * 9f && kotlin.math.abs(it.second - y) < size * 4f }) continue
         taken += x to y      // (a place that loses its name to a plot still holds its ground: a smaller neighbor does not take its place)
         if (avoid.any { kotlin.math.abs(it.first - x) < size * 4f && kotlin.math.abs(it.second - (y - size * 0.7f)) < size * 2f }) continue
-        dot.color = halo; canvas.drawCircle(x, y, size * 0.28f, dot)
-        dot.color = ink; canvas.drawCircle(x, y, size * 0.18f, dot)
-        text.style = Paint.Style.STROKE; text.strokeWidth = size / 5f; text.color = halo; canvas.drawText(city.name, x, y - size * 0.45f, text)
-        text.style = Paint.Style.FILL; text.color = ink; canvas.drawText(city.name, x, y - size * 0.45f, text)
+        out += PickedCity(city, x, y)
         if (taken.size >= 60) break
     }
+    return out
 }
 
 /** The reports as marks by kind: a red inverted triangle (tornado), a blue square (wind), a green circle (hail); [labels] adds the magnitude beside each. */
