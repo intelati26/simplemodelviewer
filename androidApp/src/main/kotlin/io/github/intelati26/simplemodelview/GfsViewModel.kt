@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import simplemodelview.AifsCatalog
 import simplemodelview.BackupPlace
 import simplemodelview.GfsCatalog
 import simplemodelview.GfsGlobal
@@ -55,6 +56,7 @@ internal val GFS_SECTORS = listOf(
 data class GfsPick(val product: String, val level: Int, val color: String, val since: Long?)
 
 data class GfsState(
+    val aifs: Boolean = false,                        // ECMWF's AIFS in place of the GFS (a few fields, no winds)
     val busy: Boolean = true,
     val loadStatus: String? = null,
     val source: String? = null,                       // where the last field came from: NOMADS (cropped) or AWS (whole fields, slower)
@@ -274,13 +276,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(
         GfsState(
-            product = (prefs.getString("gfs_product", "hw") ?: "hw").let { if (it == GfsHistory.SINCE_ID) "hw" else it },      // the since product needs a start time, which is not kept
+            product = if (prefs.getBoolean("gfs_aifs", false)) prefs.getString("aifs_product", null)?.takeIf { id -> AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else (prefs.getString("gfs_product", "hw") ?: "hw").let { if (it == GfsHistory.SINCE_ID) "hw" else it },      // the since product needs a start time, which is not kept
             level = prefs.getInt("gfs_level", 500).takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: 500,
             color = prefs.getString("gfs_color", "speed")?.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed",
             vorticity = prefs.getBoolean("gfs_vorticity", false),
             sector = GFS_SECTORS.firstOrNull { it.name == prefs.getString("gfs_sector", null) } ?: GFS_SECTORS[0],
             globe = AppContainer.alphaGlobe,
             settings = readSettings(),
+            aifs = prefs.getBoolean("gfs_aifs", false),
             loopSpanHours = prefs.getInt("gfs_loop_hours", 24),      // a day of hourly frames: enough to see the movement
             historyDays = prefs.getInt("gfs_history_days", 5),
         )
@@ -318,6 +321,23 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- runs and frames ----
+    /** AIFS or GFS on this page. Each keeps its own product; what AIFS has no data for (winds, history, compare, the polar and worldwide views) is left. */
+    fun setAifs(on: Boolean) {
+        if (_state.value.aifs == on) return
+        leaveFor(on, if (on) prefs.getString("aifs_product", null)?.takeIf { id -> AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else prefs.getString("gfs_product", null) ?: "hw")
+        load()
+    }
+
+    private fun leaveFor(on: Boolean, product: String) {
+        stopPlaying()
+        prefs.edit { putBoolean("gfs_aifs", on) }
+        pickedCycle = null
+        framesB = null
+        update { it.copy(aifs = on, product = product, cycles = emptyList(), cycle = null, following = true, frames = emptyList(), index = 0, history = false, historyRange = null,
+            compare = false, diff = false, other = null, otherCycle = null, paneB = null, paneBLoading = false, titleB = null, styleB = null, activePane = 0, worldwide = false, polar = null,
+            source = null, notice = null, crosshair = null, readout = null, tapLatLon = null) }
+    }
+
     fun load() {
         stopPlaying()
         frameJob?.cancel()
@@ -339,7 +359,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                         showCurrent()
                         return@launch
                     }
-                    val cycles = repo.listCycles(now)
+                    val cycles = repo.listCycles(now, useAifs = _state.value.aifs)
                     if (cycles.isEmpty()) throw IllegalStateException("No recent GFS runs on the server.")
                     val hand = pickedCycle?.takeIf { it in cycles }
                     var note: String? = null
@@ -424,11 +444,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows heights and winds at 500 mb at the frame nearest [valid] (epoch seconds); done when the run's frames are listed, otherwise as soon as they are. */
     fun showValid(valid: Long) {
+        val wasAifs = _state.value.aifs
+        if (wasAifs) leaveFor(false, "hw")
         wantedValid = valid
         stopPlaying()
         prefs.edit { putString("gfs_product", "hw").putInt("gfs_level", 500) }
         update { it.copy(product = "hw", level = 500, crosshair = null, readout = null) }
         val frames = _state.value.frames
+        if (wasAifs) { load(); return }
         if (frames.isEmpty()) return
         wantedValid = null
         update { it.copy(index = frames.indices.minByOrNull { i -> kotlin.math.abs(frames[i].valid - valid) } ?: 0) }
@@ -440,13 +463,15 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * started now would cancel the page's first load, which runs on the same job); the load then honors the time asked for.
      */
     fun showView(valid: Long, level: Int, colorKey: String, vorticity: Boolean, sector: Sector?) {
+        val wasAifs = _state.value.aifs
+        if (wasAifs) leaveFor(false, "hw")
         stopPlaying()
         val lvl = level.takeIf { it in GfsCatalog.levels || it == WindProducts.STACK } ?: 500
         val color = colorKey.takeIf { k -> WindProducts.colors.any { it.key == k } } ?: "speed"
         prefs.edit { putString("gfs_product", "hw").putInt("gfs_level", lvl).putString("gfs_color", color).putBoolean("gfs_vorticity", vorticity) }.also { if (sector != null) prefs.edit { putString("gfs_sector", sector.name) } }
         update { it.copy(product = "hw", level = lvl, color = color, vorticity = vorticity, sector = sector ?: it.sector, globe = false, polar = null, crosshair = null, readout = null, tapLatLon = null) }
         val frames = _state.value.frames
-        if (frames.isEmpty()) { wantedValid = valid; return }
+        if (frames.isEmpty()) { wantedValid = valid; if (wasAifs) load(); return }
         wantedValid = null
         update { it.copy(index = frames.indices.minByOrNull { i -> kotlin.math.abs(frames[i].valid - valid) } ?: 0) }
         showFrame()
@@ -489,7 +514,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         showFrame()
     }
 
-    fun pickSurface(id: String) { if (forPaneB { it.copy(product = id) }) return; prefs.edit { putString("gfs_product", id) }; update { it.copy(product = id) }; showFrame() }
+    fun pickSurface(id: String) { if (forPaneB { it.copy(product = id) }) return; prefs.edit { putString(if (_state.value.aifs) "aifs_product" else "gfs_product", id) }; update { it.copy(product = id) }; showFrame() }
     fun pickLevel(level: Int) { if (forPaneB { it.copy(product = "hw", level = level) }) return; prefs.edit { putInt("gfs_level", level) }; update { it.copy(level = level, product = "hw") }; showFrame() }
     fun pickColor(key: String) { if (forPaneB { it.copy(product = "hw", color = key) }) return; prefs.edit { putString("gfs_color", key) }; update { it.copy(color = key, product = "hw") }; showFrame() }
 
@@ -626,7 +651,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
      * The box of data the globe takes: the page's area, cropped on NOMADS (about a seventeenth of the download of whole fields, measured for the 500 mb winds), when the GFS crop
      * is on; null (whole fields, from AWS) for the polar maps or with the crop off.
      */
-    private fun globeRegion(st: GfsState): DoubleArray? = if (st.polar == null && st.settings.gfsCrop && !st.worldwide) regionFor(st) else null
+    private fun globeRegion(st: GfsState): DoubleArray? = if (st.aifs || (st.polar == null && st.settings.gfsCrop && !st.worldwide)) regionFor(st) else null
 
     /** The decoded whole-globe fields of a frame: kept for the last few frames, else read (the messages are on the device once downloaded) and decoded. */
     private suspend fun globalData(st: GfsState, wanted: NbmFile): GfsGlobal {

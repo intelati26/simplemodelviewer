@@ -3,7 +3,7 @@ package simplemodelview
 import kotlinx.serialization.json.*
 
 /**
- * Scaffold (spike, no screen uses it yet): ECMWF's AIFS Single as dynamical.org serves it, a zarr v3 store (CC BY 4.0, ECMWF open data).
+ * ECMWF's AIFS Single as dynamical.org serves it, a zarr v3 store (CC BY 4.0, ECMWF open data).
  * A data array is [init, lead, latitude, longitude] at 0.25 degrees, latitude from north to south. One object ("shard") holds a whole run of one
  * variable; inside it are blosc chunks of all 61 leads over about 60 x 60 degrees, and an index of their byte ranges at the end. So a region is
  * the index plus a few range reads, and it comes with every forecast hour.
@@ -14,6 +14,11 @@ class AifsZarr(private val http: Http, private val inflate: (ByteArray) -> ByteA
               val planes: List<FloatArray>, val bytesRead: Long)
 
     private var metadata: JsonObject? = null
+    private var starts: LongArray? = null
+    private var leadsSeen: IntArray? = null
+
+    /** Forgets what has been read of the store's index, so that newer runs show. */
+    fun refresh() { metadata = null; starts = null }
 
     private suspend fun meta(name: String): JsonObject {
         val all = metadata ?: Json.parseToJsonElement(whole("$base/zarr.json").decodeToString())
@@ -35,11 +40,21 @@ class AifsZarr(private val http: Http, private val inflate: (ByteArray) -> ByteA
 
     /** The start times (epoch seconds) of the runs in the store, oldest first. */
     suspend fun runs(): LongArray {
+        starts?.let { return it }
         val count = meta("init_time").ints("shape")[0]
-        return coordinate("init_time").copyOf(count)
+        return coordinate("init_time").copyOf(count).also { starts = it }
     }
 
-    suspend fun leadHours(): IntArray = coordinate("lead_time").let { raw -> IntArray(raw.size) { (Double.fromBits(raw[it]) / 3600).toInt() } }
+    /** The newest runs that are whole (every lead written), newest first. */
+    suspend fun wholeRuns(count: Int): List<Long> {
+        val all = runs()
+        val last = leadHours().last() * 3600.0
+        val written = try { coordinate("ingested_forecast_length") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        val whole = all.indices.reversed().asSequence().filter { written == null || it >= written.size || !(Double.fromBits(written[it]) < last) }.take(count).map { all[it] }.toList()
+        return whole
+    }
+
+    suspend fun leadHours(): IntArray = leadsSeen ?: coordinate("lead_time").let { raw -> IntArray(raw.size) { (Double.fromBits(raw[it]) / 3600).toInt() } }.also { leadsSeen = it }
 
     /** [variable] of run number [run] (an index into [runs]) over the box; longitudes west negative, no crossing of the date line. */
     suspend fun box(variable: String, run: Int, west: Double, south: Double, east: Double, north: Double): Box {
