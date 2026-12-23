@@ -5,6 +5,8 @@ category, in which an app may draw its own map (radar, temperature, wind) on the
 
 ## Status
 
+**Tabled (owner, 2026-12-23).** A real car needs the Google Play route (see "Trying it"), and the owner does not want the developer account cost for now. The code stays in; nothing more is planned until the owner brings it up.
+
 This is an **initial sketch**. It compiles in CI but has not been run on a car or on the Desktop Head Unit, so the host may reject a template
 or a button that the library accepts at build time.
 
