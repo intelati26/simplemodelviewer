@@ -22,6 +22,7 @@ import simplemodelview.Style
 import simplemodelview.View
 import simplemodelview.WindProducts
 import simplemodelview.globeForward
+import simplemodelview.globeInverse
 import androidx.core.graphics.createBitmap
 
 /** The side of the square a globe or polar picture is saved at, and of a loop frame (before the video size scales it). */
@@ -86,6 +87,85 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         // the lines are traced on the whole grid (pixels of a one-pixel-per-cell view), then every vertex becomes a place on the sphere
         val whole = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
         return Contours.lines(field, grid, whole, cstyle, spec).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line), line.rail) }
+    }
+
+    private var fieldMarksKey: List<Any>? = null
+    private var fieldMarksLines: List<GpuLayer> = emptyList()
+
+    /**
+     * The surface and guidance lines ([fields]) on the globe for the GPU, as [drawContourLines] draws them on the picture: each line a halo under its ink, the bold levels
+     * heavier, a railroad line with its ties, and a label or three a level placed for this view.
+     */
+    @Synchronized
+    internal fun fieldLineMarks(fields: List<FieldLines>, cam: GlobeCamera, width: Int, height: Int, dark: Boolean): GlobeMarks {
+        if (fields.isEmpty()) return GlobeMarks.NONE
+        val zoom = Math.exp(Math.round(Math.log(cam.radius) * 6.0) / 6.0)          // (the ties' spacing follows the zoom in steps)
+        val unit = maxOf(1.5f, width / 900f)
+        val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
+        val key = listOf<Any>(dark, width, zoom) + fields.flatMap { listOf("${it.key}|${it.grid.id}", System.identityHashCode(it.values)) }
+        val build = key != fieldMarksKey
+        val layers = ArrayList<GpuLayer>(); val texts = ArrayList<GpuTextLayer>()
+        for (f in fields) {
+            val name = "field|${f.key}|${f.grid.id}"
+            val geo = cachedGeo(name) ?: traceGeo(f.grid, f.values, f.style, f.spec, null).also { putGeo(name, it) }
+            val ink = contourInk(f.spec.color, dark)
+            if (build) for (bold in listOf(false, true)) {
+                val segments = FloatBuf(); val ties = FloatBuf()
+                for (line in geo) if (line.bold == bold) {
+                    var i = 0
+                    while (i + 5 < line.points.size) { for (k in 0 until 6) segments.add(line.points[i + k]); i += 3 }
+                    if (line.rail) railTies(line.points, unit * 6f / zoom.toFloat(), unit * 2.5f / zoom.toFloat(), ties)
+                }
+                val on = segments.toArray()
+                if (on.isEmpty()) continue
+                val w = unit * (if (bold) 2.3f else 1.3f)
+                val color = if (bold) ink else (ink and 0x00FFFFFF) or 0xE0000000.toInt()
+                layers += GpuLayer(on, if (bold) halo else (halo and 0x00FFFFFF) or 0x90000000.toInt(), w + 2f, sphere = true)
+                layers += GpuLayer(on, color, w, sphere = true)
+                val across = ties.toArray()
+                if (across.isNotEmpty()) layers += GpuLayer(across, color, w, sphere = true)
+            }
+            val labels = projectedContours(geo, cam, null, width, height).mapNotNull { c ->
+                if (c.labelAt < 0) return@mapNotNull null
+                val place = globeInverse(cam, width, height, c.points[c.labelAt].toDouble(), c.points[c.labelAt + 1].toDouble()) ?: return@mapNotNull null
+                val at = unitAt(place[0], place[1])
+                GpuLabel(c.label, at[0], at[1], z = at[2])
+            }
+            if (labels.isNotEmpty()) {
+                val size = maxOf(11f, width / 90f)
+                // (a wider halo than a name's: the line runs right through the number, so copies in the halo's color, two pixels out, open a gap for it)
+                val around = listOf(-2f to 0f, 2f to 0f, 0f to -2f, 0f to 2f).flatMap { (dx, dy) -> labels.map { GpuLabel(it.text, it.x, it.y, dx, dy, z = it.z) } }
+                texts += GpuTextLayer(around, size, halo or 0xFF000000.toInt(), halo, dots = false, sphere = true)
+                texts += GpuTextLayer(labels, size, ink, halo, dots = false, sphere = true)
+            }
+        }
+        if (build) { fieldMarksKey = key; fieldMarksLines = layers }
+        return GlobeMarks(fieldMarksLines, texts)
+    }
+
+    /** Short strokes across a line of unit vectors (x, y, z each), every [spacing] radians and [half] to each side: a railroad line's ties. */
+    private fun railTies(points: FloatArray, spacing: Float, half: Float, out: FloatBuf) {
+        var next = spacing / 2
+        var i = 0
+        while (i + 5 < points.size) {
+            val ax = points[i]; val ay = points[i + 1]; val az = points[i + 2]
+            val dx = points[i + 3] - ax; val dy = points[i + 4] - ay; val dz = points[i + 5] - az
+            val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            // the direction across: the place crossed with the line's way
+            var sx = ay * dz - az * dy; var sy = az * dx - ax * dz; var sz = ax * dy - ay * dx
+            val s = kotlin.math.sqrt(sx * sx + sy * sy + sz * sz)
+            if (s > 1e-9f) {
+                sx *= half / s; sy *= half / s; sz *= half / s
+                while (next <= length) {
+                    val t = next / length
+                    val x = ax + dx * t; val y = ay + dy * t; val z = az + dz * t
+                    out.add(x - sx, y - sy, z - sz, x + sx, y + sy, z + sz)
+                    next += spacing
+                }
+            }
+            next -= length
+            i += 3
+        }
     }
 
     /** A frame's contour lines as segments on the sphere for the GPU ([SpherePoints] pairs: six numbers each), the ordinary levels and the bold ones apart, with the lines' color. */
