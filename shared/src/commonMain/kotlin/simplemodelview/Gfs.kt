@@ -3,6 +3,9 @@ package simplemodelview
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.withPermit
 
@@ -228,7 +231,7 @@ object GfsHistory {
 const val MAX_PRECIPITATION_STEPS = 240   // 60 days of 6-hour runs
 
 /** Loads GFS runs, frames and fields over [http] (messages by byte range, kept in [store]) and puts them on a sector's Lambert grid with [core]. */
-class GfsRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore(24)) {
+class GfsRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore(24), private val time: kotlin.time.TimeSource = kotlin.time.TimeSource.Monotonic) {
     /** ECMWF's AIFS, offered on the same page; its "files" are told apart by their bucket and read here instead of as GRIB. */
     private val aifs = AifsSource(http, core, store)
 
@@ -397,15 +400,21 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
             missing += Triple(name, first, last ?: (file.size - 1))
         }
         if (missing.isEmpty()) return out
-        for (range in coalesceRanges(missing.map { it.second..it.third })) {
-            status("Downloading ${(range.last - range.first + 1) / 1000} kB…")
-            val part = http.getRange(file.url, range.first, range.last)
-            if (part.status != 200 && part.status != 206 || part.body.size.toLong() != range.last - range.first + 1) throw RefsException("the GFS data could not be downloaded (HTTP ${part.status})")
-            for ((name, first, last) in missing) if (first >= range.first && last <= range.last) {
-                val bytes = part.body.copyOfRange((first - range.first).toInt(), (last - range.first + 1).toInt())
-                out[name] = bytes
-                store.put(file.url, name, bytes)
-            }
+        val ranges = coalesceRanges(missing.map { it.second..it.third })
+        status("Downloading ${ranges.sumOf { it.last - it.first + 1 } / 1000} kB\u2026")
+        val parts = coroutineScope {
+            ranges.map { range ->
+                async {
+                    val part = awsGate.withPermit { http.getRange(file.url, range.first, range.last) }
+                    if (part.status != 200 && part.status != 206 || part.body.size.toLong() != range.last - range.first + 1) throw RefsException("the GFS data could not be downloaded (HTTP ${part.status})")
+                    part.body
+                }
+            }.awaitAll()
+        }
+        for ((range, body) in ranges.zip(parts)) for ((name, first, last) in missing) if (first >= range.first && last <= range.last) {
+            val bytes = body.copyOfRange((first - range.first).toInt(), (last - range.first + 1).toInt())
+            out[name] = bytes
+            store.put(file.url, name, bytes)
         }
         return out
     }
@@ -415,7 +424,12 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         if (level == WindProducts.STACK) listOfNotNull(GfsMessage("HGT", "500 mb")) + WindProducts.stackLevels.flatMap { listOf(GfsMessage("UGRD", "$it mb"), GfsMessage("VGRD", "$it mb")) } + listOfNotNull(GfsCatalog.colorMessage(500, colorKey))
         else listOfNotNull(GfsMessage("HGT", "$level mb"), GfsMessage("UGRD", "$level mb"), GfsMessage("VGRD", "$level mb"), GfsCatalog.colorMessage(level, colorKey))
 
+    private val SLOW_FAILURE = 2.seconds      // (a file that is not there is said at once: no reason to stop asking)
+    private val NOMADS_REST = 2.minutes
     private val nomadsGate = kotlinx.coroutines.sync.Semaphore(2)     // NOMADS is asked politely: two requests at a time, a short rest after each
+
+    /** While NOMADS is in trouble (its failures come after a wait) it is left alone, and the AWS copy is read at once: else every frame would wait it out first. */
+    private var nomadsRestUntil: kotlin.time.TimeMark? = null
 
     /** The cropped file of [wanted] inside [region] (see [nomadsGfsUrl]): from the store, else asked of NOMADS and kept. Throws when NOMADS does not deliver. */
     private suspend fun cropDownload(file: NbmFile, wanted: List<GfsMessage>, region: DoubleArray, status: (String) -> Unit): ByteArray {
@@ -427,8 +441,15 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
             wanted.joinToString(",") { "${it.variable}:${it.level}" }
         val name = file.key.substringAfterLast('/')
         store.get(source, name)?.let { return it }
+        if (nomadsRestUntil?.hasPassedNow() == false) throw RefsException("not answering a moment ago")
         status("Asking NOMADS for the region\u2026")
-        val result = nomadsGate.withPermit { http.get(url).also { kotlinx.coroutines.delay(150) } }
+        val result = nomadsGate.withPermit {
+            val asked = time.markNow()
+            http.get(url).also {
+                if (it.status != 200 && asked.elapsedNow() > SLOW_FAILURE) nomadsRestUntil = time.markNow() + NOMADS_REST
+                kotlinx.coroutines.delay(150)
+            }
+        }
         if (result.status != 200 || result.body.size < 100 || result.body[0] != 'G'.code.toByte()) throw RefsException("NOMADS did not return the data (HTTP ${result.status})")
         store.put(source, name, result.body)
         return result.body
@@ -498,7 +519,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         messages(file, wanted) { }
     }
 
-    private val awsGate = kotlinx.coroutines.sync.Semaphore(3)
+    private val awsGate = kotlinx.coroutines.sync.Semaphore(6)     // small pieces: the wait for each is longer than its download
 
     /**
      * The fields of [wanted] from the first part of each AWS message only. The grid is stored north to south and the packing runs in that order, so the rows from
@@ -509,7 +530,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         val rows = GfsGrid.ROWS
         val rowsNeeded = minOf(rows, kotlin.math.ceil((90.0 - region[1]) / GfsGrid.DEGREES).toInt() + 2)
         val needValues = rowsNeeded * GfsGrid.COLUMNS
-        var entries: List<GribIndexEntry>? = null
+        val missing = ArrayList<GfsMessage>()
         val out = HashMap<String, GridField>()
         for (m in wanted) {
             val name = m.key
@@ -521,30 +542,41 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
                 if (f != null && f.decodedValues >= needValues) { out[name] = f; return@let }
             }
             if (name in out) continue
-            val idx = entries ?: run { status("Reading the GFS index\u2026"); index(file) }.also { entries = it }
-            val (first, last) = findGfsMessage(idx, m, file.leadHours) ?: throw RefsException("that hour has no ${m.variable} at ${m.level}")
-            val total = (last ?: (file.size - 1)) - first + 1
-            var length = minOf(total, (total * (rowsNeeded.toDouble() / rows) * 1.2).toLong() + 8192)
-            var field: GridField? = null
-            for (attempt in 0..3) {
-                status("Downloading ${length / 1000} of ${total / 1000} kB of ${m.variable}\u2026")
-                val part = awsGate.withPermit { http.getRange(file.url, first, first + length - 1) }
-                if (part.status != 200 && part.status != 206 || part.body.isEmpty()) throw RefsException("the GFS data could not be downloaded (HTTP ${part.status})")
-                val f = try { if (length >= total) core.decodeGrib(part.body) else core.decodeGribPrefix(part.body) } catch (e: Exception) { null }
-                val got = f?.let { if (length >= total) GfsGrid.ROWS * GfsGrid.COLUMNS else it.decodedValues } ?: 0
-                if (f != null && got >= needValues) {
-                    field = f
-                    store.put(file.url, if (length >= total) name else "$name|top", part.body)
-                    break
-                }
-                if (length >= total) throw RefsException("could not decode the GFS message")
-                // not enough rows yet (or not even the group tables): ask for more, in proportion to what was missing
-                val grow = if (got > 0) ((needValues - got).toDouble() / got * length * 1.2).toLong() else length
-                length = minOf(total, length + maxOf(total / 6, grow))
-            }
-            out[name] = field ?: throw RefsException("not enough of the GFS message arrived")
+            missing += m
+        }
+        if (missing.isEmpty()) return out
+        status("Reading the GFS index\u2026")
+        val idx = index(file)
+        status("Downloading ${missing.joinToString(", ") { it.variable }}\u2026")
+        // every message is its own download and its own decoding, a few at a time
+        val got = coroutineScope { missing.map { m -> async(kotlinx.coroutines.Dispatchers.Default) { firstRows(file, idx, m, rowsNeeded) } }.awaitAll() }
+        for ((m, part) in missing.zip(got)) {
+            out[m.key] = part.field
+            store.put(file.url, if (part.whole) m.key else "${m.key}|top", part.bytes)
         }
         return out
+    }
+
+    private class FirstRows(val field: GridField, val bytes: ByteArray, val whole: Boolean)
+
+    /** The first [rowsNeeded] rows of one message (see [truncated]). */
+    private suspend fun firstRows(file: NbmFile, idx: List<GribIndexEntry>, m: GfsMessage, rowsNeeded: Int): FirstRows {
+        val needValues = rowsNeeded * GfsGrid.COLUMNS
+        val (first, last) = findGfsMessage(idx, m, file.leadHours) ?: throw RefsException("that hour has no ${m.variable} at ${m.level}")
+        val total = (last ?: (file.size - 1)) - first + 1
+        var length = minOf(total, (total * (rowsNeeded.toDouble() / GfsGrid.ROWS) * 1.2).toLong() + 8192)
+        for (attempt in 0..3) {
+            val part = awsGate.withPermit { http.getRange(file.url, first, first + length - 1) }
+            if (part.status != 200 && part.status != 206 || part.body.isEmpty()) throw RefsException("the GFS data could not be downloaded (HTTP ${part.status})")
+            val f = try { if (length >= total) core.decodeGrib(part.body) else core.decodeGribPrefix(part.body) } catch (e: Exception) { null }
+            val got = f?.let { if (length >= total) GfsGrid.ROWS * GfsGrid.COLUMNS else it.decodedValues } ?: 0
+            if (f != null && got >= needValues) return FirstRows(f, part.body, length >= total)
+            if (length >= total) throw RefsException("could not decode the GFS message")
+            // not enough rows yet (or not even the group tables): ask for more, in proportion to what was missing
+            val grow = if (got > 0) ((needValues - got).toDouble() / got * length * 1.2).toLong() else length
+            length = minOf(total, length + maxOf(total / 6, grow))
+        }
+        throw RefsException("not enough of the GFS message arrived")
     }
 
     /**

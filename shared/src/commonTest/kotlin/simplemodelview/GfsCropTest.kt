@@ -96,6 +96,38 @@ class GfsCropTest {
         assertNotNull(aws.urls.firstOrNull { it.endsWith(".idx") })
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlin.time.ExperimentalTime::class)
+    @Test fun aNomadsThatFailsSlowlyIsLeftAloneForAWhile() = runTest {
+        val region = doubleArrayOf(-125.0, 24.0, -66.5, 50.0)
+        val idx = "1:100:d=2026110612:HGT:500 mb:120 hour fcst:\n2:200:d=2026110612:UGRD:500 mb:120 hour fcst:\n3:300:d=2026110612:VGRD:500 mb:120 hour fcst:\n4:400:d=2026110612:PRMSL:mean sea level:120 hour fcst:\n"
+        var wait = 0L
+        var asked = 0
+        val http = object : Http {
+            override suspend fun get(url: String): HttpResult {
+                if (!url.contains("nomads")) return HttpResult(200, idx.encodeToByteArray())
+                asked++
+                kotlinx.coroutines.delay(wait)
+                return HttpResult(503, ByteArray(0))
+            }
+            override suspend fun getRange(url: String, first: Long, lastInclusive: Long) = HttpResult(206, ByteArray((lastInclusive - first + 1).toInt()) { 1 })
+        }
+        val core = object : Core by StubCore {
+            override fun decodeGrib(message: ByteArray) = GridField(Grid(5, 2, 1), floatArrayOf(1f, 2f))
+            override fun reproject(values: FloatArray, from: Grid, to: Grid) = values
+            override fun gridLongitudes(grid: Grid) = FloatArray(2) { -97.5f }
+        }
+        val repo = GfsRepository(http, core, time = testScheduler.timeSource)
+        suspend fun load() = repo.loadWind(file, 500, "speed", Grid(9, 2, 1), { }, region)
+        load(); load()
+        assertEquals(2, asked)                      // refused at once: asked for the next frame too
+        wait = 5_000
+        load(); load()
+        assertEquals(3, asked)                      // a slow failure: the next frame goes straight to AWS
+        kotlinx.coroutines.delay(121_000)
+        load()
+        assertEquals(4, asked)
+    }
+
     @Test fun theTruncatedAwsRoadAsksForTheTopOfEachMessageAndGrowsUntilTheRowsAreThere() = runTest {
         val region = doubleArrayOf(-125.0, 24.0, -66.5, 50.0)
         val total = 1_000_000L

@@ -384,8 +384,7 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
     }
 
     private suspend fun download(file: NbmFile): ByteArray {
-        var result = http.get(file.url)
-        if (result.status != 200 && result.status != 404 && result.status != 403) result = http.get(file.url)   // one retry
+        val result = http.get(file.url)
         return when (result.status) {
             200 -> if (result.body.isEmpty()) throw RefsException("empty blend file") else result.body
             404, 403 -> throw RefsException("that blend file is no longer on the server")

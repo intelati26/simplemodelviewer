@@ -129,8 +129,8 @@ class MrmsTest {
         assertTrue("no longer" in e.message!!)
         var calls = 0
         val flaky = object : Http { override suspend fun get(url: String): HttpResult { calls += 1; return if (calls == 1) HttpResult(500, ByteArray(0)) else HttpResult(200, ByteArray(8)) } }
-        val frame = MrmsRepository(flaky, StubCore).loadFrame(cref, file, -100.0, 30.0, -90.0, 40.0, 1)
-        assertEquals(2, calls)                      // one retry
+        val frame = MrmsRepository(SharedHttp(flaky, backgroundScope), StubCore).loadFrame(cref, file, -100.0, 30.0, -90.0, 40.0, 1)
+        assertEquals(2, calls)                      // one retry (made by the layer every request of the app goes through)
         assertEquals(file, frame.file)
     }
 

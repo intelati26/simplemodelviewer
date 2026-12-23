@@ -379,8 +379,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
 
     private suspend fun fetchChunk(cycle: Cycle, array: ArrayInfo, index: List<Int>): Fetched? {
         val url = "${cycle.storeUrl(array.kind)}/${array.path}/${chunkKey(index)}"
-        var result = http.get(url)
-        if (result.status != 200 && result.status != 404 && result.status != 403) result = http.get(url)   // one retry
+        val result = http.get(url)
         return when (result.status) {
             200 -> if (result.body.isEmpty()) throw RefsException("empty chunk ${array.name}/${chunkKey(index)}") else Fetched(result.body, result.lastModified)
             404, 403 -> null

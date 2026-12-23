@@ -46,7 +46,7 @@ internal fun StorageDialog(settings: Settings, onChange: (Settings) -> Unit, onD
     LaunchedEffect(refresh) {
         figures = withContext(Dispatchers.IO) {
             val (rainBytes, rainDays) = AppContainer.rainDays.size()
-            StorageFigures(AppContainer.http.cacheBytes(), AppContainer.gribStore.stats(), rainBytes, rainDays, AppContainer.rainDays.oldestEnd())
+            StorageFigures(AppContainer.okHttp.cacheBytes(), AppContainer.gribStore.stats(), rainBytes, rainDays, AppContainer.rainDays.oldestEnd())
         }
     }
     val f = figures
@@ -67,7 +67,7 @@ internal fun StorageDialog(settings: Settings, onChange: (Settings) -> Unit, onD
                     "Downloaded files", size(f.httpBytes),
                     "Radar scans, model chunks and listings, kept up to 24 hours. Limited to the cache size below.",
                 ) {
-                    TextButton(onClick = { AppContainer.http.clearCache(); refresh += 1 }, enabled = f.httpBytes > 0) { Text("Clear") }
+                    TextButton(onClick = { AppContainer.okHttp.clearCache(); refresh += 1 }, enabled = f.httpBytes > 0) { Text("Clear") }
                 }
                 HorizontalDivider()
 
@@ -100,7 +100,7 @@ internal fun StorageDialog(settings: Settings, onChange: (Settings) -> Unit, onD
                 }
                 Text("Not counted here: the GFS page's loop pictures (kept only while the page is open, up to a quarter of the free space) and the pictures and videos made for sharing (deleted after use).", style = MaterialTheme.typography.bodySmall, color = muted)
                 TextButton(
-                    onClick = { AppContainer.http.clearCache(); AppContainer.gribStore.clear(null); AppContainer.rainDays.clear(); refresh += 1 },
+                    onClick = { AppContainer.okHttp.clearCache(); AppContainer.gribStore.clear(null); AppContainer.rainDays.clear(); refresh += 1 },
                     enabled = total > 0,
                 ) { Text("Clear everything") }
             }

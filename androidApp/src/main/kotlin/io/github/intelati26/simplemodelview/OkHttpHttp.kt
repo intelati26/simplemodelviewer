@@ -1,9 +1,11 @@
 package io.github.intelati26.simplemodelview
 
-import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,12 +17,12 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * The app's only network client. Be a good client of the servers: a descriptive User-Agent, a small cap on parallel
- * requests, and a disk cache. Chunks of one cycle (and MRMS scan files) never change, so they are cached whatever the server's
+ * The app's only network client. Be a good client of the servers: a descriptive User-Agent and a disk cache (the
+ * repositories say how many requests go at once; [simplemodelview.SharedHttp] joins and repeats them). Chunks of one cycle (and MRMS scan files) never change, so they are cached whatever the server's
  * headers say; the `.zgroup` probes (does a newer cycle exist yet?), a run's metadata (how many hours does it list now?) and the MRMS listings
  * are always asked of the server.
  */
-class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val contact: () -> String = { "" }) : Http {
+class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact: () -> String = { "" }) : Http {
     /** Bytes the disk cache holds now (0 when it cannot be read). */
     fun cacheBytes(): Long = try { client.cache?.size() ?: 0L } catch (_: Exception) { 0L }
 
@@ -28,7 +30,7 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
     fun clearCache() { try { client.cache?.evictAll() } catch (_: Exception) { } }
 
     private val client = OkHttpClient.Builder()
-        .cache(Cache(File(context.cacheDir, "http"), cacheMegabytes * 1024 * 1024))
+        .cache(Cache(File(cacheDir, "http"), cacheMegabytes * 1024 * 1024))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor(Interceptor { chain ->
@@ -53,7 +55,9 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
                 response.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=86400").build()
             } else response
         })
-        .build().also { it.dispatcher.maxRequestsPerHost = 4 }
+        // (up to sixteen small requests go at once to a bucket, and it answers one at a time on a connection: five kept, the default, would mean new handshakes for the rest)
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .build()
 
     init {
         // bucket listings kept by the old rule (a day) are dropped, so a stale one is not served after an update
@@ -63,12 +67,10 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
     }
 
     /** One request, listed in [DownloadMonitor] while it runs: the body is read in pieces so the list can show its progress. */
-    private fun call(url: String, range: String?): HttpResult {
-        val builder = Request.Builder().url(url)
-        if (range != null) builder.header("Range", range)
+    private fun read(call: Call, url: String, range: String?): HttpResult {
         val id = DownloadMonitor.start(url, range)
         try {
-            client.newCall(builder.build()).execute().use { response ->
+            call.execute().use { response ->
                 val cached = response.networkResponse == null && response.cacheResponse != null
                 val body = response.body
                 val total = body?.contentLength() ?: -1L
@@ -101,22 +103,27 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
                     response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: response.body?.contentLength()?.takeIf { it >= 0 } ?: bytes.size.toLong().takeIf { response.code == 200 })
             }
         } catch (e: IOException) {
-            DownloadMonitor.update(id) { it.copy(state = DownloadEntry.State.Failed, finished = System.currentTimeMillis()) }
+            DownloadMonitor.update(id) { it.copy(state = if (call.isCanceled()) DownloadEntry.State.Stopped else DownloadEntry.State.Failed, finished = System.currentTimeMillis()) }
             throw e
         }
     }
 
-    override suspend fun get(url: String): HttpResult = withContext(Dispatchers.IO) {
-        try { call(url, null) } catch (e: IOException) { HttpResult(0, ByteArray(0)) }
+    /** The request on a thread of its own; when the asker is cancelled the transfer is stopped too, instead of running on for nobody. */
+    private suspend fun ask(url: String, range: String?): HttpResult = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine { waiting ->
+            val builder = Request.Builder().url(url)
+            if (range != null) builder.header("Range", range)
+            val call = client.newCall(builder.build())
+            waiting.invokeOnCancellation { call.cancel() }
+            waiting.resumeWith(runCatching { try { read(call, url, range) } catch (e: IOException) { HttpResult(0, ByteArray(0)) } })
+        }
     }
 
-    override suspend fun getRange(url: String, first: Long, lastInclusive: Long): HttpResult = withContext(Dispatchers.IO) {
-        try { call(url, "bytes=$first-$lastInclusive") } catch (e: IOException) { HttpResult(0, ByteArray(0)) }
-    }
+    override suspend fun get(url: String): HttpResult = ask(url, null)
 
-    override suspend fun getTail(url: String, count: Int): HttpResult = withContext(Dispatchers.IO) {
-        try { call(url, "bytes=-$count") } catch (e: IOException) { HttpResult(0, ByteArray(0)) }
-    }
+    override suspend fun getRange(url: String, first: Long, lastInclusive: Long): HttpResult = ask(url, "bytes=$first-$lastInclusive")
+
+    override suspend fun getTail(url: String, count: Int): HttpResult = ask(url, "bytes=-$count")
 
     companion object {
         /** The most one response may hold (kept in memory whole): well over the biggest file the app reads, well under the heap. */
