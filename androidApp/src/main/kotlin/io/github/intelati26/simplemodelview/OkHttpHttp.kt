@@ -114,6 +114,10 @@ class OkHttpHttp(context: Context, cacheMegabytes: Long = 150, private val conta
         try { call(url, "bytes=$first-$lastInclusive") } catch (e: IOException) { HttpResult(0, ByteArray(0)) }
     }
 
+    override suspend fun getTail(url: String, count: Int): HttpResult = withContext(Dispatchers.IO) {
+        try { call(url, "bytes=-$count") } catch (e: IOException) { HttpResult(0, ByteArray(0)) }
+    }
+
     companion object {
         /** The most one response may hold (kept in memory whole): well over the biggest file the app reads, well under the heap. */
         const val MAX_BODY = 256L * 1024 * 1024

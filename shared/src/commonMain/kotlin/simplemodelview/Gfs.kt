@@ -153,7 +153,7 @@ object GfsCatalog {
             messages = listOf(GfsMessage("CRAIN", "surface"), GfsMessage("CFRZR", "surface"), GfsMessage("CICEP", "surface"), GfsMessage("CSNOW", "surface")), combine = PrecipType::combine),
     )
 
-    fun surfaceById(id: String?) = surface.firstOrNull { it.id == id }
+    fun surfaceById(id: String?) = surface.firstOrNull { it.id == id } ?: AifsCatalog.products.firstOrNull { it.id == id }
 }
 
 /** A run of the GFS: [NbmCycle] with the GFS marker (its folder is `gfs.<date>/<HH>/atmos/`). */
@@ -229,8 +229,12 @@ const val MAX_PRECIPITATION_STEPS = 240   // 60 days of 6-hour runs
 
 /** Loads GFS runs, frames and fields over [http] (messages by byte range, kept in [store]) and puts them on a sector's Lambert grid with [core]. */
 class GfsRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore(24)) {
+    /** ECMWF's AIFS, offered on the same page; its "files" are told apart by their bucket and read here instead of as GRIB. */
+    private val aifs = AifsSource(http, core)
+
     /** The runs within [hours] of now, newest first. */
-    suspend fun listCycles(nowEpochSeconds: Long, hours: Int = 72): List<NbmCycle> {
+    suspend fun listCycles(nowEpochSeconds: Long, hours: Int = 72, useAifs: Boolean = false): List<NbmCycle> {
+        if (useAifs) return aifs.cycles()
         val found = ArrayList<NbmCycle>()
         val earliest = nowEpochSeconds - hours * 3600L
         var day = nowEpochSeconds - nowEpochSeconds % 86400L
@@ -251,6 +255,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** Every forecast hour of a run (a run still being written has fewer). The frames carry [fieldId] for the page's cache. */
     suspend fun listFrames(cycle: NbmCycle, fieldId: String): List<NbmFile> {
+        if (cycle.version == AifsSource.VERSION) return aifs.frames(cycle, fieldId)
         val c = cycle
         val filePrefix = c.prefix + "gfs.t${c.hour.toString().padStart(2, '0')}z.pgrb2.0p25.f"
         val result = http.get("${GfsBucket.URL}/?list-type=2&max-keys=1000&prefix=$filePrefix")
@@ -481,6 +486,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** Downloads (and keeps) what a frame of a product needs, so a loop plays without waiting; a wind product when [product] is null. */
     suspend fun prefetch(file: NbmFile, level: Int, colorKey: String, product: GfsProduct?, region: DoubleArray? = null, crop: Boolean = true) {
+        if (AifsSource.owns(file)) { if (product != null && region != null) aifs.field(file, product, region) { }; return }
         val wanted = if (product != null) product.wanted else windMessages(level, colorKey)
         if (region != null && crop) {
             try { cropDownload(file, wanted, region) { }; return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* AWS below */ }
@@ -569,6 +575,10 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** A single field of [product] on [target] (a sector's Lambert grid); [region] crops the download (see [fields]). */
     suspend fun loadField(file: NbmFile, product: GfsProduct, target: Grid, status: (String) -> Unit = {}, region: DoubleArray? = null, crop: Boolean = true): FloatArray {
+        if (AifsSource.owns(file)) {
+            val field = aifs.field(file, product, region ?: throw RefsException("AIFS is read for an area"), status)
+            return core.reproject(field.values, field.grid, target)
+        }
         product.combine?.let { combine ->
             val got = fields(file, product.messages, region, crop, status)
             return combine(product.messages.map { m -> plane(got.getValue(m.key), FloatMap { it }, target) }).also { for (i in it.indices) it[i] = product.convert(it[i]) }
@@ -582,6 +592,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** A surface field for the globe: the message on GFS's own grid (nothing is reprojected): whole, or cropped to [region] (NOMADS) when one is given. */
     suspend fun loadFieldGlobal(file: NbmFile, product: GfsProduct, status: (String) -> Unit = {}, region: DoubleArray? = null): GfsGlobal {
+        if (AifsSource.owns(file)) return aifs.field(file, product, region ?: throw RefsException("AIFS is read for an area"), status)
         product.combine?.let { combine ->
             val got = fields(file, product.messages, region, region != null, status)
             val first = got.getValue(product.messages[0].key)

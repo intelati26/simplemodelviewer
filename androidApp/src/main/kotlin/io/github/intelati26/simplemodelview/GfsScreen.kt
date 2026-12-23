@@ -130,18 +130,22 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     Box(Modifier.weight(1f)) {
                         AssistChip(onClick = { intoPane = if (s.compare) s.activePane else 0; productMenu = true }, label = { Text((if (s.compare && s.activePane == 1) s.titleB.orEmpty().ifEmpty { s.title } else s.title).ifEmpty { "Product" }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         if (productMenu) ModelProductPicker(
-                            GfsCatalog.surface, extra = listOf("hw" to "Heights and winds (250 to 850 mb)"), current = if (vm.activePick(s).product == "hw") "hw" else vm.activePick(s).product,
+                            if (s.aifs) simplemodelview.AifsCatalog.products else GfsCatalog.surface, extra = if (s.aifs) emptyList() else listOf("hw" to "Heights and winds (250 to 850 mb)"), current = if (vm.activePick(s).product == "hw") "hw" else vm.activePick(s).product,
                             favorites = s.favorites, onToggle = vm::toggleFavorite, onDismiss = { productMenu = false },
                             onPick = { id -> productMenu = false; vm.usePane(intoPane); if (id == "hw") vm.pickHeightsAndWinds() else vm.pickSurface(id) },
                             topItem = {
                                 if (!AppMode.simple && !s.globe) PaneNumbers(intoPane) { intoPane = it }
-                                TextButton(onClick = { productMenu = false; pickSince = true }) { Text("Precipitation since a date and time\u2026") }
+                                if (!s.aifs) TextButton(onClick = { productMenu = false; pickSince = true }) { Text("Precipitation since a date and time\u2026") }
                             },
                         )
                     }
                     },
                     product = {
                         Column(Modifier.fillMaxWidth()) {
+                            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.FilterChip(!s.aifs, { vm.setAifs(false) }, label = { Text("GFS") }, modifier = Modifier.height(32.dp))
+                                androidx.compose.material3.FilterChip(s.aifs, { vm.setAifs(true) }, label = { Text("AIFS") }, modifier = Modifier.height(32.dp))
+                            }
                 vm.activePick(s).let { ap -> if (ap.product == "hw") WindChooser(windProducts, ap.level, ap.color, vm::pickLevel, vm::pickColor, vorticity = s.vorticity, onVorticity = vm::setVorticity,
                 otherLabel = "REFS, same time", onOther = s.file?.valid?.let { valid -> { onRefs(valid, ap.color, s.vorticity || ap.color == "absv", s.sector.name) } }) }
                         }
@@ -153,7 +157,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             if (s.compare) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { more = false; vm.swapPanes() })
                             if (s.compare && !AppMode.simple) DropdownMenuItem(text = { Text(if (s.diff) "Show the lower pane itself" else "Show 1 minus 2 in the lower pane") }, onClick = { more = false; vm.setDifference(!s.diff) })
-                            DropdownMenuItem(text = { Text(if (s.compare) "One picture" else if (s.globe) "Compare (on the nearest region)" else "Compare two products") }, enabled = s.compare || s.other != null, onClick = { more = false; vm.setCompare(!s.compare) })
+                            if (!s.aifs) DropdownMenuItem(text = { Text(if (s.compare) "One picture" else if (s.globe) "Compare (on the nearest region)" else "Compare two products") }, enabled = s.compare || s.other != null, onClick = { more = false; vm.setCompare(!s.compare) })
                             if (s.frames.size > 1) DropdownMenuItem(text = { Text(if (s.history) "Save the history loop (video)" else "Save the loop (video)") }, onClick = {
                                 more = false
                                 // made in the background from what is shown now (the page can be used meanwhile): the share sheet opens when it is done
@@ -176,9 +180,11 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         DropdownMenu(expanded = runMenu, onDismissRequest = { runMenu = false }) {
                             DropdownMenuItem(text = { Text("Newest run") }, onClick = { runMenu = false; vm.pickCycleActive(null) })
                             for (c in s.cycles) DropdownMenuItem(text = { Text(c.label) }, onClick = { runMenu = false; vm.pickCycleActive(c) })
+                            if (!s.aifs) {
                             androidx.compose.material3.HorizontalDivider()
                             for (d in listOf(2, 5, 10, 30, 90, 365)) DropdownMenuItem(text = { Text("History: the past " + (if (d == 365) "year" else "$d days") + if (d > 80) " (daily)" else "") }, onClick = { runMenu = false; vm.setHistory(d) })
                             DropdownMenuItem(text = { Text("History: pick dates (back to 2021-03-23)") }, onClick = { runMenu = false; pickDates = true })
+                            }
                         }
                     }
                     },
@@ -207,11 +213,11 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                                 else -> {
                                     if (s.globe && s.polar == null) DropdownMenuItem(text = { Text("Map of this view") }, onClick = { sectorMenu = false; vm.showMapHere() })
                                     DropdownMenuItem(text = { Text("Globe") }, onClick = { sectorMenu = false; vm.setGlobe(true) })
-                                    if (s.globe && s.polar == null) {
+                                    if (s.globe && s.polar == null && !s.aifs) {
                                         if (!s.worldwide) DropdownMenuItem(text = { Text("Worldwide view (1°, 3-hourly)") }, onClick = { sectorMenu = false; vm.setWorldwide(true) })
                                         else DropdownMenuItem(text = { Text("Back to the cropped view (0.25°)") }, onClick = { sectorMenu = false; vm.setWorldwide(false) })
                                     }
-                                    DropdownMenuItem(text = { Text("Poles ›") }, onClick = { sectorPage = 1 })
+                                    if (!s.aifs) DropdownMenuItem(text = { Text("Poles ›") }, onClick = { sectorPage = 1 })
                                     // the country opens the shared area chooser (CONUS and its regions); the wide views are picked here
                                     for (sector in wide) {
                                         if (sector.name == "CONUS") DropdownMenuItem(text = { Text("CONUS ›") }, onClick = { sectorMenu = false; regionPicker = true })
@@ -259,7 +265,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     if (sharing) ModelShareDialog(
         sector = s.sector.name, canLoop = s.frames.size > 1, globe = s.globe, comparing = s.compare && s.other != null, mesoAreas = false, estimate = vm::estimateLoopMegabytes,
         makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile, loopTitle = "GFS loop · ${s.title}", onNotice = vm::reportNotice,
-        disclaimer = "Data: NOAA GFS. Experimental viewer, not a warning or decision-support tool.", onDismiss = { sharing = false },
+        disclaimer = (if (s.aifs) "Data: " + simplemodelview.AifsCatalog.CREDIT else "Data: NOAA GFS") + ". Experimental viewer, not a warning or decision-support tool.", onDismiss = { sharing = false },
     )
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(simplemodelview.placeLabel(lat, lon)) }

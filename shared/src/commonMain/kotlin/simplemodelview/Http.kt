@@ -10,6 +10,9 @@ interface Http {
 
     /** Bytes [first]..[lastInclusive] of a file (a GRIB message of a large file); status 0 (no response) when the platform's client cannot. */
     suspend fun getRange(url: String, first: Long, lastInclusive: Long): HttpResult = HttpResult(0, ByteArray(0))
+
+    /** The last [count] bytes of a file; status 0 when the platform's client cannot. */
+    suspend fun getTail(url: String, count: Int): HttpResult = HttpResult(0, ByteArray(0))
 }
 
 suspend fun Http.exists(url: String): Boolean = get(url).status == 200
