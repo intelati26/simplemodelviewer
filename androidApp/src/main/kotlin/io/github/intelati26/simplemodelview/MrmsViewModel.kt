@@ -244,6 +244,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The MRMS globe on the GPU (it closed the app at the first touch until the sphere picture stopped being recycled while drawn). */
     private val GLOBE_ON_GPU = true
 
+    /** How many overlay fields the radar globe draws on the GPU. */
+    private val GPU_OVERLAYS = 4
+
     private var dark = false
     private var frameJob: Job? = null
     /** The [load] that has not listed its scans yet (null once it has, or has given up): a redraw must not cancel it, or nothing ever lists them. */
@@ -2469,8 +2472,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val gf = plan?.field
             val fillGpu = if (gf != null) underField(globeUnder) else null          // (the fill under the radar: a GPU field too, so a pinch turns both at once)
             val windGpu = plan?.wind ?: emptyList()
-            // the overlays that are fields (a hail swath, a rotation track: with their halo) are GPU fields over the radar too, the first two; markers and the rest stay on the picture
-            val overlayGpu = if (gf == null) emptyList() else shownOverlays.filter { !it.marker }.take(2).mapNotNull { o -> globeKit.field(o.grid, o.style, o.values, if (o.halo) 1 else 0)?.let { o to it } }
+            // the overlays that are fields (a hail swath, a rotation track: with their halo) are GPU fields over the radar too; markers are GPU crosses. Each field is a grid in graphics memory and a pass over the screen, so past [GPU_OVERLAYS] they stay on the picture
+            val overlayGpu = if (gf == null) emptyList() else shownOverlays.filter { !it.marker }.take(GPU_OVERLAYS).mapNotNull { o -> globeKit.field(o.grid, o.style, o.values, if (o.halo) 1 else 0)?.let { o to it } }
             val pictureOverlays = if (overlayGpu.isEmpty()) shownOverlays else shownOverlays.filter { o -> overlayGpu.none { it.first === o } }
             // (what the GPU draws with the field - warnings, watches, outlooks, LightningCast and ProbSevere outlines - and the storm motion arrows are left off the picture)
             val alertGpu = if (file == null || gf == null) emptyList() else globeKit.alertLayers(width, st.cam.radius) { p ->
