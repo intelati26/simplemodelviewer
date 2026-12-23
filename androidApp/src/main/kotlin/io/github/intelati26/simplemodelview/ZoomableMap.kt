@@ -301,17 +301,26 @@ internal fun ComparePanes(
  * drops those first pixels, so the globe seemed to hesitate and then jump. Here the first movement past about 2.5 dp is reported at once, with everything the finger has
  * moved since it touched.
  */
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectGlobeGestures(onChange: (centroid: androidx.compose.ui.geometry.Offset, pan: androidx.compose.ui.geometry.Offset, zoom: Float) -> Unit) {
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectGlobeGestures(onRead: ((Float, Float) -> Unit)?, onChange: (centroid: androidx.compose.ui.geometry.Offset, pan: androidx.compose.ui.geometry.Offset, zoom: Float) -> Unit) {
     val slop = 2.5f * density
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
         var started = false
         var panSum = androidx.compose.ui.geometry.Offset.Zero
         var zoomSum = 1f
+        var reading = onRead != null              // (until a second finger comes: what is left of a pinch does not read)
+        var moved = false
         do {
             val event = awaitPointerEvent()
             val taken = event.changes.any { it.isConsumed }
-            if (!taken) {
+            if (event.changes.count { it.pressed } > 1) reading = false
+            if (!taken && onRead != null && event.changes.size == 1) {
+                // pan lock: one finger reads the map (once it is past the touch slop, so a tap is still a tap), two turn and zoom the globe
+                val c = event.changes[0]
+                panSum += event.calculatePan()
+                if (panSum.getDistance() > viewConfiguration.touchSlop) moved = true
+                if (reading && moved && c.pressed) { onRead(c.position.x, c.position.y); c.consume() }
+            } else if (!taken) {
                 val pan = event.calculatePan(); val zoom = event.calculateZoom(); val centroid = event.calculateCentroid(useCurrent = true)
                 if (!started) {
                     panSum += pan; zoomSum *= zoom
@@ -323,7 +332,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectGl
     }
 }
 
-/** The globe: drag to turn it, pinch to zoom, tap for a value. The picture is drawn by the core at the screen's pixel size. */
+/** The globe: drag to turn it (with the pan lock on, two fingers turn it and one reads it), pinch to zoom, tap for a value. The picture is drawn by the core at the screen's pixel size. */
 @Composable
 internal fun GlobeSurface(
     bitmap: android.graphics.Bitmap?, cam: GlobeCamera, tapLatLon: Pair<Double, Double>?, description: String,
@@ -352,7 +361,7 @@ internal fun GlobeSurface(
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
         Modifier.fillMaxSize().onSizeChanged { size = it; onSize(it.width, it.height) }
-            .pointerInput(Unit) { detectGlobeGestures { centroid, pan, zoom -> if (polar != null && onPolarGesture != null) onPolarGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) else onGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) } }
+            .pointerInput(PanLock.on, polar != null) { detectGlobeGestures(onScrub.takeIf { PanLock.on }) { centroid, pan, zoom -> if (polar != null && onPolarGesture != null) onPolarGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) else onGesture(pan.x, pan.y, zoom, centroid.x, centroid.y) } }
             // (after the turning handler, so it sees the events first: what it takes does not turn the globe)
             .pointerInput(Unit) { detectDragGesturesAfterLongPress(onDragStart = { p -> onScrub(p.x, p.y) }, onDrag = { change, _ -> change.consume(); onScrub(change.position.x, change.position.y) }) }
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
