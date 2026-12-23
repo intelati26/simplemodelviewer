@@ -119,6 +119,8 @@ data class UiState(
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val fileTime: Long? = null,                  // when the shown frame's file was uploaded (server Last-Modified, epoch s)
+    val late: simplemodelview.Late? = null,      // a run that should be here and is not (see Lateness)
+    val later: List<Product> = emptyList(),      // products the run does not hold yet: the run before of its kind did
     val progress: simplemodelview.RunProgress? = null,   // how far the run is with a product: done when, or when it should be
     val contactPrompt: Boolean = false,          // the "please enter your email" dialog is showing
     val memberNote: String? = null,              // the member probability: the members it did not count at this time (HRRR after its last hour, M04 not on AWS yet)
@@ -1045,10 +1047,60 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** For as long as the page is on show: every five minutes, look for a newer run and for more of a run still being written. */
     fun watchRuns(): Job = viewModelScope.launch {
+        launch {
+            while (_state.value.cycle == null) kotlinx.coroutines.delay(1_000)
+            while (true) { checkLate(); kotlinx.coroutines.delay(RECHECK_MILLIS) }
+        }
         while (true) {
             val wait = if (_state.value.cycle == null) 5_000L else lastCheck + RECHECK_MILLIS - System.currentTimeMillis()
             if (wait > 0) kotlinx.coroutines.delay(wait) else checkRuns()
         }
+    }
+
+    private val finished = HashSet<Cycle>()      // runs seen complete: not asked about again
+    private val withSevere = HashSet<Cycle>()
+
+    /** Whether a run that should be here by now is not. Says nothing when the server could not be read. */
+    private suspend fun checkLate() {
+        val now = System.currentTimeMillis() / 1000
+        try {
+            val newest = repo.findCycles(now, wanted = 1).firstOrNull() ?: return
+            fun cycle(start: Long): Cycle? { var c = newest; repeat(8) { if (c.epochSeconds <= start) return c.takeIf { it.epochSeconds == start }; c = c.previous() }; return null }
+            var late: simplemodelview.Late? = null
+            val started = simplemodelview.Lateness.newestDue(now, 6) { simplemodelview.Lateness.refs.first }
+            if (started != null && newest.epochSeconds < started) {
+                val missing = newest.epochSeconds + 6 * 3600L
+                late = simplemodelview.Late(missing, missing + simplemodelview.Lateness.refs.first)
+            }
+            val done = simplemodelview.Lateness.newestDue(now, 6) { simplemodelview.Lateness.refs.done }?.let(::cycle)
+            if (late == null && done != null && done !in finished) {
+                val store = repo.open(done)
+                val before = earlierRun(done, "cref")
+                if (before != null) {
+                    val p = repo.runProgress(store, before, "cref", now)
+                    // (runs differ by an hour in length: one short of the run before is complete)
+                    if (p == null || p.posted < p.total - 1 && !p.complete) late = simplemodelview.Late(done.epochSeconds, done.epochSeconds + simplemodelview.Lateness.refs.done, p?.posted ?: 0, p?.total ?: 60)
+                    else finished += done
+                }
+            }
+            if (late == null) {
+                val severe = simplemodelview.Lateness.newestDue(now, 6) { simplemodelview.Lateness.refsSevere }?.let(::cycle)
+                if (severe != null && severe !in withSevere) {
+                    if (repo.open(severe).products.any { it.id.endsWith("tor_prob") }) withSevere += severe
+                    else late = simplemodelview.Late(severe.epochSeconds, severe.epochSeconds + simplemodelview.Lateness.refsSevere, severe = true)
+                }
+            }
+            update { it.copy(late = late) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
+    }
+
+    /** The products the run of [s] should still get: what the run twelve hours before it (the same kind of run) holds and it does not. */
+    private suspend fun comingLater(s: CycleStore): List<Product> {
+        if (System.currentTimeMillis() / 1000 - s.cycle.epochSeconds > 6 * 3600L) return emptyList()
+        val c = s.cycle.previous().previous()
+        val before = earlierRuns[c] ?: try { repo.open(c).also { earlierRuns[c] = it } } catch (e: simplemodelview.RefsException) { return emptyList() }
+        val here = s.products.mapTo(HashSet()) { it.id }
+        return before.products.filter { it.id !in here }
     }
 
     private suspend fun checkRuns() {
@@ -1074,6 +1126,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val product = st.product ?: return
         val fresh = reopened.products.firstOrNull { it.id == product.id } ?: return
         if (st.playing || st.times.isEmpty() || !reopened.arrays.keys.containsAll(s.arrays.keys)) { checkProgress(reopened); return }      // a loop is left alone
+        // (products can arrive after the last hour has: the calibrated severe ones do)
+        if (reopened.products.size > st.products.size) { store = reopened; update { it.copy(products = reopened.products) } }
         val grown = repo.validTimes(reopened, fresh).size > st.times.size
         store = reopened
         if (grown) {
@@ -1095,6 +1149,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val progress = if (now - s.cycle.epochSeconds > YOUNG_RUN_SECONDS) repo.finishedRun(s, product.id)
                     else earlierRun(s.cycle, product.id)?.let { repo.runProgress(s, it, product.id, now) }
                 update { it.copy(progress = progress) }
+                val later = comingLater(s)
+                update { it.copy(later = later) }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* without it the line says nothing about the end */ }
         }
     }

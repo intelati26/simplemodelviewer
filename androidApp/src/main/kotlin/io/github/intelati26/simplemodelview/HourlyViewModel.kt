@@ -32,6 +32,7 @@ import androidx.core.content.edit
 data class HourlyState(
     val model: HourlyModel = HourlyModel.HRRR,
     val runs: List<HourlyRun> = emptyList(),
+    val late: simplemodelview.Late? = null,      // a run that should be here and is not
     val run: HourlyRun? = null,
     val leads: List<Int> = emptyList(),          // the forecast hours the run has so far, within the 1 to 18 the page shows
     val index: Int = 0,
@@ -153,7 +154,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == _state.value.product.id } ?: HourlyCatalog.default(products)
         val valid = _state.value.let { st -> st.lead?.let { st.run?.valid(it) } }       // the time on show goes with the switch
-        update { it.copy(model = model, products = products, product = product, runs = emptyList(), run = null, leads = emptyList(), map = null, readout = null) }
+        update { it.copy(model = model, products = products, product = product, runs = emptyList(), run = null, leads = emptyList(), map = null, readout = null, late = null) }
+        viewModelScope.launch { checkLate() }
         shown = null; view = null
         load(valid)
     }
@@ -689,6 +691,36 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             ?.takeIf { !it.isNaN() && it >= 1f }?.let { "   \u00B7 UH ${it.toInt()} m\u00B2/s\u00B2" } ?: ""
 
     fun clearTap() = update { it.copy(readout = null, crosshair = null, tapLatLon = null) }
+
+    /** While the page is on screen: every few minutes, whether a run that should be here by now is not. */
+    fun watchLate(): kotlinx.coroutines.Job = viewModelScope.launch {
+        while (true) { checkLate(); kotlinx.coroutines.delay(5 * 60 * 1000L) }
+    }
+
+    private suspend fun checkLate() {
+        val model = _state.value.model
+        val now = System.currentTimeMillis() / 1000
+        fun due(run: Long) = simplemodelview.Lateness.hourly(model, (run % 86400 / 3600).toInt())
+        try {
+            val runs = repo.listRuns(model, now, count = 12)
+            val newest = runs.firstOrNull { it.hasHourlyFiles } ?: return
+            var late: simplemodelview.Late? = null
+            val started = simplemodelview.Lateness.newestDue(now, 1) { due(it)?.first }
+            if (started != null && newest.epoch < started) {
+                // the first run after the newest one here that should have begun
+                var missing = newest.epoch + 3600L
+                while (due(missing) == null) missing += 3600L
+                late = simplemodelview.Late(missing, missing + due(missing)!!.first)
+            }
+            val done = simplemodelview.Lateness.newestDue(now, 1) { due(it)?.done }
+            if (late == null && done != null) {
+                val run = simplemodelview.HourlyRun(model, done)
+                val last = repo.leads(run).maxOrNull() ?: 0
+                if (last < run.maxLead) late = simplemodelview.Late(done, done + due(done)!!.done, last, run.maxLead)
+            }
+            if (_state.value.model == model) update { it.copy(late = late) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
+    }
 
     /** Coming back to the page after a while: ask again for the newest run. */
     fun refreshIfStale() {

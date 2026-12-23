@@ -365,6 +365,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
                 otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
 
+            s.late?.let { LateLine(it) }
+
             s.newerCycle?.let {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("New run ${it.label} is available", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -481,7 +483,9 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         onImport = { vm.dismissContactPrompt(); importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
     var intoPane by remember(picker) { mutableIntStateOf(if (s.compare) s.activePane else 0) }          // the picker's 1 / 2: it opens on the selected pane
     val paneRow: (@Composable () -> Unit)? = if (AppMode.simple || s.globe) null else ({ PaneNumbers(intoPane) { intoPane = it } })
-    if (picker) ProductPicker(simplemodelview.Catalog.forPicker(s.products), pickerCurrent(s.products, vm.activeProduct(s)), s.favorites, onToggle = vm::toggleFavorite, onPick = { picker = false; vm.usePane(intoPane); vm.pickProduct(it) }, onDismiss = { picker = false }, simpleIds = simplemodelview.SimpleProducts.refs, topItem = paneRow)
+    val listed = simplemodelview.Catalog.forPicker(s.products)
+    val coming = if (s.later.isEmpty()) emptyList() else simplemodelview.Catalog.forPicker(s.products + s.later).filter { p -> listed.none { it.id == p.id } }
+    if (picker) ProductPicker(listed, pickerCurrent(s.products, vm.activeProduct(s)), s.favorites, onToggle = vm::toggleFavorite, onPick = { picker = false; vm.usePane(intoPane); vm.pickProduct(it) }, onDismiss = { picker = false }, simpleIds = simplemodelview.SimpleProducts.refs, topItem = paneRow, later = coming)
     if (savingPlace) s.tapLatLon?.let { (lat, lon) ->
         var name by remember { mutableStateOf(placeLabel(lat, lon)) }
         AlertDialog(
@@ -863,6 +867,8 @@ internal fun ProductPicker(
     topItem: (@Composable () -> Unit)? = null,
     /** Simple mode: only these ids (and the starred ones and the one on screen) are listed until "All products" is tapped; a search looks through everything. */
     simpleIds: Set<String>? = null,
+    /** Products the run does not hold yet: listed, greyed, and not to be picked. */
+    later: List<Product> = emptyList(),
 ) {
     var query by remember { mutableStateOf("") }
     var showAll by remember { mutableStateOf(false) }
@@ -870,7 +876,8 @@ internal fun ProductPicker(
     val words = query.split(' ').filter { it.isNotBlank() }
     val searching = words.isNotEmpty()
     val short = simpleIds != null && AppMode.simple && !showAll && !searching
-    val shown = products.filter { p -> words.all { p.title.contains(it, ignoreCase = true) } && (!short || p.id in simpleIds!! || p.id in favorites || p.id == current?.id) }
+    val coming = later.mapTo(HashSet()) { it.id }
+    val shown = (products + later).filter { p -> words.all { p.title.contains(it, ignoreCase = true) } && (!short || p.id in simpleIds!! || p.id in favorites || p.id == current?.id) }
     // while searching, every bucket with a match is open; otherwise only the ones the user opened
     val buckets: List<Pair<String, List<Product>>> =
         listOf(FAVORITES to shown.filter { it.id in favorites }) + groups.map { g -> g to shown.filter { it.group == g } }
@@ -888,7 +895,7 @@ internal fun ProductPicker(
                 if (list.isEmpty()) {
                     item(key = "e-$name") { Text("Tap the star on a product to keep it here.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
                 } else {
-                    items(list, key = { "$name/${it.id}" }) { ProductRow(it, it.id == current?.id, it.id in favorites, onToggle, onPick) }
+                    items(list, key = { "$name/${it.id}" }) { if (it.id in coming) LaterRow(it) else ProductRow(it, it.id == current?.id, it.id in favorites, onToggle, onPick) }
                 }
             }
             if (simpleIds != null && AppMode.simple && !searching) item(key = "all-toggle") {
@@ -908,6 +915,26 @@ private fun BucketHeader(name: String, count: Int, expanded: Boolean, onClick: (
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         Text(count.toString(), style = MaterialTheme.typography.labelMedium)
     }
+}
+
+@Composable
+private fun LaterRow(product: Product) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        val grey = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+        Text(product.title, Modifier.weight(1f), fontSize = 15.sp, color = grey)
+        Text("comes later", style = MaterialTheme.typography.labelSmall, color = grey)
+    }
+    HorizontalDivider()
+}
+
+/** The one line that says a run is late. */
+@Composable
+internal fun LateLine(late: simplemodelview.Late) {
+    Text(
+        late.text { LocalTimes.clock(it, System.currentTimeMillis() / 1000) },
+        Modifier.fillMaxWidth().background(Color(0xFF5C4008)).padding(horizontal = 12.dp, vertical = 4.dp),
+        color = Color(0xFFFFCD64), style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

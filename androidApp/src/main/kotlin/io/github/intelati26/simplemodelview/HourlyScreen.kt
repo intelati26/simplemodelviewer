@@ -46,7 +46,7 @@ private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs). E
 internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     LocationMarks.watch()
     val s by vm.state.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) { vm.refreshIfStale(); onPauseOrDispose { } }
+    LifecycleResumeEffect(Unit) { vm.refreshIfStale(); val watch = vm.watchLate(); onPauseOrDispose { watch.cancel() } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
     val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
@@ -123,7 +123,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 sector = if (s.globe) "Globe" else s.sector.name, onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) },
                 region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
                 canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
-                onReload = vm::load, status = s.status,
+                onReload = vm::load, status = s.status, extra = { s.late?.let { LateLine(it) } },
                 menu = {
                     SettingsMenuButton(onChange = vm::setSettings) { close ->
                         val otherModel = if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR
