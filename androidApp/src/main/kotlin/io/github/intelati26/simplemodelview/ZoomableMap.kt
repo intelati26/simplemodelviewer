@@ -335,6 +335,8 @@ internal fun GlobeSurface(
     particles: GpuParticles? = null,
     /** Line layers the GPU draws on the globe (see [GpuLayer.sphere]) with the live camera. */
     gpuLines: List<GpuLayer> = emptyList(),
+    /** Names and station texts the GPU draws on the globe (see [GpuTextLayer.sphere]). */
+    gpuText: List<GpuTextLayer> = emptyList(),
     /** The field drawn by the GPU on the globe (with [under], the sphere below it, and the bitmap then only what goes over it). */
     gpuFields: List<GpuField> = emptyList(),
     under: android.graphics.Bitmap? = null,
@@ -353,7 +355,7 @@ internal fun GlobeSurface(
             .pointerInput(Unit) { detectDragGesturesAfterLongPress(onDragStart = { p -> onScrub(p.x, p.y) }, onDrag = { change, _ -> change.consume(); onScrub(change.position.x, change.position.y) }) }
             .pointerInput(Unit) { detectTapGestures { p -> onTap(p.x, p.y) } },
     ) {
-        val gpuHere = (particles != null || gpuLines.isNotEmpty() || gpuFields.isNotEmpty()) && size.width > 0
+        val gpuHere = (particles != null || gpuLines.isNotEmpty() || gpuFields.isNotEmpty() || gpuText.isNotEmpty()) && size.width > 0
         val gpuUnder = gpuFields.isNotEmpty() && under != null
         // (the GPU draws the sphere itself with the data, so the sphere picture under it is not needed, and a turn of the globe does not wait for a new picture)
         val dark = androidx.compose.foundation.isSystemInDarkTheme()
@@ -363,9 +365,9 @@ internal fun GlobeSurface(
         val pictureFrom = mapPolar?.let { GpuGlobe.ofPolar(it) } ?: mapCam?.let { GpuGlobe.of(it) }
         val gpuPicture = backdrop != 0 && bitmap != null && pictureFrom != null && gpuHere
         val overlay = if (gpuPicture) GpuOverlay(bitmap!!, pictureFrom!!) else null
-        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop, overlay)
+        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop, overlay, gpuText)
         if (!gpuPicture) bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-        if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, 0, null)
+        if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, 0, null, gpuText)
         tapLatLon?.let { (lat, lon) ->
             val p = if (polar != null) polar.project(size.width, size.height, lat, lon) else globeForward(cam, size.width, size.height, lat, lon)
             if (p != null) Canvas(Modifier.fillMaxSize()) {
@@ -380,15 +382,15 @@ internal fun GlobeSurface(
 
 /** The GPU's part of a globe: line layers, fields and the moving wind, with the globe's camera. */
 @Composable
-private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize, backdrop: Int, overlay: GpuOverlay?) {
+private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize, backdrop: Int, overlay: GpuOverlay?, text: List<GpuTextLayer> = emptyList()) {
     var failed by remember { mutableStateOf(false) }
     if (!failed) androidx.compose.ui.viewinterop.AndroidView(
         factory = { GpuMapView(it) { failed = true } },
         modifier = Modifier.fillMaxSize(),
         update = {
             val w = size.width.toFloat(); val h = size.height.toFloat()
-            val onSphere = lines.isNotEmpty() || fields.any { f -> f.sphere != null }
-            it.set(lines, fields, emptyList(), GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere) null else if (polar != null) GpuGlobe.ofPolar(polar, backdrop) else GpuGlobe.of(cam, backdrop), overlay)
+            val onSphere = lines.isNotEmpty() || text.isNotEmpty() || fields.any { f -> f.sphere != null }
+            it.set(lines, fields, text, GpuTransform(w, h, w, h, 1f, 0f, 0f), particles, if (!onSphere) null else if (polar != null) GpuGlobe.ofPolar(polar, backdrop) else GpuGlobe.of(cam, backdrop), overlay)
         },
         onRelease = { it.release() },
     )

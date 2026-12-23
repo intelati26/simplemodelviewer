@@ -860,10 +860,11 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(data) }
             GLES30.glBindVertexArray(sl.vao); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, sl.vbo)
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_STATIC_DRAW)
-            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, 40, 0); GLES30.glVertexAttribDivisor(0, 1)
-            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 40, 16); GLES30.glVertexAttribDivisor(1, 1)
-            GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 40, 24); GLES30.glVertexAttribDivisor(2, 1)
-            sl.count = data.size / 10
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, 44, 0); GLES30.glVertexAttribDivisor(0, 1)
+            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 44, 16); GLES30.glVertexAttribDivisor(1, 1)
+            GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 44, 24); GLES30.glVertexAttribDivisor(2, 1)
+            GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, 44, 40); GLES30.glVertexAttribDivisor(3, 1)
+            sl.count = data.size / 11
             sl.layer = l
         }
         val p = textProgram
@@ -871,6 +872,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "viewSize"), surfW.toFloat(), surfH.toFloat())
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "pictSize"), t.fitW * t.scale, t.fitH * t.scale)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "center"), t.viewW / 2f + t.offX, t.viewH / 2f + t.offY)
+        if (l.sphere) globeUniforms(p, curGlobe ?: return)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "onSphere"), if (l.sphere) 1 else 0)
         fun premult(c: Int, uniform: String) { val al = (c ushr 24) / 255f; GLES30.glUniform4f(GLES30.glGetUniformLocation(p, uniform), ((c shr 16) and 255) / 255f * al, ((c shr 8) and 255) / 255f * al, (c and 255) / 255f * al, al) }
         premult(l.ink, "ink"); premult(l.halo, "halo")
         GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "atlas"), 2)
@@ -1261,22 +1264,6 @@ void main() {
                 "float cc = wrapX == 1 ? column : clamp(column, 0.0, float(gridSize.x) - 1.0), rr = clamp(row, 0.0, float(gridSize.y) - 1.0);\n        int c0 = wrapX == 1 ? int(floor(cc)) : min(int(cc), gridSize.x - 2), r0 = min(int(rr), gridSize.y - 2);")
             s
         }
-        const val TEXT_VERTEX = """#version 300 es
-precision highp float;
-layout(location = 0) in vec4 anchorOffset;   // anchor (picture fractions), offset of the quad's corner (pixels)
-layout(location = 1) in vec2 quadSize;
-layout(location = 2) in vec4 uvRect;
-uniform vec2 viewSize;
-uniform vec2 pictSize;
-uniform vec2 center;
-out vec2 uv;
-void main() {
-    vec2 c = vec2(float(gl_VertexID % 2), float(gl_VertexID / 2));
-    vec2 anchor = center + (anchorOffset.xy - 0.5) * pictSize;
-    vec2 p = floor(anchor + anchorOffset.zw + c * quadSize + 0.5);   // whole pixels keep the glyphs sharp
-    uv = mix(uvRect.xy, uvRect.zw, c);
-    gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
-}"""
         const val TEXT_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D atlas;
@@ -1311,6 +1298,24 @@ bool toScreen(vec3 P, out vec2 s) {
     if (polarMode == 0) { s = center + radius * vec2(dot(P, ex), -dot(P, ny)); return dot(P, fz) > 0.0; }
     s = polarRaw(P);
     return pol.x * P.z >= polEdgeSz;
+}"""
+        const val TEXT_VERTEX = """#version 300 es
+precision highp float;
+layout(location = 0) in vec4 anchorOffset;   // anchor (picture fractions), offset of the quad's corner (pixels)
+layout(location = 1) in vec2 quadSize;
+layout(location = 2) in vec4 uvRect;
+uniform vec2 viewSize;
+layout(location = 3) in float anchorZ;       // a place on the globe: the anchor is then a unit vector (x, y, z)
+uniform vec2 pictSize;
+uniform int onSphere;
+out vec2 uv;""" + PROJECT_GLSL + """
+void main() {
+    vec2 c = vec2(float(gl_VertexID % 2), float(gl_VertexID / 2));
+    vec2 anchor = center + (anchorOffset.xy - 0.5) * pictSize;
+    if (onSphere == 1 && !toScreen(vec3(anchorOffset.xy, anchorZ), anchor)) { uv = vec2(0.0); gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+    vec2 p = floor(anchor + anchorOffset.zw + c * quadSize + 0.5);   // whole pixels keep the glyphs sharp
+    uv = mix(uvRect.xy, uvRect.zw, c);
+    gl_Position = vec4(p.x / viewSize.x * 2.0 - 1.0, 1.0 - p.y / viewSize.y * 2.0, 0.0, 1.0);
 }"""
         const val GLOBE_VERTEX = """#version 300 es
 precision highp float;

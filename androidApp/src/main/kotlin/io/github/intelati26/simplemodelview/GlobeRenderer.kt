@@ -515,7 +515,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
  * How much larger the station plots are drawn when the globe is zoomed in: as on the zoomed-in regional map, from the usual size with 8 degrees or more across
  * the picture to 1.8 times it with 2 degrees or less ([radius] is the globe's, in the picture's pixels).
  */
-private fun stationGrowth(width: Int, radius: Float): Float {
+internal fun stationGrowth(width: Int, radius: Float): Float {
     val across = Math.toDegrees((width / radius).toDouble())
     return (1.0 + 0.8 * (kotlin.math.ln(8.0 / across) / kotlin.math.ln(4.0)).coerceIn(0.0, 1.0)).toFloat()
 }

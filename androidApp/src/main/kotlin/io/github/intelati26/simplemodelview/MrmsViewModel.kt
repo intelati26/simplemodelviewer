@@ -122,6 +122,7 @@ data class MrmsState(
     val globeFields: List<GpuField> = emptyList(),           // the globe's fields drawn by the GPU, the temperature fill (when on) under the radar, with the sphere under them
     val globeUnder: Bitmap? = null,
     val globeBarbs: List<GpuLayer> = emptyList(),
+    val globeText: List<GpuTextLayer> = emptyList(),    // the names and station texts the GPU draws on the globe
     val mapCam: simplemodelview.GlobeCamera? = null,       // the camera the globe's picture was drawn for
 
     val gpuText: List<GpuTextLayer> = emptyList(),    // the place names and station texts drawn by the GPU (chosen for what is on screen)
@@ -1164,6 +1165,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- METAR stations: the last thing drawn, from the Aviation Weather Center ----
     private val metars = AppContainer.metars
     private var shownPlots: List<StationPlot> = emptyList()
+    private var stationMarks = GlobeMarks.NONE
     private var globeReports: List<simplemodelview.Metar> = emptyList()       // the globe places its station plots afresh for every view
     private var globeWind: SurfaceWind? = null
 
@@ -2450,7 +2452,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val alertShapes = if (file == null) emptyList() else alertShapesFor(file)
         val reports = if (st.stations) globeReports else emptyList()
         val width = globeW; val height = globeH
-        class Drawn(val bitmap: Bitmap, val fields: List<GpuField>, val under: Bitmap?, val barbs: List<GpuLayer>)
+        class Drawn(val bitmap: Bitmap, val fields: List<GpuField>, val under: Bitmap?, val barbs: List<GpuLayer>, val texts: List<GpuTextLayer>)
         val shownOverlays = detail?.overlays ?: globeLayers
         val gpuMarks = GLOBE_ON_GPU && globeKit.mode() >= 2 && shownOverlays.any { it.marker }
         val drawn = withContext(Dispatchers.Default) {
@@ -2473,13 +2475,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 alertDrawsWith(alertShapes, p) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p)
             }
             val alerts = if (file == null) emptyList() else (if (gf != null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project)) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
-            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = pictureOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
-            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu)
+            val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = pictureOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = globeLines, surfaceWind = globeWind, stations = if (gf != null) emptyList() else plots, extras = file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
+            // the stations on the GPU too, placed for this view; while the globe is dragged the last ones stay, turning with it
+            if (gf == null || plots.isEmpty() && (stride == 1 || reports.isEmpty())) stationMarks = GlobeMarks.NONE
+            else if (plots.isNotEmpty()) stationMarks = globeStations(gpu, plots, dark, (width * stationGrowth(width, st.cam.radius.toFloat())).toInt())
+            Drawn(bitmap, listOfNotNull(fillGpu, gf) + overlayGpu.map { it.second }, if (gf != null) globeRenderer.splitUnder else null, windGpu + (if (gpuMarks) globeKit.markers(shownOverlays, width) else emptyList()) + alertGpu + stationMarks.layers, stationMarks.texts)
         }
         val bitmap = drawn.bitmap
         val km = detail?.cellKilometers ?: st.file?.let { st.product.cellDegrees * globeStep(st.product) * 111.0 }
         if (!_state.value.globe) return      // (the view went back to the flat map while this was being drawn: its picture must not replace the map's)
-        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeFields = drawn.fields, globeUnder = drawn.under, globeBarbs = drawn.barbs) }
+        update { it.copy(map = bitmap, mapCam = st.cam, busy = busy, cellKilometers = km ?: it.cellKilometers, globeFields = drawn.fields, globeUnder = drawn.under, globeBarbs = drawn.barbs, globeText = drawn.texts) }
         if (stride == 1 && !busy) scheduleGlobeDetail()
     }
 
@@ -2632,7 +2637,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         shown = null; secondShown = null; shownOverlays = emptyList(); shownPlots = emptyList()
         globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); globeWind = null; globeReports = emptyList(); globeDetail = null
         globeKit.drop()
-        update { it.copy(gpuField = null, gpuFields = emptyList(), globeFields = emptyList(), gpuParticles = null, detail = null, crosshair = null, readout = null, tapLatLon = null) }
+        update { it.copy(gpuField = null, gpuFields = emptyList(), globeFields = emptyList(), globeText = emptyList(), gpuParticles = null, detail = null, crosshair = null, readout = null, tapLatLon = null) }
     }
 
     /** The page is shown again after [sleep]: the frame it was on is read and drawn anew. */

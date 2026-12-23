@@ -520,29 +520,42 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         return Plots(texts, marks, tap)
     }
 
-    /** The texts and wind barbs of [plots] (in picture pixels of a [virtW] x [virtH] picture), [textPx] tall, in the bitmap's layout; sizes in screen (or picture) pixels as [textPx] is. */
-    fun plotGraphics(plots: List<StationPlot>, virtW: Float, virtH: Float, textPx: Float, dens: Float, dark: Boolean): Pair<List<GpuTextLayer>, List<GpuLayer>> {
+    /**
+     * The texts of station plots, [textPx] tall, in the bitmap's layout: the dot in its flight category's color, temperature, dew point, weather and id. [at] is where a
+     * plot's station lies: a picture fraction (z unused), or with [sphere] a unit vector on the globe.
+     */
+    fun plotTexts(plots: List<StationPlot>, textPx: Float, dark: Boolean, sphere: Boolean = false, at: (StationPlot) -> FloatArray): List<GpuTextLayer> {
         val halo = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
         val ink = if (dark) 0xFFF2F2F2.toInt() else 0xFF111111.toInt()
         val tempInk = if (dark) 0xFFFF7A6E.toInt() else 0xFFC62828.toInt()
         val dewInk = if (dark) 0xFF6EE08A.toInt() else 0xFF1B7A2E.toInt()
         val idInk = if (dark) 0xFFB8C4D6.toInt() else 0xFF38465A.toInt()
         val r = textPx * 0.32f
-        fun fx(p: StationPlot) = p.x / virtW
-        fun fy(p: StationPlot) = p.y / virtH
+        val anchors = plots.associateWith(at)
+        fun label(p: StationPlot, text: String, dx: Float = 0f, dy: Float = 0f, align: Int = 0): GpuLabel { val a = anchors.getValue(p); return GpuLabel(text, a[0], a[1], dx, dy, align, a[2]) }
         val texts = ArrayList<GpuTextLayer>()
         for (cat in listOf("VFR", "MVFR", "IFR", "LIFR", null)) {
             val of = plots.filter { it.category == cat || (cat == null && it.category !in listOf("VFR", "MVFR", "IFR", "LIFR")) }
-            if (of.isNotEmpty()) texts += GpuTextLayer(of.map { GpuLabel("", fx(it), fy(it)) }, textPx, categoryColor(cat), halo, dots = true, dotScale = 1.8f)
+            if (of.isNotEmpty()) texts += GpuTextLayer(of.map { label(it, "") }, textPx, categoryColor(cat), halo, dots = true, dotScale = 1.8f, sphere = sphere)
         }
-        fun layer(color: Int, label: (StationPlot) -> GpuLabel?) {
-            val ls = plots.mapNotNull(label)
-            if (ls.isNotEmpty()) texts += GpuTextLayer(ls, textPx, color, halo, dots = false)
+        fun layer(color: Int, of: (StationPlot) -> GpuLabel?) {
+            val ls = plots.mapNotNull(of)
+            if (ls.isNotEmpty()) texts += GpuTextLayer(ls, textPx, color, halo, dots = false, sphere = sphere)
         }
-        layer(tempInk) { p -> p.temp?.let { GpuLabel(it, fx(p), fy(p), -(r + 2f), -0.46f * textPx, 1) } }
-        layer(dewInk) { p -> p.dew?.let { GpuLabel(it, fx(p), fy(p), -(r + 2f), 0.62f * textPx, 1) } }
-        layer(ink) { p -> p.weather?.let { GpuLabel(it, fx(p), fy(p), r + 3f, 0.02f * textPx, -1) } }
-        layer(idInk) { p -> GpuLabel(p.metar.id, fx(p), fy(p), r + 3f, 1.12f * textPx, -1) }
+        layer(tempInk) { p -> p.temp?.let { label(p, it, -(r + 2f), -0.46f * textPx, 1) } }
+        layer(dewInk) { p -> p.dew?.let { label(p, it, -(r + 2f), 0.62f * textPx, 1) } }
+        layer(ink) { p -> p.weather?.let { label(p, it, r + 3f, 0.02f * textPx, -1) } }
+        layer(idInk) { p -> label(p, p.metar.id, r + 3f, 1.12f * textPx, -1) }
+        return texts
+    }
+
+    /** The texts and wind barbs of [plots] (in picture pixels of a [virtW] x [virtH] picture), [textPx] tall, in the bitmap's layout; sizes in screen (or picture) pixels as [textPx] is. */
+    fun plotGraphics(plots: List<StationPlot>, virtW: Float, virtH: Float, textPx: Float, dens: Float, dark: Boolean): Pair<List<GpuTextLayer>, List<GpuLayer>> {
+        val halo = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
+        val ink = if (dark) 0xFFF2F2F2.toInt() else 0xFF111111.toInt()
+        fun fx(p: StationPlot) = p.x / virtW
+        fun fy(p: StationPlot) = p.y / virtH
+        val texts = plotTexts(plots, textPx, dark) { floatArrayOf(fx(it), fy(it), 0f) }
         // the wind barbs: anchored at the dot, offsets in pixels
         val staff = ArrayList<Float>()
         for (p in plots) if (p.speed >= 2.5f) {
