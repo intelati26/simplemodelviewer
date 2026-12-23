@@ -84,43 +84,35 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
     }
 }
 
-/** The kinds of outlook map to choose from; the day comes from the time of the frame shown. */
-@Composable
-internal fun OutlookDialog(current: OutlookType?, onPick: (OutlookType?) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("SPC outlook") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { OutlookChoices(current, onPick) } },
-    )
-}
-
-/** The outlook kinds as a list to pick from (the selected one bold), with a note on what they are: the body of [OutlookDialog] and of the map layers dialog. */
+/** The outlook kinds as short chips by group, with one line about the one picked; the day comes from the time of the frame shown. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun OutlookChoices(current: OutlookType?, onPick: (OutlookType?) -> Unit) {
-    @Composable fun row(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
-        Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
-            Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 16.sp)
-            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        HorizontalDivider()
-    }
-    row("No outlook", null, current == null) { onPick(null) }
-    row("Categorical risk", "Days 1-3; later days show the chance of severe weather", current == OutlookType.Categorical) { onPick(OutlookType.Categorical) }
-    row("Tornado chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Tornado) { onPick(OutlookType.Tornado) }
-    row("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Wind) { onPick(OutlookType.Wind) }
-    row("Hail chance", "Days 1-2; later days show the chance of severe weather", current == OutlookType.Hail) { onPick(OutlookType.Hail) }
-    row("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", current == OutlookType.Rainfall) { onPick(OutlookType.Rainfall) }
-    row("Winter storm severity (WPC)", "Snow, ice and blowing snow impact, Days 1-3: winter weather area, minor, moderate, major, extreme", current == OutlookType.WinterStorm) { onPick(OutlookType.WinterStorm) }
-    row("GEFS ML probability (SPC)", "Experimental machine-learning chance of severe weather from GEFS, Days 4-8: shaded from 1%, darker toward the highest chances", current == OutlookType.MlSevere) { onPick(OutlookType.MlSevere) }
-    row("GEFS thunder probability (SPC)", "Chance of a thunderstorm in 24 hours from GEFS, Days 2-8: shaded from 10%, darker toward the highest chances", current == OutlookType.MlThunder) { onPick(OutlookType.MlThunder) }
-    row("Temperature outlook (CPC)", "Chance of above or below normal temperature, 6-10 day and 8-14 day (frames 6 to 14 days out): shaded by how strongly the odds lean", current == OutlookType.CpcTemp) { onPick(OutlookType.CpcTemp) }
-    row("Precipitation outlook (CPC)", "Chance of above or below normal precipitation, 6-10 day and 8-14 day (frames 6 to 14 days out): shaded by how strongly the odds lean", current == OutlookType.CpcPrecip) { onPick(OutlookType.CpcPrecip) }
-    Text(
-        "The Storm Prediction Center's outlook areas for the day the frame on screen falls in (Day 1 is the convective day, 12Z to 12Z, that contains now, up to " +
-            "Day 8; the Climate Prediction Center's 6-10 and 8-14 day outlooks cover frames 6 to 14 days out). In a loop the areas change as the frames move from day to day. Drawn on every page, in exports too. Unofficial copy: use spc.noaa.gov for the real outlooks.",
-        Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val groups = listOf(
+        "Severe" to listOf(OutlookType.Categorical to "Categorical", OutlookType.Tornado to "Tornado", OutlookType.Wind to "Wind", OutlookType.Hail to "Hail"),
+        "Rain and winter" to listOf(OutlookType.Rainfall to "Excessive rain", OutlookType.WinterStorm to "Winter storm"),
+        "GEFS guidance" to listOf(OutlookType.MlSevere to "Severe", OutlookType.MlThunder to "Thunder"),
+        "6-14 days" to listOf(OutlookType.CpcTemp to "Temperature", OutlookType.CpcPrecip to "Precipitation"),
     )
+    androidx.compose.material3.FilterChip(current == null, { onPick(null) }, label = { Text("Off") })
+    for ((group, kinds) in groups) {
+        Text(group, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((type, label) in kinds) androidx.compose.material3.FilterChip(current == type, { onPick(type) }, label = { Text(label) })
+        }
+    }
+    val detail = when (current) {
+        OutlookType.Categorical -> "SPC risk, Days 1-3; later days show the severe chance."
+        OutlookType.Tornado, OutlookType.Wind, OutlookType.Hail -> "SPC, Days 1-2; later days show the severe chance."
+        OutlookType.Rainfall -> "WPC flash-flood risk, Days 1-5."
+        OutlookType.WinterStorm -> "WPC winter impact, Days 1-3."
+        OutlookType.MlSevere -> "Experimental machine-learning severe chance, Days 4-8."
+        OutlookType.MlThunder -> "Chance of a thunderstorm, Days 2-8."
+        OutlookType.CpcTemp, OutlookType.CpcPrecip -> "CPC odds of above or below normal."
+        else -> null
+    }
+    detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    Text("Unofficial copy: use spc.noaa.gov.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /**

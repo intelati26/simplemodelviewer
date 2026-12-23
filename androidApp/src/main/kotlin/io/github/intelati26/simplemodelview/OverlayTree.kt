@@ -107,15 +107,8 @@ internal fun OverlayTreeDialog(
     var open by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(key: String) { open = if (key in open) open - key else open + key }
     val now = System.currentTimeMillis() / 1000
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).heightIn(max = 620.dp), shape = MaterialTheme.shapes.large, tonalElevation = 6.dp) {
-            Column {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Overlays", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onDismiss) { Text("Done") }
-                }
-                HorizontalDivider()
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+    SidePanel("Overlays", onDismiss) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     // radar fields
                     TreeNode("Radar fields", if (layers.isEmpty()) "off" else overlayName(layers), "radar" in open, { toggle("radar") }) {
                         val current = overlayName(layers)
@@ -200,17 +193,7 @@ internal fun OverlayTreeDialog(
                     // SPC outlook
                     val choice = outlook.type?.let { outlook.current(it, valid ?: now, now) }
                     TreeNode("SPC / WPC outlook", outlook.type?.let { choice?.label ?: it.label } ?: "off", "outlook" in open, { toggle("outlook") }) {
-                        Choice("No outlook", null, outlook.type == null) { onOutlook(null) }
-                        Choice("Categorical risk", "Days 1-3; later days show the chance of severe weather", outlook.type == OutlookType.Categorical) { onOutlook(OutlookType.Categorical) }
-                        Choice("Tornado chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Tornado) { onOutlook(OutlookType.Tornado) }
-                        Choice("Damaging wind chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Wind) { onOutlook(OutlookType.Wind) }
-                        Choice("Hail chance", "Days 1-2; later days show the chance of severe weather", outlook.type == OutlookType.Hail) { onOutlook(OutlookType.Hail) }
-                        Choice("Excessive rain (WPC)", "Flash-flood risk, Days 1-5: Marginal, Slight, Moderate, High", outlook.type == OutlookType.Rainfall) { onOutlook(OutlookType.Rainfall) }
-                        Choice("Winter storm severity (WPC)", "Snow, ice and blowing snow impact, Days 1-3: winter weather area, minor, moderate, major, extreme", outlook.type == OutlookType.WinterStorm) { onOutlook(OutlookType.WinterStorm) }
-                        Choice("GEFS ML probability (SPC)", "Experimental machine-learning chance of severe weather from GEFS, Days 4-8: shaded from 1%, darker toward the highest chances", outlook.type == OutlookType.MlSevere) { onOutlook(OutlookType.MlSevere) }
-                        Choice("GEFS thunder probability (SPC)", "Chance of a thunderstorm in 24 hours from GEFS, Days 2-8: shaded from 10%, darker toward the highest chances", outlook.type == OutlookType.MlThunder) { onOutlook(OutlookType.MlThunder) }
-                        Choice("Temperature outlook (CPC)", "Chance of above or below normal temperature, 6-10 day and 8-14 day (frames 6 to 14 days out): shaded by how strongly the odds lean", outlook.type == OutlookType.CpcTemp) { onOutlook(OutlookType.CpcTemp) }
-                        Choice("Precipitation outlook (CPC)", "Chance of above or below normal precipitation, 6-10 day and 8-14 day (frames 6 to 14 days out): shaded by how strongly the odds lean", outlook.type == OutlookType.CpcPrecip) { onOutlook(OutlookType.CpcPrecip) }
+                        OutlookChoices(outlook.type, onOutlook)
                         val loaded = choice?.let { outlook.loaded[it.id] }
                         loaded?.data?.valid?.let { v -> Note("${choice?.label}: valid ${formatClock(v, now)}" + (loaded?.data?.expires?.let { e -> " to ${formatClock(e, now)}" } ?: "")) }
                         val shapes = loaded?.data?.shapes.orEmpty().filter { !it.hatched }.distinctBy { it.title }
@@ -223,7 +206,6 @@ internal fun OverlayTreeDialog(
                         val note = choice?.let { outlook.notes[it.id] } ?: if (loaded != null && loaded.data.shapes.isEmpty()) "No risk areas in this outlook" else null
                         if (choice != null && choice.id in outlook.reading) Note("Reading…")
                         note?.let { Note(it, true) }
-                        Note("The area for the day the frame on screen falls in (Day 1 is the convective day, 12Z to 12Z, that contains now). In a loop the areas change from day to day. Unofficial copy: use spc.noaa.gov.")
                     }
                     // LightningCast
                     val frame = lightningFrameFor(lightning.frames, null)
@@ -420,8 +402,6 @@ internal fun OverlayTreeDialog(
                         }
                     }
                 }
-            }
-        }
     }
 }
 
@@ -466,12 +446,12 @@ private fun thresholdLabel(value: Double, style: Style) = "${MapRenderer.label(S
 @Composable
 private fun TreeNode(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (expanded) "▾" else "▸", Modifier.padding(end = 10.dp), fontSize = 16.sp)
             Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text(summary, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (expanded) Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 8.dp, bottom = 12.dp), content = content)
+        if (expanded) Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 8.dp, bottom = 12.dp), content = content)
         HorizontalDivider()
     }
 }

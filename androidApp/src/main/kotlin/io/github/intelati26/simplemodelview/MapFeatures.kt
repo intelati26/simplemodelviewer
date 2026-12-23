@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -76,33 +75,21 @@ internal fun MapLayersRow(features: Set<MapFeature>, valid: Long?, contours: Boo
 internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val extras by AppContainer.extras.state.collectAsStateWithLifecycle()
     val outlook by AppContainer.outlook.state.collectAsStateWithLifecycle()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Map layers") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                @Composable fun switch(label: String, note: String?, on: Boolean, set: (Boolean) -> Unit) {
-                    Row(Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(label)
-                            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                        Switch(on, set)
-                    }
-                }
-                if (MapFeature.Contours in features) switch("Contours", "The product's lines and their values", contours, onContours)
-                if (MapFeature.Highways in features) switch("Highways", "Interstates and major highways, once zoomed in", extras.roads) { AppContainer.extras.setRoads(it) }
-                if (MapFeature.Barbs in features) Text(
-                    "Wind barbs are drawn on the wind products; their spacing is in Settings.",
-                    Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (MapFeature.Outlook in features) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("SPC outlook", style = MaterialTheme.typography.titleSmall)
-                    OutlookChoices(outlook.type) { AppContainer.outlook.setType(it) }
+    SidePanel("Map layers", onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            @Composable fun switch(label: String, on: Boolean, set: (Boolean) -> Unit) {
+                Row(Modifier.fillMaxWidth().clickable { set(!on) }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f))
+                    Switch(on, set)
                 }
             }
-        },
-    )
+            if (MapFeature.Contours in features) switch("Contours", contours, onContours)
+            if (MapFeature.Highways in features) switch("Highways", extras.roads) { AppContainer.extras.setRoads(it) }
+            if (MapFeature.Outlook in features) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("SPC / WPC outlook", style = MaterialTheme.typography.titleSmall)
+                OutlookChoices(outlook.type) { AppContainer.outlook.setType(it) }
+            }
+        }
+    }
 }
