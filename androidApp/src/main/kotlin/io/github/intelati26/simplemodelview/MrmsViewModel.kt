@@ -324,7 +324,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
      * Null when off.
      */
     fun gpuLayers(): List<GpuLayer>? = if (_state.value.globe) null else map.layers(view, dark, _state.value.settings.counties, roads = AppContainer.extras.state.value.roads)
-    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) }, { _state.value.globeFields.isNotEmpty() })
+    private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shownGrid) }, { _state.value.globeFields.isNotEmpty() }, onRest = { scheduleGlobeDetail(rested = true) })
     private val globeW get() = globe.w
     private val globeH get() = globe.h
     private var lastLoad = 0L
@@ -2532,29 +2532,41 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return d.takeIf { it.key == globeDetailKey(st) && v[0] >= it.box[0] && v[1] >= it.box[1] && v[2] <= it.box[2] && v[3] <= it.box[3] }
     }
 
-    /** Decodes what is on screen at the finest step that fits (1 km at these widths) once the view has rested, and draws the globe again with it. */
-    private fun scheduleGlobeDetail() {
+    /** What the running [globeDetailJob] reads: the frame and layers, and the box. */
+    private var detailComing: Pair<String, DoubleArray>? = null
+
+    /**
+     * Decodes what is on screen at the finest step that fits (1 km at these widths) once the view has rested, and draws the globe again with it. [rested]: the
+     * fingers have just been still for a moment, so there is nothing more to wait for (a step to another frame may be one of several).
+     */
+    private fun scheduleGlobeDetail(rested: Boolean = false) {
         val st = _state.value
         // a sharp drawing that still holds the view needs nothing new, and the job that made it may still be reading its layers: leave it
         if (st.globe && !st.playing && globeDetailFor(st) != null) return
+        // the same for one on its way that will hold the view (the redraw after a drag asks again for what was begun when the fingers rested)
+        val coming = detailComing
+        if (st.globe && !st.playing && globeDetailJob?.isActive == true && coming != null && coming.first == globeDetailKey(st))
+            globeDetailView(st.cam)?.let { v -> val b = coming.second; if (v[0] >= b[0] && v[1] >= b[1] && v[2] <= b[2] && v[3] <= b[3]) return }
         globeDetailJob?.cancel()
+        detailComing = null
         val file = st.file ?: return
         val product = st.product
         val view = globeDetailView(st.cam)
         if (view == null) { globeDetail = null; return }
         if (!st.globe || st.playing || st.rainSince != null || product.analysisId != null || globeStep(product) <= 1) return
         val key = globeDetailKey(st)
+        // the cells are as fine as what is on screen (with a little over) calls for; around them, as on the flat map, a margin of up to the screen's width and
+        // height on every side (less when that would be more cells than are kept for one field), so a drag or a further zoom keeps the sharp drawing
+        val width = view[2] - view[0]; val height = view[3] - view[1]
+        val east = view[2] + width * 0.15; val west = view[0] - width * 0.15
+        val step = mrmsStep(product.cellDegrees, west, east, 3500)
+        val cell = product.cellDegrees * step
+        val margin = ((sqrt(AROUND_CELLS / (width / cell * (height / cell))) - 1.0) / 2.0).coerceIn(0.15, 1.0)
+        val box = doubleArrayOf(view[0] - width * margin, view[1] - height * margin, view[2] + width * margin, view[3] + height * margin)
+        detailComing = key to box
         globeDetailJob = viewModelScope.launch {
-            delay(250)
+            if (!rested) delay(250)
             try {
-                // the cells are as fine as what is on screen (with a little over) calls for; around them, as on the flat map, a margin of up to the screen's width and
-                // height on every side (less when that would be more cells than are kept for one field), so a drag or a further zoom keeps the sharp drawing
-                val width = view[2] - view[0]; val height = view[3] - view[1]
-                val east = view[2] + width * 0.15; val west = view[0] - width * 0.15
-                val step = mrmsStep(product.cellDegrees, west, east, 3500)
-                val cell = product.cellDegrees * step
-                val margin = ((sqrt(AROUND_CELLS / (width / cell * (height / cell))) - 1.0) / 2.0).coerceIn(0.15, 1.0)
-                val box = doubleArrayOf(view[0] - width * margin, view[1] - height * margin, view[2] + width * margin, view[3] + height * margin)
                 val frame = decode(product, file, "globe-detail", box, step, cache = false)
                 // the radar first: its own cells go on screen with the overlays as they were, then the overlays are read at the same cells
                 // (each waits while the fingers move: new grids on their way to the GPU would hold up the drag or pinch)

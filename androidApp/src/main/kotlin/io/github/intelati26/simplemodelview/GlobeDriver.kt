@@ -36,6 +36,8 @@ class GlobeDriver(
     private val domain: () -> GlobeDomain? = { null },
     /** True while the GPU draws everything that turns with the globe: a drag then needs no coarse picture, only the full one when the fingers rest. */
     private val gpuDrawsTurn: () -> Boolean = { false },
+    /** The fingers have rested after a drag or pinch: called just before the full picture is asked for, for what can be read meanwhile. */
+    private val onRest: () -> Unit = {},
 ) {
     var w = 0; private set
     var h = 0; private set
@@ -86,7 +88,7 @@ class GlobeDriver(
     fun settle() {
         if (!gpuDrawsTurn()) request(coarse = true)
         settleJob?.cancel()
-        settleJob = scope.launch { delay(REST_MS); request(coarse = false) }
+        settleJob = scope.launch { delay(REST_MS); onRest(); request(coarse = false) }
     }
 
     /** Returns once the globe has not been dragged or pinched for a moment. */
