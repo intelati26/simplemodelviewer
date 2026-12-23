@@ -67,6 +67,6 @@ class NwsPointClient(private val http: Http) {
     suspend fun grid(gridUrl: String): NwsGridData? {
         if (gridUrl.isEmpty()) return null
         val reply = http.get(gridUrl)
-        return if (reply.status == 200) parseNwsGrid(reply.body.decodeToString()) else null
+        return if (reply.status == 200) reading { parseNwsGrid(reply.body.decodeToString()) } else null
     }
 }

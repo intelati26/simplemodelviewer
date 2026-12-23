@@ -234,9 +234,9 @@ class MpasSource(
         return null
     }
 
-    private fun decode(message: ByteArray): FloatArray? {
-        val field = try { core.decodeGrib(message) } catch (e: Exception) { return null }
-        return field.values.takeIf { field.grid.columns == Grid.REFS.columns && field.grid.rows == Grid.REFS.rows && it.size == Grid.REFS.cells }
+    private suspend fun decode(message: ByteArray): FloatArray? = decoding {
+        val field = try { core.decodeGrib(message) } catch (e: Exception) { return@decoding null }
+        field.values.takeIf { field.grid.columns == Grid.REFS.columns && field.grid.rows == Grid.REFS.rows && it.size == Grid.REFS.cells }
     }
 
     private companion object {

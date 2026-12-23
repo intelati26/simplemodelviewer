@@ -83,6 +83,6 @@ class LightningCastRepository(private val http: Http, private val url: () -> Str
         val feed = url() ?: throw RefsException("LightningCast needs the placefile link (see the LightningCast overlay)")
         val result = http.get(feed)
         if (result.status != 200) throw RefsException("the LightningCast feed could not be read (HTTP ${result.status})")
-        return parseLightningCast(result.body.decodeToString()).also { if (it.isEmpty()) throw RefsException("the LightningCast feed has no scans") }
+        return reading { parseLightningCast(result.body.decodeToString()) }.also { if (it.isEmpty()) throw RefsException("the LightningCast feed has no scans") }
     }
 }

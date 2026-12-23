@@ -95,8 +95,8 @@ class AifsSource(private val http: Http, private val core: Core, private val kep
         val path = AifsOpenData.path(file.run, file.leadHours)
         val out = HashMap<String, GridField>()
         for (m in wanted) {
-            val bytes = kept.get("aifs:$path", m.key) ?: download(path, m, status).also { kept.put("aifs:$path", m.key, it) }
-            out[m.key] = try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the AIFS message: ${e.message}") }
+            val bytes = reading { kept.get("aifs:$path", m.key) } ?: download(path, m, status).also { reading { kept.put("aifs:$path", m.key, it) } }
+            out[m.key] = decoding { try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the AIFS message: ${e.message}") } }
         }
         status("Source: " + AifsCatalog.CREDIT_OPEN)
         return out

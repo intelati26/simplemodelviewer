@@ -315,16 +315,18 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
     ): MrmsFrame {
         if (product.analysisId != null) return analysisFrame(product, file, west, south, east, north, step, target, status)
         val bytes = download(file)
-        // a planned grid is the box's bounding rectangle in the projection: decode the lat / lon box that covers all of it, so its corners have data
-        val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null
-        val cover = planned?.let { gridCoverBox(core, it) }
-        val window = try {
-            if (cover != null) core.decodeMrms(bytes, cover[0], cover[1], cover[2], cover[3], step, product.pool, product.missingAtOrBelow, product.despeckleAbove)
-            else core.decodeMrms(bytes, west, south, east, north, step, product.pool, product.missingAtOrBelow, product.despeckleAbove)
-        } catch (e: Exception) {
-            throw RefsException("could not decode ${product.title}: ${e.message}")
+        return reading {
+            // a planned grid is the box's bounding rectangle in the projection: decode the lat / lon box that covers all of it, so its corners have data
+            val planned = if (target == FrameTarget.Planned) core.planLambertBox(west, south, east, north, lambertCellMeters(product.cellDegrees * step, south, north)) else null
+            val cover = planned?.let { gridCoverBox(core, it) }
+            val window = try {
+                if (cover != null) core.decodeMrms(bytes, cover[0], cover[1], cover[2], cover[3], step, product.pool, product.missingAtOrBelow, product.despeckleAbove)
+                else core.decodeMrms(bytes, west, south, east, north, step, product.pool, product.missingAtOrBelow, product.despeckleAbove)
+            } catch (e: Exception) {
+                throw RefsException("could not decode ${product.title}: ${e.message}")
+            }
+            MrmsFrame(place(window, target, planned), file)
         }
-        return MrmsFrame(place(window, target, planned), file)
     }
 
     private fun place(window: MrmsWindow, target: FrameTarget, planned: Grid?): MrmsWindow = when (target) {

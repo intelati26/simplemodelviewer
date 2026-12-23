@@ -94,6 +94,6 @@ class ProbSevereRepository(private val http: Http, private val url: () -> String
         val feed = url() ?: throw RefsException("ProbSevere needs the placefile link (see the ProbSevere overlay)")
         val result = http.get(feed)
         if (result.status != 200) throw RefsException("the ProbSevere placefile could not be read (HTTP ${result.status})")
-        return parsePlacefileShapes(result.body.decodeToString())
+        return reading { parsePlacefileShapes(result.body.decodeToString()) }
     }
 }

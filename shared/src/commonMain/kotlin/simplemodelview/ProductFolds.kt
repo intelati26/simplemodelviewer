@@ -61,15 +61,23 @@ object Folds {
         }
     }
 
+    // (made once: a product name is tried against all of them, many times over)
+    private val pattern1 = Regex("^qpf_(\\d\\d)h_acc(?:_overlap12h)?_(prob|nmep_r013)_t>(.+)$")
+    private val pattern2 = Regex("^qpf_(\\d\\d)h_acc(?:_overlap12h)?(?:_(mean|pmmean|max))?$")
+    private val pattern3 = Regex("^maxref1km(?:_mucape)?_(04h_max_overlap|24h_max_overlap12h)_(max|pb_t>040|nmep_r013_t>040)$")
+    private val pattern4 = Regex("^rh2m_s10m_prob_t<(\\d+)_t>(\\d+)$")
+    private val pattern5 = Regex("^bliz_prob_t<(.+?)_t>(.+?)_t>(.+)$")
+    private val pattern6 = Regex("^cld_(low|mid|high|total)_mean$")
+
     val entries: List<FoldEntry> = listOf(
         FoldEntry("fold-qpf-prob", "QPF Probability",
             listOf(FoldAxis(listOf("prob", "nmep")) { if (it == "prob") "Ensemble" else "Neighborhood" }, hoursAxis(), valueAxis(" in")),
             listOf("qpf_06h_acc_prob_t>0p010", "qpf_01h_acc_prob_t>0p010")) { s ->
-            val m = Regex("^qpf_(\\d\\d)h_acc(?:_overlap12h)?_(prob|nmep_r013)_t>(.+)$").matchEntire(s) ?: return@FoldEntry null
+            val m = pattern1.matchEntire(s) ?: return@FoldEntry null
             listOf(if (m.groupValues[2] == "prob") "prob" else "nmep", m.groupValues[1].trimStart('0').ifEmpty { "0" }, m.groupValues[3])
         },
         FoldEntry("fold-qpf-amount", "QPF Amount", listOf(stats, hoursAxis()), listOf("qpf_06h_acc_mean", "qpf_01h_acc_mean")) { s ->
-            val m = Regex("^qpf_(\\d\\d)h_acc(?:_overlap12h)?(?:_(mean|pmmean|max))?$").matchEntire(s) ?: return@FoldEntry null
+            val m = pattern2.matchEntire(s) ?: return@FoldEntry null
             listOf(m.groupValues[2].ifEmpty { "member" }, m.groupValues[1].trimStart('0').ifEmpty { "0" })
         },
         FoldEntry("fold-cref", "Composite Reflectivity", listOf(stats), listOf("cref_max", "cref")) { s ->
@@ -81,7 +89,7 @@ object Folds {
             when (s) { "cref_pb_t040" -> listOf("pb"); "cref_nmep_r013_t040" -> listOf("nmep"); "pbl_cref" -> listOf("lines"); else -> null }
         },
         FoldEntry("fold-maxref", "4-h and 24-h Max Reflectivity", listOf(stats, hoursAxis()), listOf("maxref1km_04h_max_overlap_max")) { s ->
-            val m = Regex("^maxref1km(?:_mucape)?_(04h_max_overlap|24h_max_overlap12h)_(max|pb_t>040|nmep_r013_t>040)$").matchEntire(s) ?: return@FoldEntry null
+            val m = pattern3.matchEntire(s) ?: return@FoldEntry null
             listOf(when { m.groupValues[2] == "max" -> "max"; m.groupValues[2].startsWith("pb") -> "pb"; else -> "nmep" }, m.groupValues[1].substring(0, 2).trimStart('0'))
         },
         windowed("fold-uh25", "2-5 km Updraft Helicity", "uh25", " pct", "uh25_04h_max_overlap_max", memberToo = true).let { base ->
@@ -100,14 +108,14 @@ object Folds {
         statistic("fold-sbcape", "Surface-Based CAPE", "sbcape", " J/kg", "sbcape_mean", withProbability = true, variants = mapOf("smooth_mean" to "smooth")),
         statistic("fold-stp", "Fixed-Layer Significant Tornado Parameter", "stp_fixed", "", "stp_fixed_mean", withProbability = true, variants = mapOf("24h_max_overlap12h_mean" to "max24")),
         FoldEntry("fold-rhwind", "Wind and Humidity Probability", listOf(FoldAxis(null) { "RH < $it%" }, FoldAxis(null) { "Wind > $it mph" }), listOf("rh2m_s10m_prob_t<020_t>015")) { s ->
-            Regex("^rh2m_s10m_prob_t<(\\d+)_t>(\\d+)$").matchEntire(s)?.let { listOf(it.groupValues[1].trimStart('0'), it.groupValues[2].trimStart('0')) }
+            pattern4.matchEntire(s)?.let { listOf(it.groupValues[1].trimStart('0'), it.groupValues[2].trimStart('0')) }
         },
         FoldEntry("fold-bliz", "Blizzard Probability", listOf(FoldAxis(null) { v -> v.split("|").let { (a, b, c) -> "< ${clean(a)} \u00B7 > ${clean(b)} \u00B7 > ${clean(c)}" } }), listOf("bliz_prob_t<0p250_t>035_t>0p010")) { s ->
-            Regex("^bliz_prob_t<(.+?)_t>(.+?)_t>(.+)$").matchEntire(s)?.let { listOf("${it.groupValues[1]}|${it.groupValues[2]}|${it.groupValues[3]}") }
+            pattern5.matchEntire(s)?.let { listOf("${it.groupValues[1]}|${it.groupValues[2]}|${it.groupValues[3]}") }
         },
         FoldEntry("fold-cloud", "Cloud Cover",
             listOf(FoldAxis(listOf("low", "mid", "high", "total")) { when (it) { "low" -> "Low"; "mid" -> "Mid"; "high" -> "High"; else -> "Total (approx.)" } }), listOf("cld_total_mean", "cld_low_mean")) { s ->
-            Regex("^cld_(low|mid|high|total)_mean$").matchEntire(s)?.let { listOf(it.groupValues[1]) }
+            pattern6.matchEntire(s)?.let { listOf(it.groupValues[1]) }
         },
     )
     // the 1-hour UH maximum has its own name (uh25_01h_max_max): one more pattern for the same entry

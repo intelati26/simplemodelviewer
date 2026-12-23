@@ -320,10 +320,8 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
     suspend fun loadFrame(file: NbmFile, status: (String) -> Unit = {}): GridField {
         if (file.grib) return loadGribFrame(file, status)
         val bytes = download(file)
-        return try {
-            core.decodeGeotiff(bytes)
-        } catch (e: Exception) {
-            throw RefsException("could not decode the blend file: ${e.message}")
+        return decoding {
+            try { core.decodeGeotiff(bytes) } catch (e: Exception) { throw RefsException("could not decode the blend file: ${e.message}") }
         }
     }
 
@@ -337,12 +335,12 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
         return try {
             if (file.grib) {
                 if (!nbmFieldHasBarbs(file.field)) return null
-                core.decodeGrib(gribMessage(file, {}, NbmGribFields.WIND_DIRECTION)).values
+                gribMessage(file, {}, NbmGribFields.WIND_DIRECTION).let { decoding { core.decodeGrib(it).values } }
             } else {
                 val folder = file.key.split('/').dropLast(1).lastOrNull() ?: return null
                 if (!nbmFieldHasBarbs(folder)) return null
                 val key = file.key.replace("/$folder/", "/winddir/").replace("_${folder}_", "_winddir_")
-                core.decodeGeotiff(download(file.copy(key = key))).values
+                download(file.copy(key = key)).let { decoding { core.decodeGeotiff(it).values } }
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
     }
@@ -355,14 +353,12 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
         val field = NbmGribFields.byId[file.field] ?: throw RefsException("that field is not in NOAA's GRIB files")
         val bytes = gribMessage(file, status)
         status("Decoding\u2026")
-        val decoded = try {
-            core.decodeGrib(bytes)
-        } catch (e: Exception) {
-            throw RefsException("could not decode the GRIB message: ${e.message}")
+        return decoding {
+            val decoded = try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the GRIB message: ${e.message}") }
+            val values = decoded.values
+            for (i in values.indices) values[i] = field.convert(values[i])
+            GridField(decoded.grid, values)
         }
-        val values = decoded.values
-        for (i in values.indices) values[i] = field.convert(values[i])
-        return GridField(decoded.grid, values)
     }
 
     // the indexes of the last files; the messages themselves are in the [store] (a range request is not kept by the HTTP cache)

@@ -54,22 +54,23 @@ class MapLines(private val context: Context, private val core: Core) {
     private val unitCache = HashMap<String, FloatArray>()
 
     /** A line layer's segments as unit vectors on the sphere, six numbers a segment (x, y, z of each end; x toward 0 N 0 E, y toward 0 N 90 E, z north): what the GPU globe draws. Built once. */
-    fun unitSegments(name: String): FloatArray = synchronized(unitCache) {
-        unitCache.getOrPut(name) {
-            val t = layer(name).trig
-            val n = t.size / 8
-            val out = FloatArray(n * 6)
-            for (s in 0 until n) for (v in 0..1) {
-                val i = s * 8 + v * 4; val o = s * 6 + v * 3
-                out[o] = t[i + 1] * t[i + 3]; out[o + 1] = t[i + 1] * t[i + 2]; out[o + 2] = t[i]
-            }
-            out
+    fun unitSegments(name: String): FloatArray {
+        synchronized(unitCache) { unitCache[name] }?.let { return it }
+        val t = layer(name).trig           // (outside the lock: a layer already there is not to wait for another being read)
+        val n = t.size / 8
+        val out = FloatArray(n * 6)
+        for (s in 0 until n) for (v in 0..1) {
+            val i = s * 8 + v * 4; val o = s * 6 + v * 3
+            out[o] = t[i + 1] * t[i + 3]; out[o + 1] = t[i + 1] * t[i + 2]; out[o + 2] = t[i]
         }
+        return synchronized(unitCache) { unitCache.getOrPut(name) { out } }          // (one array for a layer, whoever was first: the GPU knows it by that)
     }
 
-    private val layers: Map<String, Layer> = listOf("statev2", "county", "ca", "mx").associateWith { load(it) }
+    private val layers: Map<String, Lazy<Layer>> = listOf("statev2", "county", "ca", "mx").associateWith { lazy { load(it) } }
+    /** Reads the lines in the background, all at once, so that the first page finds them there (what it needs sooner it waits for alone). */
+    fun warm() { for (name in layers.keys) kotlin.concurrent.thread(name = "lines-$name") { unitSegments(name) } }
     private val roads: Layer by lazy { load("roads") }
-    private fun layer(name: String) = if (name == "roads") roads else layers.getValue(name)
+    private fun layer(name: String) = if (name == "roads") roads else layers.getValue(name).value
 
     private fun load(name: String): Layer {
         val bytes = context.assets.open("$name.f32").use { it.readBytes() }
@@ -286,7 +287,7 @@ class MapLines(private val context: Context, private val core: Core) {
         val paint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = detailed }
         for ((name, color, width1) in plan) {
             if (skipBorders || (skipStates && name == "statev2")) continue       // (the GPU draws them on the screen)
-            val trig = layers.getValue(name).trig
+            val trig = layers.getValue(name).value.trig
             val pts = FloatArray(trig.size / 2)
             var count = 0
             var i = 0

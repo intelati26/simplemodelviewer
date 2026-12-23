@@ -139,7 +139,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
     /** The wind speed's barbs for the bitmap pictures (the globe, Share, and the map when the GPU does not draw them): the field with the run's wind direction. */
     private var shownWind: SurfaceWind? = null
     private suspend fun surfaceWindFor(file: NbmFile, grid: simplemodelview.Grid, knots: FloatArray): SurfaceWind? =
-        repo.loadWindDirection(file)?.let { SurfaceWind(grid, simplemodelview.Underlay.windPlanesKnots(it, knots)) }
+        repo.loadWindDirection(file)?.let { from -> withContext(Dispatchers.Default) { SurfaceWind(grid, simplemodelview.Underlay.windPlanesKnots(from, knots)) } }
 
     private fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>): List<AlertDraw> = map.outlines(v, gf, draws)
     private fun gpuContoursOn(): Boolean = map.contoursOwned()
@@ -541,7 +541,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val product = synthetic(st.product, grid)
         map.contours = withContext(Dispatchers.Default) { map.traceContours(product, product.style, field.values, v, dark, _state.value.settings.contours) }
         val from = if (st.compare) null else repo.loadWindDirection(file)
-        shownWind = from?.let { SurfaceWind(grid, simplemodelview.Underlay.windPlanesKnots(it, field.values)) }
+        shownWind = from?.let { f -> withContext(Dispatchers.Default) { SurfaceWind(grid, simplemodelview.Underlay.windPlanesKnots(f, field.values)) } }
         map.barbs = if (from == null || gpu.off) null else withContext(Dispatchers.Default) {
             gpu.directionBarbs(grid, field.values, from, v, dark, _state.value.settings.barbDensity)?.let { v to it }
         }

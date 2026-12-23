@@ -324,7 +324,7 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
         var result = http.get(choice.url)
         if (result.status >= 500) { kotlinx.coroutines.delay(2000); result = http.get(choice.url) }      // (the map service answers 504 now and then: once more)
         if (result.status != 200) throw RefsException("the CPC outlook could not be read (HTTP ${result.status})")
-        val data = Cpc.parse(result.body.decodeToString(), choice.type)
+        val data = reading { Cpc.parse(result.body.decodeToString(), choice.type) }
         if (data.shapes.isEmpty() && data.issued == null) throw RefsException("the CPC outlook could not be read")
         return data
     }
@@ -336,13 +336,12 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
         while (offset < Wssi.MAX_AREAS) {
             val result = http.get(choice.url + "&resultOffset=$offset&resultRecordCount=${Wssi.PAGE}")
             if (result.status != 200) throw RefsException("the winter storm severity index could not be read (HTTP ${result.status})")
-            val text = result.body.decodeToString()
-            val part = Wssi.parse(text)
+            val (part, count) = reading { val text = result.body.decodeToString(); Wssi.parse(text) to Wssi.featureCount(text) }
             parts += part
-            if (Wssi.featureCount(text) < Wssi.PAGE) break
+            if (count < Wssi.PAGE) break
             offset += Wssi.PAGE
         }
-        return Wssi.merge(parts)
+        return reading { Wssi.merge(parts) }
     }
 
     private suspend fun read(choice: OutlookChoice, url: String): OutlookData {
@@ -352,7 +351,7 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
             404 -> throw RefsException("${choice.label} has not been issued")
             else -> throw RefsException("the SPC outlook could not be read (HTTP ${result.status})")
         }
-        return if (choice.type == OutlookType.Rainfall) parseEroGeoJson(result.body.decodeToString()) else parseOutlookGeoJson(result.body.decodeToString())
+        return reading { if (choice.type == OutlookType.Rainfall) parseEroGeoJson(result.body.decodeToString()) else parseOutlookGeoJson(result.body.decodeToString()) }
     }
 
     /** An archived outlook: the first of the choice's candidates the archive holds (a few at a time, so a loop does not open dozens of connections). */
@@ -362,7 +361,7 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
             try {
                 val result = http.get(OutlookArchive.url(a))
                 if (result.status != 200) { failure = RefsException("the archived outlook could not be read (HTTP ${result.status})"); continue }
-                parseArchivedOutlook(result.body.decodeToString(), a.type)?.let { return@withPermit it }
+                reading { parseArchivedOutlook(result.body.decodeToString(), a.type) }?.let { return@withPermit it }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
         }
         throw failure ?: RefsException("no outlook was archived for that time")

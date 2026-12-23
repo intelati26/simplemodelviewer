@@ -441,7 +441,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
         if (shapes.none { it.title == "Severe Thunderstorm Warning" }) return shapes.also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
         // the flags are only in the NWS alerts API; when it cannot be read the outlines are drawn without them
         val flagged = try {
-            http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), nowEpochSeconds) }
+            http.get(Danger.url).takeIf { it.status == 200 }?.let { reading { Danger.parse(it.body.decodeToString(), nowEpochSeconds) } }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         return (if (flagged == null) shapes else SvrTag.apply(shapes, flagged)).also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
     }

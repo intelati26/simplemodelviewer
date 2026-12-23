@@ -21,9 +21,11 @@ class NwsGridData(val updated: Long, val elements: Map<String, List<NwsInterval>
     fun valueAt(element: String, t: Long): Double? = elements[element]?.firstOrNull { t >= it.start && t < it.end }?.value
 }
 
+private val ISO_DURATION = Regex("""^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$""")
+
 /** "PT1H" -> 3600, "P1DT6H" -> 108000, "PT30M" -> 1800 (seconds); null for text that is not a duration. */
 fun parseIsoDuration(text: String): Long? {
-    val m = Regex("""^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$""").find(text) ?: return null
+    val m = ISO_DURATION.find(text) ?: return null
     if (text == "P" || text.endsWith("T")) return null
     fun n(i: Int) = m.groupValues[i].toLongOrNull() ?: 0L
     return n(1) * 86400 + n(2) * 3600 + n(3) * 60 + n(4)

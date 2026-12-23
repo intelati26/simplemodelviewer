@@ -19,6 +19,7 @@ import java.security.MessageDigest
  */
 class DiskGribStore(context: Context, private val dir: File, private val capBytes: () -> Long, private val clock: () -> Long = { System.currentTimeMillis() / 1000 }) : GribStore {
     private val lock = Any()
+    private val notes = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "grib-notes").apply { isDaemon = true } }
 
     private class Helper(context: Context, dir: File) : SQLiteOpenHelper(context, File(dir.apply { mkdirs() }, "cache.db").path, null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
@@ -51,9 +52,15 @@ class DiskGribStore(context: Context, private val dir: File, private val capByte
             val length = (row[2] as Long).toInt()
             if (!file.exists() || file.length() < offset + length) return null
             val bytes = RandomAccessFile(file, "r").use { it.seek(offset); ByteArray(length).also { b -> it.readFully(b) } }
-            val values = ContentValues().apply { put("last_used", clock()) }
-            db.update("entries", values, "source = ? AND message = ?", arrayOf(source, message))
-            file.setLastModified(System.currentTimeMillis())
+            // (only a note of when it was last used: written later, so that a reader does not wait for the disk)
+            notes.execute {
+                synchronized(lock) {
+                    try {
+                        db.update("entries", ContentValues().apply { put("last_used", clock()) }, "source = ? AND message = ?", arrayOf(source, message))
+                        if (file.exists()) file.setLastModified(System.currentTimeMillis())
+                    } catch (e: Exception) { }
+                }
+            }
             bytes
         } catch (e: Exception) { null }
     }

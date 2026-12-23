@@ -54,9 +54,9 @@ object WindProducts {
 
     /** The level and color of a virtual product id, or null. */
     fun parse(id: String): Pair<Int, Color>? {
-        for (l in levels + STACK) for (c in colors) if (id == id(l, c)) return l to c
-        return null
+        return byId[id]
     }
+    private val byId: Map<String, Pair<Int, Color>> by lazy { (levels + STACK).flatMap { l -> colors.map { c -> id(l, c) to (l to c) } }.asReversed().toMap() }       // (asked for many times a frame)
 
     /** The store array behind the color of [level]'s product (null for the wind speed, which is computed). */
     fun colorSource(level: Int, color: Color): String? = color.source?.let { if ("%d" in it) it.format(if (level == STACK) 500 else level) else it }

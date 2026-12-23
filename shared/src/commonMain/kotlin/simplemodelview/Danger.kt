@@ -23,6 +23,7 @@ class DangerAlert(
 }
 
 object Danger {
+    private val noteGust = Regex("""(\d{2,3})\s*mph""", RegexOption.IGNORE_CASE)
     /** The forecast hazards beside the storms: wind, winter weather and fire weather products, which the NWS issues a day or more ahead. */
     val forecastEvents = listOf(
         "Extreme Wind Warning", "High Wind Warning", "High Wind Watch", "Wind Advisory", "Blizzard Warning", "Ice Storm Warning", "Winter Storm Warning", "Winter Storm Watch",
@@ -153,7 +154,7 @@ object Danger {
      * other severe thunderstorm warnings and watches, winter storms, fire weather, heat and cold, the flood and other watches, advisories, fog, and last the special weather statement.
      */
     fun rank(a: DangerAlert): Int {
-        val gust = a.gustMph ?: Regex("""(\d{2,3})\s*mph""", RegexOption.IGNORE_CASE).find(a.note)?.groupValues?.get(1)?.toIntOrNull()
+        val gust = a.gustMph ?: noteGust.find(a.note)?.groupValues?.get(1)?.toIntOrNull()
         return when (a.event) {
             "Tornado Warning" -> when { a.tier >= 3 -> 100; a.tier == 2 -> 95; else -> 90 }
             "Extreme Wind Warning" -> 88

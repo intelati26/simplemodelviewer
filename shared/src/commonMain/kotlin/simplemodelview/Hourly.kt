@@ -262,10 +262,12 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
     suspend fun loadProduct(run: HourlyRun, lead: Int, product: GfsProduct, status: (String) -> Unit = {}): GridField {
         val planes = product.wanted.map { m -> val bytes = message(run, lead, m, product.pressureFile && m.level.endsWith(" mb"), status); status("Decoding ${m.variable}\u2026"); decode(run, bytes) }
         val first = planes.firstOrNull() ?: throw RefsException("that product has no message")
-        product.combine?.let { combine -> return GridField(first.grid, combine(planes.map { it.values })) }
-        val values = first.values
-        for (i in values.indices) values[i] = product.convert(values[i])
-        return GridField(first.grid, values)
+        return decoding {
+            product.combine?.let { combine -> return@decoding GridField(first.grid, combine(planes.map { it.values })) }
+            val values = first.values
+            for (i in values.indices) values[i] = product.convert(values[i])
+            GridField(first.grid, values)
+        }
     }
 
     /**
@@ -278,13 +280,14 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
         if (u.size == v.size) u to v else null
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
-    private fun decode(run: HourlyRun, bytes: ByteArray): GridField =
-        try { core.decodeGrib(bytes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw RefsException("could not decode the ${run.model.title} message: ${e.message}") }
+    private suspend fun decode(run: HourlyRun, bytes: ByteArray): GridField = decoding {
+        try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the ${run.model.title} message: ${e.message}") }
+    }
 
     /** The message's bytes: from the cache, or the file's index and then just its byte range. */
     private suspend fun message(run: HourlyRun, lead: Int, message: GfsMessage, pressure: Boolean = false, status: (String) -> Unit): ByteArray {
         val url = if (pressure) "${run.model.bucket}/${run.pressureKey(lead) ?: throw RefsException("${run.label} has no pressure-level files")}" else run.url(lead)
-        store.get(url, message.key)?.let { return it }
+        reading { store.get(url, message.key) }?.let { return it }
         val index = indexes.get(url) ?: run {
             status("Reading the GRIB index\u2026")
             val result = http.get("$url.idx")
@@ -296,7 +299,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
         status("Downloading ${message.variable} (${(end - first + 1) / 1000} kB)\u2026")
         val part = http.getRange(url, first, end)
         if ((part.status != 200 && part.status != 206) || part.body.isEmpty()) throw RefsException("the ${run.model.title} message could not be downloaded (HTTP ${part.status})")
-        store.put(url, message.key, part.body)
+        reading { store.put(url, message.key, part.body) }
         return part.body
     }
 }

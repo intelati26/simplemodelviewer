@@ -693,11 +693,11 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadNow(now: Long): OverviewState {
         val repo = OutlookRepository(http)
         val loaded = coroutineScope {
-            val nws = async { tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
+            val nws = async { tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
             val service = async { tryRead { AlertsRepository(http).warningsAndWatches(now) } }
             val spc = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Categorical)) } }
             val ero = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Rainfall)) } }
-            val sws = async { tryRead { http.get(Danger.statementUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, listOf(Danger.STATEMENT)) } } }
+            val sws = async { tryRead { http.get(Danger.statementUrl).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now, listOf(Danger.STATEMENT)) } } } }
             // the SPC mesoscale and WPC precipitation discussions in force: outlined (dashed) on the map and listed below the warnings
             val disc = async { tryRead { AlertsRepository(http).discussions(now) } }
             arrayOf(nws.await(), service.await(), spc.await(), ero.await(), sws.await(), disc.await())
@@ -751,13 +751,13 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val hazardMaps = hazards.map { t -> t to async { tryRead { repo.load(outlookChoiceOf(day, t)) } } }
             val ero = async { tryRead { repo.load(outlookChoiceOf(day, OutlookType.Rainfall)) } }
             val wssi = async { if (day > 3) null else tryRead { repo.load(OutlookChoice(day, OutlookType.WinterStorm)) } }
-            val api = async { tryRead { http.get(Danger.forecastUrl).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now, Danger.forecastEvents) } } }
+            val api = async { tryRead { http.get(Danger.forecastUrl).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now, Danger.forecastEvents) } } } }
             val polygons = async { tryRead { AlertsRepository(http).hazards(now) } }
             // SPC's fire weather outlook: Days 1 and 2 the categorical layer and the dry thunderstorm one, Day 3 the chances of its own layers
             val fire = async { loadFire(day, now) }
             val gust = async { underlay(day, now) }
             // Day 1 also has what is in force now and bears on it: the emergency and tagged warnings, and the discussions
-            val warnings = async { if (day != 1) null else tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { Danger.parse(it.body.decodeToString(), now) } } }
+            val warnings = async { if (day != 1) null else tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
             val disc = async { if (day != 1) null else tryRead { AlertsRepository(http).discussions(now) } }
             arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await(), fire.await(), gust.await(), warnings.await(), disc.await(), wssi.await())
         }
@@ -778,10 +778,10 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         if (cat == null && ero == null && api == null && polygons == null && hazardMaps.all { it.second == null }) throw IllegalStateException("Nothing could be read: is there a network?")
         val inDay = api.orEmpty().filter { Danger.overlaps(it, maxOf(start, if (day == 1) now else start), end) }
         // a shape of the map service is colored by the gust of its alert: 58 mph or more red, 50 mph or more orange
-        val shapes = polygons.orEmpty().filter { s -> (s.onset ?: s.issued ?: 0L) < end && (s.expires ?: Long.MAX_VALUE) > maxOf(start, if (day == 1) now else start) }.map { s ->
+        val shapes = withContext(Dispatchers.Default) { polygons.orEmpty().filter { s -> (s.onset ?: s.issued ?: 0L) < end && (s.expires ?: Long.MAX_VALUE) > maxOf(start, if (day == 1) now else start) }.map { s ->
             val gust = inDay.firstOrNull { a -> a.id.isNotEmpty() && s.detailUrl?.endsWith(a.id) == true }?.gustMph
             if (s.title.contains("Wind") && gust != null && gust >= 50) AlertShape(s.kind, s.title, if (gust >= 58) 0xFF0000 else 0xFF8C00, s.rings, s.issued, s.expires, s.summary, s.detailUrl, onset = s.onset) else s
-        }
+        } }
         // everything together: the winter storm severity shaded first, under the outlooks' outlines (drawn when the All chip is picked: with the winter shapes it takes the longest of any picture)
         val lines = ArrayList<OverviewLine>()
         cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
