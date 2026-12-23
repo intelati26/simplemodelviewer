@@ -11,6 +11,9 @@ import simplemodelview.Grid
 import simplemodelview.limitedTo
 import simplemodelview.zoomedAt
 
+/** How long without a movement counts as the fingers resting, in milliseconds. */
+private const val REST_MS = 180L
+
 /** How many times its smallest size the globe can be pinched to: far enough in that the screen is about half a degree across, as deep as the regional maps go. */
 internal const val GLOBE_DEEPEST = 400
 
@@ -39,6 +42,7 @@ class GlobeDriver(
     private var insetTop = 0
     private var insetBottom = 0
     private var settleJob: Job? = null
+    private var lastGesture = 0L
     private var busy = false
     private var dirty = false
     private var coarse = false
@@ -58,6 +62,7 @@ class GlobeDriver(
 
     /** Drag ([dx], [dy] pixels) and pinch ([zoom] factor, about the fingers at [px], [py]) on the globe. */
     fun gesture(dx: Float, dy: Float, zoom: Float, px: Float, py: Float) {
+        lastGesture = android.os.SystemClock.uptimeMillis()
         val dom = domain()
         val minR = maxOf(0.3 * minOf(w, h), dom?.minRadius(w) ?: 0.0)
         turnCamera { old ->
@@ -81,7 +86,16 @@ class GlobeDriver(
     fun settle() {
         if (!gpuDrawsTurn()) request(coarse = true)
         settleJob?.cancel()
-        settleJob = scope.launch { delay(180); request(coarse = false) }
+        settleJob = scope.launch { delay(REST_MS); request(coarse = false) }
+    }
+
+    /** Returns once the globe has not been dragged or pinched for a moment. */
+    suspend fun rested() {
+        while (true) {
+            val left = lastGesture + REST_MS - android.os.SystemClock.uptimeMillis()
+            if (left <= 0) return
+            delay(left)
+        }
     }
 
     /** One render at a time; while one runs, further requests collapse into a single follow-up with the newest camera. */

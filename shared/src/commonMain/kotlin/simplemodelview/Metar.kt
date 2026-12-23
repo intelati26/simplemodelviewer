@@ -132,11 +132,14 @@ class MetarRepository(private val http: Http, private val gunzip: (ByteArray) ->
         if (lock.withLock { now - lastBulk < maxAge }) return true
         val r = try { http.get(MetarFeed.BULK) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } ?: return false
         if (r.status != 200 || r.body.isEmpty()) return false
-        val text = try { gunzip(r.body).decodeToString() } catch (e: Exception) { return false }
-        val reports = parseMetarCsv(text)
-        if (reports.isEmpty()) return false
-        lock.withLock { reports.forEach { add(it) }; prune(now); lastBulk = now }
-        return true
+        // (every station of the world: half a second of reading, which on the caller's thread held up the touches)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val text = try { gunzip(r.body).decodeToString() } catch (e: Exception) { return@withContext false }
+            val reports = parseMetarCsv(text)
+            if (reports.isEmpty()) return@withContext false
+            lock.withLock { reports.forEach { add(it) }; prune(now); lastBulk = now }
+            true
+        }
     }
 
     private fun add(m: Metar) {

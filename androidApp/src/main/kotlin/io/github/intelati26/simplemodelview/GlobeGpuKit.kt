@@ -11,18 +11,19 @@ import simplemodelview.View
  * latitude / longitude grid by its two steps, any other grid through a table of where each place falls on it), the contour lines and the wind barbs, all with the live
  * camera. Each answers an empty list or null when the GPU is off, the switch is off, or the picture is one the GPU does not draw; the page then keeps the old picture whole.
  */
-internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRenderer, private val engine: () -> GpuMapEngine) {
+internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRenderer, private val engine: () -> GpuMapEngine, private val fieldsKept: Int = 8) {
     /** How much the GPU draws (preference `gpu_globe_lines`, on unless switched off in Settings > Developer): 0 nothing, 2 the borders, 3 everything below. */
     fun mode(): Int = if (engine().off) 0 else AppContainer.prefs.getInt("gpu_globe_lines", 3)
 
+    /** The lines have a lock of their own: the page asks for them as it is laid out, and must not wait while a field or the outlines are built. */
+    private val linesLock = Any()
     private var borderKey: String? = null
     private var borderLayers: List<GpuLayer> = emptyList()
 
     /** The state borders, sized as the picture's own, for a globe picture [w] x [h] with a camera [radius] pixels across. */
-    @Synchronized
-    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
+    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> = synchronized(linesLock) {
         val mode = mode()
-        if (mode < 2 || w == 0) return emptyList()
+        if (mode < 2 || w == 0) return@synchronized emptyList()
         val scale = maxOf(1f, minOf(w, h) / 1100f)
         val zoomedIn = radius > w * 1.4
         val key = "$mode|$dark|$scale|$zoomedIn|$counties|${polar != null}"
@@ -41,7 +42,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                 GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true),
             )
         }
-        return graticule(w, h, dark, polar) + borderLayers
+        graticule(w, h, dark, polar) + borderLayers
     }
 
     private var graticuleKey: String? = null
@@ -70,16 +71,15 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     }
 
     /** The graticule (a line every 20 degrees) for a globe picture [w] x [h], drawn under the field: what the sphere picture used to hold. */
-    @Synchronized
-    fun graticule(w: Int, h: Int, dark: Boolean, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> {
-        if (mode() < 2 || w == 0) return emptyList()
+    fun graticule(w: Int, h: Int, dark: Boolean, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> = synchronized(linesLock) {
+        if (mode() < 2 || w == 0) return@synchronized emptyList()
         val width = maxOf(1f, minOf(w, h) / 1100f)
         val key = "$dark|$width|${polar?.north}|${polar?.edgeLat}"
         if (key != graticuleKey) {
             graticuleKey = key
             graticuleLayers = listOf(GpuLayer(if (polar != null) polarGraticule(polar) else graticuleSegments, if (dark) 0x33FFFFFF else 0x33000000, width, sphere = true, beneath = true))
         }
-        return graticuleLayers
+        graticuleLayers
     }
 
     /**
@@ -302,7 +302,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         val base = (if (style.kind == simplemodelview.Kind.Paintball) engine().paintballField(plane, view, members, style.opacity) else engine().fieldOn(style, plane, grid, view, null, effect, true)) ?: return null
         val f = if (plain) base.onSphere(floatArrayOf(o[0].toFloat(), o[1].toFloat(), (y[0] - o[0]).toFloat(), (x[1] - o[1]).toFloat()))
             else base.onSphere(floatArrayOf(0f, 0f, 1f, 1f), tableOf(grid) ?: return null)
-        if (style.kind != simplemodelview.Kind.Paintball) fieldCache.add(Triple(values, style, f)); while (fieldCache.size > 8) fieldCache.removeAt(0)
+        if (style.kind != simplemodelview.Kind.Paintball) fieldCache.add(Triple(values, style, f)); while (fieldCache.size > fieldsKept) fieldCache.removeAt(0)
         return f
     }
 

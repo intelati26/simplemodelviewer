@@ -237,7 +237,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val outlook = AppContainer.outlook
     private val renderer = MapRenderer(core, AppContainer.lines)
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
-    private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu })
+    private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu }, fieldsKept = 12)       // (the wide and the sharp set, up to six fields each)
 
     /** The borders the GPU draws on the globe (its field and the sphere under it come with the frame). */
     fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe && GLOBE_ON_GPU) globeKit.borders(globeW, globeH, st.cam.radius, dark, st.settings.counties) else emptyList()
@@ -1828,7 +1828,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (match == null) return false
             val flagStep = maxOf(1, Math.round(step * product.cellDegrees / flag.cellDegrees).toInt())
             val types = decode(flag, match, "winter|${grid.id}", gridCoverBox(core, grid), flagStep, false, FrameTarget.Onto(grid)).window.values
-            WinterRadar.fold(f.window.values, types)
+            withContext(Dispatchers.Default) { WinterRadar.fold(f.window.values, types) }
             true
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
@@ -1865,11 +1865,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (layers.isEmpty()) return
         val v = f.window.values
         val limit = MrmsCatalog.ECHO_GATE_DBZ
-        for (i in v.indices) {
-            if (v[i].isNaN()) continue
-            var seen = false
-            for (l in layers) if (i < l.size && l[i] >= limit) { seen = true; break }
-            if (!seen) v[i] = Float.NaN
+        withContext(Dispatchers.Default) {       // (a million cells: on the caller's thread they held up the touches)
+            for (i in v.indices) {
+                if (v[i].isNaN()) continue
+                var seen = false
+                for (l in layers) if (i < l.size && l[i] >= limit) { seen = true; break }
+                if (!seen) v[i] = Float.NaN
+            }
         }
     }
 
@@ -2555,7 +2557,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val box = doubleArrayOf(view[0] - width * margin, view[1] - height * margin, view[2] + width * margin, view[3] + height * margin)
                 val frame = decode(product, file, "globe-detail", box, step, cache = false)
                 // the radar first: its own cells go on screen with the overlays as they were, then the overlays are read at the same cells
-                fun show(over: List<GlobeOverlay>): Boolean {
+                // (each waits while the fingers move: new grids on their way to the GPU would hold up the drag or pinch)
+                suspend fun show(over: List<GlobeOverlay>): Boolean {
+                    globe.rested()
                     val now = _state.value
                     if (!now.globe || globeDetailKey(now) != key) return false
                     globeDetail = GlobeDetail(key, box, synthetic(product, frame.window.grid), frame.window.values, frame.window.sourceCellDegrees * step * 111.0, over)
