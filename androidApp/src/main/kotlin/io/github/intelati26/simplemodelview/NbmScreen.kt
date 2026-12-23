@@ -76,7 +76,7 @@ private const val NBM_DISCLAIMER = "Data: NOAA/NWS National Blend of Models. Exp
 @Composable
 internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     LocationMarks.watch()
-    val s by vm.state.collectAsStateWithLifecycle()
+    val s by vm.state.exceptTurns { a, b -> a.copy(cam = b.cam) == b }       // (the globe below reads the camera itself)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf(false) }
@@ -126,7 +126,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                     Text(s.error!!, color = MaterialTheme.colorScheme.error)
                     Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
                 }
-                s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "National Blend of Models globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField), under = s.globeUnder, mapCam = s.mapCam)
+                s.globe -> Live(vm.state) { s -> GlobeSurface(s.map, s.cam, s.tapLatLon, "National Blend of Models globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField), under = s.globeUnder, mapCam = s.mapCam) }
                 bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && s.other != null && !s.playing ->
                     ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, s.product.title + (if (s.otherCycle != null) s.cycle?.let { c -> " \u00B7 ${c.shortLabel} f${s.file?.leadHours}" }.orEmpty() else ""), s.titleB ?: s.other?.title.orEmpty(), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied, s.activePane, vm::selectPane, loadingA = s.product.title.takeIf { s.busy }, loadingB = s.other?.title.orEmpty().takeIf { s.busy || (s.paneBLoading && s.error == null) },
                         gpuA = vm.gpuLayers()?.let { GpuPane(it, listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed)

@@ -291,15 +291,15 @@ class MainActivity : ComponentActivity() {
                         BackgroundWorkLine(Modifier.align(Alignment.BottomCenter).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)).navigationBarsPadding())
                     // Settings > Developer > Timings on: says when the page has finished loading (only the shown page's model is read: reading another would start it)
                     val (busy, failed) = when (page) {
-                        "today" -> todayViewModel.state.collectAsStateWithLifecycle().value.let { (it.busy || it.thunderBusy || it.windBusy || it.pointBusy || it.precipBusy || it.meteoBusy) to (it.error != null) }
-                        "point" -> pointViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
-                        "gfs" -> gfsViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
-                        "nbm" -> nbmViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
-                        "hourly" -> hourlyViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
-                        "mrms" -> mrmsViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
-                        "compare" -> compareViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
-                        "overview" -> overviewViewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.note != null && it.map == null) }
-                        else -> viewModel.state.collectAsStateWithLifecycle().value.let { it.busy to (it.error != null) }
+                        "today" -> todayViewModel.state.only { (it.busy || it.thunderBusy || it.windBusy || it.pointBusy || it.precipBusy || it.meteoBusy) to (it.error != null) }
+                        "point" -> pointViewModel.state.only { it.busy to (it.error != null) }
+                        "gfs" -> gfsViewModel.state.only { it.busy to (it.error != null) }
+                        "nbm" -> nbmViewModel.state.only { it.busy to (it.error != null) }
+                        "hourly" -> hourlyViewModel.state.only { it.busy to (it.error != null) }
+                        "mrms" -> mrmsViewModel.state.only { it.busy to (it.error != null) }
+                        "compare" -> compareViewModel.state.only { it.busy to (it.error != null) }
+                        "overview" -> overviewViewModel.state.only { it.busy to (it.note != null && it.map == null) }
+                        else -> viewModel.state.only { it.busy to (it.error != null) }
                     }
                     LoadFlag(page, busy, failed, Modifier.align(Alignment.BottomEnd))
                     }
@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long, Int, String, Boolean, String) -> Unit) {
-    val s by vm.state.collectAsStateWithLifecycle()
+    val s by vm.state.exceptTurns { a, b -> a.copy(cam = b.cam) == b }       // (the globe below reads the camera itself)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf(false) }
@@ -403,7 +403,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                         Text(s.error!!, color = MaterialTheme.colorScheme.error)
                         Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
                     }
-                    s.map != null || s.globe -> if (s.globe) GlobeView(s, vm, tapCard(s, vm, topPx, bottomPx) { savingPlace = true }) else MapView(s, vm, tapCard(s, vm, topPx, bottomPx) { savingPlace = true }, (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() }))
+                    s.map != null || s.globe -> if (s.globe) GlobeView(vm, tapCard(s, vm, topPx, bottomPx) { savingPlace = true }) else MapView(s, vm, tapCard(s, vm, topPx, bottomPx) { savingPlace = true }, (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() }))
                     else -> BusySpinner(big = true)
                 }
             }
@@ -542,8 +542,8 @@ private fun tapCard(s: UiState, vm: RefsViewModel, top: Int, bottom: Int, onSave
 
 /** The REFS globe (see [GlobeSurface]). */
 @Composable
-private fun GlobeView(s: UiState, vm: RefsViewModel, card: TapCard?) {
-    GlobeSurface(s.map, s.cam, s.tapLatLon, "SPC REFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam, card = card)
+private fun GlobeView(vm: RefsViewModel, card: TapCard?) {
+    Live(vm.state) { s -> GlobeSurface(s.map, s.cam, s.tapLatLon, "SPC REFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam, card = card) }
 }
 
 /** The REFS map picture (see [ZoomableMap]). */

@@ -45,7 +45,7 @@ private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs). E
 @Composable
 internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
     LocationMarks.watch()
-    val s by vm.state.collectAsStateWithLifecycle()
+    val s by vm.state.exceptTurns { a, b -> a.copy(cam = b.cam) == b }       // (the globe below reads the camera itself)
     LifecycleResumeEffect(Unit) { vm.refreshIfStale(); val watch = vm.watchLate(); onPauseOrDispose { watch.cancel() } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
@@ -70,7 +70,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                 Text(s.error!!, color = MaterialTheme.colorScheme.error)
                 Button(onClick = vm::load, modifier = Modifier.padding(top = 12.dp)) { Text("Retry") }
             }
-            s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "HRRR and RRFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam)
+            s.globe -> Live(vm.state) { s -> GlobeSurface(s.map, s.cam, s.tapLatLon, "HRRR and RRFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam) }
             bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && !s.playing ->
                 ComparePanes(
                     Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })),

@@ -84,7 +84,7 @@ private const val ANALYSIS_NOTE = "Data: NOAA/NWS surface analysis and NOAA/NSSL
 @Composable
 internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     LocationMarks.watch()
-    val s by vm.state.collectAsStateWithLifecycle()
+    val s by vm.state.exceptTurns { a, b -> a.copy(cam = b.cam) == b }       // (the globe below reads the camera itself)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf(false) }
@@ -146,7 +146,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 s.product.analysisId != null && !s.busy && s.file?.validTime in s.missing && bitmap == null ->
                     Text("No analysis file for this time. Step to another one.", Modifier.padding(24.dp))
-                s.globe -> GlobeSurface(bitmap, s.cam, s.tapLatLon, "MRMS globe", card = card, onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub, gpuLines = vm.globeGpuLines(s) + s.globeBarbs, gpuFields = s.globeFields, gpuText = s.globeText, blank = s.globeBlank, under = s.globeUnder, mapCam = s.mapCam)
+                s.globe -> Live(vm.state) { s -> GlobeSurface(s.map, s.cam, s.tapLatLon, "MRMS globe", card = card, onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, onScrub = vm::onGlobeScrub, gpuLines = vm.globeGpuLines(s) + s.globeBarbs, gpuFields = s.globeFields, gpuText = s.globeText, blank = s.globeBlank, under = s.globeUnder, mapCam = s.mapCam) }
                 // (both panes from the tap on: the lower one fills when its picture is ready, so the tap is seen to have done something)
                 bitmap != null && s.compare && s.other != null && !s.playing ->
                     ComparePanes(Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })), bitmap, s.paneB, vm.activeTitle(s.copy(activePane = 0)), s.titleB ?: vm.specTitle(s.other!!), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onMapTap, vm::onScrub, s.focus, vm::focusApplied, s.activePane, vm::selectPane,
