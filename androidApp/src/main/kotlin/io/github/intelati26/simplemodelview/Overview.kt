@@ -135,7 +135,7 @@ data class OverviewState(
     val severe: Map<Int, OutlookData?> = emptyMap(),   // SPC's severe chance of each day; null: not read
     val rainDays: Map<Int, OutlookData?> = emptyMap(), // WPC's excessive rain, Days 4 and 5
     val day: Int = 4,                                  // the day on the large map
-    val shading: Shading = Shading.Gusts,              // what the day maps are shaded with under the outlines
+    val shading: Shading = Shading.Wind,              // what the day maps are shaded with under the outlines
     val under: GustField? = null,                      // that shading for the day shown (null: none, or it could not be read)
     val fireDays: Map<Int, OutlookData?> = emptyMap(), // SPC's fire weather outlook of each day 4 to 8; null: not read, or not issued yet
     val fireAlerts: List<AlertShape> = emptyList(),    // Days 1 to 3: the Red Flag Warnings and Fire Weather Watches of the day, outlined on the Fire map
@@ -158,8 +158,11 @@ private const val WEEK2 = 5      // CPC's 8-14 day products: seven-day odds and 
 /** What the Days 8-14 tab shows: CPC's temperature odds, precipitation odds, or its hazards outlook. */
 enum class CpcView(val label: String) { Temperature("Temperature"), Precipitation("Precipitation"), Hazards("Hazards") }
 
-/** What a day map is shaded with under the outlook outlines: REFS's storm gusts (Days 1 to 3, the default), NBM's chance of 1 in of rain or of 34 kt gusts in the day, or nothing. */
-enum class Shading(val label: String) { Gusts("REFS storm gusts"), Rain("NBM: 1 in of rain"), Wind("NBM: gusts of 34 kt"), Severe("GEFS ML: severe chance"), SevereSig("GEFS ML: significant severe"), Thunder("GEFS: thunder chance"), None("None") }
+/**
+ * What a day map is shaded with under the outlook outlines, one choice per hazard; the source follows the day. Wind: REFS's storm gusts on Days 1 to 3, else NBM's chance
+ * of a 34 kt gust. Rain: NBM's chance of 1 in. Severe and thunder: SPC's GEFS chances. The line under the map names the source.
+ */
+enum class Shading(val label: String) { Wind("Wind"), Rain("Rain, 1 in"), Severe("Severe"), SevereSig("Significant severe"), Thunder("Thunder"), None("None") }
 
 /** The shading under a day map: a product on the REFS grid, its values, the style it is drawn in, its key and the line that says what it is. */
 class GustField(val product: Product, val values: FloatArray, val style: Style = GustUnderlay.styleOf(product), val legend: List<Pair<String, Int>> = GustUnderlay.legend,
@@ -313,7 +316,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private var kind: OutlookType? = OutlookType.Categorical      // the convective outlook shown (null: everything together, the All chip)
     private var mode = MapMode.entries.firstOrNull { it.name == AppContainer.prefs.getString("overview_map", null) } ?: MapMode.Both
 
-    private var shading = Shading.entries.firstOrNull { it.name == AppContainer.prefs.getString("overview_under", null) } ?: Shading.Gusts
+    private var shading = Shading.entries.firstOrNull { it.name == AppContainer.prefs.getString("overview_under", null) } ?: Shading.Wind
     private val unders = java.util.concurrent.ConcurrentHashMap<Pair<Shading, Int>, Pair<GustField?, Long>>()   // (shading, day) -> the field and when it was read
 
     /** The shading of [day]'s map (1 to 8) with the shading chosen, read once and kept for 15 minutes. */
@@ -321,7 +324,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val key = shading to day
         unders[key]?.takeIf { now - it.second < 900 }?.let { return it.first }
         val dayEnd = convectiveDayStart(now) + day * 86400L
-        val field = tryRead { when (shading) { Shading.Gusts -> GustUnderlay.at(dayEnd, now); Shading.Severe, Shading.SevereSig, Shading.Thunder -> MlUnderlay.at(shading, dayEnd, now); else -> NbmUnderlay.at(shading, dayEnd, now) } }
+        val field = tryRead { when (shading) { Shading.Wind -> (if (day <= 3) GustUnderlay.at(dayEnd, now) else null) ?: NbmUnderlay.at(shading, dayEnd, now); Shading.Severe, Shading.SevereSig, Shading.Thunder -> MlUnderlay.at(shading, dayEnd, now); else -> NbmUnderlay.at(shading, dayEnd, now) } }
         unders[key] = field to now
         return field
     }
@@ -348,8 +351,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     private fun shadingLine(under: GustField?, day: Int): OverviewLine? = when {
         under != null -> OverviewLine(under.line, -1)
         shading == Shading.None -> null
-        shading == Shading.Gusts && day > 3 -> OverviewLine("The REFS gust map does not reach Day $day: pick an NBM chance under Shading.", -1)
-        else -> OverviewLine("The ${shading.label} map is not available for Day $day.", -1)
+        day <= 3 && (shading == Shading.Severe || shading == Shading.SevereSig) -> OverviewLine("The GEFS severe shading starts at Day 4: Days 1 to 3 are SPC's own outlook.", -1)
+        else -> OverviewLine("The ${shading.label.lowercase()} shading is not available for Day $day.", -1)
     }
 
     private var prefetchJob: Job? = null
