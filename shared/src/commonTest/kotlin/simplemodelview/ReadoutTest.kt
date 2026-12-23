@@ -25,6 +25,14 @@ class ReadoutTest {
         assertEquals("39.10N 97.20W   no data", readout(core, product("cref_max", "dBz"), grid, emptyList(), 8, 5))
     }
 
+    @Test fun labelsThePointTheValueSitsOn() {
+        val own = object : Core by StubCore {
+            override fun gridToLatLon(grid: Grid, column: Double, row: Double) = doubleArrayOf(row, -column)
+        }
+        grid[5 * GRID_COLUMNS + 7] = 42.5f
+        assertEquals("5.00N 7.00W   42.5 dBZ", readout(own, product("cref_max", "dBz"), grid, emptyList(), 7, 5))
+    }
+
     @Test fun probabilityIsPercent() {
         grid[0] = 0.37f
         assertEquals("39.10N 97.20W   37 %", readout(core, product("x_prob_t>1", "dimensionless"), grid, emptyList(), 0, 0))

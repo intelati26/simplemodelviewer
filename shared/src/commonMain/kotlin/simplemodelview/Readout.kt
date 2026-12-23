@@ -25,7 +25,7 @@ fun shownValue(style: Style, values: FloatArray, column: Int, row: Int, grid: Gr
 fun readout(core: Core, product: Product, values: FloatArray, members: List<String>, column: Int, row: Int, trueFrameWinds: Boolean = false): String {
     val grid = product.grid
     if (column !in 0 until grid.columns || row !in 0 until grid.rows || values.size < grid.cells) return ""
-    val (lat, lon) = core.gridToLatLon(grid, column + 0.5, row + 0.5)
+    val (lat, lon) = core.gridToLatLon(grid, column.toDouble(), row.toDouble())    // a value sits on its whole-numbered position, as the map draws it
     val where = "${fixed(abs(lat), 2)}${if (lat >= 0) "N" else "S"} ${fixed(abs(lon), 2)}${if (lon < 0) "W" else "E"}   "
     val raw = values[row * grid.columns + column]
     if (raw.isNaN()) return where + "no data"
