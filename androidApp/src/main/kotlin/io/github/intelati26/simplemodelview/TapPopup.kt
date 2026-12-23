@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -40,6 +41,11 @@ internal class TapCard(
 @Composable
 internal fun TapPopup(card: TapCard, anchor: Offset) {
     val fill = MaterialTheme.colorScheme.surfaceVariant
+    // (in the minimal view the strips are not there: only its row of buttons and the system's bar)
+    val minimalTop = with(LocalDensity.current) { minimalCompareTop().roundToPx() }
+    val minimalBottom = with(LocalDensity.current) { minimalCompareBottom().roundToPx() }
+    val top = if (MinimalUi.on) minimalTop else card.top
+    val bottom = if (MinimalUi.on) minimalBottom else card.bottom
     @Composable fun pointer(down: Boolean) = Canvas(Modifier.size(width = 16.dp, height = 8.dp)) {
         val tip = if (down) size.height else 0f
         val base = size.height - tip
@@ -81,9 +87,9 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
             val gap = 10.dp.roundToPx()                  // the arm of the crosshair
             val x = (anchor.x.roundToInt() - box.width / 2).coerceIn(edge, maxOf(edge, constraints.maxWidth - box.width - edge))
             val above = anchor.y.roundToInt() - gap - downward.height - box.height
-            val fits = above >= card.top + edge
+            val fits = above >= top + edge
             val y = if (fits) above else anchor.y.roundToInt() + gap + upward.height
-            box.place(x, y.coerceAtMost(maxOf(card.top + edge, constraints.maxHeight - card.bottom - edge - box.height)))
+            box.place(x, y.coerceAtMost(maxOf(top + edge, constraints.maxHeight - bottom - edge - box.height)))
             val tail = (anchor.x.roundToInt() - downward.width / 2).coerceIn(x + edge, maxOf(x + edge, x + box.width - edge - downward.width))
             if (fits) downward.place(tail, above + box.height) else upward.place(tail, y - upward.height)
         }
