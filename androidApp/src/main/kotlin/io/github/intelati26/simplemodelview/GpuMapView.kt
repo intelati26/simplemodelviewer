@@ -170,8 +170,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private class Scene(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: List<GpuTextLayer>, val transform: GpuTransform, val particles: GpuParticles?, val globe: GpuGlobe? = null, val overlay: GpuOverlay? = null)
     @Volatile private var scene: Scene? = null
     @Volatile private var uploaded: List<GpuLayer>? = null
-    private val fieldUploaded = ArrayList<GpuField?>()
-    private val fieldTex = ArrayList<IntArray>()
+    /** A field's textures, found again by the field itself (weakly: they do not keep a frame's grid in memory). */
+    private class FieldTex(val ids: IntArray, var field: java.lang.ref.WeakReference<GpuField>, var cells: Int, var used: Long)
+    private val fieldTex = ArrayList<FieldTex>()
+    private var frameNo = 0L
     private var fieldProgram = 0
     private var quadVao = 0
     private var fillProgram = 0
@@ -343,7 +345,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
         barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0; discProgram = 0; overlayProgram = 0; overlayTex = 0; overlayFor = null       // (made when first needed: a new context makes them again)
-        ready = false; uploaded = null; held.clear(); fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
+        ready = false; uploaded = null; held.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
         pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
         handler.removeCallbacks(tick); ticking = false
     }
@@ -521,7 +523,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         curGlobe = sc.globe
         sc.globe?.takeIf { it.backdrop != 0 }?.let { drawDisc(it, rim = false) }       // (space and the lit ocean, as the sphere picture was)
         sc.globe?.let { drawSphere(now, it, beneath = true) }       // (the graticule: under the data)
-        for ((i, f) in sc.fields.withIndex()) drawField(i, f, t)
+        frameNo++
+        for (e in fieldTex) { val held1 = e.field.get(); if (held1 != null && sc.fields.any { it === held1 }) e.used = frameNo }
+        for (f in sc.fields) drawField(f, t)
         sc.particles?.let { drawParticles(it, t) }        // (over the field, under the lines)
         GLES30.glUseProgram(program)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "viewSize"), surfW.toFloat(), surfH.toFloat())
@@ -928,10 +932,23 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     /** The field: one quad over the picture; each pixel looks up the value of its place in the grid (the core's rule: between cells smooth, nearest across families or gaps) and its color in the table. */
     /** One field: its own two textures (the values, the color table), made when the field is new; the shader draws it over the picture (or its part of it). */
-    private fun drawField(i: Int, f: GpuField, t: GpuTransform) {
-        while (fieldTex.size <= i) { val ids = IntArray(3); GLES30.glGenTextures(3, ids, 0); fieldTex.add(ids); fieldUploaded.add(null) }
-        val tex = fieldTex[i]
-        if (fieldUploaded[i] !== f) {
+    /**
+     * Textures for a field that has none: those of the field longest out of view, or new ones while a globe's fields fit in [FIELD_CELLS]. The radar globe goes back and forth
+     * between its wide and its sharp grids, and sending all of them again at each change held the screen up.
+     */
+    private fun texturesFor(f: GpuField): FieldTex {
+        val free = fieldTex.filter { it.used != frameNo }.minByOrNull { if (it.field.get() == null) -1L else it.used }
+        val fits = f.sphere != null && fieldTex.sumOf { it.cells.toLong() } + f.values.size <= FIELD_CELLS
+        val e = if (free != null && (!fits || free.field.get() == null)) free
+            else FieldTex(IntArray(3).also { GLES30.glGenTextures(3, it, 0) }, java.lang.ref.WeakReference(f), 0, 0L).also { fieldTex += it }
+        e.field = java.lang.ref.WeakReference(f); e.cells = f.values.size; e.used = frameNo
+        return e
+    }
+
+    private fun drawField(f: GpuField, t: GpuTransform) {
+        val ready1 = fieldTex.firstOrNull { it.field.get() === f }
+        val tex = (ready1 ?: texturesFor(f)).ids
+        if (ready1 == null) {
             val uploadStart = System.nanoTime()
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
@@ -948,7 +965,6 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
                     ByteBuffer.allocateDirect(l.cells.size * 4).order(ByteOrder.nativeOrder()).also { b -> b.asFloatBuffer().put(l.cells); b.rewind() })
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
             }
-            fieldUploaded[i] = f
             Timings.record("gpu field", (System.nanoTime() - uploadStart) / 1_000_000)      // (the new field's textures; a pan or zoom costs none of this)
         }
         val geo = f.sphere
@@ -1016,6 +1032,8 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     fun release() { handler.post { stop(); thread.quitSafely() } }
 
     private companion object {
+        /** The most grid cells kept on the GPU for a globe, shown or not (48 MB). */
+        const val FIELD_CELLS = 12_000_000L
         /** The time between particle frames (about 30 a second). */
         const val FRAME_MS = 33L
         const val IDLE_NS = 14_000_000L      // (a frame started longer ago than this: the GPU is idle)
