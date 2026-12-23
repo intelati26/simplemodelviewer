@@ -26,4 +26,11 @@ class RefsGuidanceTest {
         assertEquals("REFS thunder, rest of the convective day: 10, 40, 70%", entry.text)
         assertEquals(g, RefsGuidance.of(g.productId))
     }
+
+    @Test fun onlyTornadoAndHailHaveALevelUnderSpcsAndOnlyWhenAsked() {
+        assertEquals(listOf(1.0, 2.0), RefsGuidance.Tornado4.drawn(low = true).take(2))
+        assertEquals(listOf(2.0, 5.0), RefsGuidance.Hail24.drawn(low = true).take(2))
+        assertEquals(RefsGuidance.Wind4.levels, RefsGuidance.Wind4.drawn(low = true))
+        assertEquals(RefsGuidance.Tornado4.levels, RefsGuidance.Tornado4.drawn(low = false))     // (the radar)
+    }
 }

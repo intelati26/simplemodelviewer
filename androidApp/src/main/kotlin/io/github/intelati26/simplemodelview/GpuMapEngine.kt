@@ -71,6 +71,11 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 }
                 while (i + 3 < p.size) { seg(p[i], p[i + 1], p[i + 2], p[i + 3]); i += 2 }
                 if (c.closed && (p[0] != p[p.size - 2] || p[1] != p[p.size - 1])) seg(p[p.size - 2], p[p.size - 1], p[0], p[1])
+                if (c.rail) {
+                    val ties = simplemodelview.RailTies.of(p, c.closed, 8f * unit * dashScale, 3.5f * unit * dashScale)
+                    var t = 0
+                    while (t + 3 < ties.size) { piece(ties[t], ties[t + 1], ties[t + 2], ties[t + 3]); t += 4 }
+                }
             }
             return out.toFloatArray()
         }

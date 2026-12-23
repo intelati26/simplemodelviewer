@@ -644,7 +644,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The overlay's lines for [valid] on a picture of [target] (null: the globe, on the guidance's own grid). */
     private suspend fun overlayLines(valid: Long?, target: Grid?, guidance: simplemodelview.RefsGuidance? = _state.value.overlay): GuidanceLines? =
-        if (guidance == null || valid == null) null else guidanceDrawer.at(guidance, valid, target, ending = true)
+        if (guidance == null || valid == null) null else guidanceDrawer.at(guidance, valid, target, ending = true, low = true)
 
     /**
      * The frame that is valid now: from the newest run (opened when another run is shown), the time step nearest the current time (the last one

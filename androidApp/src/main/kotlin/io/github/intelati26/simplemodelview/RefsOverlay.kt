@@ -34,18 +34,18 @@ class GuidanceDrawer {
      * The guidance for [time] on [target] (the picture's grid, whose cells cover [dst]), or on its own grid for a globe ([target] null). Null when no run has it
      * for that time. The guidance is on 40 km cells: put on finer ones it is smoothed, so its lines are broad curves.
      */
-    suspend fun at(guidance: RefsGuidance, time: Long, target: Grid?, dst: android.graphics.RectF? = null, ending: Boolean = false): GuidanceLines? = try {
+    suspend fun at(guidance: RefsGuidance, time: Long, target: Grid?, dst: android.graphics.RectF? = null, ending: Boolean = false, low: Boolean = false): GuidanceLines? = try {
         repo.at(guidance, time, ending)?.let { field ->
             val grid = target ?: field.grid
-            val key = "refs|${guidance.productId}|${field.cycle.label}|${field.valid}|${grid.id}"
+            val key = "refs|${guidance.productId}|${field.cycle.label}|${field.valid}|${grid.id}|$low"
             val values = if (grid == field.grid) field.values else synchronized(prepared) { prepared[key] } ?: withContext(Dispatchers.Default) {
                 simplemodelview.PaintballLines.blur(AppContainer.core.reproject(field.values, field.grid, grid), grid.columns, grid.rows, 6)
             }.also { v -> synchronized(prepared) { prepared[key] = v; while (prepared.size > 3) prepared.remove(prepared.keys.first()) } }
             val from = "REFS ${field.cycle.hour.toString().padStart(2, '0')}Z run, ${guidance.span(field.valid, System.currentTimeMillis() / 1000)}"
             GuidanceLines(
-                FieldLines(values, grid, Style(units = "%", digits = 0), guidance.spec(), key, dst, name = guidance.title),
+                FieldLines(values, grid, Style(units = "%", digits = 0), guidance.spec(low), key, dst, name = guidance.title),
                 from,
-                "$from: ${guidance.label.replaceFirstChar { it.lowercase() }} (${guidance.levels.joinToString(", ") { it.toInt().toString() }}%)",     // (the run and time first: a one-line note may be cut)
+                "$from: ${guidance.label.replaceFirstChar { it.lowercase() }} (${guidance.drawn(low).joinToString(", ") { it.toInt().toString() }}%)",     // (the run and time first: a one-line note may be cut)
             )
         }
     } catch (e: CancellationException) { throw e } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }

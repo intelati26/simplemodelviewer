@@ -44,7 +44,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     private var layerBuffer = IntArray(0)
 
     /** A contour line on the sphere ([SpherePoints], three numbers to a point), so any camera can project it. */
-    private class GeoLine(val level: Double, val bold: Boolean, val label: String, val points: FloatArray)       // (float is a meter or so: half the memory of a double)
+    private class GeoLine(val level: Double, val bold: Boolean, val label: String, val points: FloatArray, val rail: Boolean = false)       // (float is a meter or so: half the memory of a double)
     private var geoKey: Any? = null
     private var geoLines: List<GeoLine> = emptyList()
 
@@ -85,7 +85,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         val cstyle = if (windLevel != null) Style() else style
         // the lines are traced on the whole grid (pixels of a one-pixel-per-cell view), then every vertex becomes a place on the sphere
         val whole = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
-        return Contours.lines(field, grid, whole, cstyle, spec).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line)) }
+        return Contours.lines(field, grid, whole, cstyle, spec).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line), line.rail) }
     }
 
     /** A frame's contour lines as segments on the sphere for the GPU ([SpherePoints] pairs: six numbers each), the ordinary levels and the bold ones apart, with the lines' color. */
@@ -351,7 +351,7 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
                 labelAt[piece] = at
             }
         }
-        return pieces.map { ContourLine(it.line.level, it.line.bold, it.pts, it.line.label, labelAt[it] ?: -1, false) }
+        return pieces.map { ContourLine(it.line.level, it.line.bold, it.pts, it.line.label, labelAt[it] ?: -1, false, it.line.rail) }
     }
 
     private fun screenLength(pts: FloatArray): Float {

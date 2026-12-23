@@ -29,7 +29,12 @@ enum class RefsGuidance(val productId: String, val label: String, val levels: Li
     fun span(valid: Long, now: Long): String =
         if (hours == 0) "${formatClock(valid, now)} to 12Z" else "${formatClock(valid - hours * 3600L, now)} to ${formatClock(valid, now)}"
 
-    fun spec() = ContourSpec(10.0, labelSuffix = "%", color = color, smoothing = 1, fixed = levels)
+    /** A level under SPC's lowest (tornado and hail), for the model pages only: the radar keeps to [levels]. */
+    val below: Double? get() = when (hazard) { RefsHazard.Tornado -> 1.0; RefsHazard.Hail -> 2.0; else -> null }
+
+    fun drawn(low: Boolean): List<Double> = if (low) listOfNotNull(below) + levels else levels
+
+    fun spec(low: Boolean = false) = ContourSpec(10.0, labelSuffix = "%", color = color, smoothing = 1, fixed = drawn(low), railLevel = below.takeIf { low })
 
     companion object {
         fun of(name: String?): RefsGuidance? = entries.firstOrNull { it.name == name || it.productId == name }

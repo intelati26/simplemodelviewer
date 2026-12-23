@@ -99,6 +99,7 @@ internal fun drawContourLines(canvas: Canvas, contours: List<ContourLine>, color
         if (strokes) {      // (not where the GPU draws the lines: only their labels are left to the picture)
             line.strokeWidth = w + 2f; line.color = if (c.bold) halo else (halo and 0x00FFFFFF) or 0x90000000.toInt(); canvas.drawPath(path, line)
             line.strokeWidth = w; line.color = if (c.bold) ink else (ink and 0x00FFFFFF) or 0xE0000000.toInt(); canvas.drawPath(path, line)
+            if (c.rail) simplemodelview.RailTies.of(c.points, c.closed, width * 6f, width * 2.5f).let { ties -> line.pathEffect.let { dash -> line.pathEffect = null; canvas.drawLines(ties, line); line.pathEffect = dash } }
         }
         if (labeled && c.labelAt >= 0) labels.add(c)
     }

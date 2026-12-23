@@ -248,7 +248,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
             val q = FloatArray(p.size)
             var k = 0
             while (k + 1 < p.size) { q[k] = dst.left + p[k] * sx; q[k + 1] = dst.top + p[k + 1] * sy; k += 2 }
-            ContourLine(line.level, line.bold, q, line.label, line.labelAt, line.closed)
+            ContourLine(line.level, line.bold, q, line.label, line.labelAt, line.closed, line.rail)
         }
     }
 

@@ -23,6 +23,8 @@ data class ContourSpec(
     val smoothing: Int = Contours.SMOOTHING_PASSES,
     /** Exactly these levels (probabilities: 2, 5, 10 ...), in place of one every [interval]. */
     val fixed: List<Double>? = null,
+    /** The level drawn as a railroad track (a line with cross ties), so it is not mistaken for the others; null: none. */
+    val railLevel: Double? = null,
 ) {
     /** The levels (shown units) between [lo] and [hi], at most [limit] of them (a sanity cap for fields with a wild range). */
     fun levels(lo: Double, hi: Double, limit: Int = 60): List<Double> {
@@ -46,7 +48,7 @@ data class ContourSpec(
 }
 
 /** A contour line in pixels of the picture: [points] are x0, y0, x1, y1, ...; [labelAt] is the vertex that carries [label] (-1: none). */
-class ContourLine(val level: Double, val bold: Boolean, val points: FloatArray, val label: String, val labelAt: Int, val closed: Boolean)
+class ContourLine(val level: Double, val bold: Boolean, val points: FloatArray, val label: String, val labelAt: Int, val closed: Boolean, val rail: Boolean = false)
 
 object Contours {
     /** Which fields get contour lines, from the array name and the shown units; null: none. Intervals follow the usual charts. */
@@ -133,7 +135,7 @@ object Contours {
                     k += 2
                 }
                 val mid = if (i == best && ch.size >= 24) (ch.size / 4) * 2 else -1   // a label on the longest line only, and only if it has room
-                out.add(ContourLine(level, spec.isBold(level), px, spec.label(level), mid, closed))
+                out.add(ContourLine(level, spec.isBold(level), px, spec.label(level), mid, closed, rail = level == spec.railLevel))
             }
         }
         return out

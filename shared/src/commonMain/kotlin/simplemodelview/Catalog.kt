@@ -96,8 +96,10 @@ object Catalog {
         if (id.startsWith("grefs-")) {
             // stored in percent already (wind peaks ~17, tornado ~3; verified on real chunks), shown with the colors of SPC's convective outlook probabilities
             val tornado = id.endsWith("tor_prob")
-            val stops = if (tornado) listOf(2.0 to 0x008B00, 5.0 to 0x8B4726, 10.0 to 0xFFC800, 15.0 to 0xFF0000, 30.0 to 0xFF00FF, 45.0 to 0x912CEE, 60.0 to 0x104E8B)
-            else listOf(5.0 to 0x8B4726, 15.0 to 0xFFC800, 30.0 to 0xFF0000, 45.0 to 0xFF00FF, 60.0 to 0x912CEE)
+            // tornado and hail start one step under SPC's lowest level, in a quiet gray-blue so it does not read as a risk area
+            val below = 0x5F6E87
+            val stops = if (tornado) listOf(1.0 to below, 2.0 to 0x008B00, 5.0 to 0x8B4726, 10.0 to 0xFFC800, 15.0 to 0xFF0000, 30.0 to 0xFF00FF, 45.0 to 0x912CEE, 60.0 to 0x104E8B)
+            else listOfNotNull((2.0 to below).takeIf { id.endsWith("hail_prob") }) + listOf(5.0 to 0x8B4726, 15.0 to 0xFFC800, 30.0 to 0xFF0000, 45.0 to 0xFF00FF, 60.0 to 0x912CEE)
             return Style(Kind.Banded, stops.map { Stop(it.first, it.second) }, factor = 1.0, hideBelow = stops.first().first, units = "%", digits = 0)
         }
         if ("_pb_" in id) return Style(Kind.Paintball, units = "members")
