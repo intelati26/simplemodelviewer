@@ -76,8 +76,10 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
     val background = if (dark) Color(0xFF202428) else Color(0xFFEDEFF2)
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         Column(Modifier.fillMaxSize().background(background).statusBarsPadding().navigationBarsPadding()) {
+            // full-size buttons leave the title no room beside them: it has a line of its own
+            if (!ButtonSize.compact) Text("Radar vs REFS", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Radar vs REFS", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (ButtonSize.compact) Text("Radar vs REFS", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 if (s.busy) BusySpinner(Modifier.padding(end = 2.dp))
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
