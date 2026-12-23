@@ -43,3 +43,6 @@ Highways and cities (androidApp/src/main/assets/roads.f32, cities.txt)
 Data (fetched at run time, not redistributed except small test fixtures)
 - NOAA / NWS: SPC REFS and outlooks, MRMS, National Blend of Models (public domain).
 - LightningCast: CIMSS / University of Wisconsin-Madison (https://cimss.ssec.wisc.edu); check their terms before redistributing.
+- ECMWF AIFS open data, read from ECMWF and by way of dynamical.org (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). This service is based on data and products of the
+  European Centre for Medium-Range Weather Forecasts (ECMWF), www.ecmwf.int. ECMWF does not accept any liability whatsoever for any error or omission in the data, their
+  availability, or for any loss or damage arising from their use. The app crops, reprojects, converts and colors the data.

@@ -1288,6 +1288,9 @@ internal fun SettingsDialog(
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 }
+                CollapsibleSection("Data credits", "ECMWF, NOAA and others") {
+                DataCredits()
+                }
                 CollapsibleSection("Developer", "GPU redraws, timings, CPU pictures") {
                 run {
                     var reports by remember { mutableStateOf(CrashReport.enabled()) }
@@ -1535,7 +1538,7 @@ private fun AreaRow(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-internal const val SETTINGS_NOTE = "Data: NOAA (the National Weather Service, SPC, NSSL and others). Experimental viewer, not a warning or decision-support tool."
+internal const val SETTINGS_NOTE = "Data: NOAA (the National Weather Service, SPC, NSSL and others) and ECMWF. Experimental viewer, not a warning or decision-support tool."
 internal const val DISCLAIMER = "Data: NOAA/NWS Storm Prediction Center. Experimental guidance, not a warning or decision-support tool."
 
 @Composable
