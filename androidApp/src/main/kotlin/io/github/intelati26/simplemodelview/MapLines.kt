@@ -67,8 +67,8 @@ class MapLines(private val context: Context, private val core: Core) {
     }
 
     private val layers: Map<String, Lazy<Layer>> = listOf("statev2", "county", "ca", "mx").associateWith { lazy { load(it) } }
-    /** Reads the lines in the background, all at once, so that the first page finds them there (what it needs sooner it waits for alone). */
-    fun warm() { for (name in layers.keys) kotlin.concurrent.thread(name = "lines-$name") { unitSegments(name) } }
+    /** Reads the lines in the background, all at once, so that the first page finds them there (what it needs sooner it waits for alone). [roads]: the highways too, as large as all the others together. */
+    fun warm(roads: Boolean = false) { for (name in layers.keys + (if (roads) listOf("roads") else emptyList())) kotlin.concurrent.thread(name = "lines-$name") { unitSegments(name) } }
     private val roads: Layer by lazy { load("roads") }
     private fun layer(name: String) = if (name == "roads") roads else layers.getValue(name).value
 

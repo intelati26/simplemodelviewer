@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        AppContainer.lines.warm()        // (the state and county lines: read while the first page is set up, instead of when it asks for them)
+        AppContainer.lines.warm(roads = AppContainer.extras.state.value.roads)        // (the state and county lines: read while the first page is set up, instead of when it asks for them)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         lifecycleScope.launch { Updater.checkIfDue(applicationContext) }      // (at most once a day)
