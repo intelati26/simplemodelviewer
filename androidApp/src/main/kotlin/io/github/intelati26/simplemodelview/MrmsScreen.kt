@@ -113,7 +113,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     }
     val stormMotionState by AppContainer.stormMotion.state.collectAsStateWithLifecycle()
     val extrasState by AppContainer.extras.state.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) { vm.refreshIfStale(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); AppContainer.lightning.refreshIfStale(); AppContainer.probSevere.refreshIfStale(); vm.setLive(true); onPauseOrDispose { vm.setLive(false) } }
+    LifecycleResumeEffect(Unit) { vm.resume(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); AppContainer.lightning.refreshIfStale(); AppContainer.probSevere.refreshIfStale(); vm.setLive(true); onPauseOrDispose { vm.setLive(false) } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
     val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()

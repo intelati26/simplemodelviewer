@@ -516,23 +516,36 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var resumeJob: Job? = null
+
     /**
-     * Coming back to the page after a while: look for newer scans. When the newest one was on screen, jump to the new newest; otherwise
-     * keep the file being looked at.
+     * Coming back to the page (the app restored, or another page left): look for newer scans and alerts at once, not at the next tick of [setLive]. A page left on
+     * an error loads again; a check that fails (the network not back yet) is tried once more. When the newest scan was on screen, the new newest is shown;
+     * otherwise the file being looked at stays.
      */
-    fun refreshIfStale() {
-        if (System.currentTimeMillis() - lastLoad < 3 * 60 * 1000) return
-        viewModelScope.launch { checkForNewer() }
+    fun resume() {
+        resumeJob?.cancel()
+        resumeJob = viewModelScope.launch {
+            if (_state.value.error != null) { load(); return@launch }
+            if (System.currentTimeMillis() - lastLoad < 30_000) return@launch      // (just read)
+            for (attempt in 0..1) {
+                var waited = 0
+                while (_state.value.busy && waited++ < 40) delay(500)      // (the frame left behind is being drawn again)
+                if (checkForNewer()) break
+                delay(5_000)
+            }
+            if (_state.value.alertKinds.isNotEmpty()) { refreshAlerts(force = false); showFrameIfNewest() }
+        }
     }
 
-    /** One look at the server: if a newer scan exists, add it (and follow it when the newest was on screen). Never shows an error. */
-    private suspend fun checkForNewer() {
+    /** One look at the server: if a newer scan exists, add it (and follow it when the newest was on screen). Never shows an error; false when the server could not be read. */
+    private suspend fun checkForNewer(): Boolean {
         val st = _state.value
-        if (st.playing || st.busy || st.error != null || st.files.isEmpty() || st.rainSince != null || st.history != null) return
+        if (st.playing || st.busy || st.error != null || st.files.isEmpty() || st.rainSince != null || st.history != null) return true
         try {
             val files = newestScans(st.product, System.currentTimeMillis() / 1000)
             lastLoad = System.currentTimeMillis()
-            if (files.isEmpty() || files.last().key == st.files.last().key || _state.value.product.id != st.product.id) return
+            if (files.isEmpty() || files.last().key == st.files.last().key || _state.value.product.id != st.product.id) return true
             val atNewest = st.index == st.files.size - 1
             val keep = st.file?.key
             // an older scan being looked at that the new listing no longer reaches stays in front
@@ -541,7 +554,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             update { it.copy(files = listed, index = if (atNewest) listed.size - 1 else listed.indexOfFirst { f -> f.key == keep }.coerceAtLeast(0)) }
             refreshOverlayFiles()
             if (atNewest) showFrame()
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check is not an error to show */ }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }      // (a failed check is not an error to show)
+        return true
     }
 
     private var liveJob: Job? = null
@@ -554,7 +568,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         liveJob?.cancel()
         liveJob = null
         update { it.copy(live = on) }
-        if (!on) return
+        if (!on) { resumeJob?.cancel(); return }
         liveJob = viewModelScope.launch {
             while (true) {
                 delay((_state.value.product.cadenceMinutes * 30L).coerceIn(60L, 300L) * 1000)
