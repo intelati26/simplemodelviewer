@@ -517,14 +517,23 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var resumeJob: Job? = null
+    private var leftAt = 0L      // when the page was last left (0: it has not been)
 
     /**
-     * Coming back to the page (the app restored, or another page left): look for newer scans and alerts at once, not at the next tick of [setLive]. A page left on
-     * an error loads again; a check that fails (the network not back yet) is tried once more. When the newest scan was on screen, the new newest is shown;
-     * otherwise the file being looked at stays.
+     * Coming back to the page (the app restored, or another page left): look for newer scans and alerts at once, not at the next tick of [setLive]. After half a
+     * minute or more away the loop stops and the newest scan is shown, as a live radar is expected to (a picked date's history stays as it was); a shorter
+     * absence (a share sheet, a glance elsewhere) keeps the loop and the frame. A page left on an error loads again; a check that fails (the network not back yet)
+     * is tried once more.
      */
     fun resume() {
         resumeJob?.cancel()
+        val away = leftAt > 0 && System.currentTimeMillis() - leftAt >= 30_000
+        leftAt = 0
+        val st = _state.value
+        if (away && st.history == null) {
+            stopPlaying()
+            if (st.files.isNotEmpty() && st.index != st.files.lastIndex) { update { it.copy(index = st.files.lastIndex) }; showFrame() }
+        }
         resumeJob = viewModelScope.launch {
             if (_state.value.error != null) { load(); return@launch }
             if (System.currentTimeMillis() - lastLoad < 30_000) return@launch      // (just read)
@@ -568,7 +577,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         liveJob?.cancel()
         liveJob = null
         update { it.copy(live = on) }
-        if (!on) { resumeJob?.cancel(); return }
+        if (!on) { resumeJob?.cancel(); leftAt = System.currentTimeMillis(); return }
         liveJob = viewModelScope.launch {
             while (true) {
                 delay((_state.value.product.cadenceMinutes * 30L).coerceIn(60L, 300L) * 1000)
