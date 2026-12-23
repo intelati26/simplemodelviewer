@@ -886,6 +886,25 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         GLES30.glBindVertexArray(0)
     }
 
+    /**
+     * A grid's values as the texture takes them (no data for NaN). Copied a block at a time: one value at a time took most of the hand-over of a new grid, which is the
+     * pause felt on a big pan or zoom.
+     */
+    private fun cellsFor(values: FloatArray): ByteBuffer {
+        val bytes = ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder())
+        val floats = bytes.asFloatBuffer()
+        val block = FloatArray(minOf(16384, values.size))
+        var at = 0
+        while (at < values.size) {
+            val n = minOf(block.size, values.size - at)
+            System.arraycopy(values, at, block, 0, n)
+            for (i in 0 until n) if (block[i].isNaN()) block[i] = NO_DATA
+            floats.put(block, 0, n)
+            at += n
+        }
+        return bytes
+    }
+
     /** The field: one quad over the picture; each pixel looks up the value of its place in the grid (the core's rule: between cells smooth, nearest across families or gaps) and its color in the table. */
     /** One field: its own two textures (the values, the color table), made when the field is new; the shader draws it over the picture (or its part of it). */
     private fun drawField(i: Int, f: GpuField, t: GpuTransform) {
@@ -896,7 +915,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0])
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R32F, f.gridCols, f.gridRows, 0, GLES30.GL_RED, GLES30.GL_FLOAT,
-                ByteBuffer.allocateDirect(f.values.size * 4).order(ByteOrder.nativeOrder()).also { b -> val fb = b.asFloatBuffer(); for (x in f.values) fb.put(if (x.isNaN()) NO_DATA else x); b.rewind() })
+                cellsFor(f.values))
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[1])
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA32F, f.stops.size / 4, 1, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT,
