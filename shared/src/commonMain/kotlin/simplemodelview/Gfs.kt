@@ -365,7 +365,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
             val fields = kotlinx.coroutines.coroutineScope {
                 chunk.map { time -> async { (fileAt(time, 6, fieldId))?.let { load(it, bucket) } } }.awaitAll()
             }
-            for (f in fields) if (f != null) add(f)
+            reading { for (f in fields) if (f != null) add(f) }
             done += chunk.size
             progress(done, steps)
         }
@@ -379,7 +379,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
     private suspend fun index(file: NbmFile): List<GribIndexEntry> = indexes.get(file.url) ?: run {
         val result = http.get(file.url + ".idx")
         if (result.status != 200) throw RefsException("the GFS index could not be read (HTTP ${result.status})")
-        parseGribIndex(result.body.decodeToString()).also { indexes.put(file.url, it) }
+        reading { parseGribIndex(result.body.decodeToString()) }.also { indexes.put(file.url, it) }
     }
 
     /**
@@ -393,7 +393,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         var idx: List<GribIndexEntry>? = null
         for (m in wanted) {
             val name = m.key
-            store.get(file.url, name)?.let { out[name] = it; return@let }
+            reading { store.get(file.url, name) }?.let { out[name] = it }
             if (name in out) continue
             if (idx == null) { status("Reading the GFS index…"); idx = index(file) }
             val (first, last) = findGfsMessage(idx, m, file.leadHours) ?: throw RefsException("that hour has no ${m.variable} at ${m.level}")
@@ -411,10 +411,12 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
                 }
             }.awaitAll()
         }
-        for ((range, body) in ranges.zip(parts)) for ((name, first, last) in missing) if (first >= range.first && last <= range.last) {
-            val bytes = body.copyOfRange((first - range.first).toInt(), (last - range.first + 1).toInt())
-            out[name] = bytes
-            store.put(file.url, name, bytes)
+        reading {
+            for ((range, body) in ranges.zip(parts)) for ((name, first, last) in missing) if (first >= range.first && last <= range.last) {
+                val bytes = body.copyOfRange((first - range.first).toInt(), (last - range.first + 1).toInt())
+                out[name] = bytes
+                store.put(file.url, name, bytes)
+            }
         }
         return out
     }
@@ -440,7 +442,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         val source = "https://nomads.ncep.noaa.gov/gfs.${run[0]}${two(run[1])}${two(run[2])}/${two(run[3])}/atmos|box=${region.joinToString(",")}|" +
             wanted.joinToString(",") { "${it.variable}:${it.level}" }
         val name = file.key.substringAfterLast('/')
-        store.get(source, name)?.let { return it }
+        reading { store.get(source, name) }?.let { return it }
         if (nomadsRestUntil?.hasPassedNow() == false) throw RefsException("not answering a moment ago")
         status("Asking NOMADS for the region\u2026")
         val result = nomadsGate.withPermit {
@@ -451,7 +453,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
             }
         }
         if (result.status != 200 || result.body.size < 100 || result.body[0] != 'G'.code.toByte()) throw RefsException("NOMADS did not return the data (HTTP ${result.status})")
-        store.put(source, name, result.body)
+        reading { store.put(source, name, result.body) }
         return result.body
     }
 
@@ -501,7 +503,7 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     /** The messages decoded at the same time (the decoder is native and each message is its own job): a wind product of a level is three to eight of them. */
     private suspend fun decodeAll(messages: List<ByteArray>): List<GridField> =
-        if (messages.size < 2) messages.map { decodeRaw(it) }
+        if (messages.size < 2) reading { messages.map { decodeRaw(it) } }
         else kotlinx.coroutines.coroutineScope { messages.map { m -> async(kotlinx.coroutines.Dispatchers.Default) { decodeRaw(m) } }.awaitAll() }
 
     private fun decodeRaw(bytes: ByteArray): GridField = try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the GFS message: ${e.message}") }
@@ -535,14 +537,11 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         for (m in wanted) {
             val name = m.key
             // a whole message already kept is used as it is
-            store.get(file.url, name)?.let { out[name] = decodeRaw(it); return@let }
-            if (name in out) continue
-            store.get(file.url, "$name|top")?.let { kept ->
-                val f = try { core.decodeGribPrefix(kept) } catch (e: Exception) { null }
-                if (f != null && f.decodedValues >= needValues) { out[name] = f; return@let }
+            val had = reading {
+                store.get(file.url, name)?.let { decodeRaw(it) }
+                    ?: store.get(file.url, "$name|top")?.let { top -> try { core.decodeGribPrefix(top) } catch (e: Exception) { null } }?.takeIf { it.decodedValues >= needValues }
             }
-            if (name in out) continue
-            missing += m
+            if (had != null) out[name] = had else missing += m
         }
         if (missing.isEmpty()) return out
         status("Reading the GFS index\u2026")
@@ -550,9 +549,11 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         status("Downloading ${missing.joinToString(", ") { it.variable }}\u2026")
         // every message is its own download and its own decoding, a few at a time
         val got = coroutineScope { missing.map { m -> async(kotlinx.coroutines.Dispatchers.Default) { firstRows(file, idx, m, rowsNeeded) } }.awaitAll() }
-        for ((m, part) in missing.zip(got)) {
-            out[m.key] = part.field
-            store.put(file.url, if (part.whole) m.key else "${m.key}|top", part.bytes)
+        reading {
+            for ((m, part) in missing.zip(got)) {
+                out[m.key] = part.field
+                store.put(file.url, if (part.whole) m.key else "${m.key}|top", part.bytes)
+            }
         }
         return out
     }
@@ -610,15 +611,15 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
     suspend fun loadField(file: NbmFile, product: GfsProduct, target: Grid, status: (String) -> Unit = {}, region: DoubleArray? = null, crop: Boolean = true): FloatArray {
         if (AifsSource.owns(file)) {
             val field = aifs.field(file, product, region ?: throw RefsException("AIFS is read for an area"), status)
-            return core.reproject(field.values, field.grid, target)
+            return reading { core.reproject(field.values, field.grid, target) }
         }
         product.combine?.let { combine ->
             val got = fields(file, product.messages, region, crop, status)
-            return combine(product.messages.map { m -> plane(got.getValue(m.key), FloatMap { it }, target) }).also { for (i in it.indices) it[i] = product.convert(it[i]) }
+            return reading { combine(product.messages.map { m -> plane(got.getValue(m.key), FloatMap { it }, target) }).also { for (i in it.indices) it[i] = product.convert(it[i]) } }
         }
         val message = product.message ?: throw RefsException("not a single field")
         val field = fields(file, listOf(message), region, crop, status).getValue(message.key)
-        return plane(field, product.convert, target)
+        return reading { plane(field, product.convert, target) }
     }
 
     private fun converted(values: FloatArray, convert: FloatMap): FloatArray = FloatArray(values.size) { convert(values[it]) }
@@ -629,11 +630,11 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
         product.combine?.let { combine ->
             val got = fields(file, product.messages, region, region != null, status)
             val first = got.getValue(product.messages[0].key)
-            return GfsGlobal(first.grid, converted(combine(product.messages.map { m -> got.getValue(m.key).values }), product.convert))
+            return reading { GfsGlobal(first.grid, converted(combine(product.messages.map { m -> got.getValue(m.key).values }), product.convert)) }
         }
         val message = product.message ?: throw RefsException("not a single field")
         val field = fields(file, listOf(message), region, region != null, status).getValue(message.key)
-        return GfsGlobal(field.grid, converted(field.values, product.convert))
+        return reading { GfsGlobal(field.grid, converted(field.values, product.convert)) }
     }
 
     /**
@@ -643,19 +644,21 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
     suspend fun loadWindGlobal(file: NbmFile, level: Int, colorKey: String, status: (String) -> Unit = {}, region: DoubleArray? = null): GfsGlobal {
         val wanted = windMessages(level, colorKey)
         val fields = fields(file, wanted, region, region != null, status)
-        fun field(m: GfsMessage) = fields.getValue(m.key)
-        val knots = FloatMap { it * GfsCatalog.MS_TO_KNOTS }
-        val grid = field(wanted[0]).grid
-        val height = field(wanted[0]).values.copyOf()
-        if (level == WindProducts.STACK) {
-            val winds = (1..6).map { converted(field(wanted[it]).values, knots) }
-            val color = wanted.getOrNull(7)?.let { converted(field(it).values, GfsCatalog.colorConvert(colorKey)) }
-            return GfsGlobal(grid, WindProducts.packStack(grid.cells, height, winds, color))
+        return reading {
+            fun field(m: GfsMessage) = fields.getValue(m.key)
+            val knots = FloatMap { it * GfsCatalog.MS_TO_KNOTS }
+            val grid = field(wanted[0]).grid
+            val height = field(wanted[0]).values.copyOf()
+            if (level == WindProducts.STACK) {
+                val winds = (1..6).map { converted(field(wanted[it]).values, knots) }
+                val color = wanted.getOrNull(7)?.let { converted(field(it).values, GfsCatalog.colorConvert(colorKey)) }
+                return@reading GfsGlobal(grid, WindProducts.packStack(grid.cells, height, winds, color))
+            }
+            val u = converted(field(wanted[1]).values, knots)
+            val v = converted(field(wanted[2]).values, knots)
+            val color = wanted.getOrNull(3)?.let { converted(field(it).values, GfsCatalog.colorConvert(colorKey)) }
+            GfsGlobal(grid, WindProducts.pack(grid.cells, height, u, v, color))
         }
-        val u = converted(field(wanted[1]).values, knots)
-        val v = converted(field(wanted[2]).values, knots)
-        val color = wanted.getOrNull(3)?.let { converted(field(it).values, GfsCatalog.colorConvert(colorKey)) }
-        return GfsGlobal(grid, WindProducts.pack(grid.cells, height, u, v, color))
     }
 
     /**
@@ -665,24 +668,26 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
     suspend fun loadWind(file: NbmFile, level: Int, colorKey: String, target: Grid, status: (String) -> Unit = {}, region: DoubleArray? = null, crop: Boolean = true): FloatArray {
         val wanted = windMessages(level, colorKey)
         val fields = fields(file, wanted, region, crop, status)
-        fun field(m: GfsMessage) = fields.getValue(m.key)
-        val knots = FloatMap { it * GfsCatalog.MS_TO_KNOTS }
-        val height = plane(field(wanted[0]), { it }, target)
-        if (level == WindProducts.STACK) {
-            val longitudes = core.gridLongitudes(target)
-            val winds = ArrayList<FloatArray>()
-            for (k in WindProducts.stackLevels.indices) {
-                val (su, sv) = GfsWinds.rotate(plane(field(wanted[1 + 2 * k]), knots, target), plane(field(wanted[2 + 2 * k]), knots, target), longitudes)
-                winds += su; winds += sv
+        return reading {
+            fun field(m: GfsMessage) = fields.getValue(m.key)
+            val knots = FloatMap { it * GfsCatalog.MS_TO_KNOTS }
+            val height = plane(field(wanted[0]), { it }, target)
+            if (level == WindProducts.STACK) {
+                val longitudes = core.gridLongitudes(target)
+                val winds = ArrayList<FloatArray>()
+                for (k in WindProducts.stackLevels.indices) {
+                    val (su, sv) = GfsWinds.rotate(plane(field(wanted[1 + 2 * k]), knots, target), plane(field(wanted[2 + 2 * k]), knots, target), longitudes)
+                    winds += su; winds += sv
+                }
+                val stackColor = wanted.getOrNull(7)?.let { plane(field(it), GfsCatalog.colorConvert(colorKey), target) }
+                return@reading WindProducts.packStack(target.cells, height, winds, stackColor)
             }
-            val stackColor = wanted.getOrNull(7)?.let { plane(field(it), GfsCatalog.colorConvert(colorKey), target) }
-            return WindProducts.packStack(target.cells, height, winds, stackColor)
+            val east = plane(field(wanted[1]), knots, target)
+            val north = plane(field(wanted[2]), knots, target)
+            val (u, v) = GfsWinds.rotate(east, north, core.gridLongitudes(target))
+            val colorPlane = wanted.getOrNull(3)?.let { plane(field(it), GfsCatalog.colorConvert(colorKey), target) }
+            WindProducts.pack(target.cells, height, u, v, colorPlane)
         }
-        val east = plane(field(wanted[1]), knots, target)
-        val north = plane(field(wanted[2]), knots, target)
-        val (u, v) = GfsWinds.rotate(east, north, core.gridLongitudes(target))
-        val colorPlane = wanted.getOrNull(3)?.let { plane(field(it), GfsCatalog.colorConvert(colorKey), target) }
-        return WindProducts.pack(target.cells, height, u, v, colorPlane)
     }
 }
 
