@@ -31,20 +31,28 @@ class AlertShape(
     val dashed: Boolean = false,
     val imageUrl: String? = null,       // a discussion's graphic (the area map SPC / WPC publish with it)
     val onset: Long? = null,            // a forecast hazard (high wind, winter storm ...): when it begins; [issued] / [expires] stay the product's own times
-    val tag: String? = null,            // a severe thunderstorm warning's flag, see [SvrTag]
+    val tag: String? = null,            // a warning's damage or tornado flag, see [SvrTag]
 )
 
-/** The flags of a severe thunderstorm warning, short, strongest first, with the color of the dashes that mark its outline. */
+/** The flags of a warning, short. A severe thunderstorm warning's also have the color of the dashes that mark its outline; tornado and flash flood ones are words only. */
 object SvrTag {
     const val DESTRUCTIVE = "SVR-DES"
     const val TORNADO = "SVR-TOR"
     const val CONSIDERABLE = "SVR-CON"
+    const val TORNADO_CONSIDERABLE = "TOR-C"
+    const val TORNADO_EMERGENCY = "TOR-E"
+    const val FLOOD_CONSIDERABLE = "FFlood-C"
+    const val FLOOD_EMERGENCY = "FFlood-E"
     val colors = mapOf(DESTRUCTIVE to 0xFF00FF, TORNADO to 0xFF0000, CONSIDERABLE to 0x8B4513)
 
-    fun of(a: DangerAlert): String? = if (a.event != "Severe Thunderstorm Warning") null else when (AlertGroups.flag(a)) {
-        3 -> DESTRUCTIVE
-        2 -> TORNADO
-        1 -> CONSIDERABLE
+    /** The warnings that can carry a flag. */
+    val events = setOf("Severe Thunderstorm Warning", "Tornado Warning", "Flash Flood Warning")
+
+    fun of(a: DangerAlert): String? = when (a.event) {
+        "Severe Thunderstorm Warning" -> when (AlertGroups.flag(a)) { 3 -> DESTRUCTIVE; 2 -> TORNADO; 1 -> CONSIDERABLE; else -> null }
+        // (tier 2 is also a confirmed tornado with no raised damage threat: the note tells the two apart)
+        "Tornado Warning" -> when { a.tier >= 3 -> TORNADO_EMERGENCY; "onsiderable" in a.note -> TORNADO_CONSIDERABLE; else -> null }
+        "Flash Flood Warning" -> when (a.tier) { 3 -> FLOOD_EMERGENCY; 2 -> FLOOD_CONSIDERABLE; else -> null }
         else -> null
     }
 
@@ -438,7 +446,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
         if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
         if (emptyAnswer(result.body)) return standIn(last.warnings, nowEpochSeconds, "watches and warnings")
         val shapes = withContext(Dispatchers.Default) { parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds) }
-        if (shapes.none { it.title == "Severe Thunderstorm Warning" }) return shapes.also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
+        if (shapes.none { it.title in SvrTag.events }) return shapes.also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
         // the flags are only in the NWS alerts API; when it cannot be read the outlines are drawn without them
         val flagged = try {
             http.get(Danger.url).takeIf { it.status == 200 }?.let { reading { Danger.parse(it.body.decodeToString(), nowEpochSeconds) } }
