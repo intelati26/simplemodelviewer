@@ -426,11 +426,11 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
 }
 
 /** The arrow of one storm in picture pixels: from its middle an hour ahead, with a mark every quarter hour ([tick] is half a mark's length). */
-private fun stormLines(points: List<DoubleArray>, widest: Float, stroke: Float): StormArrow? {
+private fun stormLines(points: List<DoubleArray>, widest: Float, stroke: Float, shortest: Float = 12f): StormArrow? {
     val shaft = FloatArray(points.size * 2) { i -> points[i / 2][i % 2].toFloat() }
     val dx = shaft[shaft.size - 2] - shaft[0]; val dy = shaft[shaft.size - 1] - shaft[1]
     val length = kotlin.math.hypot(dx, dy)
-    if (length < 12f) return null
+    if (length < shortest) return null
     // small marks on a short arrow (a wide view) so that they stay apart, but always reaching past the sides of the line, or they would not show
     val tick = maxOf(stroke * 0.95f, minOf(widest, length / 12f))
     val mark = stroke * 1.7f                 // half a quarter-hour mark: well past the sides of the line, like the arm of a small cross
@@ -534,6 +534,29 @@ internal fun stormDrawsOn(model: StormMotionModel, at: Long, width: Int, project
     return velocityCheckStrokes(flags) + stormStrokes(model.tracks(at).mapNotNull { storm ->
         val points = STORM_MARKS.mapNotNull { minutes -> storm.after(minutes).let { project(it[0], it[1]) } }
         if (points.size < STORM_MARKS.count()) null else stormLines(points, tick, stormStroke(width.toFloat()))
+    })
+}
+
+/**
+ * [stormDrawsOn] for the GPU's globe, on the plane its outlines are built on ([GlobeGpuKit.GEO_PLANE], not tied to a camera): the arrows' sizes are those of a picture [width] pixels
+ * wide whose globe is [radius] pixels, and each arrow is shaped on a plane squeezed to its own latitude, so that its head and marks are square to its line.
+ */
+internal fun stormDrawsOnSphere(model: StormMotionModel, at: Long, width: Int, radius: Double): List<AlertDraw> {
+    val zoom = Math.exp(Math.round(Math.log(radius) * 6.0) / 6.0)          // (in steps, so the arrows are not rebuilt at every small zoom)
+    val pixel = (GlobeGpuKit.GEO_K * Math.toDegrees(1.0 / zoom)).toFloat()      // the plane's units to a screen pixel
+    val tick = maxOf(3f, width / 90f) * pixel
+    val flags = model.flagged(at).mapNotNull { storm ->
+        val o = storm.outline
+        if (o.size < 6) null else FloatArray(o.size / 2 * 2) { i -> GlobeGpuKit.GEO_PLANE(o[i - i % 2], o[i - i % 2 + 1])!![i % 2].toFloat() }
+    }
+    return velocityCheckStrokes(flags) + stormStrokes(model.tracks(at).mapNotNull { storm ->
+        val places = STORM_MARKS.map { minutes -> storm.after(minutes) }
+        val squeeze = Math.cos(Math.toRadians(places.first()[0])).coerceAtLeast(0.2)
+        val points = places.map { GlobeGpuKit.GEO_PLANE(it[0], it[1] * squeeze)!! }
+        stormLines(points, tick, stormStroke(width.toFloat()) * pixel, 12f * pixel)?.let { arrow ->
+            fun back(rings: List<FloatArray>) = rings.map { r -> FloatArray(r.size) { i -> if (i % 2 == 0) ((r[i] - GlobeGpuKit.GEO_X0) / squeeze).toFloat() + GlobeGpuKit.GEO_X0 else r[i] } }
+            StormArrow(back(arrow.body), back(arrow.marks))
+        }
     })
 }
 
