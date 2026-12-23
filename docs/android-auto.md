@@ -31,6 +31,10 @@ from apps that theme Car App Library 1.9+ components, and there are August 2026 
 
 ## Trying it
 
+**A side-loaded build does not show in a real car.** Android Auto's "Unknown sources" developer setting does not cover Car App Library apps: for a car it has to
+come from Google Play (internal app sharing or an internal test track is enough). See [Test Android apps for cars](https://developer.android.com/training/cars/testing).
+Without Play, use the Desktop Head Unit:
+
 1. Install a debug build on a phone with Android Auto, enable developer mode in Android Auto's settings, and start the head unit server from its menu.
 2. On a computer, `adb forward tcp:5277 tcp:5277` and run the Desktop Head Unit (from the Android SDK's `extras/google/auto`).
 3. Open "simplemodelview" from the launcher on the head unit.
