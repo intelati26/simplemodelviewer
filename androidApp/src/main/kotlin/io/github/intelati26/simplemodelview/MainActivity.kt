@@ -1,5 +1,7 @@
 package io.github.intelati26.simplemodelview
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -1103,13 +1105,39 @@ internal fun SettingsDialog(
     settings: Settings, onChange: (Settings) -> Unit, onExport: () -> Unit, onImport: () -> Unit,
     units: simplemodelview.Units, onUnits: (simplemodelview.Units) -> Unit, onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionTitle("Layout")
+    // a short list of groups, each on a page of its own: no screen holds everything. Back returns to the list, and from the list closes.
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun back() { if (page == null) onDismiss() else page = null }
+    androidx.compose.ui.window.Dialog(onDismissRequest = ::back, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = ::back, modifier = Modifier.semantics { contentDescription = "Back" }) { Text("\u2190", fontSize = 22.sp) }
+                    Text(page ?: "Settings", style = MaterialTheme.typography.titleLarge)
+                }
+                androidx.compose.runtime.key(page) {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (page) {
+                            null -> {
+                                @Composable fun Group(name: String, holds: String) = Row(Modifier.fillMaxWidth().clickable { page = name }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name, style = MaterialTheme.typography.bodyLarge)
+                                        Text(holds, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text("\u203A", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Group("Display", listOf(if (AppMode.simple) "Simple" else "Advanced", if (ButtonSize.compact) "compact buttons" else "full buttons",
+                                    if (units.celsius) "\u00B0C" else "\u00B0F", if (units.metricLength) "mm" else "in").joinToString(" \u00B7 "))
+                                Group("Map", "Contours, barbs, counties, markers")
+                                Group("Data and storage", "Wi-Fi only loops, cache, NOMADS, MPAS")
+                                Group("Widgets", "Background use, forecast graph colors")
+                                Group("Updates and backup", "Build ${Updater.installedCode(context)}, export and import")
+                                Group("About and credits", "Version, ECMWF, NOAA and others")
+                                Group("Developer", "Timings, crash reports, GPU")
+                            }
+                            "Display" -> {
+                                SectionTitle("Layout")
                 Column {
                     Text("Pages")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1141,7 +1169,8 @@ internal fun SettingsDialog(
                     UnitRow("Temp", "\u00B0F", "\u00B0C", units.celsius) { onUnits(units.copy(celsius = it)) }
                     UnitRow("Height", "kft", "km", units.kilometers) { onUnits(units.copy(kilometers = it)) }
                 }
-                CollapsibleSection("Map", "contours, barbs, counties, markers") {
+                            }
+                            "Map" -> {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("How every map page draws; each page's own layers (highways, the SPC outlook) are under Map layers on the page.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow("Contour lines", "Draw lines for heights, sea-level pressure and temperatures over the colors (REFS), and for the freezing level and model temperatures (MRMS).", settings.contours) {
@@ -1213,8 +1242,8 @@ internal fun SettingsDialog(
                     onChange(settings.copy(optionsInExport = it))
                 }
                 }
-                }
-                SectionTitle("Data and storage")
+                                            }
+                            "Data and storage" -> {
                 SwitchRow("Download loops on Wi-Fi only", "Play will not start a loop on a metered connection (a loop is about 15 MB).", settings.wifiOnlyLoop) {
                     onChange(settings.copy(wifiOnlyLoop = it))
                 }
@@ -1238,7 +1267,23 @@ internal fun SettingsDialog(
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                CollapsibleSection("Widgets", "background use, forecast graph colors") {
+                run {
+                    var on by remember { mutableStateOf(mpasOn()) }
+                    SwitchRow("NSSL MPAS (tar reader)", "NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
+                        on = it
+                        AppContainer.prefs.edit { putBoolean("mpas", it) }
+                    }
+                    if (on) {
+                        var runs by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_runs", 4)) }
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Score last (runs)", Modifier.align(Alignment.CenterVertically), fontSize = 12.sp)
+                            for (n in listOf(2, 4, 8, 16, 30)) FilterChip(runs == n, { runs = n; AppContainer.prefs.edit { putInt("mpas_runs", n) } }, label = { Text("$n") })
+                        }
+                    }
+                }
+                            }
+                            "Widgets" -> {
                 Column {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
@@ -1255,11 +1300,11 @@ internal fun SettingsDialog(
                 }
                 Text("Forecast graph colors", fontWeight = FontWeight.Bold)
                 MeteogramColorSettings()
-                }
-                CollapsibleSection("Updates", "build " + androidx.compose.ui.platform.LocalContext.current.let { Updater.installedCode(it) }) {
+                            }
+                            "Updates and backup" -> {
+                                SectionTitle("Updates")
                 UpdateSettings()
-                }
-                CollapsibleSection("Backup", "") {
+                                SectionTitle("Backup")
                 Column {
                     Text("Back up or move your settings")
                     Text("Favorites, saved places, starred sounding stations, compare products, these options, the display choices (units, barbs, contours, loops, each page's product, area and level) and the sources (LightningCast and ProbSevere links, the GFS crop switch), as a JSON file you choose where to save. Importing restarts the app.", style = MaterialTheme.typography.bodySmall)
@@ -1287,11 +1332,14 @@ internal fun SettingsDialog(
                     }
                     rainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
-                }
-                CollapsibleSection("Data credits", "ECMWF, NOAA and others") {
-                DataCredits()
-                }
-                CollapsibleSection("Developer", "GPU redraws, timings, CPU pictures") {
+                            }
+                            "About and credits" -> {
+                                Text(buildInfoLine(context), style = MaterialTheme.typography.bodySmall)
+                                Disclaimer(text = SETTINGS_NOTE)
+                                SectionTitle("Data credits")
+                                DataCredits()
+                            }
+                            else -> {
                 run {
                     var reports by remember { mutableStateOf(CrashReport.enabled()) }
                     SwitchRow("Offer crash reports", "After the app closes unexpectedly, the next start offers to open a GitHub issue with the error, the app version and your phone model. You read it and send it; nothing is sent by itself, and it has no places or location.", reports) {
@@ -1337,21 +1385,6 @@ internal fun SettingsDialog(
                     SwitchRow("GPU detail frame (MRMS globe)", "The finer drawing of a zoomed-in MRMS globe (the radar, the temperature fill and the overlays) drawn by the GPU, as the whole globe is. Off puts it back on the picture, which pauses for a moment on each zoom.", detailGpu) {
                         detailGpu = it
                         AppContainer.prefs.edit { putBoolean("gpu_globe_detail", it) }
-                    }
-                }
-                run {
-                    var on by remember { mutableStateOf(mpasOn()) }
-                    SwitchRow("NSSL MPAS (tar reader)", "NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
-                        on = it
-                        AppContainer.prefs.edit { putBoolean("mpas", it) }
-                    }
-                    if (on) {
-                        var runs by remember { mutableStateOf(AppContainer.prefs.getInt("mpas_runs", 4)) }
-                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Score last (runs)", Modifier.align(Alignment.CenterVertically), fontSize = 12.sp)
-                            for (n in listOf(2, 4, 8, 16, 30)) FilterChip(runs == n, { runs = n; AppContainer.prefs.edit { putInt("mpas_runs", n) } }, label = { Text("$n") })
-                        }
                     }
                 }
                 run {
@@ -1405,23 +1438,13 @@ internal fun SettingsDialog(
                         }, label = { Text(name) })
                     }
                 }
+                            }
+                        }
+                    }
                 }
-                Disclaimer(text = SETTINGS_NOTE)
             }
-        },
-    )
-}
-
-/** A section of Settings that opens on a tap (the long ones stay shut until wanted); [summary] sits beside its title. */
-@Composable
-private fun CollapsibleSection(title: String, summary: String = "", content: @Composable () -> Unit) {
-    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        if (summary.isNotEmpty() && !open) Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
-        Text(if (open) "\u25B4" else "\u25BE", color = MaterialTheme.colorScheme.primary)
+        }
     }
-    if (open) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 
 @Composable
