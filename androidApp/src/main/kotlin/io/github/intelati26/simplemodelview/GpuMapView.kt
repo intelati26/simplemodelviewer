@@ -182,7 +182,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var overlayFor: Bitmap? = null
     private var hatchProgram = 0
     private var fillQuadVao = 0
-    private var ebo = IntArray(0)
+    /** A layer's buffers on the GPU, kept while a layer with the same arrays is shown. */
+    private class Held(val vao: Int, val vbo: Int, val ebo: Int, var count: Int = 0)
+    /** The arrays themselves, not what is in them: a data class would hash all of a layer's numbers at every look-up, which is slower than sending them again. */
+    private class HeldKey(val segments: FloatArray, val rings: List<FloatArray>?, val ringSizes: IntArray?, val kind: Int) {
+        override fun hashCode() = (System.identityHashCode(segments) * 31 + System.identityHashCode(rings)) * 31 + kind
+        override fun equals(other: Any?) = other is HeldKey && other.segments === segments && other.rings === rings && other.ringSizes === ringSizes && other.kind == kind
+    }
+    private val held = HashMap<HeldKey, Held>()
     private class TextSlot(val vao: Int, val vbo: Int) { var layer: GpuTextLayer? = null; var count = 0 }
     private val textSlots = ArrayList<TextSlot>()
     private var atlas: GlyphAtlas? = null
@@ -215,7 +222,6 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var globeFieldProgram = 0
     private var curGlobe: GpuGlobe? = null
     private var vao = IntArray(0)
-    private var vbo = IntArray(0)
     private var counts = IntArray(0)
     private var ready = false
     @Volatile var failed = false; private set
@@ -337,7 +343,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         }
         display = EGL14.EGL_NO_DISPLAY; eglContext = EGL14.EGL_NO_CONTEXT; eglSurface = EGL14.EGL_NO_SURFACE
         barbProgram = 0; barbFlagProgram = 0; sphereFillProgram = 0; hatchProgram = 0; discProgram = 0; overlayProgram = 0; overlayTex = 0; overlayFor = null       // (made when first needed: a new context makes them again)
-        ready = false; uploaded = null; fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
+        ready = false; uploaded = null; held.clear(); fieldUploaded.clear(); fieldTex.clear(); textSlots.clear(); atlas = null
         pUpdate = 0; pDraw = 0; pScreenProg = 0; pWindTex = 0; pWindFor = null; pScreenW = 0; pScreenH = 0; pViewKey = null; pState[0] = 0; pScreen[0] = 0
         handler.removeCallbacks(tick); ticking = false
     }
@@ -409,14 +415,24 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     }
 
 
-    /** New segment arrays go into GPU buffers (once); the same arrays again are not uploaded. */
+    /**
+     * New segment arrays go into GPU buffers (once); arrays already there are not sent again, whatever else in the list changed. A redraw changes the station and name
+     * layers every time, and sending the county, state and highway lines again with them held the screen still for a moment.
+     */
     private fun upload(now: List<GpuLayer>) {
         val old = uploaded
         if (old != null && old.size == now.size && old.indices.all { old[it].segments === now[it].segments }) { uploaded = now; return }
-        if (vbo.isNotEmpty()) { GLES30.glDeleteBuffers(vbo.size, vbo, 0); GLES30.glDeleteBuffers(ebo.size, ebo, 0); GLES30.glDeleteVertexArrays(vao.size, vao, 0) }
-        vbo = IntArray(now.size); vao = IntArray(now.size); counts = IntArray(now.size); ebo = IntArray(now.size)
-        GLES30.glGenBuffers(now.size, vbo, 0); GLES30.glGenBuffers(now.size, ebo, 0); GLES30.glGenVertexArrays(now.size, vao, 0)
+        vao = IntArray(now.size); counts = IntArray(now.size)
+        val used = HashSet<HeldKey>()
         for ((i, l) in now.withIndex()) {
+            val key = HeldKey(l.segments, l.fillRings, l.ringSizes, (if (l.sphere) 1 else 0) + (if (l.anchored) 2 else 0) + l.barb * 4)
+            used += key
+            held[key]?.let { vao[i] = it.vao; counts[i] = it.count; continue }
+            val made = IntArray(3)
+            GLES30.glGenVertexArrays(1, made, 0); GLES30.glGenBuffers(2, made, 1)
+            val new = Held(made[0], made[1], made[2])
+            held[key] = new
+            vao[i] = new.vao
             val sizes = l.ringSizes
             if (l.sphere && sizes != null) {
                 val idx = IntArray(l.segments.size / 3 + sizes.size)
@@ -425,10 +441,10 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
                 val vb = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
                 val ib = ByteBuffer.allocateDirect(idx.size * 4).order(ByteOrder.nativeOrder()).also { it.asIntBuffer().put(idx) }
                 GLES30.glBindVertexArray(vao[i])
-                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i]); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, vb, GLES30.GL_STATIC_DRAW)
-                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo[i]); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, new.vbo); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, vb, GLES30.GL_STATIC_DRAW)
+                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, new.ebo); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
                 GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, 0); GLES30.glVertexAttribDivisor(0, 0)
-                counts[i] = idx.size
+                counts[i] = idx.size; new.count = counts[i]
                 continue
             }
             val rings = l.fillRings
@@ -440,32 +456,36 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
                 val vb = ByteBuffer.allocateDirect(verts.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(verts) }
                 val ib = ByteBuffer.allocateDirect(idx.size * 4).order(ByteOrder.nativeOrder()).also { it.asIntBuffer().put(idx) }
                 GLES30.glBindVertexArray(vao[i])
-                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i]); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, verts.size * 4, vb, GLES30.GL_STATIC_DRAW)
-                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo[i]); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, new.vbo); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, verts.size * 4, vb, GLES30.GL_STATIC_DRAW)
+                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, new.ebo); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
                 GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0); GLES30.glVertexAttribDivisor(0, 0)
-                counts[i] = idx.size
+                counts[i] = idx.size; new.count = counts[i]
                 continue
             }
             val buf = ByteBuffer.allocateDirect(l.segments.size * 4).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(l.segments) }
-            GLES30.glBindVertexArray(vao[i]); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[i])
+            GLES30.glBindVertexArray(vao[i]); GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, new.vbo)
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, l.segments.size * 4, buf, GLES30.GL_STATIC_DRAW)
             if (l.sphere && l.barb != 0) {
                 GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 44, 0); GLES30.glVertexAttribDivisor(0, 1)
                 GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, 44, 12); GLES30.glVertexAttribDivisor(1, 1)
                 GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 44, 28); GLES30.glVertexAttribDivisor(2, 1)
-                counts[i] = l.segments.size / 11
+                counts[i] = l.segments.size / 11; new.count = counts[i]
                 continue
             }
             if (l.sphere) {
                 GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, 0); GLES30.glVertexAttribDivisor(0, 1)
                 GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, 12); GLES30.glVertexAttribDivisor(1, 1)
-                counts[i] = l.segments.size / 6
+                counts[i] = l.segments.size / 6; new.count = counts[i]
                 continue
             }
             val stride = if (l.anchored) 32 else 16
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, stride, 0); GLES30.glVertexAttribDivisor(0, 1)
             if (l.anchored) { GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, stride, 16); GLES30.glVertexAttribDivisor(1, 1) }
-            counts[i] = l.segments.size / (stride / 4)
+            counts[i] = l.segments.size / (stride / 4); new.count = counts[i]
+        }
+        for (key in held.keys.filter { it !in used }) {
+            val old1 = held.remove(key) ?: continue
+            GLES30.glDeleteVertexArrays(1, intArrayOf(old1.vao), 0); GLES30.glDeleteBuffers(2, intArrayOf(old1.vbo, old1.ebo), 0)
         }
         GLES30.glBindVertexArray(0)
         uploaded = now
@@ -849,8 +869,9 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private fun drawText(slot: Int, l: GpuTextLayer, atlasSize: Float, t: GpuTransform) {
         if (l.labels.isEmpty()) return
         var a = atlas
-        if (a == null || a.sizePx != atlasSize) {
-            a = GlyphAtlas(atlasSize); atlas = a; for (sl in textSlots) sl.layer = null
+        // (the letters are drawn once and scaled a little: names grow with the zoom, and drawing them anew for every size held the screen too)
+        if (a == null || atlasSize > a.sizePx || atlasSize < a.sizePx * 0.8f) {
+            a = GlyphAtlas(if (a == null) atlasSize else atlasSize * 1.1f); atlas = a; for (sl in textSlots) sl.layer = null
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, atlasTex)
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, a.width, a.height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, a.rgba)
