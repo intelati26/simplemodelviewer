@@ -70,11 +70,13 @@ internal fun ModelHeader(
     timeShort: List<String> = emptyList(),
     /** Region, Share and Reload on the time line (a page whose run control is short), not on a line of their own. */
     inline: Boolean = false,
+    /** False where the page's menu has Share instead, for the row's width. */
+    shareOnRow: Boolean = true,
 ) {
     val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     var regionPicker by remember { mutableStateOf(false) }
     Column(if (bare) modifier.fillMaxWidth() else modifier.fillMaxWidth().background(panel).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(ButtonSize.gap), verticalAlignment = Alignment.CenterVertically) {
             top()
             PanLockButton()
             PageMenu(page, onOpen)
@@ -83,9 +85,9 @@ internal fun ModelHeader(
         product?.let { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { it() } }
         val actions: @Composable () -> Unit = {
             if (region != null) region()
-            else TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
-            TextButton(onClick = onShare, enabled = canShare, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
-            if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
+            else TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
+            if (shareOnRow) TextButton(onClick = onShare, enabled = canShare, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
+            if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             FitText(listOf(timeText) + timeShort, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it.tapLocalTimes() }, MaterialTheme.typography.bodySmall)

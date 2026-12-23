@@ -69,7 +69,7 @@ internal fun MapLayersRow(
         // (beside the outlook's key only the panel's name fits: what is on is in the panel)
         // one row for the layers and the outlook (both open the same dialog); a text row, not a 48 dp touch target, as the MRMS footer's
         if (MapFeature.Outlook in features) OutlookRow(outlook, valid, onClick = { open = true }, layers = "Layers")
-        else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } }
     }

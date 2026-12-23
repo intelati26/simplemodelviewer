@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
@@ -339,9 +340,9 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(mapBackground)) {
         val wide = maxWidth >= 720.dp && maxWidth > maxHeight
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-          // compact header: chips and buttons are 32 dp tall instead of being padded out to the 48 dp touch-target minimum
+          // the header sizes its own buttons ([ButtonSize]) instead of having each padded out
           androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(ButtonSize.gap), verticalAlignment = Alignment.CenterVertically) {
                 val activeProduct = vm.activeProduct(s)
                 val stepped = vm.steppable(s)
                 val at = stepped.indexOfFirst { it.id == activeProduct?.id }
@@ -389,8 +390,8 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 FitText(listOfNotNull(whole, valid?.takeIf { guidance == null }?.let { LocalTimes.day(it) }), Modifier.weight(1f).tapLocalTimes(), MaterialTheme.typography.bodySmall)
                 if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
                 SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else { vm.setGlobe(false); vm.pickSector(it) } }, onMapHere = if (s.globe) vm::showMapHere else null)
-                TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
-                TextButton(onClick = vm::goToNow, enabled = s.times.size > 1, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Now") }
+                TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
+                TextButton(onClick = vm::goToNow, enabled = s.times.size > 1, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Now") }
             }
           }
         }
@@ -714,7 +715,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
 @Composable
 internal fun SectorMenu(current: String, onGlobe: (() -> Unit)?, onPick: (Sector) -> Unit, onMapHere: (() -> Unit)? = null, sectors: List<Sector> = Sector.all) {
     var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(current) }
+    TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(current) }
     if (open) SectorPicker(
         current, sectors,
         onGlobe = onGlobe?.let { g -> { open = false; g() } }, onMapHere = onMapHere?.let { m -> { open = false; m() } },
@@ -965,7 +966,7 @@ private fun ProductRow(product: Product, selected: Boolean, favorite: Boolean, o
 private fun MoreMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, compare: Boolean, canCompare: Boolean, onGlobe: Boolean, onCompare: (Boolean) -> Unit, onSwap: () -> Unit, canSound: Boolean, onSounding: () -> Unit, diff: Boolean = false, onDiff: ((Boolean) -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("\u22EE", fontSize = 22.sp) }
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("\u22EE", fontSize = 22.sp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (!AppMode.simple) DropdownMenuItem(text = { Text(if (compare) "One picture" else if (onGlobe) "Compare (on the nearest region)" else "Compare two products") }, enabled = compare || canCompare, onClick = { open = false; onCompare(!compare) })
             if (compare && !AppMode.simple) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { open = false; onSwap() })
@@ -1123,6 +1124,9 @@ internal fun SettingsDialog(
                 }
                 SwitchRow("Minimal layout", "The map fills the screen; the product, run, loop and overlay controls open from a menu button.", settings.minimalUi) {
                     onChange(settings.copy(minimalUi = it))
+                }
+                SwitchRow("Compact buttons", "Smaller buttons on the map pages leave more map. Off: full-size buttons, easier to hit.", ButtonSize.compact) {
+                    ButtonSize.chooseCompact(it)
                 }
                 SectionTitle("Units")
                 Column {      // (the radar page's fields follow these; the model fields have their own fixed units)

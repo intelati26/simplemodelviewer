@@ -40,7 +40,7 @@ import androidx.core.content.edit
 internal fun LoopLengthMenu(length: Int, total: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 6.dp)) {
             Text((if (length <= 0 || length >= total) "Loop" else "Loop $length") + " \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -57,7 +57,7 @@ internal fun LoopLengthMenu(length: Int, total: Int, onPick: (Int) -> Unit) {
 internal fun LoopButton(length: Int, total: Int, onPick: (Int) -> Unit, more: (@Composable (close: () -> Unit) -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 6.dp)) {
             Text((if (length <= 0 || length >= total) "Loop" else "Loop $length") + " \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -112,7 +112,7 @@ internal object TimeStep {
 internal fun TimeStepMenu(upperAir: Boolean, valid: List<Long>, onChange: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text((if (simplemodelview.stepsEveryFrame(valid, TimeStep.hours(upperAir))) "Every frame" else "Step ${TimeStep.hours(upperAir)} h") + " \u25BE", fontSize = 12.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -134,7 +134,7 @@ internal fun TimeStepChoices(upperAir: Boolean, valid: List<Long>, onChange: () 
 /** The small Loop button on the line with the arrows: opens and folds the range bar above it. */
 @Composable
 internal fun LoopToggle() {
-    TextButton(onClick = LoopBar::toggle, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+    TextButton(onClick = LoopBar::toggle, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) {
         Text("Loop " + if (LoopBar.open) "\u25BE" else "\u25B4", fontSize = 12.sp)
     }
 }

@@ -51,7 +51,7 @@ internal fun PanLockButton(modifier: Modifier = Modifier) {
     Hint(if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Lock the map to read by dragging") {
         androidx.compose.material3.IconToggleButton(
             checked = PanLock.on, onCheckedChange = { PanLock.toggle() },
-            modifier = modifier.size(32.dp).semantics { contentDescription = if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Pan lock off" },
+            modifier = modifier.size(width = if (ButtonSize.compact) 32.dp else 40.dp, height = ButtonSize.height).semantics { contentDescription = if (PanLock.on) "Pan lock on: a drag moves the crosshair" else "Pan lock off" },
         ) { LockIcon(PanLock.on) }
     }
 }

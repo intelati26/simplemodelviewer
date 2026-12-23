@@ -168,17 +168,17 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         val (at, stepCount) = vm.stepPosition(s)
                         ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
                         androidx.compose.material3.OutlinedButton(
-                            onClick = { picker = true }, modifier = Modifier.weight(1f).height(32.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
+                            onClick = { picker = true }, modifier = Modifier.weight(1f).chipSize(), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
                         ) { Text(simplemodelview.shortProductTitle(vm.activeTitle(s)), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         if (!AppMode.simple) Hint("Flip to the previous product") {
                                                  TextButton(
                                 onClick = vm::flipProduct, enabled = s.other != null,
-                                modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width).semantics { contentDescription = "Flip to the previous product" }, contentPadding = PaddingValues(horizontal = 6.dp),
                             ) { Text("\u21C4", fontSize = 20.sp) }
                                              }
                         ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
                     },
-                    menu = { MrmsMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
+                    menu = { MrmsMenu(onShare = if (ButtonSize.compact || s.map == null) null else ({ sharing = true }), onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
                     timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) " " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) " \u25CF" else "   \u25CF live" else "" } ?: "",
                     onTimeClick = { timePicker = true },
                     busy = s.busy && s.map != null,
@@ -188,20 +188,20 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         Hint("Overlays") {
                             TextButton(
                                 onClick = { overlayTree = true },
-                                modifier = Modifier.height(32.dp).widthIn(min = 26.dp).semantics { contentDescription = "Overlays" }, contentPadding = PaddingValues(horizontal = 3.dp),
+                                modifier = Modifier.height(ButtonSize.height).widthIn(min = if (ButtonSize.compact) 26.dp else ButtonSize.width).semantics { contentDescription = "Overlays" }, contentPadding = PaddingValues(horizontal = 3.dp),
                             ) { LayersIcon() }
                         }
                         // compare in one tap: two panes, one over the other (the menu has it too, with the swap and the difference)
                         if (!AppMode.simple) Hint(if (s.compare) "One picture" else "Compare two products") {
                                                  TextButton(
                                 onClick = { (vm::setCompare)(!s.compare) },
-                                modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 3.dp),
+                                modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width).semantics { contentDescription = if (s.compare) "One picture" else "Compare two products" }, contentPadding = PaddingValues(horizontal = 3.dp),
                             ) { TwoPanes(filled = s.compare, faded = false) }
                                              }
                     },
                     sector = s.sector.name,
                     region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
-                    onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
+                    onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true }, shareOnRow = ButtonSize.compact,
                     // to the newest frame (out of a history span or a rainfall total too), as on the model pages
                     reloadLabel = "Now", onReload = vm::goToNow,
                     notice = s.notice, onDismissNotice = vm::dismissNotice, status = null,
@@ -272,7 +272,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 var open by remember { mutableStateOf(false) }
                 val magenta = SpanStyle(color = Color(0xFFD500F9), fontWeight = FontWeight.Bold)
                 val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clickable(enabled = groups.isNotEmpty()) { open = !open }) {
+                Column(Modifier.fillMaxWidth().clickable(enabled = groups.isNotEmpty()) { open = !open }.padding(horizontal = 12.dp, vertical = if (ButtonSize.compact) 2.dp else 10.dp)) {
                     when {
                         flagged.isEmpty() -> Text(if (AppContainer.stormMotion.storms(frameAt).isEmpty()) "Check velocity: no ProbSevere storms for this time" else "Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         groups.isEmpty() -> Text("Check velocity: ${flagged.size} storm${if (flagged.size == 1) "" else "s"} at ProbTor ${stormMotionState.checkAt}%+, finding the working radars…", style = MaterialTheme.typography.labelSmall)
@@ -317,7 +317,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 var minMenu by remember { mutableStateOf(false) }
                 val choices = simplemodelview.overlayThresholdChoices(s.product.styleIn(s.units))
                 Box(Modifier.padding(horizontal = 12.dp)) {
-                    TextButton(onClick = { minMenu = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Show rotation of \u2265 ${fixed(s.rotationMin, 0)} (x10\u207B\u00B3 /s) \u25BE", fontSize = 13.sp) }
+                    TextButton(onClick = { minMenu = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Show rotation of \u2265 ${fixed(s.rotationMin, 0)} (x10\u207B\u00B3 /s) \u25BE", fontSize = 13.sp) }
                     DropdownMenu(expanded = minMenu, onDismissRequest = { minMenu = false }) {
                         for (v in choices) DropdownMenuItem(text = { Text("\u2265 ${fixed(v, 0)}" + when { v <= 2.0 -> "  (everything above the noise)"; v >= 15.0 -> "  (strong)"; else -> "" }) }, onClick = { minMenu = false; vm.setRotationMin(v) })
                     }
@@ -537,11 +537,12 @@ private fun TwoPanes(filled: Boolean, faded: Boolean) {
 }
 
 @Composable
-internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, onRain: (() -> Unit)? = null, compare: Boolean = false, canCompare: Boolean = false, onGlobe: Boolean = false, onCompare: ((Boolean) -> Unit)? = null, onSwap: (() -> Unit)? = null, canSound: Boolean = false, onSounding: (() -> Unit)? = null, diff: Boolean = false, onDiff: ((Boolean) -> Unit)? = null) {
+internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, onRain: (() -> Unit)? = null, compare: Boolean = false, canCompare: Boolean = false, onGlobe: Boolean = false, onCompare: ((Boolean) -> Unit)? = null, onSwap: (() -> Unit)? = null, canSound: Boolean = false, onSounding: (() -> Unit)? = null, diff: Boolean = false, onDiff: ((Boolean) -> Unit)? = null, onShare: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onShare != null) DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; onShare() })
             if (onRain != null) DropdownMenuItem(text = { Text("Rainfall since a date and time\u2026") }, onClick = { open = false; onRain() })
             if (onCompare != null && !AppMode.simple) DropdownMenuItem(text = { Text(if (compare) "One picture" else if (onGlobe) "Compare (on the nearest region)" else "Compare two products") }, enabled = compare || canCompare, onClick = { open = false; onCompare(!compare) })
             if (compare && onSwap != null && !AppMode.simple) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { open = false; onSwap() })
@@ -722,7 +723,7 @@ private fun WinterLegend() {
 private fun FrameSpacingChip(frames15: Boolean, onPick: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(if (frames15) "15 min \u25BE" else "2 min \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

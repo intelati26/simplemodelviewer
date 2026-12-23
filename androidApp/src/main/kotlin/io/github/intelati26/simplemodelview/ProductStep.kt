@@ -21,7 +21,7 @@ internal fun ProductStepButton(next: Boolean, enabled: Boolean, onClick: () -> U
     Hint(if (next) "Next product" else "Previous product") {
         TextButton(
             onClick = onClick, enabled = enabled,
-            modifier = Modifier.height(32.dp).widthIn(min = 32.dp).semantics { contentDescription = if (next) "Next product" else "Previous product" },
+            modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width).semantics { contentDescription = if (next) "Next product" else "Previous product" },
             contentPadding = PaddingValues(horizontal = 6.dp),
         ) { Text(if (next) "›" else "‹", fontSize = 24.sp) }
     }
@@ -44,14 +44,14 @@ internal fun TimeStepRow(index: Int, count: Int, playing: Boolean, onToggle: () 
     ) {
         TextButton(
             onClick = { back?.let(onPick) }, enabled = back != null,
-            modifier = Modifier.height(32.dp).widthIn(min = 40.dp).semantics { contentDescription = "Previous time" }, contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.height(ButtonSize.height).widthIn(min = if (ButtonSize.compact) 40.dp else maxOf(40.dp, ButtonSize.width)).semantics { contentDescription = "Previous time" }, contentPadding = PaddingValues(horizontal = 12.dp),
         ) { Text("\u2039", fontSize = 24.sp) }
         TextButton(
-            onClick = onToggle, modifier = Modifier.height(32.dp).widthIn(min = 56.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, contentPadding = PaddingValues(horizontal = 10.dp),
+            onClick = onToggle, modifier = Modifier.height(ButtonSize.height).widthIn(min = 56.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, contentPadding = PaddingValues(horizontal = 10.dp),
         ) { Text(if (playing) "\u275A\u275A" else "\u25B6", fontSize = 18.sp) }
         TextButton(
             onClick = { forward?.let(onPick) }, enabled = forward != null,
-            modifier = Modifier.height(32.dp).widthIn(min = 40.dp).semantics { contentDescription = "Next time" }, contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.height(ButtonSize.height).widthIn(min = if (ButtonSize.compact) 40.dp else maxOf(40.dp, ButtonSize.width)).semantics { contentDescription = "Next time" }, contentPadding = PaddingValues(horizontal = 12.dp),
         ) { Text("\u203A", fontSize = 24.sp) }
         Text("${index + 1} / $count", Modifier.padding(start = 8.dp), style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
         step?.invoke()
@@ -77,16 +77,16 @@ internal fun TimeBar(
     val forward = if (kept == null) (index + 1).takeIf { it < count } else simplemodelview.stepNeighbor(kept, index, 1)
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         TextButton(
-            onClick = onToggle, modifier = Modifier.height(32.dp).widthIn(min = 44.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }, contentPadding = PaddingValues(horizontal = 8.dp),
+            onClick = onToggle, modifier = Modifier.height(ButtonSize.height).widthIn(min = if (ButtonSize.compact) 44.dp else maxOf(44.dp, ButtonSize.width)).semantics { contentDescription = if (playing) "Pause" else "Play" }, contentPadding = PaddingValues(horizontal = 8.dp),
         ) { Text(if (playing) "\u275A\u275A" else "\u25B6", fontSize = 18.sp) }
         TextButton(
             onClick = { back?.let(onPick) }, enabled = back != null,
-            modifier = Modifier.height(32.dp).widthIn(min = 36.dp).semantics { contentDescription = "Previous time" }, contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.height(ButtonSize.height).widthIn(min = if (ButtonSize.compact) 36.dp else maxOf(36.dp, ButtonSize.width)).semantics { contentDescription = "Previous time" }, contentPadding = PaddingValues(horizontal = 8.dp),
         ) { Text("\u2039", fontSize = 24.sp) }
         CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(count - 1).coerceAtLeast(1).toFloat(), modifier = Modifier.weight(1f))
         TextButton(
             onClick = { forward?.let(onPick) }, enabled = forward != null,
-            modifier = Modifier.height(32.dp).widthIn(min = 36.dp).semantics { contentDescription = "Next time" }, contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.height(ButtonSize.height).widthIn(min = if (ButtonSize.compact) 36.dp else maxOf(36.dp, ButtonSize.width)).semantics { contentDescription = "Next time" }, contentPadding = PaddingValues(horizontal = 8.dp),
         ) { Text("\u203A", fontSize = 24.sp) }
         if (loopMenu) LoopButton(length, count, onLength, more)
         trailing?.invoke()

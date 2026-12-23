@@ -155,7 +155,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                         AssistChip(
                             onClick = { cyclePicker = true },
                             label = { Text(if (s.compare && s.activePane == 1 && s.other != null && s.otherCycle != null) "Run " + s.otherCycle!!.shortLabel + " · lower" else s.cycle?.let { "Run " + it.shortLabel + (if (it.grib) " · GRIB" else "") + (if (s.following) "" else " · set") } ?: "Run") },
-                            modifier = Modifier.height(32.dp),
+                            modifier = Modifier.chipSize(),
                         )
                     },
                     sector = s.sector.name,
@@ -302,7 +302,7 @@ internal fun NbmLoopMenu(spanHours: Int, frames: List<NbmFile>, onPick: (Int) ->
     val spans = nbmLoopSpans(total)
     val fromShown by AppContainer.loopFromShown.collectAsStateWithLifecycle()
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 6.dp)) {
             Text("Loop" + (if (spanHours < 0) " ${-spanHours} steps" else spans.firstOrNull { it.hours == spanHours && spanHours > 0 }?.label?.let { " $it" } ?: "") + " \u25BE", fontSize = 13.sp, maxLines = 1)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -353,7 +353,7 @@ private fun NbmVariantRow(family: simplemodelview.NbmFamily, current: simplemode
 private fun NbmChoiceMenu(selected: String, choices: List<String>, noteOf: (String) -> String?, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        AssistChip(onClick = { open = true }, label = { Text(selected + " \u25BE", maxLines = 1) }, modifier = Modifier.height(32.dp))
+        AssistChip(onClick = { open = true }, label = { Text(selected + " \u25BE", maxLines = 1) }, modifier = Modifier.chipSize())
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (choice in choices) DropdownMenuItem(text = {
                 Column {

@@ -85,7 +85,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                 var wholeMap by remember { mutableStateOf(false) }
                 var withScores by remember { mutableStateOf(true) }
                 var making by remember { mutableStateOf(false) }
-                TextButton(onClick = { sharing = true }, enabled = !making && (s.model != null || s.tiles.any { it.bitmap != null }), modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(if (making) "Making…" else "Share") }
+                TextButton(onClick = { sharing = true }, enabled = !making && (s.model != null || s.tiles.any { it.bitmap != null }), modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(if (making) "Making…" else "Share") }
                 if (sharing) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { sharing = false },
                     title = { Text("Share the comparison") },
@@ -118,7 +118,7 @@ internal fun CompareScreen(vm: CompareViewModel, onOpen: (String) -> Unit) {
                     },
                     dismissButton = { TextButton(onClick = { sharing = false }) { Text("Cancel") } },
                 )
-                TextButton(onClick = vm::load, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
+                TextButton(onClick = vm::load, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reload") }
                 PageMenu("compare", onOpen)
                 PanLockButton()
                 SettingsMenuButton()

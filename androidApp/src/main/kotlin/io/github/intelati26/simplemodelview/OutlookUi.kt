@@ -62,9 +62,9 @@ internal fun OutlookRow(state: OutlookState, valid: Long?, onClick: () -> Unit,
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
-                TextButton(onClick = onClick, modifier = Modifier.height(32.dp).align(Alignment.CenterVertically), contentPadding = PaddingValues(start = 12.dp)) { Text(head, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                TextButton(onClick = onClick, modifier = Modifier.height(ButtonSize.height).align(Alignment.CenterVertically), contentPadding = PaddingValues(start = 12.dp)) { Text(head, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            for (shape in shapes) Row(Modifier.height(32.dp).align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+            for (shape in shapes) Row(Modifier.height(ButtonSize.height).align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
                 Text(" " + simplemodelview.outlookShortTitle(shape.title), style = MaterialTheme.typography.labelSmall)
             }

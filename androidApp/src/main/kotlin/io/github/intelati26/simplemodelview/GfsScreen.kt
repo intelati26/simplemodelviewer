@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -153,7 +154,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     menu = {
                     var more by remember { mutableStateOf(false) }
                     Box {
-                        TextButton(onClick = { more = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
+                        TextButton(onClick = { more = true }, modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             if (s.compare) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { more = false; vm.swapPanes() })
                             if (s.compare && !AppMode.simple) DropdownMenuItem(text = { Text(if (s.diff) "Show the lower pane itself" else "Show 1 minus 2 in the lower pane") }, onClick = { more = false; vm.setDifference(!s.diff) })
@@ -176,7 +177,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                     run = {
                     var runMenu by remember { mutableStateOf(false) }
                     Box {
-                        AssistChip(onClick = { runMenu = true }, label = { Text(if (s.history) (s.historyRange?.let { r -> formatUtc(r.first).take(10) + "…" } ?: "History ${s.historyDays} d") else if (s.compare && s.activePane == 1 && s.other != null && s.otherCycle != null) "Run " + s.otherCycle!!.shortLabel + " · lower" else s.cycle?.let { "Run " + it.shortLabel + if (s.following) "" else " · set" } ?: "Run") }, modifier = Modifier.height(32.dp))
+                        AssistChip(onClick = { runMenu = true }, label = { Text(if (s.history) (s.historyRange?.let { r -> formatUtc(r.first).take(10) + "…" } ?: "History ${s.historyDays} d") else if (s.compare && s.activePane == 1 && s.other != null && s.otherCycle != null) "Run " + s.otherCycle!!.shortLabel + " · lower" else s.cycle?.let { "Run " + it.shortLabel + if (s.following) "" else " · set" } ?: "Run") }, modifier = Modifier.chipSize())
                         DropdownMenu(expanded = runMenu, onDismissRequest = { runMenu = false }) {
                             DropdownMenuItem(text = { Text("Newest run") }, onClick = { runMenu = false; vm.pickCycleActive(null) })
                             for (c in s.cycles) DropdownMenuItem(text = { Text(c.label) }, onClick = { runMenu = false; vm.pickCycleActive(c) })
@@ -199,7 +200,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         onPick = { regionPicker = false; if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onDismiss = { regionPicker = false },
                     )
                     Box {
-                        TextButton(onClick = { sectorMenu = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text((if (s.polar != null) (if (s.polar?.north == true) "N polar" else "S polar") else if (s.globe) "Globe" else s.sector.name) + " ▾", maxLines = 1) }
+                        TextButton(onClick = { sectorMenu = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text((if (s.polar != null) (if (s.polar?.north == true) "N polar" else "S polar") else if (s.globe) "Globe" else s.sector.name) + " ▾", maxLines = 1) }
                         DropdownMenu(expanded = sectorMenu, onDismissRequest = { sectorMenu = false; sectorPage = 0 }) {
                             val wide = GFS_SECTORS.take(4)
                             when (sectorPage) {

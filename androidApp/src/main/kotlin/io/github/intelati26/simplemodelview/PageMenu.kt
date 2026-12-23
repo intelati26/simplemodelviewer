@@ -57,7 +57,7 @@ internal val PAGE_SECTIONS = listOf(
 internal fun PageMenu(current: String, onOpen: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) {
             Text((APP_PAGES.firstOrNull { it.first == current }?.second ?: "Pages") + " ▾")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
