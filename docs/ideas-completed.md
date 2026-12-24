@@ -57,6 +57,6 @@ Items moved out of docs/ideas.md once they were done, settled or dropped, text v
 
 ---
 
-**"Next run arriving in"** — completed 2026-12-23 for HRRR, RRFS (top of the run menu) and REFS (with the file times), from the measured posting times in `Lateness.kt`. M04 and MPAS have no countdown.
+**"Next run arriving in"** — completed 2026-12-23 for HRRR, RRFS (top of the run menu) and REFS (with the file times), from the measured posting times in `Lateness.kt`. M04 and MPAS have no countdown. **M04 measured 2026-12-23** (55 runs, 12-10 06Z to 12-24 00Z, NOAA AWS file times after the run's start): 00Z/12Z f001 1:37-1:42 (median 1:40), f060 3:27-3:38; 06Z/18Z f001 1:12-1:17 (median 1:14), f060 3:02-3:10.
 
 | "Next run arriving in …" for HRRR and the REFS members (owner, 2026-12-22: "the next *operational* idea") | **next operational idea**; not built | A countdown to the next run's first files, not only to the current one's end. There already: REFS's times line says "run N of M · Done ~…" while the shown run is still being written (`RunProgress`, estimated from the run before); HRRR/RRFS has nothing. To add: when the next cycle usually starts to appear (the file times of the same cycle a day earlier), and each source on its own clock: SPC's store for the ten members, NOAA's AWS files for M04, NSSL for MPAS (`usuallyPostedBy`). Say "usually", and say late when it is past, never a promise |
