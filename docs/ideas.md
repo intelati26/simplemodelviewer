@@ -12,6 +12,7 @@ Pruned 2026-12-21: sections that are built, released, or were an older duplicate
 
 | Item | State | Next step |
 |---|---|---|
+| Ice on the radar (owner, 2026-12-23: "Next ice?") | floated as the next item; design decided in [precip-type.md](precip-type.md), not built | GFS freezing rain and sleet as hatching over the MRMS winter colors (pink, purple), named on a tap; NBM's chances of each are the finer US alternative to weigh |
 | Alert times in local time (noticed 2026-12-23: the card's alerts read "until 00:45Z" beside a local frame time) | proposed; awaiting the owner | the alert summaries use `formatClock` in `Alerts.kt`, not the local-time choice |
 | Storm reports and the nearest station in the tapped point's card (2026-12-23: watches and warnings moved in; these two stayed in the bottom panel) | offered | pass them to `TapCard` as the alerts are |
 | Fewer GPU switches under Developer (2026-12-23) | the owner's call, after the GPU drawing has held up on the phone | keep one master switch |
