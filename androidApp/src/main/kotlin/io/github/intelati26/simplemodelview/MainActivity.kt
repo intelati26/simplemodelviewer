@@ -258,11 +258,8 @@ class MainActivity : ComponentActivity() {
                         } }
                     }
                     // the standard progress line of background work (Compare's scoring, renders): the model pages and Compare have it in their own footers, the other pages here, over their bottom edge
-                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-                    if (page == "today") TodayScreen(todayViewModel, go)
-                    else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)
-                    else if (page == "gfs") GfsScreen(gfsViewModel, go) { valid, color, vort, sector ->
-                        // the REFS page on the same view, when a REFS run has that time (it reaches about 60 hours); its 500 mb view with the same color and vorticity switch
+                    // the REFS page on the same view, when a REFS run has that time (it reaches about 60 hours); its 500 mb view with the same color and vorticity switch
+                    val toRefsWind: (Long, String, Boolean, String) -> Unit = { valid, color, vort, sector ->
                         lifecycleScope.launch {
                             val run = refsRunWith(valid, pastHours = 24)
                             if (run == null) android.widget.Toast.makeText(applicationContext, "REFS does not reach that time", android.widget.Toast.LENGTH_SHORT).show()
@@ -270,13 +267,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     else if (page == "compare") CompareScreen(compareViewModel, go)
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                    if (page == "today") TodayScreen(todayViewModel, go)
+                    else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)
+                    else if (page == "gfs") GfsScreen(gfsViewModel, go, toRefsWind)
                     else if (page == "overview") OverviewScreen(overviewViewModel, go, { sector -> mrmsViewModel.showAlertArea(sector); go("mrms") }) { valid, run, sector ->
                         // the region of the overview goes with it: REFS, else GFS, opens on the same area
                         if (run != null) viewModel.pickSector(sector) else gfsViewModel.pickSector(sector)
                         toSynoptic(valid, run)
                     }
                     else if (page == "nbm") NbmScreen(nbmViewModel, go)
-                    else if (page == "hourly") HourlyScreen(hourlyViewModel, go)
+                    else if (page == "hourly") HourlyScreen(hourlyViewModel, go) { valid, color, sector -> toRefsWind(valid, color, color == "absv", sector) }
                     else if (page == "mrms") MrmsScreen(mrmsViewModel, go)
                     else {
                         LaunchedEffect(dark) { viewModel.setDark(dark) }

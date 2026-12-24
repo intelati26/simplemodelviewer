@@ -43,7 +43,7 @@ private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs). E
 
 /** The hourly models page: HRRR or RRFS, the newest runs, hours 1 to 18, and the GFS page's surface products, over the same map as the other pages. */
 @Composable
-internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
+internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs: (valid: Long, color: String, sector: String) -> Unit) {
     LocationMarks.watch()
     val s by vm.state.exceptTurns { a, b -> a.copy(cam = b.cam) == b }       // (the globe below reads the camera itself)
     LifecycleResumeEffect(Unit) { vm.refreshIfStale(); val watch = vm.watchLate(); onPauseOrDispose { watch.cancel() } }
@@ -106,6 +106,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                         }
                         if (s.product.pressureFile) WindChooser(
                             windProducts.map { simplemodelview.Product(it.id, it.title, it.group, it.style, false, null, simplemodelview.Grid.REFS) }, simplemodelview.WindProducts.parse(s.product.id)?.first ?: 500, simplemodelview.WindProducts.parse(s.product.id)?.second?.key ?: "speed", vm::pickLevel, vm::pickColor,
+                            otherLabel = "REFS, same time", onOther = s.lead?.let { s.run?.valid(it) }?.let { valid -> { onRefs(valid, simplemodelview.WindProducts.parse(s.product.id)?.second?.key ?: "speed", s.sector.name) } },
                         )
                     }
                 },
