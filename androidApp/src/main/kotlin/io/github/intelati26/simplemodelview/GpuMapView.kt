@@ -185,7 +185,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var hatchProgram = 0
     private var fillQuadVao = 0
     /** A layer's buffers on the GPU, kept while a layer with the same arrays is shown. */
-    private class Held(val vao: Int, val vbo: Int, val ebo: Int, var count: Int = 0)
+    private class Held(val vao: Int, val vbo: Int, val ebo: Int, var count: Int = 0, /** Of the globe's lines: what of them is in view. */ var chunks: simplemodelview.SphereChunks? = null)
     /** The arrays themselves, not what is in them: a data class would hash all of a layer's numbers at every look-up, which is slower than sending them again. */
     private class HeldKey(val segments: FloatArray, val rings: List<FloatArray>?, val ringSizes: IntArray?, val kind: Int) {
         override fun hashCode() = (System.identityHashCode(segments) * 31 + System.identityHashCode(rings)) * 31 + kind
@@ -225,6 +225,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private var curGlobe: GpuGlobe? = null
     private var vao = IntArray(0)
     private var counts = IntArray(0)
+    private var heldAt = arrayOfNulls<Held>(0)
     private var ready = false
     @Volatile var failed = false; private set
     /** The size of what is drawn: the view's own, or a snapshot's. */
@@ -424,17 +425,17 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
     private fun upload(now: List<GpuLayer>) {
         val old = uploaded
         if (old != null && old.size == now.size && old.indices.all { old[it].segments === now[it].segments }) { uploaded = now; return }
-        vao = IntArray(now.size); counts = IntArray(now.size)
+        vao = IntArray(now.size); counts = IntArray(now.size); heldAt = arrayOfNulls(now.size)
         val used = HashSet<HeldKey>()
         for ((i, l) in now.withIndex()) {
             val key = HeldKey(l.segments, l.fillRings, l.ringSizes, (if (l.sphere) 1 else 0) + (if (l.anchored) 2 else 0) + l.barb * 4)
             used += key
-            held[key]?.let { vao[i] = it.vao; counts[i] = it.count; continue }
+            held[key]?.let { vao[i] = it.vao; counts[i] = it.count; heldAt[i] = it; continue }
             val made = IntArray(3)
             GLES30.glGenVertexArrays(1, made, 0); GLES30.glGenBuffers(2, made, 1)
             val new = Held(made[0], made[1], made[2])
             held[key] = new
-            vao[i] = new.vao
+            vao[i] = new.vao; heldAt[i] = new
             val sizes = l.ringSizes
             if (l.sphere && sizes != null) {
                 val idx = IntArray(l.segments.size / 3 + sizes.size)
@@ -477,7 +478,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (l.sphere) {
                 GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, 0); GLES30.glVertexAttribDivisor(0, 1)
                 GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, 12); GLES30.glVertexAttribDivisor(1, 1)
-                counts[i] = l.segments.size / 6; new.count = counts[i]
+                counts[i] = l.segments.size / 6; new.count = counts[i]; new.chunks = simplemodelview.SphereChunks(l.segments)
                 continue
             }
             val stride = if (l.anchored) 32 else 16
@@ -606,9 +607,22 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "halfWidth"), if (l.barb == 2) 1f else l.widthPx / 2f)
             if (l.barb != 0) GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "upright"), if (l.upright) 1f else 0f)
             GLES30.glBindVertexArray(vao[i])
-            if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
+            val h = heldAt[i]; val chunks = h?.chunks
+            if (chunks != null && g.polar == null) {
+                // only the stretches in view (GLES 3.0 has no first instance, so the attributes are pointed at each)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, h.vbo)
+                chunks.visible(g.east, g.north, g.toward, g.radius, surfW, surfH, l.widthPx + 2f) { first, n -> pointAt(first); GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, n) }
+                pointAt(0)
+            }
+            else if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
         }
         GLES30.glBindVertexArray(0)
+    }
+
+    /** The line attributes of the bound layer begin at piece [first]. */
+    private fun pointAt(first: Int) {
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, first * 24)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, first * 24 + 12)
     }
 
     /** The earlier picture laid on the sphere under the camera now (see [GpuOverlay]); not drawn when it is not as large as the view. */
