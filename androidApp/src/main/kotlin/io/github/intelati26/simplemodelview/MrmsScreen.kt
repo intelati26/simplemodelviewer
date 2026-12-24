@@ -157,7 +157,11 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 bitmap != null -> ZoomableMap(bitmap, s.crosshair, "MRMS map", card = card, detail = s.detail, onViewport = vm::setViewport, onTap = vm::onMapTap, onScrub = vm::onScrub, focus = s.focus, onFocusApplied = vm::focusApplied, maxZoom = 24f, gpuLayers = vm.gpuLayers()?.let { it + s.gpuAlerts + s.gpuMarks }, gpuField = s.gpuField, gpuFields = s.gpuFields, gpuParticles = s.gpuParticles, gpuText = s.gpuText, onGpuFailed = vm::gpuFailed)
                 else -> BusySpinner(big = true)
             }
-            if (bitmap != null && !(s.compare && s.other != null) && !s.globe) LoadingCover(vm.activeTitle(s).takeIf { s.busy && !s.playing && s.error == null })
+            // the card over the map is only for a change of product, when what is under it is the last one's picture: on opening, a refresh or a new time the header's spinner is enough
+            val title = vm.activeTitle(s)
+            var loaded by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(s.busy, title) { if (!s.busy) loaded = title }
+            if (bitmap != null && !(s.compare && s.other != null) && !s.globe) LoadingCover(title.takeIf { s.busy && !s.playing && s.error == null && loaded != null && loaded != title })
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
