@@ -68,6 +68,8 @@ object Folds {
     private val pattern4 = Regex("^rh2m_s10m_prob_t<(\\d+)_t>(\\d+)$")
     private val pattern5 = Regex("^bliz_prob_t<(.+?)_t>(.+?)_t>(.+)$")
     private val pattern6 = Regex("^cld_(low|mid|high|total)_mean$")
+    private val pattern7 = Regex("^(gust|s10m_01h_max)_(mean|max|min)$")
+    private val pattern8 = Regex("^srh(01|03)_mean$")
 
     val entries: List<FoldEntry> = listOf(
         FoldEntry("fold-qpf-prob", "QPF Probability",
@@ -101,8 +103,15 @@ object Folds {
         windowed("fold-uh25min", "2-5 km Min Updraft Helicity", "uh25min", " m²/s²", "uh25min_04h_min_overlap_min", memberToo = true, below = true, longHour = "24h_min_overlap12h", shortHour = "04h_min_overlap"),
         windowed("fold-wmax", "Max Updraft Speed", "wmax", " m/s", "wmax_04h_max_overlap_max"),
         windowed("fold-s10m", "Max 10-m Wind where Reflectivity > 20 dBZ", "s10m", " kt", "s10m_04h_max_overlap_max"),
-        statistic("fold-gust", "10-m Gusts", "gust", "", "gust_max"),
-        statistic("fold-s10m-1h", "1-h Max 10-m Wind", "s10m_01h_max", "", "s10m_01h_max_max"),
+        FoldEntry("fold-gust", "10-m Gusts and 1-h Max Wind", listOf(FoldAxis(listOf("gust", "wind")) { if (it == "gust") "Gust" else "1-h max wind" }, stats), listOf("gust_max", "s10m_01h_max_max")) { s ->
+            pattern7.matchEntire(s)?.let { listOf(if (it.groupValues[1] == "gust") "gust" else "wind", it.groupValues[2]) }
+        },
+        FoldEntry("fold-srh", "Storm-Relative Helicity (ensemble mean)", listOf(FoldAxis(listOf("01", "03")) { "0-${it.removePrefix("0")} km" }), listOf("srh01_mean", "srh03_mean")) { s ->
+            pattern8.matchEntire(s)?.let { listOf(it.groupValues[1]) }
+        },
+        FoldEntry("fold-pwat", "Precipitable Water", listOf(FoldAxis(listOf("mean", "prob")) { if (it == "mean") "Mean" else "Chance of 0.5-0.8 in" }), listOf("pwat_mean")) { s ->
+            when (s) { "pwat_mean" -> listOf("mean"); "pwat_prob_t>0p500_t<0p800" -> listOf("prob"); else -> null }
+        },
         statistic("fold-rh", "2-m Relative Humidity", "rh2m", "", "rh2m_min"),
         statistic("fold-fosberg", "Fosberg Index", "fosberg", "", "fosberg_max", withProbability = true),
         statistic("fold-sbcape", "Surface-Based CAPE", "sbcape", " J/kg", "sbcape_mean", withProbability = true, variants = mapOf("smooth_mean" to "smooth")),
@@ -178,7 +187,7 @@ object Folds {
     }
 
     /** A list of ids (favorites) with the folded products replaced by their entries. */
-    fun foldIds(ids: Set<String>): Set<String> = ids.map { chooserId(it) ?: it }.toSet()
+    fun foldIds(ids: Set<String>): Set<String> = ids.map { if (it == "fold-s10m-1h") "fold-gust" else chooserId(it) ?: it }.toSet()      // (the 1-h wind had an entry of its own until 2026-12-24)
 }
 
 /** Total cloud cover, worked out from the model's low, middle and high cover (it makes no total): the layers taken as overlapping at random, 1 - (1 - low)(1 - mid)(1 - high). Approximate. */
