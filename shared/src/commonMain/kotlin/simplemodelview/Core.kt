@@ -115,6 +115,10 @@ interface Core {
 
 /** A latitude / longitude box (west-negative longitudes). */
 data class Sector(val name: String, val west: Double, val south: Double, val east: Double, val north: Double) {
+    /** Whether this box lies inside [other] (a degree over its edge is let pass: the Pacific Northwest reaches a little out to sea), and is not all of it. */
+    fun isWithin(other: Sector): Boolean = west >= other.west - 1 && south >= other.south - 1 && east <= other.east + 1 && north <= other.north + 1 &&
+        !(west == other.west && south == other.south && east == other.east && north == other.north)
+
     /** The grid window around the box, drawn 4 x 4 pixels per 3 km REFS cell (16 per 42 km GREFS cell) and smoothed. The box bends on the Lambert grid, so walk its outline. */
     fun view(core: Core, grid: Grid = Grid.REFS, pixelsPerCell: Int = if (grid == Grid.REFS) 4 else 16): View {
         var minCol = 1e9; var maxCol = -1e9; var minRow = 1e9; var maxRow = -1e9

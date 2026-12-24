@@ -508,12 +508,12 @@ class GfsRepository(private val http: Http, private val core: Core, private val 
 
     private fun decodeRaw(bytes: ByteArray): GridField = try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the GFS message: ${e.message}") }
 
-    /** Downloads (and keeps) what a frame of a product needs, so a loop plays without waiting; a wind product when [product] is null. */
-    suspend fun prefetch(file: NbmFile, level: Int, colorKey: String, product: GfsProduct?, region: DoubleArray? = null, crop: Boolean = true) {
+    /** Downloads (and keeps) what a frame of a product needs, so a loop plays without waiting; a wind product when [product] is null. [cropOnly]: a small cropped file or nothing, never the larger AWS copy. */
+    suspend fun prefetch(file: NbmFile, level: Int, colorKey: String, product: GfsProduct?, region: DoubleArray? = null, crop: Boolean = true, cropOnly: Boolean = false) {
         if (AifsSource.owns(file)) { if (product == null) aifs.messages(file, windMessages(level, colorKey)) else if (region != null) aifs.field(file, product, region) { }; return }
         val wanted = if (product != null) product.wanted else windMessages(level, colorKey)
         if (region != null && crop) {
-            try { cropDownload(file, wanted, region) { }; return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* AWS below */ }
+            try { cropDownload(file, wanted, region) { }; return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (cropOnly) return /* else AWS below */ }
         }
         if (region != null) {
             try { truncated(file, wanted, region) { }; return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* whole fields below */ }

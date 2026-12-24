@@ -588,7 +588,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun reportNotice(text: String) = update { it.copy(notice = text) }
 
     /** The box the sector needs: the sector and a margin (its Lambert box bends). NOMADS crops to it; AWS is read down to its south edge. */
-    private fun regionFor(st: GfsState): DoubleArray = st.sector.let { doubleArrayOf(maxOf(-180.0, it.west - 3), maxOf(-90.0, it.south - 3), minOf(180.0, it.east + 3), minOf(90.0, it.north + 3)) }
+    private fun regionFor(st: GfsState): DoubleArray = boxOf(st.sector)
+    private fun boxOf(sector: Sector): DoubleArray = sector.let { doubleArrayOf(maxOf(-180.0, it.west - 3), maxOf(-90.0, it.south - 3), minOf(180.0, it.east + 3), minOf(90.0, it.north + 3)) }
 
     private fun gridFor(sector: Sector): Grid = grids.getOrPut(sector.name) { core.planLambertBox(sector.west, sector.south, sector.east, sector.north, 25_000.0) }
 
@@ -605,6 +606,13 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                     val surface = GfsCatalog.surfaceById(st.product)
                     try { if (st.globe) repo.prefetch(globeFile(st, st.frames[i]), st.level, st.color, surface, globeRegion(st), globeRegion(st) != null) else repo.prefetch(st.frames[i], st.level, st.color, surface, regionFor(st), st.settings.gfsCrop) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                 }
+            }
+            // last, the frame on screen for all of CONUS (50 to 130 KB), so backing out of a region shows it at once: this frame only, and only as NOMADS's small cropped file
+            val conus = GFS_SECTORS[0]
+            val file = st.frames.getOrNull(st.index)
+            if (file != null && !st.aifs && !st.history && st.product != GfsHistory.SINCE_ID && st.polar == null && !st.worldwide && st.settings.gfsCrop && st.sector.isWithin(conus)) {
+                delay(1500)          // (a pan through the frames cancels this before it asks)
+                try { repo.prefetch(file, st.level, st.color, GfsCatalog.surfaceById(st.product), boxOf(conus), crop = true, cropOnly = true) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
         }
     }
