@@ -2926,6 +2926,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val files = if (st.product.analysisId == null || st.rainSince != null) asked else asked.filter { repo.prefetch(it) }.ifEmpty { asked }
         val settings = st.settings.forExport()
         exportAlerts = files.flatMap { alertShapesFor(it, st) }
+        // the ice of every hour the export covers, read before it is drawn: a frame must not go out without the hatching the page would show
+        if (st.winter && WinterRadar.applies(st.product)) for (hour in files.map { iceHour(it.validTime) }.distinct()) if (hour !in iceHours) try {
+            iceHours[hour] = withContext(Dispatchers.Default) { simplemodelview.WinterIce.load(AppContainer.nbm, core, hour, System.currentTimeMillis() / 1000) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* drawn without it, and the caption then does not name the NBM */ }
         val spec = specOf(st)
         val cmp = compareOf(st, area)
         val now = System.currentTimeMillis() / 1000
@@ -2960,7 +2964,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val underRead = exportSources["surface|${file.validTime}"]?.takeUnless { s -> main == "RTMA-RU" && s == "RTMA " + simplemodelview.formatClock(file.validTime) }
         val read = listOfNotNull(main, underRead)
         val analysisCredit = simplemodelview.ExportCaption.ANALYSIS + if (read.isEmpty()) "" else " (${read.joinToString("; ")})"
-        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight || st.underHeight850 || exportSources["refs|${file.validTime}"] != null })
+        val sources = listOfNotNull(simplemodelview.ExportCaption.MRMS.takeIf { radar }, analysisCredit.takeIf { analysis }, "SPC REFS".takeIf { st.underHeight || st.underHeight850 || exportSources["refs|${file.validTime}"] != null },
+            // (the picture has no key for the hatching, so the credit is it)
+            "NOAA NBM forecast ice (pink / freezing rain, purple \\ sleet)".takeIf { iceFor(file.validTime)?.let { it.freezingRain.isNotEmpty() || it.sleet.isNotEmpty() } == true })
         // (the date in full: a picture of a day of the past is looked at later)
         return simplemodelview.ExportCaption.header(sources, simplemodelview.ExportCaption.valid(file.validTime), if (name.isNotEmpty()) "+ $name" else null, surface, exportSources["refs|${file.validTime}"]?.let { "+ $it" })
     }
