@@ -119,6 +119,7 @@ data class UiState(
     val cam: GlobeCamera = GlobeCamera(38.0, -97.0, 380.0),
     val focus: simplemodelview.MapFocus? = null,      // the part of the next map picture to zoom to (set on leaving the globe), cleared once applied
     val fileTime: Long? = null,                  // when the shown frame's file was uploaded (server Last-Modified, epoch s)
+    val nextRun: simplemodelview.NextRun? = null,   // the run that has not begun to arrive
     val late: simplemodelview.Late? = null,      // a run that should be here and is not (see Lateness)
     val later: List<Product> = emptyList(),      // products the run does not hold yet: the run before of its kind did
     val progress: simplemodelview.RunProgress? = null,   // how far the run is with a product: done when, or when it should be
@@ -1065,6 +1066,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis() / 1000
         try {
             val newest = repo.findCycles(now, wanted = 1).firstOrNull() ?: return
+            update { it.copy(nextRun = simplemodelview.Lateness.nextRefs(newest.epochSeconds)) }
             fun cycle(start: Long): Cycle? { var c = newest; repeat(8) { if (c.epochSeconds <= start) return c.takeIf { it.epochSeconds == start }; c = c.previous() }; return null }
             var late: simplemodelview.Late? = null
             val started = simplemodelview.Lateness.newestDue(now, 6) { simplemodelview.Lateness.refs.first }

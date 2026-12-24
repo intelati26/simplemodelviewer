@@ -433,7 +433,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours, info = {
-                RefsFileInfo(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote)
+                RefsFileInfo(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote, s.nextRun)
             }) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let {
@@ -1604,7 +1604,7 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
  * time, for any run. [note]: which run and hours the contours laid over the map come from.
  */
 @Composable
-private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress: simplemodelview.RunProgress?, note: String?) {
+private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress: simplemodelview.RunProgress?, note: String?, next: simplemodelview.NextRun?) {
     var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
     val lines = buildList {
@@ -1620,6 +1620,7 @@ private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, validTime: Long?, progr
                 add("Run " + progress.posted + " of " + progress.total + if (end == null) ", last " + LocalTimes.clock(progress.lastFile, now) else if (end <= now) ", done any minute" else ", done ~" + LocalTimes.clock(end, now))
             }
         }
+        next?.text(now) { LocalTimes.clock(it, now) }?.let(::add)
         if (note != null) add(note)
     }
     Column(Modifier.fillMaxWidth().tapLocalTimes()) { for (line in lines) Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }

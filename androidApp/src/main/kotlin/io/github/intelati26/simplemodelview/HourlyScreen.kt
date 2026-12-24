@@ -116,6 +116,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit) {
                     Box {
                         AssistChip(onClick = { runMenu = true }, label = { Text(s.run?.let { "Run " + it.label.substringAfterLast(' ') } ?: "Run") }, modifier = Modifier.chipSize())
                         DropdownMenu(runMenu, { runMenu = false }) {
+                            val now = System.currentTimeMillis() / 1000
+                            s.nextRun?.text(now) { LocalTimes.clock(it, now) }?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             for (r in s.runs) DropdownMenuItem(text = { Text(r.label + if (r.hasHourlyFiles) "" else "  (surface only)") }, onClick = { runMenu = false; vm.pickRun(r) })
                         }
                     }

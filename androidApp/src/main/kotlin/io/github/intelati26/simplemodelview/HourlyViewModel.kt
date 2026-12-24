@@ -32,6 +32,7 @@ import androidx.core.content.edit
 data class HourlyState(
     val model: HourlyModel = HourlyModel.HRRR,
     val runs: List<HourlyRun> = emptyList(),
+    val nextRun: simplemodelview.NextRun? = null,   // the run that has not begun to arrive
     val late: simplemodelview.Late? = null,      // a run that should be here and is not
     val run: HourlyRun? = null,
     val leads: List<Int> = emptyList(),          // the forecast hours the run has so far, within the 1 to 18 the page shows
@@ -154,7 +155,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == _state.value.product.id } ?: HourlyCatalog.default(products)
         val valid = _state.value.let { st -> st.lead?.let { st.run?.valid(it) } }       // the time on show goes with the switch
-        update { it.copy(model = model, products = products, product = product, runs = emptyList(), run = null, leads = emptyList(), map = null, readout = null, late = null) }
+        update { it.copy(model = model, products = products, product = product, runs = emptyList(), run = null, leads = emptyList(), map = null, readout = null, late = null, nextRun = null) }
         viewModelScope.launch { checkLate() }
         shown = null; view = null
         load(valid)
@@ -704,6 +705,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val runs = repo.listRuns(model, now, count = 12)
             val newest = runs.firstOrNull { it.hasHourlyFiles } ?: return
+            if (_state.value.model == model) update { it.copy(nextRun = simplemodelview.Lateness.nextHourly(model, newest.epoch)) }
             var late: simplemodelview.Late? = null
             val started = simplemodelview.Lateness.newestDue(now, 1) { due(it)?.first }
             if (started != null && newest.epoch < started) {

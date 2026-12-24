@@ -21,6 +21,25 @@ object Lateness {
         else -> null
     }
 
+    /** When a run's first files usually appear, seconds after its start (the middle of what was measured, no room added). */
+    val refsUsualFirst = hm(2, 0)
+    fun hourlyUsualFirst(model: HourlyModel, hour: Int): Long? = if (hourly(model, hour) == null) null else when {
+        model == HourlyModel.HRRR -> hm(0, 55)
+        hour % 6 == 0 -> hm(1, 40)
+        else -> hm(1, 20)
+    }
+
+    /** The REFS run after the one that started at [newest]. */
+    fun nextRefs(newest: Long): NextRun = (newest + 6 * 3600L).let { NextRun(it, it + refsUsualFirst, it + refs.first) }
+
+    /** The run of [model] after the one that started at [newest] that writes hourly files. */
+    fun nextHourly(model: HourlyModel, newest: Long): NextRun {
+        var run = newest + 3600L
+        while (hourly(model, (run % 86400 / 3600).toInt()) == null) run += 3600L
+        val hour = (run % 86400 / 3600).toInt()
+        return NextRun(run, run + hourlyUsualFirst(model, hour)!!, run + hourly(model, hour)!!.first)
+    }
+
     /** The newest run start at or before [now], on a clock of [stepHours], whose [deadline] (seconds after its start; null: no such run) has passed. */
     fun newestDue(now: Long, stepHours: Int, deadline: (Long) -> Long?): Long? {
         val step = stepHours * 3600L
@@ -41,5 +60,18 @@ data class Late(val run: Long, val due: Long, val posted: Int? = null, val total
         val z = (run % 86400 / 3600).toString().padStart(2, '0') + "Z"
         val what = if (severe) "$z severe probabilities late" else "$z run late: " + if (posted == null) "nothing yet" else "$posted of $total h"
         return "$what (due by ${clock(due)})"
+    }
+}
+
+/** The run that has not begun to arrive yet: when its first files are [expected], and when it counts as [late]. */
+data class NextRun(val run: Long, val expected: Long, val late: Long) {
+    /** "18Z run in ~25 min (usually 2:00 PM)"; null once it is late, which the late line says instead. [clock] writes a time the page's way. */
+    fun text(now: Long, clock: (Long) -> String): String? {
+        if (now >= late) return null
+        val z = (run % 86400 / 3600).toString().padStart(2, '0') + "Z"
+        val minutes = (expected - now + 59) / 60
+        if (minutes <= 0) return "$z run due any minute (usually ${clock(expected)})"
+        val wait = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+        return "$z run in ~$wait (usually ${clock(expected)})"
     }
 }
