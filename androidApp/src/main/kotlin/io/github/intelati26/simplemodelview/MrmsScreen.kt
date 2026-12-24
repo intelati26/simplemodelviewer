@@ -329,7 +329,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Legend(st, emptyList(), floor = true)
             } else {
-                s.style?.let { if (it == WinterRadar.style) WinterLegend() else Legend(it, emptyList()) }
+                s.style?.let { if (it == WinterRadar.style) WinterLegend(s.iceNote) else Legend(it, emptyList()) }
             }
             if (s.compare && s.paneB != null) s.styleB?.let { if (it != WinterRadar.style) Legend(it, emptyList()) else if (s.style != it) WinterLegend() }
             if (s.files.size > 1 || s.history != null) {          // (in history the Loop menu is the way back, even when the span turned up nothing)
@@ -705,7 +705,7 @@ private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Lon
 
 /** The color keys of winter mode: one bar per precipitation type, each named. */
 @Composable
-private fun WinterLegend() {
+private fun WinterLegend(ice: String? = null) {
     // three thin bars over one scale: rain, snow and hail share their steps, so the numbers are written once
     val style = MaterialTheme.typography.labelSmall
     // the names' column grows with the system's text size, or "Snow" is cut
@@ -720,6 +720,7 @@ private fun WinterLegend() {
             for ((i, stop) in WinterRadar.keys.first().second.stops.withIndex()) Text(if (i % 2 == 0) fixed(stop.value, 0) else "", Modifier.weight(1f), style = style, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
             Text("dBZ", Modifier.width(42.dp).padding(start = 8.dp), style = style, maxLines = 1)
         }
+        if (ice != null) Text(ice, Modifier.padding(horizontal = 12.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

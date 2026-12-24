@@ -6,6 +6,8 @@ Architecture: [precip-type-architecture.md](precip-type-architecture.md).
 
 **Decided:** winter mode is A and B together (MRMS type, with GFS saying where it is ice); NBM only suggests turning it on.
 
+**Built 2026-12-23 with the NBM in place of GFS** (finer over the US): see `WinterIce.kt`. The GFS passages below are the earlier plan.
+
 ## A. MRMS only (observed)
 
 Echoes keep their intensity from composite reflectivity; the color family comes from MRMS PrecipFlag (same 0.01 degree grid, 2-minute files).

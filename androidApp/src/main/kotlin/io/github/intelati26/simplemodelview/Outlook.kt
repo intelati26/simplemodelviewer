@@ -651,6 +651,27 @@ internal fun outlookDrawsOn(model: OutlookModel, valid: Long?, asOf: Long?, proj
     }
 }
 
+/** Winter mode's forecast ice: hatched areas over the radar, "/" for freezing rain and "\\" for sleet, so they differ where color alone would not. */
+internal fun iceDrawsOn(ice: simplemodelview.IceArea?, project: PlaceProjection): List<AlertDraw> {
+    if (ice == null) return emptyList()
+    return listOf(Triple(ice.freezingRain, simplemodelview.WinterIce.FREEZING_RAIN_COLOR, 1), Triple(ice.sleet, simplemodelview.WinterIce.SLEET_COLOR, 2)).mapNotNull { (rings, color, kind) ->
+        val parts = rings.map { projectRing(it, project) }
+        val pieces = parts.flatMap { it.first }
+        if (pieces.isEmpty()) null
+        else if (parts.all { it.second }) AlertDraw(pieces, color, dashed = false, fill = true, combined = true, hatch = kind, strong = true)
+        else AlertDraw(pieces, color, dashed = false, fill = false, open = true)
+    }
+}
+
+/** [iceDrawsOn] on a flat picture. */
+internal fun iceDraws(core: Core, ice: simplemodelview.IceArea?, view: View): List<AlertDraw> {
+    val pixels = view.scale.toFloat() / view.step
+    return iceDrawsOn(ice) { lat, lon ->
+        val g = core.latLonToGrid(view.grid, lat, lon)
+        doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
+    }
+}
+
 /** [probSevereDraws] on any picture. */
 internal fun probSevereDrawsOn(state: ProbSevereState, at: Long?, project: PlaceProjection): List<AlertDraw> {
     if (!state.enabled) return emptyList()
