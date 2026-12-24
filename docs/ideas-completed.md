@@ -63,7 +63,15 @@ Items moved out of docs/ideas.md once they were done, settled or dropped, text v
 
 ---
 
-**Ice on the radar** — completed 2026-12-23: winter mode hatches where the NBM gives freezing rain (pink /) or sleet (purple \) at least 30% with precipitation at least 20%; a tap names it; `WinterIce.kt`. Not checked against reports yet.
+**Ice on the radar** — completed 2026-12-23: winter mode hatches where the NBM gives freezing rain (pink /) or sleet (purple \) at least 30% with precipitation at least 20%; a tap names it; `WinterIce.kt`. **Checked against station reports 2026-12-24** (Iowa State archive, 38 hours, every 6 h from 12-14 to 12-23, 2-h forecasts, 99,616 station-hours; 33 believable ice reports: -6 to 0.6 C, or sleet; a quiet spell of light, scattered ice, no ice storm):
+
+| Marked where | Reports caught | Marked station-hours with precipitation | of them ice |
+|---|---|---|---|
+| NBM type 30%, precipitation 20% (in the app) | 3 of 33 | 34 | 3 |
+| NBM 10% / 10% | 6 of 33 | 168 | 6 |
+| HRRR CFRZR / CICEP at the station | 7 of 33 | 106 | 7 |
+
+Both are poor on light ice, and too few reports to choose between them; the cutoffs stay and the legend calls it a rough guide. Next: the same check after a real ice storm. In HRRR's favor: 3 km, and a few KB an hour against about 670 KB.
 
 ---
 
