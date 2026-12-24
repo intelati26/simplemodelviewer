@@ -366,7 +366,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
 
     /**
      * The location markers for the GPU: a dot for each saved place, a dot inside a circle for the GPS position, in screen pixels at every zoom (anchored lines: the dot is
-     * two squares, one turned 45 degrees, which make an octagon; the ring is a polygon), a white edge under the color. Cached while the marks and the view stay as they are.
+     * an octagon of four crossed bars; the ring is a polygon), a white edge under the color. Cached while the marks and the view stay as they are.
      */
     fun markLayers(marks: List<LocationMark>, v: View, dark: Boolean): List<GpuLayer> {
         if (off || mode() != 4 || marks.isEmpty()) return emptyList()
@@ -377,21 +377,24 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val s = v.scale.toFloat() / v.step
         val dot = ArrayList<Float>(); val dotEdge = ArrayList<Float>(); val ring = ArrayList<Float>(); val ringEdge = ArrayList<Float>()
         val gdot = ArrayList<Float>(); val gdotEdge = ArrayList<Float>()
-        val r = 6.5f * dens
-        fun square(into: ArrayList<Float>, ax: Float, ay: Float, side: Float, turned: Boolean) {
-            val h = side / 2f
-            // a segment of length [side] and width [side]: a square; turned 45 degrees by the direction of the segment
-            if (!turned) { into += ax; into += ay; into += ax; into += ay; into += -h; into += 0f; into += h; into += 0f }
-            else { val d = h * 0.7071f; into += ax; into += ay; into += ax; into += ay; into += -d; into += -d; into += d; into += d }
+        val r = 6f * dens
+        // an octagon [across] wide: a bar between each pair of opposite sides, as wide as a side (the shader reaches half the bar's width past each end)
+        fun side(across: Float) = across * 0.4142f
+        fun dotOf(into: ArrayList<Float>, ax: Float, ay: Float, across: Float) {
+            val h = (across - side(across)) / 2f
+            for (k in 0 until 4) {
+                val dx = h * Math.cos(k * Math.PI / 4).toFloat(); val dy = h * Math.sin(k * Math.PI / 4).toFloat()
+                into += ax; into += ay; into += ax; into += ay; into += -dx; into += -dy; into += dx; into += dy
+            }
         }
+        val across = 2f * r; val acrossEdge = across + 2.2f * dens
         for (m in marks) {
             val g = core.latLonToGrid(v.grid, m.lat, m.lon)
             val x = ((g[0] - v.col0 + 0.5) * s / pw).toFloat(); val y = ((v.row0 + v.rows - 0.5 - g[1]) * s / ph).toFloat()
             if (x < -0.05f || x > 1.05f || y < -0.05f || y > 1.05f) continue
             val d = if (m.gps) gdot else dot
             val e = if (m.gps) gdotEdge else dotEdge
-            square(d, x, y, r * 1.414f, false); square(d, x, y, r * 1.414f, true)
-            square(e, x, y, r * 1.414f + 2.2f * dens, false); square(e, x, y, r * 1.414f + 2.2f * dens, true)
+            dotOf(d, x, y, across); dotOf(e, x, y, acrossEdge)
             if (m.gps) {
                 val rr = 15f * dens
                 for (k in 0 until 20) {
@@ -405,8 +408,8 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val blue = 0xFF1565C0.toInt(); val gpsBlue = 0xFF1E88E5.toInt()
         val out = ArrayList<GpuLayer>()
         fun add(list: ArrayList<Float>, argb: Int, width: Float) { if (list.isNotEmpty()) out += GpuLayer(list.toFloatArray(), argb, width, anchored = true) }
-        add(ringEdge, edge, 3.6f * dens); add(dotEdge, edge, r * 1.414f + 2.2f * dens); add(gdotEdge, edge, r * 1.414f + 2.2f * dens)
-        add(ring, gpsBlue, 1.6f * dens); add(dot, blue, r * 1.414f); add(gdot, gpsBlue, r * 1.414f)
+        add(ringEdge, edge, 3.6f * dens); add(dotEdge, edge, side(acrossEdge)); add(gdotEdge, edge, side(acrossEdge))
+        add(ring, gpsBlue, 1.6f * dens); add(dot, blue, side(across)); add(gdot, gpsBlue, side(across))
         markCache = key to out
         return out
     }
