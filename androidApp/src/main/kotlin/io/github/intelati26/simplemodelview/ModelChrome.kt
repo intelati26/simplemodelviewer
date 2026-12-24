@@ -41,7 +41,7 @@ import simplemodelview.Style
 /**
  * The top of a model page, the same on every page that uses it: [top] (the page's own chips and menus: model, product), the lock and page menu; then the time on show
  * ([timeText]), the page's [run] control, and a line of the region (the shared chooser), Share and Reload. A page gives what is its own and gets the rest.
- * This is the start of one chrome for all the model pages (see docs/ideas.md); the HRRR/RRFS page is the first to use it.
+ * Every map page uses it: HRRR/RRFS, NBM, GFS, MRMS and REFS.
  */
 @Composable
 internal fun ModelHeader(
@@ -51,7 +51,7 @@ internal fun ModelHeader(
     sector: String, onSector: (Sector) -> Unit, sectors: List<Sector> = Sector.all,
     canShare: Boolean, onShare: () -> Unit,
     notice: String? = null, onDismissNotice: () -> Unit = {},
-    reloadLabel: String = "Now", onReload: (() -> Unit)? = null,
+    reloadLabel: String = "Now", onReload: (() -> Unit)? = null, canReload: Boolean = true,
     status: String?,
     modifier: Modifier = Modifier,
     /** A line under the top row for the page's product control, which needs the width. */
@@ -87,7 +87,7 @@ internal fun ModelHeader(
             if (region != null) region()
             else TextButton(onClick = { regionPicker = true }, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$sector ▾", maxLines = 1) }
             if (shareOnRow) TextButton(onClick = onShare, enabled = canShare, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
-            if (onReload != null) TextButton(onClick = onReload, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
+            if (onReload != null) TextButton(onClick = onReload, enabled = canReload, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(reloadLabel) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             FitText(listOf(timeText) + timeShort, Modifier.weight(1f).let { if (onTimeClick != null) it.clickable(onClick = onTimeClick) else it.tapLocalTimes() }, MaterialTheme.typography.bodySmall)

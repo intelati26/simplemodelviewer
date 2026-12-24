@@ -345,57 +345,58 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
           // the header sizes its own buttons ([ButtonSize]) instead of having each padded out
           androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(ButtonSize.gap), verticalAlignment = Alignment.CenterVertically) {
-                val activeProduct = vm.activeProduct(s)
-                val stepped = vm.steppable(s)
-                val at = stepped.indexOfFirst { it.id == activeProduct?.id }
-                ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
-                AssistChip(onClick = { picker = true }, label = { Text(activeProduct?.title ?: "Product", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.weight(1f))
-                ProductStepButton(next = true, enabled = at in 0 until stepped.size - 1) { vm.stepProduct(1) }
-                CycleMenu(if (s.compare && s.activePane == 1 && s.other != null) s.otherCycle ?: s.cycle else s.cycle, s.cycles, vm::pickCycleActive)
-                PageMenu("spc", onOpen)
-                PanLockButton()
-                MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }, diff = s.diff, onDiff = vm::setDifference)
-            }
-            // one row of chips for whatever the product offers, scrolled sideways when they do not fit
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
-                RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
-                RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
-                if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id == "cref") s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
-            }
-            vm.activeProduct(s)?.id?.let(simplemodelview.Amounts::parse)?.let { Text(it.sentence, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall) }
-            if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
-                otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
-
-            s.late?.let { LateLine(it) }
-
-            s.newerCycle?.let {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("New run ${it.label} is available", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = vm::loadNewerCycle) { Text("Load") }
-                    TextButton(onClick = vm::dismissNewerCycle) { Text("Later") }
-                }
-            }
-            s.notice?.let {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = vm::dismissNotice) { Text("OK") }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // the time on show (the run is on its own chip); a probability over a span of hours says which hours
-                val valid = s.times.getOrNull(s.timeIndex)
-                val hour = s.forecastHour?.let { "  f${it.toString().padStart(2, '0')}" }.orEmpty()
-                val guidance = simplemodelview.RefsGuidance.of(vm.activeProduct(s)?.id)?.takeIf { vm.activeProduct(s)?.id == s.product?.id }
-                val whole = valid?.let { (guidance?.span(it, System.currentTimeMillis() / 1000) ?: LocalTimes.day(it)) + hour }.orEmpty()
-                FitText(listOfNotNull(whole, valid?.takeIf { guidance == null }?.let { LocalTimes.day(it) }), Modifier.weight(1f).tapLocalTimes(), MaterialTheme.typography.bodySmall)
-                if (s.busy && s.map != null) BusySpinner(Modifier.padding(end = 2.dp))
-                SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else { vm.setGlobe(false); vm.pickSector(it) } }, onMapHere = if (s.globe) vm::showMapHere else null)
-                TextButton(onClick = { sharing = true }, enabled = s.map != null, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share") }
-                TextButton(onClick = vm::goToNow, enabled = s.times.size > 1, modifier = Modifier.height(ButtonSize.height), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Now") }
-            }
+            // the time on show (the run is on its own chip); a probability over a span of hours says which hours
+            val valid = s.times.getOrNull(s.timeIndex)
+            val hour = s.forecastHour?.let { "  f${it.toString().padStart(2, '0')}" }.orEmpty()
+            val guidance = simplemodelview.RefsGuidance.of(vm.activeProduct(s)?.id)?.takeIf { vm.activeProduct(s)?.id == s.product?.id }
+            ModelHeader(
+                page = "spc", onOpen = onOpen, bare = true, inline = true,
+                top = {
+                    val activeProduct = vm.activeProduct(s)
+                    val stepped = vm.steppable(s)
+                    val at = stepped.indexOfFirst { it.id == activeProduct?.id }
+                    ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
+                    // (the radar page's product button: the whole width for the name, in its short form)
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { picker = true }, modifier = Modifier.weight(1f).chipSize(), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) { Text(activeProduct?.title?.let { simplemodelview.shortProductTitle(it) } ?: "Product", color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    ProductStepButton(next = true, enabled = at in 0 until stepped.size - 1) { vm.stepProduct(1) }
+                    CycleMenu(if (s.compare && s.activePane == 1 && s.other != null) s.otherCycle ?: s.cycle else s.cycle, s.cycles, vm::pickCycleActive)
+                },
+                menu = { MoreMenu(onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }, diff = s.diff, onDiff = vm::setDifference) },
+                product = {
+                    Column(Modifier.fillMaxWidth()) {
+                        // one row of chips for whatever the product offers, scrolled sideways when they do not fit
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
+                            RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
+                            RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
+                            if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id == "cref") s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
+                        }
+                        vm.activeProduct(s)?.id?.let(simplemodelview.Amounts::parse)?.let { Text(it.sentence, style = MaterialTheme.typography.bodySmall) }
+                        if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
+                            otherLabel = "GFS, same time", onOther = s.times.getOrNull(s.timeIndex)?.let { valid -> { onGfs(valid, s.windLevel, s.windColor, s.settings.refsVorticity, s.sector.name) } })
+                    }
+                },
+                timeText = valid?.let { (guidance?.span(it, System.currentTimeMillis() / 1000) ?: LocalTimes.day(it)) + hour }.orEmpty(),
+                timeShort = listOfNotNull(valid?.takeIf { guidance == null }?.let { LocalTimes.day(it) }),
+                busy = s.busy && s.map != null, run = {},
+                sector = s.sector.name, onSector = vm::pickSector,
+                region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else { vm.setGlobe(false); vm.pickSector(it) } }, onMapHere = if (s.globe) vm::showMapHere else null) },
+                canShare = s.map != null, onShare = { sharing = true },
+                notice = s.notice, onDismissNotice = vm::dismissNotice,
+                onReload = vm::goToNow, canReload = s.times.size > 1, status = null,
+                extra = {
+                    s.late?.let { LateLine(it) }
+                    s.newerCycle?.let {
+                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("New run ${it.label} is available", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = vm::loadNewerCycle) { Text("Load") }
+                            TextButton(onClick = vm::dismissNewerCycle) { Text("Later") }
+                        }
+                    }
+                },
+            )
           }
         }
         val mapArea: @Composable (Modifier) -> Unit = { modifier ->
