@@ -578,7 +578,7 @@ private fun AlertCard(shape: AlertShape, seenBefore: Boolean, onShown: () -> Uni
         Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
             Text(listOfNotNull(shape.tag, shape.title).joinToString(" · "), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (shape.summary.isNotEmpty()) Text(shape.summary, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (shape.summary.isNotEmpty()) Text(LocalTimes.alertSummary(shape), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = onRead, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Read") }
     }

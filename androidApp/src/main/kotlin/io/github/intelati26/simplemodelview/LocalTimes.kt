@@ -52,6 +52,13 @@ object LocalTimes {
     /** "3 PM", or "3:30 PM" where the time zone or the frame has minutes. */
     private fun hour(epoch: Long) = if (at(epoch).minute == 0) "h a" else "h:mm a"
 
+    /** An alert's "issued …, until …" line in the chosen zone; a summary that says something else is left as it is. */
+    fun alertSummary(shape: simplemodelview.AlertShape): String {
+        if (!on || !(shape.summary.startsWith("issued ") || shape.summary.startsWith("until "))) return shape.summary
+        val now = System.currentTimeMillis() / 1000
+        return listOfNotNull(shape.issued?.let { "issued ${clock(it, now)}" }, shape.expires?.let { "until ${clock(it, now)}" }).joinToString(", ")
+    }
+
     /** A forecast frame: its valid time and its lead after the run. */
     fun frame(file: simplemodelview.NbmFile): String = "${day(file.valid)}  (+${file.leadHours} h)"
 }

@@ -112,7 +112,7 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                         Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(listOfNotNull(shape.tag, shape.title).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                            if (shape.summary.isNotEmpty()) Text(shape.summary, style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            if (shape.summary.isNotEmpty()) Text(LocalTimes.alertSummary(shape), style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         }
                         Text("Read", Modifier.clickable(onClickLabel = "Read ${shape.title}") { card.onReadAlert(shape) }.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
