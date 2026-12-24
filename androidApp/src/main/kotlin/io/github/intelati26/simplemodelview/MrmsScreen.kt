@@ -486,8 +486,11 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         extras = extrasState, onReports = { AppContainer.extras.setReports(it) }, onRoads = { AppContainer.extras.setRoads(it) }, onCities = { AppContainer.extras.setCities(it) },
         onDismiss = { overlayTree = false }, onRadarSwitch = vm::switchOverlays,
         info = {
-            MrmsTimesLine(s.file?.uploaded, s.file?.validTime, s.detail?.cellKilometers ?: s.cellKilometers, s.frameSource)
-            s.overlayInfo?.let { Text(it, Modifier.padding(start = 12.dp, end = 8.dp), style = MaterialTheme.typography.labelSmall) }
+            FileInfo(
+                null, s.file?.uploaded, s.file?.validTime, modifier = Modifier.padding(horizontal = 14.dp),
+                more = listOfNotNull(s.frameSource?.let { "Analysis $it" }, (s.detail?.cellKilometers ?: s.cellKilometers)?.let { fixed(it, 1) + " km cells" }),
+            )
+            s.overlayInfo?.let { Text(it, Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall) }
         },
     )
     s.alertDetail?.let { (title, text) ->
@@ -630,7 +633,6 @@ private fun HeightRow(product: MrmsProduct, onPick: (Int) -> Unit) {
     }
 }
 
-/** "Now 13:04Z · File 13:01Z (3 min ago)" and "Delay: file 13Z+0:46 · 1.1 km cells". */
 private fun stationLine(m: simplemodelview.Metar, celsius: Boolean): String {
     val temps = listOf(m.tempC, m.dewC).joinToString("/") { c -> simplemodelview.metarTemp(c, celsius)?.let { "$it\u00B0" } ?: "--" }
     return listOfNotNull(m.id, temps, m.weather?.takeIf { it.isNotBlank() }).joinToString("  ")
@@ -659,33 +661,6 @@ private fun StaleScanLine(validTime: Long?) {
 
 /** A scan comes every two minutes and is a minute or two late: past this the feed has stopped. */
 private const val STALE_SCAN = 10 * 60L
-
-@Composable
-private fun MrmsTimesLine(uploaded: Long?, validTime: Long?, cellKm: Double?, source: String? = null) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
-    val style = MaterialTheme.typography.labelSmall
-    val pad = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 2.dp)
-    Column(Modifier.fillMaxWidth().tapLocalTimes()) {
-    Text(
-        buildString {
-            append("Now ").append(LocalTimes.clock(now))
-            if (uploaded != null) append(" · File ").append(LocalTimes.clock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
-            if (source != null) append(" · analysis ").append(source)      // (an analysis field has no file time: its source stands there)
-        },
-        pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
-    if (uploaded != null && validTime != null) {
-        Text(
-            buildString {
-                append("Delay: file ").append(formatPlus(validTime, uploaded - validTime))
-                if (cellKm != null) append(" · ").append(fixed(cellKm, 1)).append(" km cells")
-            },
-            pad, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-    }
-}
 
 /** A history loop longer than this asks first (its download). */
 private const val BIG_LOOP_FRAMES = 48

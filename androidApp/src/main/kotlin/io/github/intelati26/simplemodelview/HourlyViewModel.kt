@@ -35,6 +35,7 @@ data class HourlyState(
     val nextRun: simplemodelview.NextRun? = null,   // the run that has not begun to arrive
     val late: simplemodelview.Late? = null,      // a run that should be here and is not
     val run: HourlyRun? = null,
+    val uploads: Map<Int, Long> = emptyMap(),    // when each hour's file came
     val leads: List<Int> = emptyList(),          // the forecast hours the run has so far, within the 1 to 18 the page shows
     val index: Int = 0,
     val favorites: Set<String> = emptySet(),     // the starred products of the picker
@@ -141,11 +142,12 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun openRun(run: HourlyRun, keepValid: Long?) {
-        val leads = repo.leads(run).filter { it in run.viewLeads }
+        val (all, uploads) = repo.leadsAndUploads(run)
+        val leads = all.filter { it in run.viewLeads }
         if (leads.isEmpty()) throw IllegalStateException("${run.label} has no forecast hours yet.")
         val at = keepValid?.let { leads.indexOf(((it - run.epoch) / 3600).toInt()) }?.takeIf { it >= 0 } ?: 0
         val products = HourlyCatalog.products(run)
-        update { st -> st.copy(run = run, leads = leads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: HourlyCatalog.default(products)) }
+        update { st -> st.copy(run = run, leads = leads, uploads = uploads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: HourlyCatalog.default(products)) }
         showFrame()
     }
 

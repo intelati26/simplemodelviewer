@@ -142,7 +142,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
             ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            MapLayersRow(PageMapFeatures.HOURLY, s.lead?.let { s.run?.valid(it) }, s.contours, onContours = vm::setContours)
+            MapLayersRow(PageMapFeatures.HOURLY, s.lead?.let { s.run?.valid(it) }, s.contours, info = { FileInfo(s.run?.label, s.uploads[s.lead], s.run?.epoch, s.nextRun) }, onContours = vm::setContours)
             TimingsLine(s.settings.showTimings)
             Column {
                 s.style?.let { Legend(it, emptyList()) }

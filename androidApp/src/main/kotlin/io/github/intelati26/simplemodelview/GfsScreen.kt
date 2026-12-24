@@ -239,7 +239,7 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
             ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            MapLayersRow(PageMapFeatures.GFS, s.file?.valid, s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
+            MapLayersRow(PageMapFeatures.GFS, s.file?.valid, s.settings.contours, info = { FileInfo(s.cycle?.label, s.file?.uploaded, s.cycle?.epoch) }) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }

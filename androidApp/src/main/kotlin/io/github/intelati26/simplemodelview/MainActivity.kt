@@ -436,7 +436,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours, info = {
-                RefsFileInfo(s.fileTime, s.cycle, s.times.getOrNull(s.timeIndex), s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote, s.nextRun)
+                RefsFileInfo(s.fileTime, s.cycle, s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote, s.nextRun)
             }) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let {
@@ -1583,34 +1583,18 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
     )
 }
 
-/**
- * The clock, when the shown frame's file was uploaded and when the run finished, for comparison; and the delays after the frame's valid time and the run's cycle
- * time, for any run. [note]: which run and hours the contours laid over the map come from.
- */
+/** REFS' file info: the shared lines, how far the run has come (or when it finished), the M04 member's next run, and [note]: which run and hours the contours laid over the map come from. */
 @Composable
-private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, validTime: Long?, progress: simplemodelview.RunProgress?, note: String?, next: simplemodelview.NextRun?) {
-    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
-    val lines = buildList {
-        add("Now " + LocalTimes.clock(now))
-        if (cycle != null) add("Run " + cycle.label)
-        if (fileTime != null) add("File " + LocalTimes.clock(fileTime, now) + " (" + formatAge(now - fileTime) + " ago)")
-        if (fileTime != null && validTime != null) add("File delay " + formatPlus(validTime, fileTime - validTime))
-        if (progress != null) {
-            if (progress.complete) {
-                add("Run done " + LocalTimes.clock(progress.lastFile, now) + if (cycle != null) " (" + formatPlus(cycle.epochSeconds, progress.lastFile - cycle.epochSeconds) + ")" else "")
-            } else {
-                val end = progress.expectedDone
-                add("Run " + progress.posted + " of " + progress.total + if (end == null) ", last " + LocalTimes.clock(progress.lastFile, now) else if (end <= now) ", done any minute" else ", done ~" + LocalTimes.clock(end, now))
-            }
-        }
-        next?.text(now) { LocalTimes.clock(it, now) }?.let(::add)
-        simplemodelview.Lateness.nextM04(now).text(now) { LocalTimes.clock(it, now) }?.let(::add)
-        if (note != null) add(note)
+private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, progress: simplemodelview.RunProgress?, note: String?, next: simplemodelview.NextRun?) {
+    val now = nowEvery10Seconds()
+    val run = progress?.let { p ->
+        val end = p.expectedDone
+        if (p.complete) "Run done " + LocalTimes.clock(p.lastFile, now) + if (cycle != null) " (" + formatPlus(cycle.epochSeconds, p.lastFile - cycle.epochSeconds) + ")" else ""
+        else "Run " + p.posted + " of " + p.total + if (end == null) ", last " + LocalTimes.clock(p.lastFile, now) else if (end <= now) ", done any minute" else ", done ~" + LocalTimes.clock(end, now)
     }
-    Column(Modifier.fillMaxWidth().tapLocalTimes()) { for (line in lines) Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
+    // (a member of another source has no known upload time: its frame carries the run's own start, which only says that there is a file)
+    FileInfo(cycle?.label, fileTime?.takeIf { it != cycle?.epochSeconds }, cycle?.epochSeconds, next, before = listOfNotNull(run), more = listOfNotNull(simplemodelview.Lateness.nextM04(now).text(now) { LocalTimes.clock(it, now) }, note))
 }
-
 
 /** After an import: the display and source choices are read when the app starts, so offer to start it again. */
 @Composable

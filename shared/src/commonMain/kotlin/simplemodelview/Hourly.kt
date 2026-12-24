@@ -79,8 +79,13 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
 private val leadInKey = Regex("""f(\d{2,3})(?:\.(?:conus\.)?grib2)?$""")
 
 /** The forecast hours (with the file's size) a listing of one run's files holds, in order. */
-fun parseHourlyLeads(xml: String): List<Pair<Int, Long>> {
-    val out = ArrayList<Pair<Int, Long>>()
+fun parseHourlyLeads(xml: String): List<Pair<Int, Long>> = parseHourlyFiles(xml).map { it.first to it.second }
+
+/** When each forecast hour's file of such a listing was uploaded (epoch seconds). */
+fun parseHourlyUploads(xml: String): Map<Int, Long> = parseHourlyFiles(xml).mapNotNull { f -> f.third?.let { f.first to it } }.toMap()
+
+private fun parseHourlyFiles(xml: String): List<Triple<Int, Long, Long?>> {
+    val out = ArrayList<Triple<Int, Long, Long?>>()
     var at = 0
     while (true) {
         val start = xml.indexOf("<Contents>", at)
@@ -92,7 +97,7 @@ fun parseHourlyLeads(xml: String): List<Pair<Int, Long>> {
         val key = block.substringAfter("<Key>", "").substringBefore("</Key>")
         val lead = leadInKey.find(key)?.groupValues?.get(1)?.toIntOrNull() ?: continue
         val size = block.substringAfter("<Size>", "").substringBefore("</Size>").toLongOrNull() ?: 0L
-        out += lead to size
+        out += Triple(lead, size, isoToEpoch(block.substringAfter("<LastModified>", "").substringBefore("</LastModified>")))
     }
     return out.sortedBy { it.first }
 }
@@ -218,10 +223,14 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
     private val indexes = SyncCache<String, List<GribIndexEntry>>(24, accessOrder = true)
 
     /** The forecast hours the run has so far (a run is written hour by hour). Empty when the run is not there yet. */
-    suspend fun leads(run: HourlyRun): List<Int> {
+    suspend fun leads(run: HourlyRun): List<Int> = leadsAndUploads(run).first
+
+    /** [leads], with when each hour's file was uploaded (epoch seconds). */
+    suspend fun leadsAndUploads(run: HourlyRun): Pair<List<Int>, Map<Int, Long>> {
         val result = http.get("${run.model.bucket}/?list-type=2&max-keys=1000&prefix=${run.filesPrefix}")
-        if (result.status != 200) return emptyList()
-        return parseHourlyLeads(result.body.decodeToString()).filter { it.second > 0 }.map { it.first }
+        if (result.status != 200) return emptyList<Int>() to emptyMap()
+        val xml = result.body.decodeToString()
+        return parseHourlyLeads(xml).filter { it.second > 0 }.map { it.first } to parseHourlyUploads(xml)
     }
 
     /** Whether the file of [run]'s hour [lead] is in the bucket yet: the surface file, or the pressure-level one (a run writes its files hour by hour, and an RRFS run may list an hour before its pressure file). */

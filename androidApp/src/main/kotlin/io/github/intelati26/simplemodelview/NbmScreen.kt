@@ -163,7 +163,6 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                     timeShort = s.file?.let { f -> modelTimeShort(f.valid, f.leadHours, "${s.index + 1}/${s.frames.size}") }.orEmpty(),
                     onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
                     notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
-                    extra = { NbmTimesLine(s.cycle, s.file) },
                 )
             }
         }
@@ -171,7 +170,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
             ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap)
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-            MapLayersRow(PageMapFeatures.NBM, s.file?.valid, s.settings.contours) { vm.setSettings(s.settings.copy(contours = it)) }
+            MapLayersRow(PageMapFeatures.NBM, s.file?.valid, s.settings.contours, info = { FileInfo(s.cycle?.label, s.file?.uploaded, s.cycle?.epoch) }) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let { Legend(it, emptyList()) }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, emptyList()) }
@@ -317,24 +316,6 @@ internal fun NbmLoopMenu(spanHours: Int, frames: List<NbmFile>, onPick: (Int) ->
         }
     }
 }
-
-/** "Now 17:43Z" and "Run 2026-10-30 00Z · file uploaded 00:41Z (17 h 02 min ago)". */
-@Composable
-private fun NbmTimesLine(cycle: NbmCycle?, file: NbmFile?) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
-    val style = MaterialTheme.typography.labelSmall
-    Text(
-        buildString {
-            append("Now ").append(LocalTimes.clock(now))
-            if (cycle != null) append(" · Run ").append(cycle.label)
-            val uploaded = file?.uploaded
-            if (uploaded != null) append(" · file uploaded ").append(LocalTimes.clock(uploaded, now)).append(" (").append(formatAge(now - uploaded)).append(" ago)")
-        },
-        Modifier.fillMaxWidth().tapLocalTimes().padding(start = 12.dp, end = 8.dp, bottom = 2.dp), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
-}
-
 
 /** The drop lists of a product that has several fields: the first (time window, hour or 24 h maximum) and the second (percentile, threshold), when there are choices. */
 @Composable

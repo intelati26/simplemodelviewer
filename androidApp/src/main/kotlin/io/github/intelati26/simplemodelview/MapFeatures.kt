@@ -76,6 +76,28 @@ internal fun MapLayersRow(
     if (open) MapLayersDialog(features, contours, onContours, onDismiss = { open = false }, info = info, valid = valid)
 }
 
+/** The clock (epoch seconds), read again every ten seconds. */
+@Composable
+internal fun nowEvery10Seconds(): Long {
+    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
+    return now
+}
+
+/**
+ * The file and run on show, the same on every map page, under "File info" in its layers: the clock, the run, when the file came and its delay after [since] (the run's
+ * time; the scan's on the radar), then [before], the [next] run to come and [more]. A tap switches between UTC and local time.
+ */
+@Composable
+internal fun FileInfo(
+    run: String?, uploaded: Long?, since: Long?, next: simplemodelview.NextRun? = null,
+    modifier: Modifier = Modifier, before: List<String> = emptyList(), more: List<String> = emptyList(),
+) {
+    val now = nowEvery10Seconds()
+    val lines = simplemodelview.fileInfoLines(now, run, uploaded, since) { LocalTimes.clock(it, now) } + before + listOfNotNull(next?.text(now) { LocalTimes.clock(it, now) }) + more
+    Column(modifier.fillMaxWidth().tapLocalTimes()) { for (line in lines) Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
+}
+
 /** The page's map layers: switches for the lines it can draw, and the outlook kinds when it has the outlook. Every choice applies to every page. */
 @Composable
 internal fun MapLayersDialog(features: Set<MapFeature>, contours: Boolean, onContours: (Boolean) -> Unit, onDismiss: () -> Unit, info: (@Composable () -> Unit)? = null, valid: Long? = null) {
