@@ -17,7 +17,11 @@ import simplemodelview.thinStations
 class StationPlot(
     val metar: Metar, val x: Float, val y: Float, val temp: String?, val dew: String?, val weather: String?,
     val u: Float, val v: Float, val speed: Float, val category: String?,
+    val ice: simplemodelview.IceReport? = null,
 )
+
+/** The colors of a station's ice report, those of the forecast ice hatching on the winter radar: freezing rain pink, sleet purple. */
+internal fun iceInk(ice: simplemodelview.IceReport): Int = if (ice == simplemodelview.IceReport.FreezingRain) 0xFFFF3FA4.toInt() else 0xFFA855F7.toInt()
 
 /** The size of a plot's text for a picture [pictureWidth] wide: as the contour labels, so a plot reads the same on screen at any picture size. */
 internal fun stationTextSize(pictureWidth: Int) = maxOf(11f, pictureWidth / 95f)
@@ -27,7 +31,7 @@ internal const val ZOOMED_STATIONS = 1.8f
 
 /**
  * The plots of [metars] on the picture of [view] (its grid's cells, [view]'s scale), thinned so no two are nearer than about five text heights. ASOS
- * stations of the US (K...) are kept first, then the rest, each set by its id so the choice does not move between frames.
+ * stations of the US (K...) are kept first, then the rest (any that reports freezing rain or sleet before them all), each set by its id so the choice does not move between frames.
  */
 internal fun stationPlots(core: Core, metars: List<Metar>, view: View, celsius: Boolean, density: Int = 1, grow: Float = 1f): List<StationPlot> {
     val s = view.scale.toFloat() / view.step
@@ -39,7 +43,7 @@ internal fun stationPlots(core: Core, metars: List<Metar>, view: View, celsius: 
 
 /** [stationPlots] on any picture of [w] x [h] pixels: [project] puts a place on it, or gives null where it is out of sight (the far side of a globe). */
 internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolean, density: Int, project: PlaceProjection, grow: Float = 1f): List<StationPlot> {
-    val ordered = metars.sortedWith(compareBy({ !it.id.startsWith("K") }, { it.id }))
+    val ordered = metars.sortedWith(compareBy({ simplemodelview.iceReported(it.weather) == null }, { !it.id.startsWith("K") }, { it.id }))
     val xy = FloatArray(ordered.size * 2)
     val keepXy = ArrayList<Int>()
     for ((i, m) in ordered.withIndex()) {
@@ -71,7 +75,8 @@ internal fun stationPlotsOn(metars: List<Metar>, w: Int, h: Int, celsius: Boolea
             val eu = (-speed * Math.sin(r)).toFloat(); val nv = (-speed * Math.cos(r)).toFloat()
             u = eu * ex + nv * nx; v = -(eu * ey + nv * ny)
         }
-        StationPlot(m, x, y, metarTemp(m.tempC, celsius), metarTemp(m.dewC, celsius), m.weather?.takeIf { it.isNotBlank() }?.split(' ')?.first(), u, v, if (dir == null) 0f else speed, m.category)
+        val ice = simplemodelview.iceReported(m.weather)
+        StationPlot(m, x, y, metarTemp(m.tempC, celsius), metarTemp(m.dewC, celsius), ice?.first ?: m.weather?.takeIf { it.isNotBlank() }?.split(' ')?.first(), u, v, if (dir == null) 0f else speed, m.category, ice?.second)
     }
 }
 
@@ -118,7 +123,7 @@ internal fun drawStationPlots(canvas: Canvas, plots: List<StationPlot>, dark: Bo
         fill.color = categoryColor(p.category); canvas.drawCircle(p.x, p.y, r, fill)
         p.temp?.let { label(it, p.x - r - 2f, p.y - r * 0.4f, tempInk, Paint.Align.RIGHT) }
         p.dew?.let { label(it, p.x - r - 2f, p.y + size * 0.95f, dewInk, Paint.Align.RIGHT) }
-        p.weather?.let { label(it, p.x + r + 3f, p.y + size * 0.35f, ink, Paint.Align.LEFT) }
+        p.weather?.let { label(it, p.x + r + 3f, p.y + size * 0.35f, p.ice?.let(::iceInk) ?: ink, Paint.Align.LEFT) }
         // the station's id (KSGF) under the weather: a plotted station is usually a large city, so its id names the place
         label(p.metar.id, p.x + r + 3f, p.y + size * 1.45f, idInk, Paint.Align.LEFT)
     }

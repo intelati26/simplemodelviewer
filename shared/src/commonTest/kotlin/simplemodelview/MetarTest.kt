@@ -68,4 +68,11 @@ class MetarTest {
         assertEquals(emptyList(), repo.at(epochOf(2026, 11, 18, 10, 30, 0), -100.0, 30.0, -95.0, 40.0), "the 10:52 report is not in force at 10:30")
         assertEquals(emptyList(), repo.at(now + 3 * 3600, -100.0, 30.0, -95.0, 40.0), "too old by then")
     }
+
+    @Test fun iceReportsAreFoundInAnyGroup() {
+        assertEquals("-FZRA" to IceReport.FreezingRain, iceReported("-SN -FZRA BR"))
+        assertEquals("FZDZ" to IceReport.FreezingRain, iceReported("FZDZ"))
+        assertEquals("-SNPL" to IceReport.Sleet, iceReported("-SNPL FZFG"))
+        for (none in listOf(null, "", "FZFG", "-SN BLSN", "REFZRA")) assertEquals(null, iceReported(none))
+    }
 }

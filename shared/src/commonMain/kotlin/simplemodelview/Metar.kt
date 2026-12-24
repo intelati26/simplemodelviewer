@@ -28,6 +28,16 @@ data class Metar(
     val special: Boolean = false,
 )
 
+/** Ice a station reports: freezing rain or drizzle, or ice pellets (sleet). Freezing fog is not counted. */
+enum class IceReport { FreezingRain, Sleet }
+
+/** The group of present weather [weather] that is ice ("-FZRA" in "-SN -FZRA BR") and what kind it is, or null. */
+fun iceReported(weather: String?): Pair<String, IceReport>? {
+    val groups = weather?.split(' ')?.filter { it.isNotBlank() && !it.startsWith("RE") } ?: return null
+    groups.firstOrNull { "FZRA" in it || "FZDZ" in it }?.let { return it to IceReport.FreezingRain }
+    return groups.firstOrNull { "PL" in it }?.let { it to IceReport.Sleet }
+}
+
 object MetarFeed {
     const val AWC = "https://aviationweather.gov"
     const val BULK = "$AWC/data/cache/metars.cache.csv.gz"

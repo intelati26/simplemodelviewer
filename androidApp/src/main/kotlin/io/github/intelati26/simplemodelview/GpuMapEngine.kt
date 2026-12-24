@@ -516,7 +516,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         val grow = textPx / stationTextSize(virtW.toInt())
         val plots = stationPlotsOn(near, virtW.toInt(), virtH.toInt(), celsius, density, project, grow).take(500)
         val (texts, marks) = plotGraphics(plots, virtW, virtH, textPx, dens, dark)
-        val tap = plots.map { p -> StationPlot(p.metar, p.x / sc, p.y / sc, p.temp, p.dew, p.weather, p.u, p.v, p.speed, p.category) }
+        val tap = plots.map { p -> StationPlot(p.metar, p.x / sc, p.y / sc, p.temp, p.dew, p.weather, p.u, p.v, p.speed, p.category, p.ice) }
         return Plots(texts, marks, tap)
     }
 
@@ -544,7 +544,8 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
         }
         layer(tempInk) { p -> p.temp?.let { label(p, it, -(r + 2f), -0.46f * textPx, 1) } }
         layer(dewInk) { p -> p.dew?.let { label(p, it, -(r + 2f), 0.62f * textPx, 1) } }
-        layer(ink) { p -> p.weather?.let { label(p, it, r + 3f, 0.02f * textPx, -1) } }
+        for (kind in simplemodelview.IceReport.entries) layer(iceInk(kind)) { p -> if (p.ice != kind) null else p.weather?.let { label(p, it, r + 3f, 0.02f * textPx, -1) } }
+        layer(ink) { p -> if (p.ice != null) null else p.weather?.let { label(p, it, r + 3f, 0.02f * textPx, -1) } }
         layer(idInk) { p -> label(p, p.metar.id, r + 3f, 1.12f * textPx, -1) }
         return texts
     }
