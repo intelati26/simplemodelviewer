@@ -441,7 +441,10 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
     /** Tornado / severe thunderstorm / flash flood / ... warnings and the convective and flash flood watches in force at [nowEpochSeconds]. */
     suspend fun warningsAndWatches(nowEpochSeconds: Long): List<AlertShape> {
         val types = (AlertTypes.warnings.keys + AlertTypes.watches.keys).joinToString(",") { "'$it'" }
-        val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,url")}&outSR=4326&f=geojson"
+        val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,url")}&outSR=4326&f=geojson" +
+            // thinned by the server to about 100 m: statements and watches drawn by zone follow every island (Puget Sound's were 80 thousand points, 3 MB); a warning's own
+            // polygon has a dozen corners or so and comes as it is
+            "&maxAllowableOffset=0.001&geometryPrecision=4"
         val result = http.get(url)
         if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
         if (emptyAnswer(result.body)) return standIn(last.warnings, nowEpochSeconds, "watches and warnings")
