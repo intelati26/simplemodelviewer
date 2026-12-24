@@ -32,6 +32,18 @@ object Lateness {
     /** The REFS run after the one that started at [newest]. */
     fun nextRefs(newest: Long): NextRun = (newest + 6 * 3600L).let { NextRun(it, it + refsUsualFirst, it + refs.first) }
 
+    /**
+     * The next run whose REFS member M04 (NOAA's AWS, ahead of SPC's store) is still to come, by the clock alone. Measured 2026-12-23 over 55 runs: its first hour was
+     * posted 1:37-1:42 after a 00Z or 12Z start and 1:12-1:17 after a 06Z or 18Z one.
+     */
+    fun nextM04(now: Long): NextRun {
+        fun long(run: Long) = run % (12 * 3600L) == 0L
+        fun last(run: Long) = run + if (long(run)) hm(1, 42) else hm(1, 17)
+        var run = now / (6 * 3600L) * (6 * 3600L) - 6 * 3600L
+        while (last(run) <= now) run += 6 * 3600L
+        return NextRun(run, run + if (long(run)) hm(1, 40) else hm(1, 15), last(run), "M04")
+    }
+
     /** The run of [model] after the one that started at [newest] that writes hourly files. */
     fun nextHourly(model: HourlyModel, newest: Long): NextRun {
         var run = newest + 3600L
@@ -64,14 +76,14 @@ data class Late(val run: Long, val due: Long, val posted: Int? = null, val total
 }
 
 /** The run that has not begun to arrive yet: when its first files are [expected], and when it counts as [late]. */
-data class NextRun(val run: Long, val expected: Long, val late: Long) {
+data class NextRun(val run: Long, val expected: Long, val late: Long, val what: String = "run") {
     /** "18Z run in ~25 min (usually 2:00 PM)"; null once it is late, which the late line says instead. [clock] writes a time the page's way. */
     fun text(now: Long, clock: (Long) -> String): String? {
         if (now >= late) return null
         val z = (run % 86400 / 3600).toString().padStart(2, '0') + "Z"
         val minutes = (expected - now + 59) / 60
-        if (minutes <= 0) return "$z run due any minute (usually ${clock(expected)})"
+        if (minutes <= 0) return "$z $what due any minute (usually ${clock(expected)})"
         val wait = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
-        return "$z run in ~$wait (usually ${clock(expected)})"
+        return "$z $what in ~$wait (usually ${clock(expected)})"
     }
 }

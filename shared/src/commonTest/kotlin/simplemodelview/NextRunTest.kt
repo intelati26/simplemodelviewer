@@ -15,6 +15,11 @@ class NextRunTest {
         assertEquals(null, next.text(noon + 8 * 3600 + 1800, clock))      // 2:30 after its start: late
     }
 
+    @Test fun m04FollowsTheClockAndComesSoonerAfterA06Or18ZStart() {
+        assertEquals("12Z M04 in ~40 min (usually +100)", Lateness.nextM04(noon + 3600).text(noon + 3600, clock))
+        assertEquals(noon + 6 * 3600 + 75 * 60, Lateness.nextM04(noon + 2 * 3600).expected)      // 12Z's is in: 18Z's is next
+    }
+
     @Test fun anHourlyRunIsTheNextOneThatWritesHourlyFiles() {
         assertEquals(noon + 3600, Lateness.nextHourly(HourlyModel.HRRR, noon).run)
         assertEquals(noon + 3 * 3600, Lateness.nextHourly(HourlyModel.RRFS, noon).run)      // RRFS writes them every third hour

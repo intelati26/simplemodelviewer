@@ -1269,7 +1269,7 @@ internal fun SettingsDialog(
                 )
                 run {
                     var on by remember { mutableStateOf(mpasOn()) }
-                    SwitchRow("NSSL MPAS (tar reader)", "NSSL's experimental MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
+                    SwitchRow("NSSL MPAS (tar reader)", "Experimental: NSSL can stop posting these without notice, and they are then simply absent. NSSL's MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
                         on = it
                         AppContainer.prefs.edit { putBoolean("mpas", it) }
                     }
@@ -1621,6 +1621,7 @@ private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, validTime: Long?, progr
             }
         }
         next?.text(now) { LocalTimes.clock(it, now) }?.let(::add)
+        simplemodelview.Lateness.nextM04(now).text(now) { LocalTimes.clock(it, now) }?.let(::add)
         if (note != null) add(note)
     }
     Column(Modifier.fillMaxWidth().tapLocalTimes()) { for (line in lines) Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
