@@ -15,6 +15,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -225,6 +229,18 @@ private const val AROUND_CELLS = 2_500_000
 /** How long the map must rest before the zoomed-in redraw begins. */
 private const val DETAIL_WAIT_MS = 80L
 
+private const val PEAK_WAIT_MS = 900L
+private const val PEAK_FLOOR_DBZ = 5.0
+/** How much stronger a peak off the screen must be to be worth a mark of its own (one step of the bar, so the two numbers never run together as "52–55"). */
+private const val PEAK_MARGIN_DBZ = 5f
+
+/** One thread of the lowest priority, for work nobody waits for (the radar's peak): it gives way to everything else. */
+internal object LeastUrgent {
+    val dispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { job ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST); job.run() }, "least-urgent").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+}
+
 /** The 850 mb height lines: brown, apart from the 500 mb ones. */
 private const val HEIGHT850_COLOR = 0x8D5A2B
 
@@ -423,6 +439,43 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         // a newly read (or changed) SPC outlook is drawn at once
         viewModelScope.launch { overlayChanges().collect { if (shown != null && !_state.value.playing) { if (_state.value.globe) requestGlobe(coarse = false) else showFrame() } } }
         if (_state.value.alertKinds.isNotEmpty()) viewModelScope.launch { refreshAlerts(force = true); showFrameIfNewest() }
+    }
+
+    // ---- the peak of the radar on screen, and a stronger one elsewhere: the page's least urgent work
+    private val _peak = MutableStateFlow<Pair<String, simplemodelview.FieldPeak>?>(null)
+    /** The radar's highest dBZ on screen and elsewhere, with the [peakKey] of the picture it is of (another picture's is not to be shown). */
+    val peak: StateFlow<Pair<String, simplemodelview.FieldPeak>?> = _peak
+    fun peakKey(s: MrmsState) = "${s.file?.key}|${s.product.id}|${s.product.level}|${s.globe}|${s.sector.name}"
+    private val viewMoved = MutableStateFlow(0)
+    private var blockPeaks: Pair<java.lang.ref.WeakReference<FloatArray>, simplemodelview.BlockPeaks>? = null       // of the picture shown: a pan only asks which blocks are in view
+
+    private data class PeakAsk(val key: String, val cam: Any?, val ready: Boolean, val moved: Int)
+    init {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(_state, viewMoved) { s, moved ->
+                PeakAsk(peakKey(s), if (s.globe) s.cam else null, !s.busy && !s.playing && s.rainSince == null && s.style?.units == "dBZ" && s.file != null, moved)
+            }.distinctUntilChanged().collectLatest { ask ->
+                if (!ask.ready) return@collectLatest
+                delay(PEAK_WAIT_MS)          // (a pan, a zoom or the next frame starts the wait again)
+                val (product, values) = shown ?: return@collectLatest
+                val grid = shownGrid ?: return@collectLatest
+                if (values.size < grid.columns * grid.rows) return@collectLatest
+                val s = _state.value
+                val vp = viewport.copyOf(); val w = globeW; val h = globeH
+                try {
+                    val found = withContext(LeastUrgent.dispatcher) {
+                        val job = coroutineContext
+                        val blocks = blockPeaks?.takeIf { it.first.get() === values }?.second
+                            ?: simplemodelview.BlockPeaks(values, grid.columns, grid.rows, WinterRadar::plain) { job.ensureActive() }.also { blockPeaks = java.lang.ref.WeakReference(values) to it }
+                        blocks.peak(maxOf(product.style.hideBelow ?: PEAK_FLOOR_DBZ, PEAK_FLOOR_DBZ).toFloat(), PEAK_MARGIN_DBZ) { c, r ->
+                            if (s.globe) core.gridToLatLon(grid, c, r).let { globeForward(s.cam, w, h, it[0], it[1]) }?.let { it[0] >= 0 && it[0] <= w && it[1] >= 0 && it[1] <= h } == true
+                            else (c + 0.5) / grid.columns in vp[0].toDouble()..vp[2].toDouble() && (grid.rows - 0.5 - r) / grid.rows in vp[1].toDouble()..vp[3].toDouble()
+                        }
+                    }
+                    _peak.value = found?.let { ask.key to it }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
+        }
     }
 
     /** The SPC page may have changed favorites, places or settings while this page was away. */
@@ -2342,6 +2395,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setViewport(left: Float, top: Float, right: Float, bottom: Float) {
         map.setViewport(left, top, right, bottom)
+        viewMoved.value += 1
         if (_state.value.detail?.covers(viewport) == false) update { it.copy(detail = null) }
         scheduleDetail()
         scheduleText()

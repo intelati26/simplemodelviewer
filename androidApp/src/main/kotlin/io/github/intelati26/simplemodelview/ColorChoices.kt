@@ -77,7 +77,7 @@ internal fun hiddenBand(i: Int, range: IntRange) = i < range.first || i >= range
  */
 @androidx.compose.runtime.Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-internal fun ColorBarPopup(style: Style, stops: List<simplemodelview.Stop>, onDismiss: () -> Unit) {
+internal fun ColorBarPopup(style: Style, stops: List<simplemodelview.Stop>, note: String? = null, onDismiss: () -> Unit) {
     val version by ColorChoices.version.collectAsState()
     val choice = androidx.compose.runtime.remember(style, version) { ColorChoices.of(style) ?: ColorChoice() }
     val n = stops.size
@@ -98,6 +98,7 @@ internal fun ColorBarPopup(style: Style, stops: List<simplemodelview.Stop>, onDi
     ) {
         Surface(Modifier.padding(horizontal = 10.dp).fillMaxWidth(), shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp, shadowElevation = 10.dp) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Text(words, style = MaterialTheme.typography.titleSmall)
                 val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 val thumb = SliderDefaults.colors()

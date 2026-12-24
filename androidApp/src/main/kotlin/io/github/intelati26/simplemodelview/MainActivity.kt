@@ -55,6 +55,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -266,11 +267,11 @@ class MainActivity : ComponentActivity() {
                             else { viewModel.prepareWind(color, vort, Sector.all.firstOrNull { it.name == sector }); viewModel.showValid(valid, run); go("spc") }
                         }
                     }
-                    else if (page == "compare") CompareScreen(compareViewModel, go)
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                     if (page == "today") TodayScreen(todayViewModel, go)
                     else if (page == "point") PointScreen(pointViewModel, go, toSynoptic)
                     else if (page == "gfs") GfsScreen(gfsViewModel, go, toRefsWind)
+                    else if (page == "compare") CompareScreen(compareViewModel, go)
                     else if (page == "overview") OverviewScreen(overviewViewModel, go, { sector -> mrmsViewModel.showAlertArea(sector); go("mrms") }) { valid, run, sector ->
                         // the region of the overview goes with it: REFS, else GFS, opens on the same area
                         if (run != null) viewModel.pickSector(sector) else gfsViewModel.pickSector(sector)
@@ -633,6 +634,7 @@ private fun MemberKey(members: List<String>, lines: Boolean, onDismiss: () -> Un
 
 @Composable
 internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = false, marks: List<Float> = emptyList(), floor: Boolean = false,
+    /** The one of [marks] that is not on screen, drawn faint; and the marks in words, for the bar's popup. */ faint: Float? = null, note: String? = null,
     /** A thin bar alone, for scales that share a row of numbers (winter's three); its colors, dimming and popup are the full bar's. */
     bare: Boolean = false) {
     // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
@@ -644,7 +646,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
     val shownRange = remember(style, choice) { choiceRange(style.stops, choice) }
     var popup by remember { mutableStateOf(false) }
     val tappable = ColorScales.key(given) != null && style.stops.size >= 2 && style.kind != Kind.Categorical && style.kind != Kind.Paintball && !withMembers
-    if (popup && tappable) ColorBarPopup(given, style.stops) { popup = false }
+    if (popup && tappable) ColorBarPopup(given, style.stops, note) { popup = false }
     // a member legend has no words under it: a tap on either bar opens them, with each member's name and color
     val memberLegend = style.kind == Kind.Paintball || withMembers
     var key by remember { mutableStateOf(false) }
@@ -694,7 +696,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
                         for ((i, stop) in stops.withIndex()) Box(Modifier.weight(1f).height(7.dp).background(Color(0xFF000000.toInt() or stop.rgb).copy(alpha = if (hiddenBand(i, shownRange)) 0.15f else 1f)))
                     }
                     for (m in marks) Box(Modifier.fillMaxWidth(legendPosition(stops, style.top, m)).height(7.dp), contentAlignment = Alignment.CenterEnd) {
-                        Box(Modifier.width(3.dp).fillMaxHeight().background(Color.White)); Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black))
+                        Box(Modifier.width(3.dp).fillMaxHeight().background(Color.White.copy(alpha = if (m == faint) 0.5f else 1f))); Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black))
                     }
                 }
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp)) {
@@ -707,7 +709,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
                         }
                         if (showTop) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                     } else for (n in markedLabels(stops, labels, style.top, marks, every, width.value)) {
-                        Text(n.text, Modifier.offset(x = n.x.dp), style = MaterialTheme.typography.labelSmall, fontWeight = if (n.mark) FontWeight.ExtraBold else null, maxLines = 1, softWrap = false)
+                        Text(n.text, Modifier.offset(x = n.x.dp), style = MaterialTheme.typography.labelSmall, fontWeight = if (n.mark) FontWeight.ExtraBold else null, color = if (faint != null && n.mark && n.value == faint.toDouble()) LocalContentColor.current.copy(alpha = 0.55f) else Color.Unspecified, maxLines = 1, softWrap = false)
                     }
                 }
               }

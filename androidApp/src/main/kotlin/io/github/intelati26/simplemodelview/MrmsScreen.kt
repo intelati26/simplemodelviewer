@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -330,7 +331,13 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Legend(st, emptyList(), floor = true)
             } else {
-                s.style?.let { if (it == WinterRadar.style) WinterLegend(s.iceNote) else Legend(it, emptyList()) }
+                // the radar's peak on screen (and a stronger one elsewhere, faint) on the bar, when it is of this picture; not while a loop plays
+                val peak by vm.peak.collectAsStateWithLifecycle()
+                val now = peak?.takeIf { !s.playing && it.first == vm.peakKey(s) }?.second
+                s.style?.let {
+                    if (it == WinterRadar.style) WinterLegend(s.iceNote, now)
+                    else Legend(it, emptyList(), marks = listOfNotNull(now?.here, now?.elsewhere).takeIf { _ -> it.units == "dBZ" }.orEmpty(), faint = now?.elsewhere, note = now?.words("dBZ"))
+                }
             }
             if (s.compare && s.paneB != null) s.styleB?.let { if (it != WinterRadar.style) Legend(it, emptyList()) else if (s.style != it) WinterLegend() }
             if (s.files.size > 1 || s.history != null) {          // (in history the Loop menu is the way back, even when the span turned up nothing)
@@ -710,7 +717,7 @@ private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Lon
 
 /** The color keys of winter mode: one bar per precipitation type, each named. */
 @Composable
-private fun WinterLegend(ice: String? = null) {
+private fun WinterLegend(ice: String? = null, peak: simplemodelview.FieldPeak? = null) {
     // three thin bars over one scale: rain, snow and hail share their steps, so the numbers are written once
     val style = MaterialTheme.typography.labelSmall
     // the names' column grows with the system's text size, or "Snow" is cut
@@ -722,7 +729,16 @@ private fun WinterLegend(ice: String? = null) {
             androidx.compose.foundation.layout.Spacer(Modifier.width(30.dp))
         }
         Row(Modifier.padding(start = names + 12.dp)) {
-            for ((i, stop) in WinterRadar.keys.first().second.stops.withIndex()) Text(if (i % 2 == 0) fixed(stop.value, 0) else "", Modifier.weight(1f), style = style, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+val marks = listOfNotNull(peak?.here, peak?.elsewhere)
+            if (marks.isEmpty()) for ((i, stop) in WinterRadar.keys.first().second.stops.withIndex()) Text(if (i % 2 == 0) fixed(stop.value, 0) else "", Modifier.weight(1f), style = style, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
+            else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                // the peak wins its place among the numbers, as on the plain bar
+                val scale = WinterRadar.keys.first().second
+                for (n in markedLabels(scale.stops, scale.stops.map { fixed(it.value, 0) }, scale.top, marks, 2, maxWidth.value)) Text(
+                    n.text, Modifier.offset(x = n.x.dp), style = style, fontWeight = if (n.mark) FontWeight.ExtraBold else null, maxLines = 1, softWrap = false,
+                    color = if (n.mark && n.value == peak?.elsewhere?.toDouble()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f) else Color.Unspecified,
+                )
+            }
             Text("dBZ", Modifier.width(42.dp).padding(start = 8.dp), style = style, maxLines = 1)
         }
         if (ice != null) Text(ice, Modifier.padding(horizontal = 12.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
