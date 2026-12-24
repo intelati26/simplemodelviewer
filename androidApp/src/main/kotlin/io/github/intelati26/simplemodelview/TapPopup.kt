@@ -3,6 +3,9 @@ package io.github.intelati26.simplemodelview
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
@@ -45,6 +48,8 @@ internal class TapCard(
     val time: String? = null, val source: String? = null,
     /** The watches and warnings over the point, and what "Read" on one opens. */
     val alerts: List<simplemodelview.AlertShape> = emptyList(), val onReadAlert: (simplemodelview.AlertShape) -> Unit = {},
+    /** The station plot under the tap, in a line, and what its button opens; the storm reports near it. */
+    val station: String? = null, val onStation: () -> Unit = {}, val reports: List<simplemodelview.StormReport> = emptyList(),
 )
 
 private val UNIT_GAP = Regex("(?<=\\d) (?=[A-Za-z]{1,4}\\b)")
@@ -94,7 +99,7 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                 val details = value.substringAfter('\n', "")
                 val summary = simplemodelview.shortReadout(details)
                 val source = card.source?.let { simplemodelview.shortProductTitle(it) }
-                val more = summary != details || source != card.source || card.alerts.isNotEmpty()
+                val more = summary != details || source != card.source || card.alerts.isNotEmpty() || card.reports.isNotEmpty()
                 Column(Modifier.padding(start = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Text(keptTogether(value.substringBefore('\n')), Modifier.weight(1f).padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -119,6 +124,19 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                     val hidden = card.alerts.size - 8
                     if (full && hidden > 0) Text("+ $hidden more", style = MaterialTheme.typography.labelSmall)
                     (if (full) details else summary).takeIf { it.isNotEmpty() }?.let { Text(keptTogether(it), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                    card.station?.let { Text("$it \u00B7 obs \u203A", Modifier.clickable(onClickLabel = "Open the station", onClick = card.onStation).padding(end = 10.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                    if (card.reports.isNotEmpty()) {
+                        fun count(kind: simplemodelview.ReportKind) = card.reports.count { it.kind == kind }
+                        Text("Reports (${card.reports.size}): W(${count(simplemodelview.ReportKind.Wind)}) H(${count(simplemodelview.ReportKind.Hail)}) T(${count(simplemodelview.ReportKind.Tornado)})", Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        // the newest few, scrolled within the card where they are long
+                        if (full) Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).padding(end = 10.dp)) {
+                            for (r in card.reports.take(12)) {
+                                Text(r.headline, style = MaterialTheme.typography.labelMedium)
+                                if (r.comment.isNotEmpty()) Text(r.comment, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (card.reports.size > 12) Text("+ ${card.reports.size - 12} more", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     if (full || card.time == null) {
                         card.time?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
                         card.source?.let { Text(it, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall) }
