@@ -503,6 +503,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     private fun drawNow() {
         if (!ready) return
+        if (!offscreen && surface == null) return           // (the surface went away while a frame was waiting: a slow frame drawn to it holds up the one that replaces it)
         if (!offscreen) { surfW = width; surfH = height }
         val sc = scene ?: return
         val t = sc.transform
