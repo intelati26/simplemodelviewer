@@ -118,6 +118,7 @@ data class TodayState(
     val meteoHours: Int = 0,
     val dayRisks: List<String?> = emptyList(),          // the categorical outlook's area at the place for Days 1 to 3 (its title; null when there is none or it could not be read)
     val dayRisksRead: Boolean = false,
+    val dayGefs: List<Double?> = emptyList(),           // Days 4 to 8: the GEFS machine-learning severe chance at the place (null: not read), under SPC's "<15%"
     val dayMaps: List<simplemodelview.OutlookData?> = emptyList(),   // the same days' maps (null where one could not be read)
     val meteoClassic: Boolean = false,
     val now: NowData? = null,
@@ -130,7 +131,7 @@ data class TodayState(
  */
 class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = AppContainer.prefs
-    private val repo = OutlookRepository(AppContainer.http)
+    private val repo = OutlookRepository(AppContainer.http, AppContainer.core)
     private val _state = MutableStateFlow(TodayState(line = AppContainer.prefs.getInt("today_thunder_line", simplemodelview.ThunderTiming.DEFAULT_LINE), gustLine = AppContainer.prefs.getInt("today_gust_line", simplemodelview.WindTiming.DEFAULT_LINE)))
     val state: StateFlow<TodayState> = _state
     private inline fun update(f: (TodayState) -> TodayState) { _state.value = f(_state.value) }
@@ -213,12 +214,14 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     /** The risk at the place for each of the eight outlook days, for the day buttons and the Days 4–8 card. */
     private fun loadDayRisks(place: Place?) {
         risksJob?.cancel()
-        if (place == null) { update { it.copy(dayRisks = emptyList(), dayRisksRead = false, dayMaps = emptyList()) }; return }
+        if (place == null) { update { it.copy(dayRisks = emptyList(), dayRisksRead = false, dayMaps = emptyList(), dayGefs = emptyList()) }; return }
         risksJob = viewModelScope.launch {
             val maps = coroutineScope {
                 (1..8).map { d -> async { try { repo.load(outlookChoiceOf(d, OutlookType.Categorical)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }.map { it.await() }
             }
             update { it.copy(dayRisks = maps.map { m -> m?.let { d -> atPoint(d, place)?.title } }, dayRisksRead = true, dayMaps = maps) }
+            val gefs = repo.mlSevereAt(4..8, place.lat, place.lon)
+            update { it.copy(dayGefs = gefs) }
         }
     }
 
@@ -414,7 +417,7 @@ private fun LaterDaysCard(s: TodayState, now: Long, onOpen: (String) -> Unit) {
                 else -> TodayText.laterDays((4..8).map { d ->
                     val map = s.dayMaps.getOrNull(d - 1)
                     TodayText.LaterDay(names[d - 4], map != null, TodayText.percent(s.dayRisks.getOrNull(d - 1)), map?.shapes?.any { !it.hatched } == true, map?.note)
-                })
+                }) + (TodayText.gefsTop((4..8).map { d -> Triple(names[d - 4], TodayText.percent(s.dayRisks.getOrNull(d - 1)), s.dayGefs.getOrNull(d - 4)) })?.let { " · $it" } ?: "")
             }
             Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         },
@@ -423,11 +426,13 @@ private fun LaterDaysCard(s: TodayState, now: Long, onOpen: (String) -> Unit) {
             for (d in 4..8) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val map = s.dayMaps.getOrNull(d - 1)
                 DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, false, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null) { onOpen("outlook:$d") }
+                // where SPC only says "under 15%", the model's own number: always named, since it is not a forecaster's
+                if (s.dayRisksRead && TodayText.percent(s.dayRisks.getOrNull(d - 1)) == null) TodayText.gefsChance(s.dayGefs.getOrNull(d - 4))?.let { Text(it, Modifier.fillMaxWidth(), fontSize = 10.sp, lineHeight = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { onOpen("outlook:$d") }, filled = true) }
                 map?.note?.let { Text(it, fontSize = 9.sp, lineHeight = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        Text("The number is the chance at your place; SPC draws an area only for 15% or more. A day opens the Overview on it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("The number is the chance at your place; SPC draws an area only for 15% or more. Below that, GEFS is SPC's experimental machine-learning chance from that model, not a forecaster's. A day opens the Overview on it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

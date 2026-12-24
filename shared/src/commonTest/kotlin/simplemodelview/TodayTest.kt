@@ -103,6 +103,12 @@ LAT...LON   34999300 35009100 33999100 34009300 34999300
         assertEquals("today", TodayText.dayName(1, 3)); assertEquals("Friday", TodayText.dayName(3, 5))
     }
 
+    @Test fun theGefsChanceIsNamedAndOnlyFillsSpcsBlanks() {
+        assertEquals("GEFS 3%", TodayText.gefsChance(3.4)); assertEquals("GEFS <1%", TodayText.gefsChance(0.2)); assertNull(TodayText.gefsChance(null))
+        assertEquals("GEFS up to 4% (Tue)", TodayText.gefsTop(listOf(Triple("Mon", 15, 9.0), Triple("Tue", null, 4.0), Triple("Wed", null, 2.0))))
+        assertNull(TodayText.gefsTop(listOf(Triple("Mon", null, 0.4), Triple("Tue", null, null))))
+    }
+
     @Test fun laterDaysInOneLine() {
         fun d(name: String, here: Int? = null, anywhere: Boolean = here != null, read: Boolean = true) = TodayText.LaterDay(name, read, here, anywhere)
         assertEquals("No 15% area on Mon, Tue", TodayText.laterDays(listOf(d("Mon"), d("Tue"))))

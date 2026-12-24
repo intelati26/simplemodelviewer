@@ -38,6 +38,13 @@ object TodayText {
     /** One of the later outlook days for a place: its [name] ("Sun"), whether its map was [read], the chance [here] (null when no area covers the place), whether it has an area [anywhere], and SPC's [note] where it draws none. */
     class LaterDay(val name: String, val read: Boolean, val here: Int?, val anywhere: Boolean, val note: String? = null)
 
+    /** The GEFS machine-learning severe chance in words: "GEFS 3%", "GEFS <1%"; null when it could not be read. */
+    fun gefsChance(percent: Double?): String? = percent?.let { if (it < 1.0) "GEFS <1%" else "GEFS ${kotlin.math.round(it).toInt()}%" }
+
+    /** The highest GEFS chance (1% or more) of the days on which SPC draws nothing at the place, as "GEFS up to 3% (Tue)"; [days] are (name, SPC's chance here, GEFS's). */
+    fun gefsTop(days: List<Triple<String, Int?, Double?>>): String? =
+        days.filter { it.second == null && (it.third ?: 0.0) >= 1.0 }.maxByOrNull { it.third!! }?.let { "GEFS up to ${kotlin.math.round(it.third!!).toInt()}% (${it.first})" }
+
     /** Days 4 to 8 in one line. A day that could not be read is named as such and is never counted as having nothing. */
     fun laterDays(days: List<LaterDay>): String {
         val unread = days.filter { !it.read }

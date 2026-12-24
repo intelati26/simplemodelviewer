@@ -266,7 +266,7 @@ fun outlookAt(shapes: List<OutlookShape>, lat: Double, lon: Double): OutlookShap
 /** "Slight Risk" -> "Day 1 categorical risk: Slight Risk", for the tap read-out. */
 fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String =
     (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else if (choice.type == OutlookType.CpcTemp || choice.type == OutlookType.CpcPrecip) "CPC" else "SPC") + " ${choice.label}: " +
-        (shape?.title ?: when (choice.type) { OutlookType.WinterStorm -> "no impact area here"; OutlookType.MlSevere -> "under 1% here"; OutlookType.MlThunder -> "under 10% here"; OutlookType.CpcTemp, OutlookType.CpcPrecip -> "equal chances here"; else -> "no risk area here" })
+        (shape?.title ?: when (choice.type) { OutlookType.WinterStorm -> "no impact area here"; OutlookType.MlSevere -> "under 1% here"; OutlookType.MlThunder -> "under 10% here"; OutlookType.CpcTemp, OutlookType.CpcPrecip -> "equal chances here"; else -> if (choice.day >= 4 && (choice.type == OutlookType.Categorical || choice.type == OutlookType.Probability)) "no 15% area here" else "no risk area here" })
 
 /** Loads SPC outlooks from SPC's public GIS data over [http]. */
 class OutlookRepository(private val http: Http, private val core: Core? = null) {
@@ -296,8 +296,12 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
     private suspend fun loadMl(choice: OutlookChoice, now: Long): OutlookData {
         val decoder = core ?: throw RefsException("the SPC probabilities need the GRIB decoder")
         val product = if (choice.type == OutlookType.MlThunder) SpcPostMl.THUNDER else "severe_std"
-        val what = if (choice.type == OutlookType.MlThunder) "thunder probabilities" else "machine-learning probabilities"
-        val dayEnd = convectiveDayStart(now) + choice.day * 86400L
+        val (file, field) = readMl(mlFiles(product, now), product, choice.day, now, decoder)
+        return SpcPostMl.outlookAt(product, field.values, field.grid.columns, field.grid.rows, file.run, file.end) { x, y -> decoder.gridToLatLon(field.grid, x, y) }
+    }
+
+    /** The files of [product] in the listings of today and yesterday. */
+    private suspend fun mlFiles(product: String, now: Long): List<SpcPostFile> {
         val files = ArrayList<SpcPostFile>()
         for (back in 0..1) {
             val c = civilFromEpoch(now - back * 86400L)
@@ -305,11 +309,36 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
             val listing = http.get(SpcPostMl.directory(date, product))
             if (listing.status == 200) files += SpcPostMl.parse(listing.body.decodeToString(), date, product)
         }
-        val file = SpcPostMl.pick(files, dayEnd) ?: throw RefsException("SPC's $what do not reach Day ${choice.day} yet")
+        return files
+    }
+
+    /** The newest of [files] for the outlook day [day], read and decoded. */
+    private suspend fun readMl(files: List<SpcPostFile>, product: String, day: Int, now: Long, decoder: Core): Pair<SpcPostFile, GridField> {
+        val what = if (product == SpcPostMl.THUNDER) "thunder probabilities" else "machine-learning probabilities"
+        val file = SpcPostMl.pick(files, convectiveDayStart(now) + day * 86400L) ?: throw RefsException("SPC's $what do not reach Day $day yet")
         val got = http.get(file.url)
         if (got.status != 200 || got.body.isEmpty()) throw RefsException("the $what could not be read (HTTP ${got.status})")
         val field = try { decoder.decodeGrib(got.body) } catch (e: Exception) { throw RefsException("the $what could not be decoded: ${e.message}") }
-        return SpcPostMl.outlookAt(product, field.values, field.grid.columns, field.grid.rows, file.run, file.end) { x, y -> decoder.gridToLatLon(field.grid, x, y) }
+        return file to field
+    }
+
+    /**
+     * The machine-learning severe chance (percent) at a place on each of [days], for the days on which SPC's own outlook only says "under 15%". A day that could not be read, or a
+     * place off the grid, is null: never taken as zero.
+     */
+    suspend fun mlSevereAt(days: IntRange, lat: Double, lon: Double, now: Long = nowSeconds()): List<Double?> {
+        val decoder = core ?: return days.map { null }
+        val product = "severe_std"
+        val files = try { mlFiles(product, now) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { return days.map { null } }
+        return days.map { day ->
+            try {
+                val field = readMl(files, product, day, now, decoder).second
+                val g = decoder.latLonToGrid(field.grid, lat, lon)
+                val x = kotlin.math.round(g[0]).toInt(); val y = kotlin.math.round(g[1]).toInt()
+                if (x !in 0 until field.grid.columns || y !in 0 until field.grid.rows) null
+                else field.values[y * field.grid.columns + x].takeIf { it in 0f..100f }?.toDouble()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        }
     }
 
     /** The Climate Prediction Center's latest 6-10 day or 8-14 day outlook of temperature or precipitation. */
