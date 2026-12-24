@@ -433,6 +433,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             data == null && kind == OutlookType.FireWeather -> "SPC's fire weather outlook for Day $day could not be read, or is not issued yet (Days 3 to 8 come out in the afternoon, about 2155Z)."
             data == null -> "Day $day could not be read."
             data.shapes.isNotEmpty() -> null
+            st.severe.isEmpty() -> "Loading Day $day."          // (a day picked before the files are in: once they are, every day has an entry, read or not)
             kind == OutlookType.FireWeather -> "SPC's fire weather outlook draws no area for Day $day" + (data.note?.let { " ($it)" } ?: "") + "."
             data.note != null -> "SPC: ${data.note}."
             kind == OutlookType.Rainfall -> "No excessive rain area is forecast for Day $day."
