@@ -71,7 +71,7 @@ Items moved out of docs/ideas.md once they were done, settled or dropped, text v
 | NBM 10% / 10% | 6 of 33 | 168 | 6 |
 | HRRR CFRZR / CICEP at the station | 7 of 33 | 106 | 7 |
 
-Both are poor on light ice, and too few reports to choose between them; the cutoffs stay and the legend calls it a rough guide. Next: the same check after a real ice storm. In HRRR's favor: 3 km, and a few KB an hour against about 670 KB. Not independent (owner, 2026-12-24): HRRR is one of the blend's inputs, and every report NBM caught HRRR caught too (either one: 7 of 33), so using both adds area, not reports. The independent source is the stations' own reports.
+Both are poor on light ice, and too few reports to choose between them; the cutoffs stay and the legend calls it a rough guide. Next: the same check after a real ice storm. In HRRR's favor: 3 km, and a few KB an hour against about 670 KB. Not independent (owner, 2026-12-24): HRRR is one of the blend's inputs, and every report NBM caught HRRR caught too (either one: 7 of 33), so using both adds area, not reports. The independent source is the stations' own reports: built 2026-12-24 in the Stations layer (ice reporters placed first, FZRA / FZDZ pink, PL purple). Two limits: only with Stations on, and many US stations flag FZRANO (freezing rain sensor out), so no pink there is not proof of no ice, and the score above misses some ice for the same reason.
 
 ---
 
