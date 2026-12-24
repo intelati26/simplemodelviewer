@@ -136,21 +136,22 @@ data class Sector(val name: String, val west: Double, val south: Double, val eas
     }
 
     companion object {
+        /** CONUS, then regions that are all the same ground size (10.5 degrees of longitude at the equator by 9.5 of latitude) and between them leave none of it out. */
         val all = listOf(
             Sector("CONUS", -125.0, 24.0, -66.5, 50.0),
-            Sector("Midwest", -98.1, 34.4, -84.9, 43.6),
-            Sector("North Central", -103.1, 40.0, -89.9, 49.3),
-            Sector("Central", -102.9, 33.0, -89.7, 42.2),
-            Sector("South Central", -103.3, 27.2, -90.1, 36.4),
-            Sector("Northeast", -83.7, 39.1, -70.5, 48.3),
-            Sector("Central East", -88.5, 32.3, -75.3, 41.5),
-            Sector("Southeast", -92.2, 26.4, -79.0, 35.6),
-            Sector("Southwest", -119.1, 31.2, -105.9, 40.4),
-            Sector("Northwest", -119.3, 40.0, -106.1, 49.2),
-            Sector("Great Lakes", -92.5, 39.4, -79.3, 48.6),
-            Sector("Intermountain West", -117.2, 36.4, -104.0, 45.6),
-            Sector("Pacific Northwest", -125.0, 40.4, -111.8, 49.6),
-            Sector("California", -124.9, 31.8, -111.7, 41.0),
+            Sector("Midwest", -98.2, 33.5, -84.8, 43.0),
+            Sector("North Central", -104.4, 40.1, -89.6, 49.6),
+            Sector("Central", -103.9, 32.9, -90.7, 42.4),
+            Sector("South Central", -103.8, 25.6, -91.6, 35.0),
+            Sector("Northeast", -81.4, 39.0, -66.8, 48.5),
+            Sector("Central East", -87.7, 32.1, -74.6, 41.6),
+            Sector("Southeast", -91.9, 24.2, -79.8, 33.8),
+            Sector("Southwest", -116.1, 29.0, -103.4, 38.5),
+            Sector("Northwest", -119.1, 39.9, -104.3, 49.4),
+            Sector("Great Lakes", -93.2, 39.2, -78.6, 48.8),
+            Sector("Intermountain West", -117.6, 36.2, -103.6, 45.8),
+            Sector("Pacific Northwest", -125.8, 40.2, -111.0, 49.8),
+            Sector("California", -124.8, 31.6, -111.8, 41.1),
         )
     }
 }
