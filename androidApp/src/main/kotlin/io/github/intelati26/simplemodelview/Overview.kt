@@ -166,7 +166,8 @@ enum class Shading(val label: String) { Wind("Wind"), Rain("Rain, 1 in"), Severe
 
 /** The shading under a day map: a product on the REFS grid, its values, the style it is drawn in, its key and the line that says what it is. */
 class GustField(val product: Product, val values: FloatArray, val style: Style = GustUnderlay.styleOf(product), val legend: List<Pair<String, Int>> = GustUnderlay.legend,
-    val line: String = "Under the outlines: the model's highest storm gusts of the day (SPC REFS ensemble maximum, shaded from about 40 mph).")
+    val line: String = "Under the outlines: the model's highest storm gusts of the day (SPC REFS ensemble maximum, shaded from about 40 mph).",
+    /** A level of the shading drawn as a line too (the GEFS severe chance's 2%), or null. */ val outline: OutlookData? = null)
 
 /**
  * The National Blend's chance of 1 in or more of rain in a day's 24 hours, or of a 34 kt gust in them, for the shading of the day maps: the newest run that has the 24 hours
@@ -222,13 +223,18 @@ internal object MlUnderlay {
         val field = try { withContext(Dispatchers.Default) { AppContainer.core.decodeGrib(got.body) } } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
         val values = withContext(Dispatchers.Default) { AppContainer.core.reproject(field.values, field.grid, Grid.REFS) }
         val stops = SpcPostMl.scaleOf(product)
+        // the 2% line, the one worth seeing on a quiet day: traced on the file's own coarse grid
+        val two = if (shading == Shading.Thunder) null else withContext(Dispatchers.Default) {
+            val polygons = SpcPostMl.regionsAt(field.values, field.grid.columns, field.grid.rows, 2f) { x, y -> AppContainer.core.gridToLatLon(field.grid, x, y) }
+            if (polygons.isEmpty()) null else OutlookData(listOf(simplemodelview.OutlookShape("2%", 2, SpcPostMl.lineColor(2, product), polygons)), file.run, file.end - 86400L, file.end)
+        }
         val style = Style(Kind.Banded, stops.map { (p, rgb) -> Stop(p.toDouble(), rgb) }, hideBelow = stops.first().first.toDouble(), units = "%", digits = 0, opacity = 0.6)
         val label = if (shading == Shading.Thunder) "Chance of a thunderstorm " else "ML chance of $name "
         val legend = stops.mapIndexed { i, (p, rgb) -> (if (i == 0) label else "") + (stops.getOrNull(i + 1)?.let { "$p-${it.first}%" } ?: "$p%+") to rgb }
         val experimental = if (shading == Shading.Thunder) "SPC's chance of $name (GEFS)" else "SPC's experimental machine-learning chance of $name (GEFS)"
         return GustField(Product("spc_post_$product", name, "", style, false, null, Grid.REFS), values, style, legend,
-            "Under the outlines: $experimental in the 24 hours to %02dZ %s (its %02dZ run), shaded from ${stops.first().first}%%${if (values.none { it >= stops.first().first.toFloat() }) ": nowhere reaches ${stops.first().first}%% that day" else ""}.".format((file.end % 86400 / 3600).toInt(),
-                java.time.Instant.ofEpochSecond(file.end).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("EEE d")), (file.run % 86400 / 3600).toInt()))
+            "Under the outlines: $experimental in the 24 hours to %02dZ %s (its %02dZ run), shaded from ${stops.first().first}%%${if (values.none { it >= stops.first().first.toFloat() }) ": nowhere reaches ${stops.first().first}%% that day" else ""}${if (two != null) "; the dashed line is 2%%" else ""}.".format((file.end % 86400 / 3600).toInt(),
+                java.time.Instant.ofEpochSecond(file.end).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("EEE d")), (file.run % 86400 / 3600).toInt()), outline = two)
     }
 }
 
@@ -427,13 +433,13 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             if (hits.isEmpty()) null else p.name to hits.joinToString(", ")
         }
         val note = when {
+            st.severe.isEmpty() -> "Loading Day $day."          // (a day picked before the files are in: once they are, every day has an entry, read or not)
             kind == OutlookType.CpcHazards && st.hazards37 == null -> "CPC's hazards outlook could not be read."
             kind == OutlookType.CpcHazards && day >= 8 -> "CPC's 3-7 day hazards outlook does not reach Day $day: see the Days 8-14 tab."
             kind == OutlookType.CpcHazards && data?.shapes?.isEmpty() == true -> "CPC marks no hazard area for Day $day."
             data == null && kind == OutlookType.FireWeather -> "SPC's fire weather outlook for Day $day could not be read, or is not issued yet (Days 3 to 8 come out in the afternoon, about 2155Z)."
             data == null -> "Day $day could not be read."
             data.shapes.isNotEmpty() -> null
-            st.severe.isEmpty() -> "Loading Day $day."          // (a day picked before the files are in: once they are, every day has an entry, read or not)
             kind == OutlookType.FireWeather -> "SPC's fire weather outlook draws no area for Day $day" + (data.note?.let { " ($it)" } ?: "") + "."
             data.note != null -> "SPC: ${data.note}."
             kind == OutlookType.Rainfall -> "No excessive rain area is forecast for Day $day."
@@ -919,7 +925,9 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val g = core.latLonToGrid(grid, lat, lon)
             doubleArrayOf((g[0] + 0.5 - view.col0) * pixels, (view.row0 + view.rows - 0.5 - g[1]) * pixels)
         }
-        val draws = outlooks.flatMap { outlookDrawsOfData(core, it, view) } + extra + alertDrawsWith(alerts, project)    // warnings go on top
+        // (under SPC's own outlines, and dashed: the model's line, not a forecaster's area)
+        val modelLine = gust?.outline?.let { line -> outlookDrawsOfData(core, line, view).map { AlertDraw(it.rings, it.color, dashed = true, fill = false, weight = 1.4f) } }.orEmpty()
+        val draws = modelLine + outlooks.flatMap { outlookDrawsOfData(core, it, view) } + extra + alertDrawsWith(alerts, project)    // warnings go on top
         // the model's gusts are the picture itself (the outlines go over it); without them the picture is the empty map
         return if (gust != null) renderer.render(gust.product, gust.style, gust.values, emptyList(), view, dark, alerts = draws, counties = 2, gpu = true)
         else renderer.render(empty, empty.style, FloatArray(grid.cells) { Float.NaN }, emptyList(), view, dark, alerts = draws, counties = 2, gpu = true)
