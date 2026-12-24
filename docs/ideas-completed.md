@@ -54,3 +54,9 @@ Items moved out of docs/ideas.md once they were done, settled or dropped, text v
 **Sidebars that slide out** — completed, released in 0.6.14: Map layers and Overlays open in a side panel.
 
 - Sidebars that slide out of the way (owner, 2026-12-22: "I'll have to have a think on what's not strictly needed"): the owner is deciding what on screen is not strictly needed before anything is moved; nothing built. Same day: the case in mind is the **overlay options in a slide-out** ("It'd be an easier view"), so the map stays in sight while toggling; mock up a side panel and a half-height bottom sheet and compare (a phone is narrow). Sketched that day over an MRMS screenshot (the sheet kept the storm and what lies downstream in view); the owner then added a **tab / arrow selector** for it.
+
+---
+
+**"Next run arriving in"** — completed 2026-12-23 for HRRR, RRFS (top of the run menu) and REFS (with the file times), from the measured posting times in `Lateness.kt`. M04 and MPAS have no countdown.
+
+| "Next run arriving in …" for HRRR and the REFS members (owner, 2026-12-22: "the next *operational* idea") | **next operational idea**; not built | A countdown to the next run's first files, not only to the current one's end. There already: REFS's times line says "run N of M · Done ~…" while the shown run is still being written (`RunProgress`, estimated from the run before); HRRR/RRFS has nothing. To add: when the next cycle usually starts to appear (the file times of the same cycle a day earlier), and each source on its own clock: SPC's store for the ten members, NOAA's AWS files for M04, NSSL for MPAS (`usuallyPostedBy`). Say "usually", and say late when it is past, never a promise |
