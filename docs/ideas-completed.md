@@ -65,3 +65,7 @@ Items moved out of docs/ideas.md once they were done, settled or dropped, text v
 
 **Ice on the radar** — completed 2026-12-23: winter mode hatches where the NBM gives freezing rain (pink /) or sleet (purple \) at least 30% with precipitation at least 20%; a tap names it; `WinterIce.kt`. Not checked against reports yet.
 
+---
+
+**Alert times in local time; station and storm reports in the tap card** — completed 2026-12-24. Alert "issued / until" lines follow the local-time choice; the card carries the station plot and nearby reports, which left the bottom panel.
+
