@@ -1,6 +1,8 @@
 package simplemodelview
 
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 
@@ -29,9 +31,9 @@ fun globeFitting(box: DoubleArray, width: Int, height: Int, minRadius: Double, m
 }
 
 /**
- * The sector the map should open on for a globe on a [width] x [height] screen: the smallest meso sector that holds the globe's center and is at
- * least as wide as the globe's view across its middle row (a tall screen shows far more north and south than a sector has, which does not count);
- * otherwise CONUS, which the map then zooms into.
+ * The sector the map should open on for a globe on a [width] x [height] screen: of the meso sectors that hold the globe's center and are at
+ * least as wide as the globe's view across its middle row (a tall screen shows far more north and south than a sector has, which does not count),
+ * the one whose middle is nearest (the sectors are all one size); otherwise CONUS, which the map then zooms into.
  */
 fun sectorForGlobe(cam: GlobeCamera, width: Int, height: Int, sectors: List<Sector> = Sector.all): Sector {
     val conus = sectors.first { it.name == "CONUS" }
@@ -40,7 +42,7 @@ fun sectorForGlobe(cam: GlobeCamera, width: Int, height: Int, sectors: List<Sect
     if (left == null || right == null) return conus                                 // the sphere's edge is on screen: wider than any sector
     val span = abs(wrapLon(right[1] - left[1]))
     return sectors.filter { it.name != "CONUS" && cam.lat in it.south..it.north && cam.lon in it.west..it.east && it.east - it.west >= span * 0.85 }
-        .minByOrNull { (it.east - it.west) * (it.north - it.south) } ?: conus
+        .minByOrNull { s -> val dx = (cam.lon - (s.west + s.east) / 2) * cos(cam.lat * PI / 180); val dy = cam.lat - (s.south + s.north) / 2; dx * dx + dy * dy } ?: conus
 }
 
 /**

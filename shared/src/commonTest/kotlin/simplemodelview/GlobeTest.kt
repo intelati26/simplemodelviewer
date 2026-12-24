@@ -68,10 +68,10 @@ class GlobeLinkTest {
     }
 
     @Test fun theSectorIsTheSmallestOneThatHoldsTheGlobesView() {
-        val midwest = globeFitting(doubleArrayOf(-98.1, 34.4, -84.9, 43.6), 1080, 2400, 300.0, 40000.0)
+        val midwest = globeFitting(doubleArrayOf(-98.2, 33.5, -84.8, 43.0), 1080, 2400, 300.0, 40000.0)
         assertEquals("Midwest", sectorForGlobe(midwest, 1080, 2400).name)
         assertEquals("CONUS", sectorForGlobe(globeFitting(conus, 1080, 2400, 300.0, 40000.0), 1080, 2400).name)
-        assertEquals("CONUS", sectorForGlobe(GlobeCamera(26.0, -81.0, 5000.0), 1080, 2400).name)   // south Florida is in no sector
+        assertEquals("Southeast", sectorForGlobe(GlobeCamera(26.0, -81.0, 5000.0), 1080, 2400).name)
         assertEquals("CONUS", sectorForGlobe(GlobeCamera(38.0, -97.0, 300.0), 1080, 2400).name)    // the whole sphere
     }
 
