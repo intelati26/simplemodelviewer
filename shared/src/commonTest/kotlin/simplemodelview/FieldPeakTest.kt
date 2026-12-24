@@ -28,4 +28,10 @@ class FieldPeakTest {
         val b = BlockPeaks(field(Triple(1, 1, 45f), Triple(9, 1, WinterRadar.SNOW + 30f)), 40, 20, WinterRadar::plain)
         assertEquals(FieldPeak(45f, null), b.peak(5f, 3f) { _, _ -> true })
     }
+
+    @Test fun theLowestIsTheHighestOfTheNegatedValues() {
+        val low = BlockPeaks(field(Triple(3, 3, -12f), Triple(4, 4, 20f), Triple(35, 15, -30f)), 40, 20, { -it })
+        assertEquals(FieldPeak(12f, null), low.peak(-Float.MAX_VALUE, Float.POSITIVE_INFINITY) { c, _ -> c < 20 })
+        assertNull(low.peak(-Float.MAX_VALUE, Float.POSITIVE_INFINITY) { c, _ -> c in 20.0..25.0 }!!.here)       // (a part without data has no range)
+    }
 }

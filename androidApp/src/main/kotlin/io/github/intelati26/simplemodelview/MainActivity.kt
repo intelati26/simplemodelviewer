@@ -637,6 +637,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
     /** The one of [marks] that is not on screen, drawn faint; and the marks in words, for the bar's popup. */ faint: Float? = null, note: String? = null,
     /** A thin bar alone, for scales that share a row of numbers (winter's three); its colors, dimming and popup are the full bar's. */
     bare: Boolean = false) {
+    val larger = androidx.compose.ui.platform.LocalDensity.current.fontScale       // (the numbers' places are worked out for normal text)
     // the color bar's choice for this scale: the safe colors put in, the bands outside the range faded; a tap opens the popup that sets them
     val colorsVersion by ColorChoices.version.collectAsState()
     val choice = remember(given, colorsVersion) { ColorChoices.of(given) }
@@ -708,8 +709,8 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
                             }
                         }
                         if (showTop) Text(top!!, Modifier.align(Alignment.CenterEnd), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                    } else for (n in markedLabels(stops, labels, style.top, marks, every, width.value)) {
-                        Text(n.text, Modifier.offset(x = n.x.dp), style = MaterialTheme.typography.labelSmall, fontWeight = if (n.mark) FontWeight.ExtraBold else null, color = if (faint != null && n.mark && n.value == faint.toDouble()) LocalContentColor.current.copy(alpha = 0.55f) else Color.Unspecified, maxLines = 1, softWrap = false)
+                    } else for (n in markedLabels(stops, labels, style.top, marks, every, width.value / larger)) {
+                        Text(n.text, Modifier.offset(x = (n.x * larger).dp), style = MaterialTheme.typography.labelSmall, fontWeight = if (n.mark) FontWeight.ExtraBold else null, color = if (faint != null && n.mark && n.value == faint.toDouble()) LocalContentColor.current.copy(alpha = 0.55f) else Color.Unspecified, maxLines = 1, softWrap = false)
                     }
                 }
               }

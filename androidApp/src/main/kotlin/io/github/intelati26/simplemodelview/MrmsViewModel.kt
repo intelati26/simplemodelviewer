@@ -168,7 +168,6 @@ data class MrmsState(
     val loadStatus: String? = null,                   // what an analysis frame being loaded is doing ("Downloading TMP (5800 kB)...")
     val overlayFiles: Map<String, List<MrmsFile>> = emptyMap(),   // per overlay product directory: the files in the span of the radar frames
     val overlayStyles: List<Style> = emptyList(),     // as drawn (units, minimum, opacity), for the legend
-    val underMarks: List<Float> = emptyList(),        // the coldest and warmest of the surface temperature shown, in the legend's unit: lines on its color bar
     val overlayInfo: String? = null,                  // which overlay files are on the picture, or why one is missing
     val underTemp: Boolean = false,                   // a surface analysis field drawn under the radar (a translucent fill): [underFill] says which
     val underFill: String = Underlay.DEFAULT_FILL,    // the analysis field of that fill (an id of the analysis page's products)
@@ -442,18 +441,23 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- the peak of the radar on screen, and a stronger one elsewhere: the page's least urgent work
-    private val _peak = MutableStateFlow<Pair<String, simplemodelview.FieldPeak>?>(null)
-    /** The radar's highest dBZ on screen and elsewhere, with the [peakKey] of the picture it is of (another picture's is not to be shown). */
-    val peak: StateFlow<Pair<String, simplemodelview.FieldPeak>?> = _peak
-    fun peakKey(s: MrmsState) = "${s.file?.key}|${s.product.id}|${s.product.level}|${s.globe}|${s.sector.name}"
+    /** The radar's highest dBZ on screen and elsewhere, and the lowest and highest of the surface fill on screen (in its bar's unit), with the [peakKey] of the picture they are of (another picture's are not to be shown). */
+    class Peaks(val key: String, val radar: simplemodelview.FieldPeak?, val fill: List<Float>)
+    private val _peak = MutableStateFlow<Peaks?>(null)
+    val peak: StateFlow<Peaks?> = _peak
+    fun peakKey(s: MrmsState) = "${s.file?.key}|${s.product.id}|${s.product.level}|${s.globe}|${s.sector.name}|${s.underFill.takeIf { s.underTemp }}|${s.units.celsius}"
     private val viewMoved = MutableStateFlow(0)
     private var blockPeaks: Pair<java.lang.ref.WeakReference<FloatArray>, simplemodelview.BlockPeaks>? = null       // of the picture shown: a pan only asks which blocks are in view
+
+    /** The surface fill shown and its grid; and its highest and lowest (as the highest of the negated values) by block. */
+    private var shownFill: Pair<Grid, UnderFill>? = null
+    private var fillBlocks: Triple<java.lang.ref.WeakReference<FloatArray>, simplemodelview.BlockPeaks, simplemodelview.BlockPeaks>? = null
 
     private data class PeakAsk(val key: String, val cam: Any?, val ready: Boolean, val moved: Int)
     init {
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(_state, viewMoved) { s, moved ->
-                PeakAsk(peakKey(s), if (s.globe) s.cam else null, !s.busy && !s.playing && s.rainSince == null && s.style?.units == "dBZ" && s.file != null, moved)
+                PeakAsk(peakKey(s), if (s.globe) s.cam else null, !s.busy && !s.playing && s.rainSince == null && (s.style?.units == "dBZ" || s.underTemp) && s.file != null, moved)
             }.distinctUntilChanged().collectLatest { ask ->
                 if (!ask.ready) return@collectLatest
                 delay(PEAK_WAIT_MS)          // (a pan, a zoom or the next frame starts the wait again)
@@ -461,18 +465,34 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val grid = shownGrid ?: return@collectLatest
                 if (values.size < grid.columns * grid.rows) return@collectLatest
                 val s = _state.value
-                val vp = viewport.copyOf(); val w = globeW; val h = globeH
+                val vp = viewport.copyOf(); val w = globeW; val h = globeH; val v = view
+                val fill = shownFill?.takeIf { s.underTemp }
+                val fillRect = if (fill != null && !s.globe && v != null) rectOn(fill.first, v) else null
+                fun onGlobe(g: Grid, c: Double, r: Double) = core.gridToLatLon(g, c, r).let { globeForward(s.cam, w, h, it[0], it[1]) }?.let { it[0] >= 0 && it[0] <= w && it[1] >= 0 && it[1] <= h } == true
+                fun inView(x: Double, y: Double) = x in vp[0].toDouble()..vp[2].toDouble() && y in vp[1].toDouble()..vp[3].toDouble()
                 try {
-                    val found = withContext(LeastUrgent.dispatcher) {
+                    _peak.value = withContext(LeastUrgent.dispatcher) {
                         val job = coroutineContext
-                        val blocks = blockPeaks?.takeIf { it.first.get() === values }?.second
-                            ?: simplemodelview.BlockPeaks(values, grid.columns, grid.rows, WinterRadar::plain) { job.ensureActive() }.also { blockPeaks = java.lang.ref.WeakReference(values) to it }
-                        blocks.peak(maxOf(product.style.hideBelow ?: PEAK_FLOOR_DBZ, PEAK_FLOOR_DBZ).toFloat(), PEAK_MARGIN_DBZ) { c, r ->
-                            if (s.globe) core.gridToLatLon(grid, c, r).let { globeForward(s.cam, w, h, it[0], it[1]) }?.let { it[0] >= 0 && it[0] <= w && it[1] >= 0 && it[1] <= h } == true
-                            else (c + 0.5) / grid.columns in vp[0].toDouble()..vp[2].toDouble() && (grid.rows - 0.5 - r) / grid.rows in vp[1].toDouble()..vp[3].toDouble()
+                        val radar = if (s.style?.units != "dBZ") null else {
+                            val blocks = blockPeaks?.takeIf { it.first.get() === values }?.second
+                                ?: simplemodelview.BlockPeaks(values, grid.columns, grid.rows, WinterRadar::plain) { job.ensureActive() }.also { blockPeaks = java.lang.ref.WeakReference(values) to it }
+                            blocks.peak(maxOf(product.style.hideBelow ?: PEAK_FLOOR_DBZ, PEAK_FLOOR_DBZ).toFloat(), PEAK_MARGIN_DBZ) { c, r ->
+                                if (s.globe) onGlobe(grid, c, r) else inView((c + 0.5) / grid.columns, (grid.rows - 0.5 - r) / grid.rows)
+                            }
                         }
+                        val range = if (fill == null || (fillRect == null && !s.globe)) emptyList() else {
+                            val (g, f) = fill
+                            val (_, high, low) = fillBlocks?.takeIf { it.first.get() === f.values }
+                                ?: Triple(java.lang.ref.WeakReference(f.values), simplemodelview.BlockPeaks(f.values, g.columns, g.rows) { job.ensureActive() }, simplemodelview.BlockPeaks(f.values, g.columns, g.rows, { -it }) { job.ensureActive() }).also { fillBlocks = it }
+                            val visible = { c: Double, r: Double ->
+                                if (s.globe) onGlobe(g, c, r)
+                                else inView((fillRect!!.left + (c + 0.5) / g.columns * fillRect.width()) / v!!.pixelWidth, (fillRect.top + (g.rows - 0.5 - r) / g.rows * fillRect.height()) / v.pixelHeight)
+                            }
+                            fun inUnit(x: Float) = if (f.celsius && !s.units.celsius) x * 9f / 5f + 32f else x
+                            listOfNotNull(low.peak(-Float.MAX_VALUE, Float.POSITIVE_INFINITY, visible)?.here?.let { inUnit(-it) }, high.peak(-Float.MAX_VALUE, Float.POSITIVE_INFINITY, visible)?.here?.let { inUnit(it) })
+                        }
+                        Peaks(ask.key, radar, range)
                     }
-                    _peak.value = found?.let { ask.key to it }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
         }
@@ -1379,7 +1399,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             shown = product to values
             globeDetail = null; globeDetailJob?.cancel()
             globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); globeWind = null; globeReports = emptyList(); shownPlots = emptyList(); shownOverlays = emptyList()
-            update { it.copy(style = product.style, busy = false, rainInfo = sources, overlayStyles = emptyList(), underMarks = emptyList(), overlayInfo = null) }
+            update { it.copy(style = product.style, busy = false, rainInfo = sources, overlayStyles = emptyList(), overlayInfo = null) }
             if (globeW > 0) renderGlobeNow(1)
             _state.value.tapLatLon?.let { (lat, lon) -> globeForward(_state.value.cam, globeW, globeH, lat, lon)?.let { onGlobeScrub(it[0].toFloat(), it[1].toFloat()) } }
             return
@@ -2062,7 +2082,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val under = ArrayList<ShownOverlay>()
             var overlayShown: List<ShownOverlay> = emptyList()
             var globeFillStyle: Style? = null
-            var globeFillMarks: List<Float> = emptyList()
             var globeOverlayNote: String? = null
             val globeUnderNotes = ArrayList<String>()
             suspend fun paint(final: Boolean) {
@@ -2070,7 +2089,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     dirty = false
                     shownOverlays = overlayShown + under
                     // the color keys and the note under the map, as the flat map sets them
-                    update { it.copy(overlayStyles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(globeFillStyle), underMarks = globeFillMarks, overlayInfo = joinInfo(globeOverlayNote, globeUnderNotes)) }
+                    update { it.copy(overlayStyles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(globeFillStyle), overlayInfo = joinInfo(globeOverlayNote, globeUnderNotes)) }
                     if (globeW > 0) renderGlobeNow(1, busy = !final)
                 }
                 if (final) update { it.copy(busy = false) }
@@ -2090,7 +2109,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (t != null) {
                     under += tempShown(t)
                     globeUnderNotes += t.pick.label; dirty = true
-                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; globeFillMarks = fillMarks(f); under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
+                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                     if (st.underLines) stage { underLineSet(st, t, null) }.let { set ->
                         globeLines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
                     }
@@ -2122,7 +2141,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var ov: List<OverlayResult> = emptyList()
         var fill: Overlay? = null
         var fillGpu: GpuField? = null
-        var marks: List<Float> = emptyList()
         var fillStyle: Style = tempStyle()
         var wind: SurfaceWind? = null
         var moving: GpuParticles? = null
@@ -2156,7 +2174,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
                 val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
-                update { it.copy(map = bitmap, gpuField = gf, gpuFields = fieldsAll, gpuParticles = particles, gpuOver = over, gpuAlerts = alertGpu + (barbsGpu ?: emptyList()), detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, underMarks = if (fill != null) marks else emptyList(), overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
+                update { it.copy(map = bitmap, gpuField = gf, gpuFields = fieldsAll, gpuParticles = particles, gpuOver = over, gpuAlerts = alertGpu + (barbsGpu ?: emptyList()), detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
         suspend fun <T> stage(load: suspend () -> T): T = staged(progressive, { paint(final = false) }, load)
@@ -2172,7 +2190,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.underTemp) {
                     val f = stage { underFillField(st, t) }
                     if (f == null) underInfo += "no ${AnalysisCatalog.byId(st.underFill)?.title?.lowercase() ?: "fill"}"
-                    else { fill = underFill(t.grid, f, rectOn(t.grid, v)); fillGpu = gpu.fieldOn(f.style.copy(opacity = Underlay.FILL_OPACITY), f.values, t.grid, v, rectOn(t.grid, v), 0, true); fillStyle = f.style; marks = fillMarks(f); under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
+                    else { fill = underFill(t.grid, f, rectOn(t.grid, v)); fillGpu = gpu.fieldOn(f.style.copy(opacity = Underlay.FILL_OPACITY), f.values, t.grid, v, rectOn(t.grid, v), 0, true); fillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                 }
             }
             dirty = true      // (the read-out note changes too)

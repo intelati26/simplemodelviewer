@@ -315,8 +315,11 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     }
                 }
             }
+            // (of this picture, and not while a loop plays)
+            val latest by vm.peak.collectAsStateWithLifecycle()
+            val peaks = latest?.takeIf { !s.playing && it.key == vm.peakKey(s) }
             s.overlayStyles.lastOrNull()?.let { st -> if (s.overlays.isNotEmpty() || s.underTemp) {
-                Legend(st, emptyList(), floor = true, marks = s.underMarks.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface temperature's has its range marked)
+                Legend(st, emptyList(), floor = true, marks = peaks?.fill?.takeIf { s.underTemp }.orEmpty())       // (the legend is of the top layer, at full strength; the surface fill's has the range on screen marked)
             } }
             TimingsLine(s.settings.showTimings)
             // rotation as the main picture: nothing below the minimum is drawn, so the scale starts there, and the minimum is chosen here
@@ -331,9 +334,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 }
                 Legend(st, emptyList(), floor = true)
             } else {
-                // the radar's peak on screen (and a stronger one elsewhere, faint) on the bar, when it is of this picture; not while a loop plays
-                val peak by vm.peak.collectAsStateWithLifecycle()
-                val now = peak?.takeIf { !s.playing && it.first == vm.peakKey(s) }?.second
+                // the radar's peak on screen (and a stronger one elsewhere, faint) on the bar
+                val now = peaks?.radar
                 s.style?.let {
                     if (it == WinterRadar.style) WinterLegend(s.iceNote, now)
                     else Legend(it, emptyList(), marks = listOfNotNull(now?.here, now?.elsewhere).takeIf { _ -> it.units == "dBZ" }.orEmpty(), faint = now?.elsewhere, note = now?.words("dBZ"))
@@ -718,6 +720,7 @@ private fun HistoryMenuItems(history: Pair<Long, Long>?, onSpan: (Pair<Long, Lon
 /** The color keys of winter mode: one bar per precipitation type, each named. */
 @Composable
 private fun WinterLegend(ice: String? = null, peak: simplemodelview.FieldPeak? = null) {
+    val larger = androidx.compose.ui.platform.LocalDensity.current.fontScale       // (the numbers' places are worked out for normal text)
     // three thin bars over one scale: rain, snow and hail share their steps, so the numbers are written once
     val style = MaterialTheme.typography.labelSmall
     // the names' column grows with the system's text size, or "Snow" is cut
@@ -734,8 +737,8 @@ val marks = listOfNotNull(peak?.here, peak?.elsewhere)
             else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
                 // the peak wins its place among the numbers, as on the plain bar
                 val scale = WinterRadar.keys.first().second
-                for (n in markedLabels(scale.stops, scale.stops.map { fixed(it.value, 0) }, scale.top, marks, 2, maxWidth.value)) Text(
-                    n.text, Modifier.offset(x = n.x.dp), style = style, fontWeight = if (n.mark) FontWeight.ExtraBold else null, maxLines = 1, softWrap = false,
+                for (n in markedLabels(scale.stops, scale.stops.map { fixed(it.value, 0) }, scale.top, marks, 2, maxWidth.value / larger)) Text(
+                    n.text, Modifier.offset(x = (n.x * larger).dp), style = style, fontWeight = if (n.mark) FontWeight.ExtraBold else null, maxLines = 1, softWrap = false,
                     color = if (n.mark && n.value == peak?.elsewhere?.toDouble()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f) else Color.Unspecified,
                 )
             }
