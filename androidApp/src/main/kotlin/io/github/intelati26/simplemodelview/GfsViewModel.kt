@@ -143,7 +143,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** True when a wind product's color plane and vorticity layer can be drawn by the GPU (heights and barbs stay in the bitmap over them). */
     private fun windOnGpu(product: Product, values: FloatArray): Boolean {
         val st = _state.value
-        return !gpu.off && gpu.mode() == 4 && AppContainer.prefs.getBoolean("gpu_contours_only", true) && !st.compare && !st.globe &&
+        return !gpu.off && gpu.mode() == 4 && !st.compare && !st.globe &&
             simplemodelview.WindProducts.planeLevel(product.id) != null && simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)
     }
 
@@ -170,7 +170,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     /** The state borders the GPU draws on the globe, with the live camera, so a turn moves them at once (empty: not on, or the polar map). */
     fun globeGpuLines(st: GfsState): List<GpuLayer> = if (!st.globe) emptyList() else globeKit.borders(globeW, globeH, st.polar?.radius ?: st.cam.radius, dark, st.settings.counties, st.polar)
 
-    /** How much of the globe the GPU draws (preference `gpu_globe_lines`): 0 none, 2 the borders, 3 the borders, the field, the contours and the barbs. */
+    /** How much of the globe the GPU draws (the one GPU switch): 0 none, 2 the borders, 3 the borders, the field, the contours and the barbs. */
     private fun globeGpuMode(): Int = globeKit.mode()
 
     /** Whether the GPU draws this globe's frames (a loop's too: only the field changes, nothing is drawn ahead and kept); the polar maps keep whole pictures. */

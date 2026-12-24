@@ -220,7 +220,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun gpuWindFieldsFor(product: Product, style: Style, values: FloatArray, v: View): List<GpuField>? {
         val st = _state.value
-        if (gpu.off || gpu.mode() != 4 || !AppContainer.prefs.getBoolean("gpu_contours_only", true) || st.compare || st.globe) return null
+        if (gpu.off || gpu.mode() != 4 || st.compare || st.globe) return null
         if (simplemodelview.WindProducts.planeLevel(product.id) == null || !simplemodelview.WindProducts.hasPlanes(values, product.grid.cells)) return null
         val base = gpu.field(style, values.copyOfRange(0, product.grid.cells), v) ?: return null
         val zeta = if (WindDraw.vorticity) renderer.vorticityOf(product, values) else null

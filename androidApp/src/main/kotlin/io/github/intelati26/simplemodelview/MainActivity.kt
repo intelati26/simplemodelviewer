@@ -1365,33 +1365,12 @@ internal fun SettingsDialog(
                         }
                     }
                 }
-                // the GPU map, on unless switched off, for quicker redraws; a failing GPU puts the bitmap back and says so on the map
+                // one switch for all GPU drawing, on unless switched off; a failing GPU puts the bitmap back and says so on the map
                 run {
                     var gpuMap by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_lines_test", 4) == 4) }
-                    SwitchRow("Faster map redraws (GPU)", "Draws the map lines, fields, contours, wind barbs, station plots, alerts and place names on the GPU, so panning and zooming stay sharp without redrawing the picture. Some layers still stay as they were, and if the GPU cannot draw, the map goes back to the old way (slower) and says so at the top. Reopen the page after changing it." + (AppContainer.gpuFallbackReason?.let { "\n\nThe GPU gave up this run: $it" } ?: ""), gpuMap) {
+                    SwitchRow("Draw maps on the GPU", "Flat maps and globes, on every page: panning, zooming and turning stay smooth and sharp. Off draws them the old way (slower). If the GPU cannot draw, the map goes back to the old way by itself and says so at the top. Reopen the page after changing it." + (AppContainer.gpuFallbackReason?.let { "\n\nThe GPU gave up this run: $it" } ?: ""), gpuMap) {
                         gpuMap = it
-                        AppContainer.prefs.edit { putInt("gpu_lines_test", if (it) 4 else 0).putBoolean("gpu_contours_only", it) }
-                    }
-                }
-                run {
-                    var globeGpu by remember { mutableStateOf(AppContainer.prefs.getInt("gpu_globe_lines", 3) >= 2) }
-                    SwitchRow("GPU globe", "The GFS globe's color field, state borders, contour lines and wind barbs drawn by the GPU with the live camera, so they turn at once and stay sharp when you zoom. On unless the phone's GPU cannot do it; turn it off to get the old picture back. Not used for loops, the polar maps or the other pages' globes. Reopen the globe after changing it.", globeGpu) {
-                        globeGpu = it
-                        AppContainer.prefs.edit { putInt("gpu_globe_lines", if (it) 3 else 0) }
-                    }
-                }
-                run {
-                    var detailGpu by remember { mutableStateOf(AppContainer.prefs.getBoolean("gpu_globe_detail", true)) }
-                    SwitchRow("GPU detail frame (MRMS globe)", "The finer drawing of a zoomed-in MRMS globe (the radar, the temperature fill and the overlays) drawn by the GPU, as the whole globe is. Off puts it back on the picture, which pauses for a moment on each zoom.", detailGpu) {
-                        detailGpu = it
-                        AppContainer.prefs.edit { putBoolean("gpu_globe_detail", it) }
-                    }
-                }
-                run {
-                    var paintGpu by remember { mutableStateOf(AppContainer.prefs.getBoolean("gpu_globe_paintball", true)) }
-                    SwitchRow("GPU member-probability globe (REFS)", "The globe of the member-probability products (the members' cells and the share-of-members lines) drawn by the GPU, so turning it is smooth. Off puts it back on the picture.", paintGpu) {
-                        paintGpu = it
-                        AppContainer.prefs.edit { putBoolean("gpu_globe_paintball", it) }
+                        AppContainer.prefs.edit { putInt("gpu_lines_test", if (it) 4 else 0) }
                     }
                 }
                 run {

@@ -35,7 +35,7 @@ Every choice a user can make that is kept (a preference), where it is set today,
 | Forecast graph colors | Line/bar colors, grid lines, default strength, classic panels | (meteogram color keys) | The graph's other choices live on the Today card |
 | Backup | Export / Import, include rain history | | |
 | Advanced | Crop regions with NOMADS | `gfs_crop` | GFS data source |
-| Advanced | Faster map redraws (GPU) | `gpu_lines_test`, `gpu_contours_only` | Two hidden keys behind one switch |
+| Developer | Draw maps on the GPU | `gpu_lines_test` | One switch for flat maps and globes since 2026-12-24 (was four) |
 | Advanced | Timings (Off / On screen / + Logcat) | `show_timings`, `log_timings` | Developer |
 | Advanced | Location markers (+ saved places, GPS, in exports) | `loc_marks*` | A map layer, kept under Advanced |
 | Advanced | Use these in exports too | `options_in_export` | A second export switch, apart from "Markers in exports" |

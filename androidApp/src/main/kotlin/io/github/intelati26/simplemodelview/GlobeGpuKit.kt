@@ -12,8 +12,8 @@ import simplemodelview.View
  * camera. Each answers an empty list or null when the GPU is off, the switch is off, or the picture is one the GPU does not draw; the page then keeps the old picture whole.
  */
 internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRenderer, private val engine: () -> GpuMapEngine, private val fieldsKept: Int = 8) {
-    /** How much the GPU draws (preference `gpu_globe_lines`, on unless switched off in Settings > Developer): 0 nothing, 2 the borders, 3 everything below. */
-    fun mode(): Int = if (engine().off) 0 else AppContainer.prefs.getInt("gpu_globe_lines", 3)
+    /** How much the GPU draws: 3 everything below, 0 nothing (the one GPU switch in Settings > Developer is off, or the GPU failed). */
+    fun mode(): Int = engine().let { if (it.off || it.mode() == 0) 0 else 3 }
 
     /** The lines have a lock of their own: the page asks for them as it is laid out, and must not wait while a field or the outlines are built. */
     private val linesLock = Any()
@@ -353,7 +353,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         if (mode() < 3) return null
         val paint = product != null && simplemodelview.PaintballLines.isPaintballLines(product.id)
         // (a member-probability product: the members' cells, then the share-of-members lines as sphere layers; the labels stay in the picture)
-        if (paint && (!AppContainer.prefs.getBoolean("gpu_globe_paintball", true) || polar != null)) return null
+        if (paint && polar != null) return null
         val gf = (if (paint) field(grid, Style(simplemodelview.Kind.Paintball, units = "members", opacity = 0.56), values, effect, members) else field(grid, style, values, effect)) ?: return null
         val contours = if (paint) paintballLines(grid, values, members.size, maxOf(w, h), dark)
             else if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()

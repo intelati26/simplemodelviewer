@@ -2525,8 +2525,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val smooth = amounts && stride == 1 && st.cam.radius >= GLOBE_SMOOTH_ZOOM * 0.3 * minOf(width, height)
             val style = if (smooth) product.style.copy(cubic = true) else product.style
             // the GPU draws the radar field (the temperature fill under it is a field of its own, the swath halo an effect of the field), the zoomed-in detail frame too: the crash that held
-            // it back was the recycled sphere picture (fixed with the touch crash); Settings → Developer → "GPU detail frame" puts it back on the picture if a phone still crashes with it
-            val plan = if ((detail == null || AppContainer.prefs.getBoolean("gpu_globe_detail", true)) && gpuDrawsRadar(globeUnder, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind, effect = if (mrmsHasHalo(st.product)) 1 else 0) else null
+            // it back was the recycled sphere picture (fixed with the touch crash)
+            val plan = if (gpuDrawsRadar(globeUnder, st.product)) globeKit.plan(product.grid, values, style, null, st.cam, width, height, dark, false, st.settings.barbDensity, globeWind, effect = if (mrmsHasHalo(st.product)) 1 else 0) else null
             val gf = plan?.field
             val fillGpu = if (gf != null) underField(globeUnder) else null          // (the fill under the radar: a GPU field too, so a pinch turns both at once)
             val windGpu = plan?.wind ?: emptyList()

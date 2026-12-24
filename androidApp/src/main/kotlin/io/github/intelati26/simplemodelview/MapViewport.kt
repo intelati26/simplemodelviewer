@@ -109,10 +109,10 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
         if (!on) GpuContours(v, emptyList(), null).takeIf { gpu.linesOwned() } else gpu.traceContours(product, style, values, v, dark)          // (contours off: none to draw, the GPU still draws the field)
 
     /**
-     * True when the GPU draws the contours and the bitmap leaves them out (test preference "gpu_contours_only", with the GPU lines on). A failing GPU turns it off for good
+     * True when the GPU draws the contours and the bitmap leaves them out (the GPU switch is on). A failing GPU turns it off for good
      * ([fail]), and the bitmap brings its contours back.
      */
-    fun contoursOwned(): Boolean = contours != null && !gpu.off && AppContainer.prefs.getBoolean("gpu_contours_only", true)
+    fun contoursOwned(): Boolean = contours != null && gpu.linesOwned()
 
     /**
      * The field as a GPU field, when the GPU draws the picture whole: its contours and lines are on the GPU (so the bitmap's part over the field loses nothing), the page
