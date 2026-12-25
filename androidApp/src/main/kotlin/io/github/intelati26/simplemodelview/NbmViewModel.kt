@@ -71,6 +71,7 @@ data class NbmState(
     val sector: Sector = Sector.all[0],
     val cycles: List<NbmCycle> = emptyList(),
     val cycle: NbmCycle? = null,
+    val late: simplemodelview.Late? = null,           // a run that should be here and is not
     val following: Boolean = true,                    // the newest complete run is shown (no run was picked by hand)
     val leads: Map<Long, Int?> = emptyMap(),          // per run (epoch seconds): the lead in hours of its last frame; null = looked, nothing there
     val frames: List<NbmFile> = emptyList(),
@@ -263,6 +264,34 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun nearest(frames: List<NbmFile>, valid: Long): Int =
         frames.indices.minByOrNull { kotlin.math.abs(frames[it].valid - valid) } ?: 0
+
+    /** While the page is on screen: every few minutes, whether a run that should be here by now is not. */
+    fun watchLate(): Job = viewModelScope.launch {
+        while (true) { checkLate(); delay(5 * 60 * 1000L) }
+    }
+
+    private val begun = HashSet<Long>()       // runs seen to have arrived: not asked about again
+
+    private suspend fun checkLate() {
+        val now = System.currentTimeMillis() / 1000
+        try {
+            val started = simplemodelview.Lateness.newestDue(now, 1) { simplemodelview.Lateness.nbm } ?: return
+            var late: simplemodelview.Late? = null
+            if (started !in begun) {
+                val cycles = repo.listCycles(now).ifEmpty { return }
+                // (a run's folder alone says nothing: one side product is put there some twenty minutes before the temperatures and the rest)
+                suspend fun here(run: Long) = cycles.firstOrNull { it.epoch == run }?.let { it.grib || repo.listFrames("temp", it).isNotEmpty() } == true
+                if (here(started)) begun += started
+                else {
+                    // the first of the missing ones is named
+                    var run = started
+                    for (back in 1..6) if (here(run - 3600L)) break else run -= 3600L
+                    late = simplemodelview.Late(run, run + simplemodelview.Lateness.nbm)
+                }
+            }
+            update { it.copy(late = late) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
+    }
 
     /** Coming back to the page after a while: follow the newest run if no run was picked by hand. */
     fun refreshIfStale() {

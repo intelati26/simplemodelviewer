@@ -64,6 +64,7 @@ data class GfsState(
     val notice: String? = null,
     val cycles: List<NbmCycle> = emptyList(),
     val cycle: NbmCycle? = null,
+    val late: simplemodelview.Late? = null,           // a GFS run that should be here and is not (AIFS has no file times to go by)
     val following: Boolean = true,
     val frames: List<NbmFile> = emptyList(),
     val index: Int = 0,
@@ -393,6 +394,34 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
             }
             update { it.copy(busy = false, error = failure?.message ?: "Something went wrong") }
         }
+    }
+
+    /** While the page is on screen: every few minutes, whether a run that should be here by now is not. */
+    fun watchLate(): Job = viewModelScope.launch {
+        while (true) { checkLate(); delay(5 * 60 * 1000L) }
+    }
+
+    private val begun = HashSet<Long>()
+    private val complete = HashSet<Long>()
+
+    private suspend fun checkLate() {
+        val now = System.currentTimeMillis() / 1000
+        val lateness = simplemodelview.Lateness
+        // the last hour a run has (its folder alone says nothing: observations are put there before the forecast)
+        suspend fun last(run: Long): Int? = repo.listFrames(NbmCycle.ofEpoch(run, simplemodelview.GfsBucket.VERSION), "gfs").lastOrNull()?.leadHours
+        try {
+            var late: simplemodelview.Late? = null
+            val started = lateness.newestDue(now, 6) { lateness.gfs.first }
+            if (started != null && started !in begun) {
+                if (last(started) == null) late = simplemodelview.Late(started, started + lateness.gfs.first) else begun += started
+            }
+            val done = lateness.newestDue(now, 6) { lateness.gfs.done }
+            if (late == null && done != null && done !in complete) {
+                val hours = last(done) ?: 0
+                if (hours < lateness.GFS_LAST) late = simplemodelview.Late(done, done + lateness.gfs.done, hours, lateness.GFS_LAST) else complete += done
+            }
+            update { it.copy(late = late) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
     }
 
     fun refreshIfStale() {

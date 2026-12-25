@@ -708,14 +708,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val runs = repo.listRuns(model, now, count = 12)
             val newest = runs.firstOrNull { it.hasHourlyFiles } ?: return
             if (_state.value.model == model) update { it.copy(nextRun = simplemodelview.Lateness.nextHourly(model, newest.epoch)) }
-            var late: simplemodelview.Late? = null
-            val started = simplemodelview.Lateness.newestDue(now, 1) { due(it)?.first }
-            if (started != null && newest.epoch < started) {
-                // the first run after the newest one here that should have begun
-                var missing = newest.epoch + 3600L
-                while (due(missing) == null) missing += 3600L
-                late = simplemodelview.Late(missing, missing + due(missing)!!.first)
-            }
+            var late = simplemodelview.Lateness.notBegun(now, 1, newest.epoch) { due(it)?.first }
             val done = simplemodelview.Lateness.newestDue(now, 1) { due(it)?.done }
             if (late == null && done != null) {
                 val run = simplemodelview.HourlyRun(model, done)

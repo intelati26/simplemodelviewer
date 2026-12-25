@@ -91,7 +91,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { if (vm.importSettings(context.contentResolver, uri)) restartAsk = true }
     }
-    LifecycleResumeEffect(Unit) { vm.refreshIfStale(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); onPauseOrDispose { } }
+    LifecycleResumeEffect(Unit) { vm.refreshIfStale(); val watch = vm.watchLate(); vm.promptForContact(); AppContainer.outlook.refreshIfStale(); onPauseOrDispose { watch.cancel() } }
     val dark = isSystemInDarkTheme()
     LaunchedEffect(dark) { vm.setDark(dark) }
     val colorsVersion by ColorChoices.version.collectAsStateWithLifecycle()
@@ -162,7 +162,7 @@ internal fun NbmScreen(vm: NbmViewModel, onOpen: (String) -> Unit) {
                     region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
                     timeShort = s.file?.let { f -> modelTimeShort(f.valid, f.leadHours, "${s.index + 1}/${s.frames.size}") }.orEmpty(),
                     onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, canShare = s.map != null, onShare = { sharing = true },
-                    notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus,
+                    notice = s.notice, onDismissNotice = vm::dismissNotice, status = s.loadStatus, extra = { s.late?.let { LateLine(it) } },
                 )
             }
         }

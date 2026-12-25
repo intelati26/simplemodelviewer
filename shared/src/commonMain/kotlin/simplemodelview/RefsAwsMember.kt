@@ -36,6 +36,15 @@ class RefsAwsMember(private val http: Http, private val core: Core, private val 
         return "$BUCKET/rrfsens.$day/${two(cycle.hour)}/$m/rrfs.t${two(cycle.hour)}z.$m.2dfldnomads.3km.f${lead.toString().padStart(3, '0')}.conus.grib2"
     }
 
+    /** The last forecast hour of [member] that is there for the run that started at [run] (its index written, so it can be read), or null when none is. */
+    suspend fun lastLead(run: Long, member: Int): Int? {
+        val c = civilFromEpoch(run)
+        val first = url(Cycle(c[0], c[1], c[2], c[3]), member, 0).removePrefix("$BUCKET/").substringBeforeLast(".f000")
+        val result = http.get("$BUCKET/?list-type=2&max-keys=1000&prefix=$first.f")
+        if (result.status != 200) throw RefsException("could not list the member's files (HTTP ${result.status})")
+        return lastMemberLead(result.body.decodeToString())
+    }
+
     /** The composite reflectivity (dBZ) of [member] at forecast hour [lead] of [cycle]; null when the hour is not there (not written yet, or past the run), or is on another grid. */
     suspend fun compositeReflectivity(cycle: Cycle, member: Int, lead: Int): FloatArray? {
         if (lead < 0 || lead > 60) return null
@@ -68,6 +77,9 @@ class RefsAwsMember(private val http: Http, private val core: Core, private val 
         const val REFS_CELLS = 1799 * 1059
     }
 }
+
+/** The highest forecast hour in a listing of a member's files that has its index. */
+internal fun lastMemberLead(xml: String): Int? = Regex("\\.f(\\d{3})\\.conus\\.grib2\\.idx</Key>").findAll(xml).maxOfOrNull { it.groupValues[1].toInt() }
 
 @OptIn(kotlin.time.ExperimentalTime::class)
 private fun nowSeconds(): Long = kotlin.time.Clock.System.now().epochSeconds

@@ -390,6 +390,10 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                 onReload = vm::goToNow, canReload = s.times.size > 1, status = null,
                 extra = {
                     s.late?.let { LateLine(it) }
+                    // (M04 is one more member, which only the reflectivity probability of all members counts: on any other map it is in the file info alone)
+                    val counted = s.product?.id == "pbl_cref" && simplemodelview.PaintballLines.extraNames[0] in
+                        simplemodelview.PaintballLines.extrasFor(AppContainer.prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY), mpasOn())
+                    if (counted) s.lateMember?.let { LateLine(it) }
                     s.newerCycle?.let {
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("New run ${it.label} is available", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -436,7 +440,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
         }
         val controlsBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             MapLayersRow(PageMapFeatures.REFS, s.times.getOrNull(s.timeIndex), s.settings.contours, info = {
-                RefsFileInfo(s.fileTime, s.cycle, s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote, s.nextRun)
+                RefsFileInfo(s.fileTime, s.cycle, s.progress?.takeIf { it.cycle == s.cycle && it.productId == s.product?.id }, s.overlayNote, s.nextRun, s.lateMember)
             }) { vm.setSettings(s.settings.copy(contours = it)) }
             TimingsLine(s.settings.showTimings)
             s.style?.let {
@@ -1583,9 +1587,9 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
     )
 }
 
-/** REFS' file info: the shared lines, how far the run has come (or when it finished), the M04 member's next run, and [note]: which run and hours the contours laid over the map come from. */
+/** REFS' file info: the shared lines, how far the run has come (or when it finished), the M04 member's next run (or that it is late), and [note]: which run and hours the contours laid over the map come from. */
 @Composable
-private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, progress: simplemodelview.RunProgress?, note: String?, next: simplemodelview.NextRun?) {
+private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, progress: simplemodelview.RunProgress?, note: String?, next: simplemodelview.NextRun?, lateMember: simplemodelview.Late?) {
     val now = nowEvery10Seconds()
     val run = progress?.let { p ->
         val end = p.expectedDone
@@ -1593,7 +1597,7 @@ private fun RefsFileInfo(fileTime: Long?, cycle: Cycle?, progress: simplemodelvi
         else "Run " + p.posted + " of " + p.total + if (end == null) ", last " + LocalTimes.clock(p.lastFile, now) else if (end <= now) ", done any minute" else ", done ~" + LocalTimes.clock(end, now)
     }
     // (a member of another source has no known upload time: its frame carries the run's own start, which only says that there is a file)
-    FileInfo(cycle?.label, fileTime?.takeIf { it != cycle?.epochSeconds }, cycle?.epochSeconds, next, before = listOfNotNull(run), more = listOfNotNull(simplemodelview.Lateness.nextM04(now).text(now) { LocalTimes.clock(it, now) }, note))
+    FileInfo(cycle?.label, fileTime?.takeIf { it != cycle?.epochSeconds }, cycle?.epochSeconds, next, before = listOfNotNull(run), more = listOfNotNull(lateMember?.text { LocalTimes.clock(it, now) } ?: simplemodelview.Lateness.nextM04(now).text(now) { LocalTimes.clock(it, now) }, note))
 }
 
 /** After an import: the display and source choices are read when the app starts, so offer to start it again. */

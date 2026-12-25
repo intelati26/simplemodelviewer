@@ -121,6 +121,7 @@ data class UiState(
     val fileTime: Long? = null,                  // when the shown frame's file was uploaded (server Last-Modified, epoch s)
     val nextRun: simplemodelview.NextRun? = null,   // the run that has not begun to arrive
     val late: simplemodelview.Late? = null,      // a run that should be here and is not (see Lateness)
+    val lateMember: simplemodelview.Late? = null,      // the same for the member M04, which comes from another server
     val later: List<Product> = emptyList(),      // products the run does not hold yet: the run before of its kind did
     val progress: simplemodelview.RunProgress? = null,   // how far the run is with a product: done when, or when it should be
     val contactPrompt: Boolean = false,          // the "please enter your email" dialog is showing
@@ -1050,7 +1051,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     fun watchRuns(): Job = viewModelScope.launch {
         launch {
             while (_state.value.cycle == null) kotlinx.coroutines.delay(1_000)
-            while (true) { checkLate(); kotlinx.coroutines.delay(RECHECK_MILLIS) }
+            while (true) { checkLate(); checkMemberLate(); kotlinx.coroutines.delay(RECHECK_MILLIS) }
         }
         while (true) {
             val wait = if (_state.value.cycle == null) 5_000L else lastCheck + RECHECK_MILLIS - System.currentTimeMillis()
@@ -1068,12 +1069,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val newest = repo.findCycles(now, wanted = 1).firstOrNull() ?: return
             update { it.copy(nextRun = simplemodelview.Lateness.nextRefs(newest.epochSeconds)) }
             fun cycle(start: Long): Cycle? { var c = newest; repeat(8) { if (c.epochSeconds <= start) return c.takeIf { it.epochSeconds == start }; c = c.previous() }; return null }
-            var late: simplemodelview.Late? = null
-            val started = simplemodelview.Lateness.newestDue(now, 6) { simplemodelview.Lateness.refs.first }
-            if (started != null && newest.epochSeconds < started) {
-                val missing = newest.epochSeconds + 6 * 3600L
-                late = simplemodelview.Late(missing, missing + simplemodelview.Lateness.refs.first)
-            }
+            var late = simplemodelview.Lateness.notBegun(now, 6, newest.epochSeconds) { simplemodelview.Lateness.refs.first }
             val done = simplemodelview.Lateness.newestDue(now, 6) { simplemodelview.Lateness.refs.done }?.let(::cycle)
             if (late == null && done != null && done !in finished) {
                 val store = repo.open(done)
@@ -1093,6 +1089,27 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             update { it.copy(late = late) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
+    }
+
+    private val memberSeen = HashMap<Long, Int>()      // M04's last hour by run, as last looked: a run that has begun, or is complete, is not asked about again
+
+    /** Whether the member M04 (NOAA's AWS, not SPC's store) should be further than it is. */
+    private suspend fun checkMemberLate() {
+        val now = System.currentTimeMillis() / 1000
+        val lateness = simplemodelview.Lateness
+        try {
+            suspend fun last(run: Long, enough: Int): Int? =
+                memberSeen[run]?.takeIf { it >= enough } ?: AppContainer.awsMember.lastLead(run, 4)?.also { memberSeen[run] = it }
+            var late: simplemodelview.Late? = null
+            val started = lateness.newestDue(now, 6) { lateness.m04(it).first }
+            if (started != null && last(started, 0) == null) late = simplemodelview.Late(started, started + lateness.m04(started).first, what = "M04")
+            val done = lateness.newestDue(now, 6) { lateness.m04(it).done }
+            if (late == null && done != null) {
+                val hours = last(done, lateness.M04_LAST) ?: 0
+                if (hours < lateness.M04_LAST) late = simplemodelview.Late(done, done + lateness.m04(done).done, hours, lateness.M04_LAST, what = "M04")
+            }
+            update { it.copy(lateMember = late) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
     }
 
