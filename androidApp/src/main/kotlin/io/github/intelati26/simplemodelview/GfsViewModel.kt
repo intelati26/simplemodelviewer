@@ -701,7 +701,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val surface = GfsCatalog.surfaceById(if (since) "apcptot_gfs" else st.product)
         val data = globalData(st, file)
         val (product, title0) = productFor(st, surface, data.grid)
-        if (st.settings.contours) globeRenderer.warmContours(data.grid, data.values, product.style, product, frameKeyOf(st, file))
+        if (st.settings.contours) globeRenderer.warmContours(data.grid, data.values, product.style, product, frameKeyOf(st, file), globeRenderer.contourEvery(data.grid, st.cam, globeW, globeH))
         // the whole picture too: drawn once, here, written to storage, and played from there (as many frames as the storage budget holds)
         if (render && globeW > 0 && !gpuGlobeFrames(st)) {
             val key = pictureKey(st, file)

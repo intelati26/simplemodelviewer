@@ -307,8 +307,8 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     }
 
     /** The contour lines of a frame for the GPU: a halo under each line, ordinary levels then the bold ones, sized and colored as the picture's own. */
-    fun contours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String?, width: Int, dark: Boolean): List<GpuLayer> {
-        val c = renderer.contourSegments(grid, values, style, product, frameKey) ?: return emptyList()
+    fun contours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String?, width: Int, dark: Boolean, every: Int): List<GpuLayer> {
+        val c = renderer.contourSegments(grid, values, style, product, frameKey, every) ?: return emptyList()
         val w = maxOf(1.5f, width / 900f)
         val ink = contourInk(c.color, dark)
         val halo = if (dark) 0xAA000000.toInt() else 0xCCFFFFFF.toInt()
@@ -356,7 +356,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         if (paint && polar != null) return null
         val gf = (if (paint) field(grid, Style(simplemodelview.Kind.Paintball, units = "members", opacity = 0.56), values, effect, members) else field(grid, style, values, effect)) ?: return null
         val contours = if (paint) paintballLines(grid, values, members.size, maxOf(w, h), dark)
-            else if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark) else emptyList()
+            else if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark, renderer.contourEvery(grid, cam, w, h)) else emptyList()
         val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame, polar) else emptyList()
         return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar))
     }

@@ -1,5 +1,6 @@
 package io.github.intelati26.simplemodelview
 
+import kotlin.math.roundToInt
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -81,12 +82,27 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
         return spec?.let { it to windLevel }
     }
 
-    private fun traceGeo(grid: Grid, values: FloatArray, style: Style, spec: ContourSpec, windLevel: Int?): List<GeoLine> {
+    /**
+     * Every how many cells of [grid] a field's contours are traced under [cam], in a picture [width] x [height]: on a grid of small cells (the 2.5 km blend, 3 km HRRR and
+     * REFS) from blocks a few pixels wide, 24 km with the whole country in view, then 12 and 8 closer in. Cell by cell the mountains are a tangle, and the lines take many
+     * times as long. A coarse grid (GFS) is traced as it is. In steps, so a small zoom does not trace the lines again.
+     */
+    internal fun contourEvery(grid: Grid, cam: GlobeCamera, width: Int, height: Int): Int {
+        if (grid.columns <= 1200) return 1
+        val a = core.gridToLatLon(grid, grid.columns / 2.0, grid.rows / 2.0)
+        val b = core.gridToLatLon(grid, grid.columns / 2.0, grid.rows / 2.0 + 1)
+        val cell = kotlin.math.abs(b[0] - a[0]) * 111.2
+        if (cell <= 0) return 1
+        val wanted = 6371 / cam.radius * minOf(width, height) / 1080 * 5.5
+        return ((if (wanted > 18) 24 else if (wanted > 10) 12 else 8) / cell).roundToInt().coerceIn(1, 24)
+    }
+
+    private fun traceGeo(grid: Grid, values: FloatArray, style: Style, spec: ContourSpec, windLevel: Int?, every: Int = 1): List<GeoLine> {
         val field = if (windLevel != null) WindProducts.plane(values, grid.cells, WindProducts.HEIGHT) else values
         val cstyle = if (windLevel != null) Style() else style
         // the lines are traced on the whole grid (pixels of a one-pixel-per-cell view), then every vertex becomes a place on the sphere
         val whole = View("globe", 0, 0, grid.columns, grid.rows, 1, 1, grid)
-        return Contours.lines(field, grid, whole, cstyle, spec).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line), line.rail) }
+        return Contours.lines(field, grid, whole, cstyle, spec, every = every).map { line -> GeoLine(line.level, line.bold, line.label, toLatLon(grid, whole, line), line.rail) }
     }
 
     private var fieldMarksKey: List<Any>? = null
@@ -175,12 +191,12 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     class ContourSegments(val normal: FloatArray, val bold: FloatArray, val color: Int)
 
     @Synchronized
-    fun contourSegments(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String?): ContourSegments? {
+    fun contourSegments(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String?, every: Int): ContourSegments? {
         val (spec, wind) = contourSpecFor(grid, values, style, product) ?: return null
-        val key = frameKey?.let { "$it|${product.id}" }
-        val lines = if (key != null) (cachedGeo(key) ?: traceGeo(grid, values, style, spec, wind).also { putGeo(key, it) }) else {
-            val k = Triple(values, product.id, grid)
-            if (geoKey != k) { geoLines = traceGeo(grid, values, style, spec, wind); geoKey = k }
+        val key = frameKey?.let { "$it|${product.id}|$every" }
+        val lines = if (key != null) (cachedGeo(key) ?: traceGeo(grid, values, style, spec, wind, every).also { putGeo(key, it) }) else {
+            val k = listOf(values, product.id, grid, every)
+            if (geoKey != k) { geoLines = traceGeo(grid, values, style, spec, wind, every); geoKey = k }
             geoLines
         }
         fun segments(bold: Boolean): FloatArray {
@@ -210,11 +226,11 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** Makes the contour lines of a frame ahead of its turn (a loop prepares the next frame while this one is shown): [frameKey] is the name [render] is given. Not locked: it runs beside a picture. */
-    fun warmContours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String) {
-        val key = "$frameKey|${product.id}"
+    fun warmContours(grid: Grid, values: FloatArray, style: Style, product: Product, frameKey: String, every: Int) {
+        val key = "$frameKey|${product.id}|$every"
         if (cachedGeo(key) != null) return
         val (spec, windLevel) = contourSpecFor(grid, values, style, product) ?: return
-        putGeo(key, traceGeo(grid, values, style, spec, windLevel))
+        putGeo(key, traceGeo(grid, values, style, spec, windLevel, every))
     }
 
     /**
@@ -344,12 +360,13 @@ class GlobeRenderer(private val core: Core, private val lines: MapLines) {
             val found = contourSpecFor(grid, values, style, product)
             if (found != null) {
                 val (spec, wind) = found
+                val every = contourEvery(grid, cam, width, height)
                 val lines: List<GeoLine> = if (frameKey != null) {
-                    val key = "$frameKey|${product.id}"
-                    cachedGeo(key) ?: Timings.timed("contours") { traceGeo(grid, values, style, spec, wind) }.also { putGeo(key, it) }
+                    val key = "$frameKey|${product.id}|$every"
+                    cachedGeo(key) ?: Timings.timed("contours") { traceGeo(grid, values, style, spec, wind, every) }.also { putGeo(key, it) }
                 } else {
-                    val key = Triple(values, product.id, grid)
-                    if (geoKey != key) { Timings.timed("contours") { geoLines = traceGeo(grid, values, style, spec, wind) }; geoKey = key }
+                    val key = listOf(values, product.id, grid, every)
+                    if (geoKey != key) { Timings.timed("contours") { geoLines = traceGeo(grid, values, style, spec, wind, every) }; geoKey = key }
                     geoLines
                 }
                 drawContourLines(canvas, projectedContours(lines, cam, polar, width, height), spec.color, dark, width, strokes = !gpuContours)
