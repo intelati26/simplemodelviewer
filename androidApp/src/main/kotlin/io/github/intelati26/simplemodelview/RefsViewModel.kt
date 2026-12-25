@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -161,7 +162,6 @@ private const val YOUNG_RUN_SECONDS = 10 * 3600L
 private const val WIND_LEVEL_FOR_SETUP = 500
 
 /** The store's per-member 2-5 km updraft helicity: the maximum of the four hours ending at each time, from f04. */
-private const val MEMBER_UH = "uh25_04h_max_overlap"
 
 /** The member the member viewer opens on: the RRFS control member (shown as "RRFS Ctl"). */
 private const val DEFAULT_MEMBER = "RRFS"
@@ -783,30 +783,43 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         placeholder()
         Timings.mpasLeftOut.value = false
         val frame = Timings.timed("data") { repo.readFrameTimed(s, product, st.timeIndex, st.member) }
-        memberUh = loadMemberUh(s, product, st.timeIndex, st.member)
-        values = frame.values
-        update { it.copy(fileTime = frame.fileTime, memberNote = memberNoteFor(product, frame.values)) }
-        rerender()
+        kotlinx.coroutines.coroutineScope {
+            // an MPAS member's helicity is several MB, read out of the middle of NSSL's files: the reflectivity does not wait for it, except in a loop (which has it by then)
+            val helicity = async { loadMemberUh(s, product, st.timeIndex, st.member) }
+            val mpas = product.id == "cref" && isMpas(st.member)
+            memberUh = if (mpas && !st.playing) kotlinx.coroutines.withTimeoutOrNull(300) { helicity.await() } else helicity.await()
+            values = frame.values
+            val late = !helicity.isCompleted
+            val note = memberNoteFor(product, frame.values, st.member)
+            fun mpasNote() = note ?: if (mpas && memberUh == null) "No updraft helicity from this MPAS run for this time" else null
+            update { it.copy(fileTime = frame.fileTime, memberNote = if (late) note ?: "Updraft helicity is loading from NSSL\u2026" else mpasNote()) }
+            rerender()
+            if (late) {
+                memberUh = helicity.await()
+                update { it.copy(memberNote = mpasNote()) }
+                if (memberUh != null) rerender()
+            }
+        }
         preload()
     }
 
     /**
      * The helicity to lay over a member's composite reflectivity: the strongest of the four hours ending at the frame's time (SPC's store holds each member's so; M04
-     * is made the same way from NOAA's hourly files). Null on other products, before f04, for the MPAS runs, or when it cannot be read.
+     * and the MPAS runs are made the same way from their hourly files). Null on other products, before f04, or when it cannot be read.
      */
     private suspend fun loadMemberUh(s: CycleStore, product: Product, timeIndex: Int, member: Int): FloatArray? {
         if (product.id != "cref" || !product.hasMembers) return null
         return try {
             val valid = repo.validTimes(s, product).getOrNull(timeIndex) ?: return null
             if (member < PaintballLines.STORE_MEMBERS) {
-                val uh = s.products.firstOrNull { it.id == MEMBER_UH } ?: return null
+                val uh = s.products.firstOrNull { it.id == simplemodelview.MEMBER_HELICITY } ?: return null
                 val at = repo.validTimes(s, uh).indexOf(valid).takeIf { it >= 0 } ?: return null
                 repo.readFrame(s, uh, at, member)
-            } else if (member == PaintballLines.STORE_MEMBERS)
-                AppContainer.awsMember.maxHelicity4h(s.cycle, 4, ((valid - simplemodelview.cycleStart(s.cycle)) / 3600).toInt())
-            else null
+            } else MpasPaintball.helicity(s.cycle, valid, member - PaintballLines.STORE_MEMBERS)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("RefsUh", "the member helicity could not be read: $e"); null }
     }
+
+    private fun isMpas(member: Int) = member >= PaintballLines.STORE_MEMBERS + PaintballLines.MPAS_FIRST
 
     /** Its lines, 50 (thin) and 100 (heavy), as on the HRRR page. */
     private fun uhLines(grid: Grid, uh: FloatArray?, key: String): List<FieldLines> =
@@ -826,7 +839,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         preloadJob = viewModelScope.launch {
             for (t in next) {
                 try { repo.prefetchFrame(s, product, t, st.member) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                loadMemberUh(s, product, t, st.member)
+                if (!isMpas(st.member) || !AppContainer.isMetered()) loadMemberUh(s, product, t, st.member)          // (MPAS: about 3 MB a step, not ahead of time on mobile data)
                 val valid = st.times.getOrNull(t)
                 if (valid != null) st.overlay?.let { guidanceDrawer.ready(it, valid, ending = true) }
             }
@@ -875,7 +888,10 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Not counted: HRRR (ended), REFS M04" over the members that are not in the probability's count at this time; null when all are, or when only one kind of member is looked at. */
-    private fun memberNoteFor(product: Product, mask: FloatArray): String? {
+    private fun memberNoteFor(product: Product, mask: FloatArray, member: Int): String? {
+        // (an empty map is not calm weather: the members from other sources have the reflectivity and the helicity only)
+        if (product.hasMembers && member >= PaintballLines.STORE_MEMBERS && mask.all { it.isNaN() })
+            return "No ${product.title} from ${simplemodelview.Palettes.memberDisplayName(_state.value.members.getOrElse(member) { "this member" })} for this time"
         if (!PaintballLines.isPaintballLines(product.id)) return null
         val mpas = mpasOn(prefs)
         val which = PaintballLines.effective(prefs.getInt("mpas_which", PaintballLines.SPC_ONLY), mpas)

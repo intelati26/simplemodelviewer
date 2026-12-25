@@ -120,10 +120,10 @@ object AppContainer {
     val okHttp by lazy { OkHttpHttp(app.cacheDir, prefs.getInt("cache_mb", 150).toLong()) { prefs.getString("contact_email", "").orEmpty() } }   // a new cache size applies on the next launch
     /** What the app asks through: the same request at once is one download, one nobody waits for is stopped, and a failure that may pass is tried again. */
     val http by lazy { simplemodelview.SharedHttp(okHttp, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)) }
-    val repo by lazy { RefsRepository(http, core).also { it.paintballExtras = MpasPaintball::fields; it.extraMember = MpasPaintball::one; it.paintballWhich = { simplemodelview.PaintballLines.effective(prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY), prefs.getBoolean("mpas_paintball", false)) } } }
+    val repo by lazy { RefsRepository(http, core).also { it.paintballExtras = MpasPaintball::fields; it.extraMember = MpasPaintball::one; it.extraHelicity = MpasPaintball::helicity; it.paintballWhich = { simplemodelview.PaintballLines.effective(prefs.getInt("mpas_which", simplemodelview.PaintballLines.SPC_ONLY), prefs.getBoolean("mpas_paintball", false)) } } }
     val mrms by lazy { MrmsRepository(http, core, analysis) { System.currentTimeMillis() / 1000 } }
     val awsMember by lazy { simplemodelview.RefsAwsMember(http, core) }
-    val mpas by lazy { simplemodelview.MpasSource(http, core, FileTarIndexStore(File(app.filesDir, "mpas_index")), gribStore, ::gunzipPrefix) }
+    val mpas by lazy { simplemodelview.MpasSource(http, core, FileTarIndexStore(File(app.filesDir, "mpas_index")), gribStore, rawInflate, ::gunzipPrefix) }
     val gribStore by lazy { DiskGribStore(app, File(app.cacheDir, "grib"), capBytes = { prefs.getInt("cache_mb", 150).toLong() * 1024 * 1024 }) }
     /** The finished rainfall days (see [RainDayStore]). */
     val rainDays by lazy {

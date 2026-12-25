@@ -373,7 +373,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
                             RefsHazardRow(s, vm.activeProduct(s), onProduct = { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }, onOverlay = vm::setOverlay)
                             RefsAmountRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
                             RefsFoldRow(vm.activeProduct(s), s.products.mapTo(HashSet()) { it.id }) { id -> s.products.firstOrNull { it.id == id }?.let(vm::pickProduct) }
-                            if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id == "cref") s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
+                            if (vm.activeProduct(s)?.hasMembers == true && s.members.isNotEmpty()) MemberMenu(if (vm.activeProduct(s)?.id.let { it == "cref" || it == simplemodelview.MEMBER_HELICITY }) s.members else s.members.take(simplemodelview.PaintballLines.STORE_MEMBERS), if (s.compare && s.activePane == 1 && s.other != null) s.otherMember ?: s.member else s.member, vm::pickMemberActive)
                         }
                         vm.activeProduct(s)?.id?.let(simplemodelview.Amounts::parse)?.let { Text(it.sentence, style = MaterialTheme.typography.bodySmall) }
                         if (vm.activeProduct(s)?.let { simplemodelview.WindProducts.isWind(it.id) } == true) WindChooser(s.products, s.windLevel, s.windColor, vm::pickWindLevel, vm::pickWindColor, onSevere = vm::pickSevereWind, vorticity = s.settings.refsVorticity, onVorticity = { on -> vm.setSettings(s.settings.copy(refsVorticity = on)) },
@@ -782,7 +782,7 @@ internal fun WindChooser(products: List<Product>, level: Int, colorKey: String, 
 private fun MemberMenu(members: List<String>, current: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        AssistChip(onClick = { open = true }, label = { Text("Member: " + Palettes.memberDisplayName(members.getOrElse(current) { "?" })) })
+        AssistChip(onClick = { open = true }, label = { Text("Member: " + (members.getOrNull(current)?.let { Palettes.memberDisplayName(it) } ?: "choose")) })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             members.forEachIndexed { i, name ->
                 // the members SPC's REFS does not have (M04 and the MPAS runs, from other sources) sit under their own heading
@@ -1278,7 +1278,7 @@ internal fun SettingsDialog(
                 )
                 run {
                     var on by remember { mutableStateOf(mpasOn()) }
-                    SwitchRow("NSSL MPAS (tar reader)", "Experimental: NSSL can stop posting these without notice, and they are then simply absent. NSSL's MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
+                    SwitchRow("NSSL MPAS (tar reader)", "Experimental: NSSL can stop posting these without notice, and they are then simply absent. NSSL's MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". A member's reflectivity has its updraft helicity over it: about 3 MB an hour, four hours for the first picture. About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
                         on = it
                         AppContainer.prefs.edit { putBoolean("mpas", it) }
                     }

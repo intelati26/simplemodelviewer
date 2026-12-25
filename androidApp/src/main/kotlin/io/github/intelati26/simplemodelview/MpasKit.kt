@@ -35,6 +35,19 @@ fun gunzipPrefix(bytes: ByteArray, limit: Int = 64 * 1024 * 1024): ByteArray {
     return out.toByteArray()
 }
 
+/** Raw deflate as far as it goes (the middle of an MPAS hour): the end of the input is not an error, data that is not deflate is. */
+val rawInflate = simplemodelview.RawInflate { bytes, maxOut ->
+    val inflater = java.util.zip.Inflater(true)
+    val out = ByteArrayOutputStream(minOf(bytes.size * 2, maxOut))
+    var damaged = false
+    try {
+        inflater.setInput(bytes)
+        val buf = ByteArray(64 * 1024)
+        while (out.size() < maxOut) { val n = inflater.inflate(buf); if (n <= 0) break; out.write(buf, 0, n) }
+    } catch (_: java.util.zip.DataFormatException) { damaged = true } finally { inflater.end() }
+    simplemodelview.Inflated(out.toByteArray(), damaged)
+}
+
 /** The extra members of the member-probability reflectivity product ([simplemodelview.PaintballLines.extraNames]): REFS M04 from AWS, then (Developer switch) NSSL's MPAS runs: the newest posted run of each model that is no later than the REFS run and covers the valid time. */
 object MpasPaintball {
     suspend fun fields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> = kotlinx.coroutines.coroutineScope {
@@ -47,13 +60,17 @@ object MpasPaintball {
         listOf(m04.await()) + mpas.await()
     }
 
-    /** One model's field at [valid], from its newest posted run no later than the REFS run; null when no run reaches the hour. */
-    private suspend fun mpasField(model: simplemodelview.MpasModel, refsStart: Long, valid: Long, now: Long): FloatArray? {
+    /** One model's reflectivity at [valid], from the run [mpasRun] picks; null when no run reaches the hour. */
+    private suspend fun mpasField(model: simplemodelview.MpasModel, refsStart: Long, valid: Long, now: Long): FloatArray? =
+        mpasRun(model, refsStart, valid, now)?.let { (run, hour) -> AppContainer.mpas.compositeReflectivity(model, run, hour) }
+
+    /** The newest posted run of [model] no later than the REFS run that reaches [valid], and its forecast hour then. */
+    private suspend fun mpasRun(model: simplemodelview.MpasModel, refsStart: Long, valid: Long, now: Long): Pair<simplemodelview.Cycle, Int>? {
         for (run in simplemodelview.NsslMpas.lastRuns(now, 6).filter { simplemodelview.cycleStart(it) <= refsStart }) {
             val hour = (valid - simplemodelview.cycleStart(run)) / 3600
             if (hour < 0 || hour > 84 || (valid - simplemodelview.cycleStart(run)) % 3600 != 0L) continue
             if (!AppContainer.mpas.isPosted(model, run, now)) continue
-            return AppContainer.mpas.compositeReflectivity(model, run, hour.toInt())
+            return run to hour.toInt()
         }
         return null
     }
@@ -67,6 +84,20 @@ object MpasPaintball {
         if (!mpasOn()) return null
         val model = simplemodelview.MpasModel.values().getOrNull(which - simplemodelview.PaintballLines.MPAS_FIRST) ?: return null
         return kotlinx.coroutines.withTimeoutOrNull(3 * 60_000L) { mpasField(model, simplemodelview.cycleStart(refs), valid, System.currentTimeMillis() / 1000) }
+    }
+
+    /**
+     * The strongest 2 to 5 km updraft helicity of the four hours ending at [valid], of one extra member ([which] as in [one]), as SPC's store has it for its own members:
+     * M04 from NOAA's hourly files, an MPAS run (the one its reflectivity is of) from the middle of NSSL's. Null when an hour of it cannot be had.
+     */
+    suspend fun helicity(refs: simplemodelview.Cycle, valid: Long, which: Int): FloatArray? {
+        val refsStart = simplemodelview.cycleStart(refs)
+        if (which < simplemodelview.PaintballLines.MPAS_FIRST) return AppContainer.awsMember.maxHelicity4h(refs, 4, ((valid - refsStart) / 3600).toInt())
+        if (!mpasOn()) return null
+        val model = simplemodelview.MpasModel.values().getOrNull(which - simplemodelview.PaintballLines.MPAS_FIRST) ?: return null
+        return kotlinx.coroutines.withTimeoutOrNull(3 * 60_000L) {
+            mpasRun(model, refsStart, valid, System.currentTimeMillis() / 1000)?.let { (run, hour) -> AppContainer.mpas.maxHelicity4h(model, run, hour) }
+        }
     }
 
     private suspend fun mpasFields(refs: simplemodelview.Cycle, valid: Long): List<FloatArray?> {

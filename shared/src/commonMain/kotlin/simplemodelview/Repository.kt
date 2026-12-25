@@ -32,6 +32,9 @@ private const val LOOK_BACK = 8
 /** A run with no new file for this long (seconds) has stalled or stopped short: no time is promised for it. */
 private const val QUIET = 30 * 60L
 
+/** The product a member's helicity is read from: the strongest 2 to 5 km updraft helicity of the four hours ending at the frame. */
+const val MEMBER_HELICITY = "uh25_04h_max_overlap"
+
 /** Reads SPC's REFS Zarr stores over [http], decoding with [core]. No state beyond small per-cycle caches. */
 class RefsRepository(private val http: Http, private val core: Core) {
     /** Other models' fields at one valid time for the member-probability reflectivity product (NSSL's MPAS runs: see [PaintballLines.extraNames]); set by the app. */
@@ -40,6 +43,9 @@ class RefsRepository(private val http: Http, private val core: Core) {
 
     var paintballExtras: (suspend (Cycle, Long) -> List<FloatArray?>)? = null
     var extraMember: (suspend (Cycle, Long, Int) -> FloatArray?)? = null
+
+    /** The same for the 4-hour maximum of the 2 to 5 km updraft helicity ([MEMBER_HELICITY]). */
+    var extraHelicity: (suspend (Cycle, Long, Int) -> FloatArray?)? = null
 
     private val validTimes = SyncCache<String, List<Long>>()          // (the pages' coroutines run on several threads: SyncCache takes the reads and writes one at a time)
     private val memberNames = SyncCache<String, List<String>>()
@@ -96,7 +102,13 @@ class RefsRepository(private val http: Http, private val core: Core) {
         if (product.id == CloudTotal.ID) return readCloudTotal(store, product, timeIndex)
         // a member after the store's own (the NSSL MPAS runs the app lists as more members of the reflectivity): read through the same hook as the member probability's
         if (product.hasMembers && memberIndex >= PaintballLines.STORE_MEMBERS) {
-            val field = if (product.id == "cref") extraAt(store, product, timeIndex, memberIndex - PaintballLines.STORE_MEMBERS) else null
+            val which = memberIndex - PaintballLines.STORE_MEMBERS
+            val field = when (product.id) {
+                "cref" -> extraAt(store, product, timeIndex, which)
+                MEMBER_HELICITY -> try { validTimes(store, product).getOrNull(timeIndex)?.let { extraHelicity?.invoke(store.cycle, it, which) } }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                else -> null
+            }
             return Frame(field ?: FloatArray(product.grid.cells) { Float.NaN }, if (field != null) cycleStart(store.cycle) else null)
         }
         val array = store.arrays.getValue(product.id)

@@ -194,7 +194,7 @@ fun findGribMessage(plain: ByteArray, discipline: Int, category: Int, number: In
  */
 class MpasSource(
     private val http: Http, private val core: Core, private val index: TarIndexStore, private val messages: GribStore?,
-    private val gunzip: (ByteArray) -> ByteArray,
+    private val inflate: RawInflate? = null, private val gunzip: (ByteArray) -> ByteArray,
 ) {
     private val walkers = LinkedHashMap<String, TarWalker>()
     private val walkersLock = kotlinx.coroutines.sync.Mutex()
@@ -234,6 +234,63 @@ class MpasSource(
         return null
     }
 
+    /** The hourly helicity fields: four make one frame's maximum, and the next frame uses three of them again (both models: the two are looked at in turn). */
+    private val hours = SyncCache<String, FloatArray>(5, accessOrder = true)
+
+    /** Hours read far enough without finding it: a loop asks every frame, and would read the same megabytes again. */
+    private val unreadable = SyncCache<String, Boolean>(64, accessOrder = true)
+
+    /**
+     * The strongest 2 to 5 km updraft helicity (m2/s2) over the four hours ending at [hour], as SPC's store gives it for its own members; null when one of the hours cannot be
+     * had, or before F04. About 3 MB an hour (see [hourHelicity]).
+     */
+    suspend fun maxHelicity4h(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? {
+        if (hour < 4) return null
+        var out: FloatArray? = null
+        for (h in hour - 3..hour) {
+            val key = "${NsslMpas.tarUrl(model, cycle)} $h"
+            val field = hours.get(key) ?: (hourHelicity(model, cycle, h, onStep) ?: return null).also { hours.put(key, it) }
+            val max = out ?: field.copyOf().also { out = it }
+            for (i in max.indices) if (field[i] > max[i] || max[i].isNaN()) max[i] = field[i]
+        }
+        return out
+    }
+
+    /**
+     * One hour's maximum of the 2 to 5 km updraft helicity, without reading the half of the file before it: it lies 47 to 48% into the gzipped hour, so a piece from there is
+     * unpacked from the middle ([DeflateJump]) and the messages in it say whether to read on or back up.
+     */
+    suspend fun hourHelicity(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? {
+        val unpack = inflate ?: return null
+        val url = NsslMpas.tarUrl(model, cycle)
+        val name = "UH25 f$hour"
+        messages?.get(url, name)?.let { return decode(it) }
+        if (unreadable.get("$url $hour") == true) return null
+        val entry = walker(url).find(NsslMpas.memberName(model, cycle, hour), onStep) ?: return null
+        suspend fun read(from: Long, until: Long): ByteArray? {
+            val got = http.getRange(url, entry.offset + from, entry.offset + until - 1)
+            return got.body.takeIf { got.status == 206 && it.size.toLong() == until - from }
+        }
+        var from = (entry.size * JUMP).toLong()
+        var until = minOf(from + JUMP_BYTES, entry.size)
+        var piece = read(from, until) ?: return null
+        while (true) {
+            val landed = decoding { DeflateJump.unpack(piece, unpack)?.let { findUpdraftHelicity(it) } } ?: MiddleFind.Nothing
+            if (landed is MiddleFind.Found) return decode(landed.message)?.also { messages?.put(url, name, landed.message) }
+            if (piece.size + MORE_BYTES > JUMP_MOST) { unreadable.put("$url $hour", true); return null }
+            // on, or back: the piece grows by what is next to it, and is unpacked anew
+            if (landed === MiddleFind.Later && until < entry.size) {
+                val to = minOf(until + MORE_BYTES, entry.size)
+                piece += read(until, to) ?: return null
+                until = to
+            } else if (landed !== MiddleFind.Later && from > 0) {
+                val back = maxOf(from - MORE_BYTES, 0)
+                piece = (read(back, from) ?: return null) + piece
+                from = back
+            } else { unreadable.put("$url $hour", true); return null }
+        }
+    }
+
     private suspend fun decode(message: ByteArray): FloatArray? = decoding {
         val field = try { core.decodeGrib(message) } catch (e: Exception) { return@decoding null }
         field.values.takeIf { field.grid.columns == Grid.REFS.columns && field.grid.rows == Grid.REFS.rows && it.size == Grid.REFS.cells }
@@ -242,5 +299,9 @@ class MpasSource(
     private companion object {
         const val FIRST_BYTES = 2_500_000L          // composite reflectivity ends about 1.8 MB into the gzipped hour
         const val MAX_BYTES = 16_000_000L
+        const val JUMP = 0.461                      // (the helicity began at 0.470 to 0.487 of the hour and ended by 0.492: six hours of both models, F07 to F36)
+        const val JUMP_BYTES = 3_200_000L
+        const val MORE_BYTES = 2_000_000L
+        const val JUMP_MOST = 13_000_000L
     }
 }
