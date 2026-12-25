@@ -68,7 +68,7 @@ internal fun TimingsLine(show: Boolean) {
 }
 
 /**
- * With "Show timings" on: "Loading…" while the page is busy, then how long it took (or that it ended in an error), also in Logcat ("loaded <page> <ms> ms" or "failed ...", tag Timings; scripts/random_walk.sh waits
+ * Times the page's loads: into the [EventLog] (the first of each page, then only slow ones, failures and stalls), and with "Show timings" on also on the screen: "Loading…" while the page is busy, then how long it took (or that it ended in an error), also in Logcat ("loaded <page> <ms> ms" or "failed ...", tag Timings; scripts/random_walk.sh waits
  * for it). The time counts from the page being opened, or from it turning busy again, to the later of the page's busy state clearing and the GPU's last frame. A layer
  * read on its own that arrives after that is not counted.
  */
@@ -80,12 +80,14 @@ internal fun LoadFlag(page: String, busy: Boolean, failed: Boolean, modifier: Mo
         AppContainer.prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { AppContainer.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    if (!show) return
     var since by remember(page) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var took by remember(page) { mutableStateOf<Long?>(null) }
+    var first by remember(page) { mutableStateOf(true) }
     LaunchedEffect(page, busy, failed) {
         if (busy) {
             if (took != null) { since = SystemClock.elapsedRealtime(); took = null }
+            delay(STALL_MS)
+            EventLog.add("$page: still loading after ${STALL_MS / 1000} s")
         } else {
             val idle = SystemClock.elapsedRealtime()
             delay(SETTLE_MS)         // (a page is briefly idle between one part of a load and the next)
@@ -95,10 +97,14 @@ internal fun LoadFlag(page: String, busy: Boolean, failed: Boolean, modifier: Mo
                 while (drawn == null && SystemClock.elapsedRealtime() - idle < DRAW_LIMIT_MS) { delay(100); drawn = Timings.drawnSince(SETTLE_MS) }
                 val millis = maxOf(idle, drawn ?: SystemClock.elapsedRealtime()) - since
                 took = millis.coerceAtLeast(0)
+                val loaded = maxOf(idle, drawn ?: idle) - since          // (a playing loop never stops drawing: then only the data counts)
+                if (failed || first || loaded >= SLOW_MS) EventLog.add("$page: ${if (failed) "failed" else "loaded"} after %.1f s".format(java.util.Locale.US, loaded / 1000.0))
+                first = false
                 android.util.Log.d("Timings", "${if (failed) "failed" else "loaded"} $page $took ms")
             }
         }
     }
+    if (!show) return
     // work that goes on after the page itself is in: a background task (Compare's scoring, a render), or MPAS runs not read in time for the frame
     val work by AppContainer.work.items.collectAsStateWithLifecycle()
     val mpasOut by Timings.mpasLeftOut.collectAsStateWithLifecycle()
@@ -111,4 +117,6 @@ internal fun LoadFlag(page: String, busy: Boolean, failed: Boolean, modifier: Mo
 }
 
 private const val SETTLE_MS = 1000L
+private const val SLOW_MS = 10_000L
+private const val STALL_MS = 60_000L
 private const val DRAW_LIMIT_MS = 30_000L

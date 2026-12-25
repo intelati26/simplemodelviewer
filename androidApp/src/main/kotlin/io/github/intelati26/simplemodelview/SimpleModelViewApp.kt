@@ -27,6 +27,8 @@ object MemoryTrim {
 class SimpleModelViewApp : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) EventLog.add("Memory is short: caches let go")
         // running low (or the app is in the background and the system wants memory back): the caches go; the page on screen reads what it needs again
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) MemoryTrim.callbacks.forEach { try { it() } catch (_: Exception) { } }
     }
@@ -37,6 +39,7 @@ class SimpleModelViewApp : Application() {
         super.onCreate()
         AppContainer.init(this)
         CrashReport.install(this)
+        EventLog.start(this, runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?")
         // the other objects whose values are Compose states: made here too, so no composition or worker is the first to touch them
         // (the values are used, kept in [warmed]: a read nobody uses is removed by the release build, and the states would then be made by whoever first reads them: a composition or a worker)
         warmed = listOf(AppMode.simple, MinimalUi.on, PanLock.on, LoopBar.open, TimeStep.upper, MeteogramLook.load()).hashCode()      // (the meteogram look's states are made here, on the main thread, before the widget's worker or a page can first touch them)

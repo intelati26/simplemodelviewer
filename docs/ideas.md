@@ -12,7 +12,7 @@ Pruned 2026-12-21: sections that are built, released, or were an older duplicate
 
 | Item | State | Next step |
 |---|---|---|
-| Before 1.0 (owner, 2026-12-24: "close to full release?") | README redone 2026-12-24 | A feature-frozen release candidate; `visual-checks.csv` worked through; 3 to 5 other phones, one of them older; the owner writes to SPC ([outline](outline.md), risk 1); a small on-phone event log; severe weather called new until it has been through a real outbreak |
+| Before 1.0 (owner, 2026-12-24: "close to full release?") | README redone 2026-12-24 | A feature-frozen release candidate; `visual-checks.csv` worked through; 3 to 5 other phones, one of them older; the owner writes to SPC ([outline](outline.md), risk 1); severe weather called new until it has been through a real outbreak |
 | Two outlook layers at once: SPC's forecast with the model's raw indication (owner thought, 2026-12-18) | floated; not built; same structural question as the WPC second overlay above | A switch ("SPC + ML") so the official outlook's outlines and GEFS ML / thunder shading show together on the model pages: forecast and raw guidance side by side, the shading under the outlines (the Overview's All chip already does this for winter, so the draw order exists). Needs the second independent overlay slot the WPC row recommends, so decide them together: one second slot would serve WPC rain/winter, GEFS ML and GEFS thunder. Also from the same look: when a frame is outside an overlay's days (thunder is Days 2-8, ML severe 3-8) the layers line should say so, and the ML severe picker text says Days 4-8 while the code allows Day 3 |
 | Quick switch to MRMS from any page | floated 2026-12-17, **left for later** (owner wants a minimal interface); pushed back on a floating button (covers the map, fights pinch, crowded headers; saves one tap) | cheaper first: the page menu button remembers the last two pages (a "Back to <page>" row or a long-press), or a header icon only on pages with room |
 | GEFS ML / thunder as a GFS overlay; GEFS spread and mean | owner thinking (labels: GEFS, own group, never bare "Spread") | after the Overview version is judged |
@@ -53,7 +53,6 @@ Costs to know: a stack frame is about 4.5 MB (5 MB with a color), so a 6-hour lo
 | Compare on the GPU | built on REFS, NBM, GFS (2026-12-13) and the MRMS page (2026-12-14); the Compare page's tiles left | A pane per GpuMapView; a pane falls back to its bitmap when it cannot be drawn by the GPU |
 | WPC rain and winter as their own overlay | owner undecided (a section in the one dialog, or a second independent overlay; second recommended) | WSSI Days 1-3 and the Overview Winter mode are built (2026-12-14); a second overlay would also take the WSSI components |
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
-| On-phone event log | not started | "Another project in itself": what loaded, failed, stalled, viewable/shareable from Settings |
 | HRRR archive picker | checked, not built | HRRR back to 2014 on AWS; RRFS only from about Oct 2026 |
 
 ## Medium (days)
@@ -230,7 +229,7 @@ Cleaned 2026-12-16 (the owner: "a lot of already done features"): every line bel
 - Open: a phone without ES 3 (the exports fall back to the CPU picture); the export sizes (a 4K picture is more than a pbuffer some GPUs give: tile or fall back); the widgets and Android Auto stay on the bitmap renderer. Not started.
 
 ## Logging, apart from crash dumps (Dec 2026, owner: "another project in itself")
-- Owner: logging for what is not a crash (a stale page, a stuck load, a GPU that gave up, a download that stalled) is a project of its own, separate from crash dumps. Not started.
+- Owner: logging for what is not a crash (a stale page, a stuck load, a GPU that gave up, a download that stalled) is a project of its own, separate from crash dumps. **Built 2026-12-25, small:** `EventLog` (Settings → Developer → Event log: show, copy, clear): page loads, failures, stalls past 60 s, failed requests by server, GPU restarts and failures, short memory, how the last run ended. Kept on the phone, no places. Not in it: the widgets' own refreshes, beyond their failed requests.
 - Starting points when it is: the Timings object (on screen, and to logcat with the "+ Logcat" mode) already records stage times, and `AppContainer.gpuFallbackReason` keeps why the GPU gave up; neither survives a restart. What is missing is a small on-phone event log (what loaded, what failed, what was skipped, with times) that Settings could show or share, kept private like the rest.
 
 ## 850 mb heights on MRMS and the widget (Dec 2026, owner asked)
@@ -294,7 +293,6 @@ The owner's spec (docs/originals/vad-hrrr-spec.md) describes a standalone tool: 
 | Compare on the GPU | built on REFS, NBM, GFS (2026-12-13) and the MRMS page (2026-12-14); the Compare page's tiles left | A pane per GpuMapView; a pane falls back to its bitmap when it cannot be drawn by the GPU |
 | WPC rain and winter as their own overlay | owner undecided (a section in the one dialog, or a second independent overlay; second recommended) | WSSI Days 1-3 and the Overview Winter mode are built (2026-12-14); a second overlay would also take the WSSI components |
 | Now card (the decision ladder) | first card built | Left: arrival time, flood clearing, held all-clear, overnight wake |
-| On-phone event log | not started | "Another project in itself": what loaded, failed, stalled, viewable/shareable from Settings |
 | HRRR archive picker | checked, not built | HRRR back to 2014 on AWS; RRFS only from about Oct 2026 |
 | MRMS loop: redo the RTMA surface only when needed (owner, 2026-12-21) | **Workaround: turn off Surface fill and Barbs; the 1 h loop is then smooth.** Not built. RTMA changes every 15 min, scans every 2 min, yet each frame rebuilds the CPU fill picture (unused when the GPU draws the map) and recalculates the barbs (from reading the flat map's code, not timed; globe not checked) | After the storms: skip the unused fill picture, reuse the barbs until the analysis time or view changes; time a loop before and after |
 

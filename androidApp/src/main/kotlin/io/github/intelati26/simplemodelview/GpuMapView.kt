@@ -283,6 +283,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
         if (offscreen || st == null || recoveries.size >= 3) return fail(why)
         recoveries.addLast(now)
         android.util.Log.w("GpuMap", "$why: making the GL context again")
+        EventLog.add("GPU map restarted: $why")
         stop()
         try { start(st) } catch (e: Throwable) { return fail("restart failed: $e") }
         if (ready) { AppContainer.glRecoveries++; handler.post { draw() } }
@@ -290,6 +291,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
 
     private fun fail(why: String) {
         android.util.Log.w("GpuMap", why)
+        EventLog.add("GPU map gave up, drawing the old way: $why")
         AppContainer.gpuFallbackReason = why
         failed = true
         stop()

@@ -1143,7 +1143,7 @@ internal fun SettingsDialog(
                                 Group("Widgets", "Background use, forecast graph colors")
                                 Group("Updates and backup", "Build ${Updater.installedCode(context)}, export and import")
                                 Group("About and credits", "Version, ECMWF, NOAA and others")
-                                Group("Developer", "Timings, crash reports, GPU")
+                                Group("Developer", "Event log, crash reports, GPU, timings")
                             }
                             "Display" -> {
                                 SectionTitle("Layout")
@@ -1371,6 +1371,22 @@ internal fun SettingsDialog(
                                 TextButton(onClick = { CrashReport.send(ctx, lastCrash!!.substringAfter('\n')) }) { Text("Open the issue") }
                                 TextButton(onClick = { CrashReport.clearLast(ctx); lastCrash = null }) { Text("Clear") }
                             }
+                        }
+                    }
+                }
+                run {
+                    var shown by remember { mutableStateOf<List<String>?>(null) }
+                    val scope = rememberCoroutineScope()
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                    fun read(then: (List<String>) -> Unit) { scope.launch { then(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { EventLog.lines() }) } }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text("Event log", style = MaterialTheme.typography.bodyLarge)
+                        Text("Page loads, failures, stalls, servers that did not answer and GPU trouble. Kept on this phone, with no places; nothing is sent.", style = MaterialTheme.typography.bodySmall)
+                        shown?.let { lines -> Text(lines.take(40).joinToString("\n").ifEmpty { "Nothing yet." }, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall) }
+                        Row {
+                            TextButton(onClick = { if (shown != null) shown = null else read { shown = it } }) { Text(if (shown == null) "Show" else "Hide") }
+                            TextButton(onClick = { read { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it.joinToString("\n").ifEmpty { "Nothing yet." })) } }) { Text("Copy") }
+                            TextButton(onClick = { EventLog.clear(); if (shown != null) shown = emptyList() }) { Text("Clear") }
                         }
                     }
                 }

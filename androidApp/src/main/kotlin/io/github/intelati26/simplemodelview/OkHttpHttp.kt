@@ -102,11 +102,13 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
                     it.copy(received = bytes.size.toLong(), total = if (it.total < 0) bytes.size.toLong() else it.total, finished = System.currentTimeMillis(),
                         state = if (!ok) DownloadEntry.State.Failed else if (cached) DownloadEntry.State.Cached else DownloadEntry.State.Done)
                 }
+                EventLog.describe(url, response.code)?.let { EventLog.add(it) }
                 return HttpResult(response.code, bytes, response.headers.getDate("Last-Modified")?.time?.div(1000),
                     response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: response.body?.contentLength()?.takeIf { it >= 0 } ?: bytes.size.toLong().takeIf { response.code == 200 })
             }
         } catch (e: IOException) {
             DownloadMonitor.update(id) { it.copy(state = if (call.isCanceled()) DownloadEntry.State.Stopped else DownloadEntry.State.Failed, finished = System.currentTimeMillis()) }
+            if (!call.isCanceled()) EventLog.describe(url, 0, e.javaClass.simpleName)?.let { EventLog.add(it) }          // (the error's kind: its message may repeat the address)
             throw e
         }
     }
