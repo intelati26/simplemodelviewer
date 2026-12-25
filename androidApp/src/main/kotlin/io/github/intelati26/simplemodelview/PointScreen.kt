@@ -82,6 +82,7 @@ private fun localName(zone: ZoneId): String = DateTimeFormatter.ofPattern("zzz",
 
 private val COLUMN_WIDTH = 46.dp
 private val LABEL_WIDTH = 62.dp
+private val ROW_HEIGHT = 22.dp
 private const val POINT_DISCLAIMER = "Data: NOAA / NWS National Blend of Models bulletins (and the NWS gridded forecast for the first hours). Experimental viewer, not a warning or decision-support tool."
 
 /**
@@ -158,18 +159,23 @@ private fun PointBody(table: PointTable, upper: Map<Long, UpperAir>, zone: ZoneI
     val dayStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold))
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // the rows, their names and (where the numbers would no longer fit) the columns grow with the system's text size
+    val larger = density.fontScale.coerceAtLeast(1f)
+    val rowHeight = ROW_HEIGHT * larger
+    val labelWidth = LABEL_WIDTH * larger
+    val columnWidth = maxOf(COLUMN_WIDTH, 36.dp * larger)
     // each day's heading by its first column, shortened to the room its own columns give it (3 dp before it and 3 after)
     val headings = remember(days, dayStyle, density) {
         days.mapIndexed { d, (first, label) ->
             val columns = (days.getOrNull(d + 1)?.first ?: table.columns.size) - first
-            val room = with(density) { (COLUMN_WIDTH * columns - 6.dp).toPx() }
+            val room = with(density) { (columnWidth * columns - 6.dp).toPx() }
             first to dayHeading(label) { measurer.measure(it, dayStyle, maxLines = 1, softWrap = false).size.width <= room }
         }.toMap()
     }
     fun cell(i: Int, content: @Composable () -> Unit, height: Dp, background: Color = Color.Transparent): @Composable () -> Unit = {
-        Box(Modifier.width(COLUMN_WIDTH).height(height).background(if (i == selected) highlight else background).clickable { onSelect(i) }, contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.width(columnWidth).height(height).background(if (i == selected) highlight else background).clickable { onSelect(i) }, contentAlignment = Alignment.Center) { content() }
     }
-    @Composable fun valueRow(height: Dp = 22.dp, text: (PointColumn) -> String?, color: (PointColumn) -> Color = { Color.Unspecified }) {
+    @Composable fun valueRow(height: Dp = rowHeight, text: (PointColumn) -> String?, color: (PointColumn) -> Color = { Color.Unspecified }) {
         Row { table.columns.forEachIndexed { i, c -> cell(i, { Text(text(c).orEmpty(), fontSize = 12.sp, color = color(c), maxLines = 1) }, height)() } }
     }
     fun inches(hundredths: Int?) = hundredths?.takeIf { it > 0 }?.let { "${it / 100}.${(it % 100).toString().padStart(2, '0')}" }
@@ -178,51 +184,51 @@ private fun PointBody(table: PointTable, upper: Map<Long, UpperAir>, zone: ZoneI
     // (label, height) of each row, top to bottom: both columns of the table are built from the same list so the rows line up
     class RowDef(val label: String, val height: Dp, val content: @Composable () -> Unit)
     val rows = ArrayList<RowDef>()
-    rows += RowDef("", 22.dp) {
-        Row { table.columns.indices.forEach { i -> Box(Modifier.width(COLUMN_WIDTH).height(22.dp)) { headings[i]?.let { Text(it, Modifier.wrapContentWidth(unbounded = true, align = Alignment.Start).padding(start = 3.dp), style = dayStyle, maxLines = 1, softWrap = false) } } } }
+    rows += RowDef("", rowHeight) {
+        Row { table.columns.indices.forEach { i -> Box(Modifier.width(columnWidth).height(rowHeight)) { headings[i]?.let { Text(it, Modifier.wrapContentWidth(unbounded = true, align = Alignment.Start).padding(start = 3.dp), style = dayStyle, maxLines = 1, softWrap = false) } } } }
     }
-    rows += RowDef("UTC", 22.dp) { valueRow(text = { pointHourLabel(it) }, color = { if (it.source == "API") apiColor else Color.Unspecified }) }
-    rows += RowDef(localName(zone), 22.dp) { valueRow(text = { localHour(zone, it.valid) }, color = { Color.Gray }) }
-    rows += RowDef("°F", 140.dp) { TemperatureChart(table, COLUMN_WIDTH, 140.dp, selected, zone, onSelect) }
-    rows += RowDef("Temp", 22.dp) { valueRow(text = { it.value(NbmTextElements.TEMP)?.toString() }, color = { Color(0xFFD84315) }) }
-    rows += RowDef("± spread", 22.dp) { valueRow(text = { it.value(NbmTextElements.TEMP_SPREAD)?.let { v -> "±$v" } }) }
-    rows += RowDef("Dewpt", 22.dp) { valueRow(text = { it.value(NbmTextElements.DEW)?.toString() }, color = { Color(0xFF2E7D32) }) }
-    if (table.hasAny(NbmTextElements.MAX_MIN)) rows += RowDef("Hi / Lo", 22.dp) { valueRow(text = { c -> c.value(NbmTextElements.MAX_MIN)?.let { v -> (if (pointHourLabel(c) == "00Z") "H " else if (pointHourLabel(c) == "12Z") "L " else "") + v } }) }
-    rows += RowDef("Sky %", 22.dp) {
-        Row { table.columns.forEachIndexed { i, c -> val v = c.value(NbmTextElements.SKY); cell(i, { Text(v?.toString().orEmpty(), fontSize = 12.sp) }, 22.dp, Color.Gray.copy(alpha = (v ?: 0) / 100f * 0.45f))() } }
+    rows += RowDef("UTC", rowHeight) { valueRow(text = { pointHourLabel(it) }, color = { if (it.source == "API") apiColor else Color.Unspecified }) }
+    rows += RowDef(localName(zone), rowHeight) { valueRow(text = { localHour(zone, it.valid) }, color = { Color.Gray }) }
+    rows += RowDef("°F", 140.dp) { TemperatureChart(table, columnWidth, 140.dp, selected, zone, onSelect) }
+    rows += RowDef("Temp", rowHeight) { valueRow(text = { it.value(NbmTextElements.TEMP)?.toString() }, color = { Color(0xFFD84315) }) }
+    rows += RowDef("± spread", rowHeight) { valueRow(text = { it.value(NbmTextElements.TEMP_SPREAD)?.let { v -> "±$v" } }) }
+    rows += RowDef("Dewpt", rowHeight) { valueRow(text = { it.value(NbmTextElements.DEW)?.toString() }, color = { Color(0xFF2E7D32) }) }
+    if (table.hasAny(NbmTextElements.MAX_MIN)) rows += RowDef("Hi / Lo", rowHeight) { valueRow(text = { c -> c.value(NbmTextElements.MAX_MIN)?.let { v -> (if (pointHourLabel(c) == "00Z") "H " else if (pointHourLabel(c) == "12Z") "L " else "") + v } }) }
+    rows += RowDef("Sky %", rowHeight) {
+        Row { table.columns.forEachIndexed { i, c -> val v = c.value(NbmTextElements.SKY); cell(i, { Text(v?.toString().orEmpty(), fontSize = 12.sp) }, rowHeight, Color.Gray.copy(alpha = (v ?: 0) / 100f * 0.45f))() } }
     }
-    rows += RowDef("Wind kt", 120.dp) { WindChart(table, COLUMN_WIDTH, 120.dp, selected, onSelect) }
-    rows += RowDef("Speed", 22.dp) { valueRow(text = { it.value(NbmTextElements.WIND)?.toString() }) }
-    rows += RowDef("Gust", 22.dp) { valueRow(text = { it.value(NbmTextElements.GUST)?.toString() }) }
-    rows += RowDef("Precip %", 90.dp) { PrecipChart(table, COLUMN_WIDTH, 90.dp, selected, onSelect) }
-    rows += RowDef("Chance", 22.dp) { valueRow(text = { c -> (c.value(NbmTextElements.POP12) ?: c.value("P06"))?.toString() }) }
-    rows += RowDef("Rain in", 22.dp) { valueRow(text = { c -> inches(c.value(NbmTextElements.QPF12) ?: c.value("Q06")) }, color = { Color(0xFF2E7D32) }) }
-    if (table.hasAny(NbmTextElements.SNOW12)) rows += RowDef("Snow in", 22.dp) { valueRow(text = { c -> tenths(c.value(NbmTextElements.SNOW12)) }, color = { Color(0xFF1E88E5) }) }
-    if (table.hasAny(NbmTextElements.ICE12)) rows += RowDef("Ice in", 22.dp) { valueRow(text = { c -> inches(c.value(NbmTextElements.ICE12)) }, color = { Color(0xFF6A1B9A) }) }
-    if (table.hasAny(NbmTextElements.THUNDER12) || table.hasAny("T06")) rows += RowDef("T-storm %", 22.dp) { valueRow(text = { c -> (c.value(NbmTextElements.THUNDER12) ?: c.value("T06"))?.takeIf { it > 0 }?.toString() }) }
-    if (table.hasAny(NbmTextElements.SNOW_LEVEL)) rows += RowDef("Snow kft", 22.dp) { valueRow(text = { c -> c.value(NbmTextElements.SNOW_LEVEL)?.let { (it / 10.0).toString() } }) }       // (hundreds of feet in the bulletin)
+    rows += RowDef("Wind kt", 120.dp) { WindChart(table, columnWidth, 120.dp, selected, onSelect) }
+    rows += RowDef("Speed", rowHeight) { valueRow(text = { it.value(NbmTextElements.WIND)?.toString() }) }
+    rows += RowDef("Gust", rowHeight) { valueRow(text = { it.value(NbmTextElements.GUST)?.toString() }) }
+    rows += RowDef("Precip %", 90.dp) { PrecipChart(table, columnWidth, 90.dp, selected, onSelect) }
+    rows += RowDef("Chance", rowHeight) { valueRow(text = { c -> (c.value(NbmTextElements.POP12) ?: c.value("P06"))?.toString() }) }
+    rows += RowDef("Rain in", rowHeight) { valueRow(text = { c -> inches(c.value(NbmTextElements.QPF12) ?: c.value("Q06")) }, color = { Color(0xFF2E7D32) }) }
+    if (table.hasAny(NbmTextElements.SNOW12)) rows += RowDef("Snow in", rowHeight) { valueRow(text = { c -> tenths(c.value(NbmTextElements.SNOW12)) }, color = { Color(0xFF1E88E5) }) }
+    if (table.hasAny(NbmTextElements.ICE12)) rows += RowDef("Ice in", rowHeight) { valueRow(text = { c -> inches(c.value(NbmTextElements.ICE12)) }, color = { Color(0xFF6A1B9A) }) }
+    if (table.hasAny(NbmTextElements.THUNDER12) || table.hasAny("T06")) rows += RowDef("T-storm %", rowHeight) { valueRow(text = { c -> (c.value(NbmTextElements.THUNDER12) ?: c.value("T06"))?.takeIf { it > 0 }?.toString() }) }
+    if (table.hasAny(NbmTextElements.SNOW_LEVEL)) rows += RowDef("Snow kft", rowHeight) { valueRow(text = { c -> c.value(NbmTextElements.SNOW_LEVEL)?.let { (it / 10.0).toString() } }) }       // (hundreds of feet in the bulletin)
 
     if (upper.isNotEmpty()) {
         // (GFS at the place; NBM columns at hours the GFS has no frame for stay empty)
-        rows += RowDef("MSLP hPa", 22.dp) { valueRow(text = { upper[it.valid]?.mslp?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFF5E35B1) }) }
-        rows += RowDef("500 dam", 22.dp) { valueRow(text = { upper[it.valid]?.height500?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFF00838F) }) }
-        rows += RowDef("850 °C", 22.dp) { valueRow(text = { upper[it.valid]?.temp850?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFFD84315) }) }
+        rows += RowDef("MSLP hPa", rowHeight) { valueRow(text = { upper[it.valid]?.mslp?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFF5E35B1) }) }
+        rows += RowDef("500 dam", rowHeight) { valueRow(text = { upper[it.valid]?.height500?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFF00838F) }) }
+        rows += RowDef("850 °C", rowHeight) { valueRow(text = { upper[it.valid]?.temp850?.let { v -> v.roundToInt().toString() } }, color = { Color(0xFFD84315) }) }
     }
 
     // alternating rows, as in a spreadsheet table: every other row of values is tinted (the graphs are left plain)
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     // (counted over the rows of values only, so the tint alternates evenly past a graph)
-    val striped = run { var n = 0; rows.map { r -> r.height <= 30.dp && n++ % 2 == 1 } }
+    val striped = run { var n = 0; rows.map { r -> r.height == rowHeight && n++ % 2 == 1 } }
     fun band(index: Int): Color = if (striped[index]) tint else Color.Transparent
     Row(modifier.fillMaxWidth().verticalScroll(vertical)) {
-        Column(Modifier.width(LABEL_WIDTH).background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.width(labelWidth).background(MaterialTheme.colorScheme.background)) {
             for ((ri, r) in rows.withIndex()) {
                 Box(Modifier.height(r.height).fillMaxWidth().background(band(ri)).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) { Text(r.label, fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)) }
                 HorizontalDivider(Modifier.fillMaxWidth(), color = Color.Transparent)       // (the same height as the divider under the row of values)
             }
         }
         Column(Modifier.horizontalScroll(horizontal)) {
-            for ((ri, r) in rows.withIndex()) { Box(Modifier.background(band(ri))) { r.content() }; HorizontalDivider(Modifier.width(COLUMN_WIDTH * table.columns.size), color = faint) }
+            for ((ri, r) in rows.withIndex()) { Box(Modifier.background(band(ri))) { r.content() }; HorizontalDivider(Modifier.width(columnWidth * table.columns.size), color = faint) }
         }
     }
 }
