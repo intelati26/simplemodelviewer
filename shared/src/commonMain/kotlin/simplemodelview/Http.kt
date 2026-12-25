@@ -35,3 +35,16 @@ fun userAgent(base: String, contact: String): String {
     val clean = contact.filter { it.code in 0x21..0x7E && it != ';' && it != '(' && it != ')' }.take(100)
     return if (clean.isEmpty()) base else "$base contact: $clean"
 }
+
+/** The weather services' own domains, and the open data buckets they publish through: a new source is added here before it is told the contact address. */
+private val weatherDomains = listOf("noaa.gov", "weather.gov", "aviationweather.gov", "ecmwf.int", "dynamical.org", "iastate.edu", "ssec.wisc.edu")
+private val weatherBucket = Regex("(noaa|ecmwf)-[a-z0-9-]+\\.s3(\\.[a-z0-9-]+)?\\.amazonaws\\.com")
+
+/** Whether [host] is a weather data provider: only these are told the user's contact address (not GitHub, asked for app updates, nor any host not listed). */
+fun isWeatherProvider(host: String): Boolean {
+    val h = host.lowercase()
+    return weatherDomains.any { h == it || h.endsWith(".$it") } || weatherBucket.matches(h)
+}
+
+/** The User-Agent for a request to [host]: with [contact] for a weather provider, [base] alone for anyone else. */
+fun userAgentFor(host: String, base: String, contact: String): String = if (isWeatherProvider(host)) userAgent(base, contact) else base

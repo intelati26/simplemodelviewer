@@ -73,4 +73,21 @@ class OkHttpHttpTest {
             assertEquals(0, cut.body.size)
         }
     }
+
+    @Test fun aHostThatIsNoWeatherProviderIsNotToldTheContact() = runBlocking {
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { socket ->
+            val headers = mutableListOf<String>()
+            val server = thread(isDaemon = true) {
+                socket.accept().use { s ->
+                    val r = s.getInputStream().bufferedReader()
+                    while (true) { val line = r.readLine(); if (line.isNullOrEmpty()) break; headers += line }
+                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                }
+            }
+            val http = OkHttpHttp(Files.createTempDirectory("okhttp-test").toFile().also { it.deleteOnExit() }, 1) { "me@example.com" }
+            assertEquals(200, http.get("http://127.0.0.1:${socket.localPort}/x").status)
+            server.join(3000)
+            assertEquals(listOf("User-Agent: ${OkHttpHttp.USER_AGENT}"), headers.filter { it.startsWith("User-Agent", ignoreCase = true) })
+        }
+    }
 }

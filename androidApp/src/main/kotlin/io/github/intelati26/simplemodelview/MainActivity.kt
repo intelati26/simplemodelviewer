@@ -1268,7 +1268,7 @@ internal fun SettingsDialog(
                 OutlinedTextField(
                     value = email, onValueChange = { email = it; if (isValidEmail(it)) onChange(settings.copy(contactEmail = it.trim())) }, singleLine = true,
                     label = { Text("Your email (optional)") }, isError = email.isNotEmpty() && !isValidEmail(email),
-                    supportingText = { Text(if (isValidEmail(email)) "Sent to the data provider in this app's User-Agent." else if (email.isEmpty()) "Optional. Sent to the data provider in this app's User-Agent." else "Enter a valid address; the last valid one stays in use.") },
+                    supportingText = { Text(if (isValidEmail(email)) "Sent only to the weather data providers, in this app's User-Agent." else if (email.isEmpty()) "Optional. Sent only to the weather data providers, in this app's User-Agent." else "Enter a valid address; the last valid one stays in use.") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1563,8 +1563,8 @@ internal fun ContactDialog(onSave: (String) -> Unit, onNotNow: () -> Unit, provi
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "This app reads $provider's public data directly. To be a polite client it would like to identify " +
-                        "you to $server: your address would be sent in the User-Agent header of every request, so they can contact you if the app " +
-                        "ever causes them problems. It is not shared with anyone else and is kept only on this device. Optional; you can also " +
+                        "you to $server and the other weather services it reads: your address would be sent in the User-Agent header of requests to them, so they can " +
+                        "contact you if the app ever causes them problems. It is not sent to anyone else and is kept only on this device. Optional; you can also " +
                         "set it later in Settings.",
                     style = MaterialTheme.typography.bodyMedium,
                 )

@@ -11,7 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import simplemodelview.Http
 import simplemodelview.HttpResult
-import simplemodelview.userAgent
+import simplemodelview.userAgentFor
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -34,10 +34,13 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor(Interceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent(USER_AGENT, contact())).build())
+            val request = chain.request()
+            chain.proceed(request.newBuilder().header("User-Agent", userAgentFor(request.url.host, USER_AGENT, contact())).build())
         })
         .addNetworkInterceptor(Interceptor { chain ->
-            val response = chain.proceed(chain.request())
+            // asked again for each hop: a redirect repeats the first request's headers, and may lead to a host that is not to have the contact address
+            val asked = chain.request()
+            val response = chain.proceed(asked.newBuilder().header("User-Agent", userAgentFor(asked.url.host, USER_AGENT, contact())).build())
             val url = response.request.url.toString()
             // the file's path, not the whole address: a bucket listing's query asks for the files after a file name, so its address ends in ".grib2.gz" as well,
             // and a listing changes (it was once kept for a day: the Compare page saw no radar after the hour it first asked)
@@ -130,7 +133,7 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
         const val MAX_BODY = 256L * 1024 * 1024
         /** What a claimed length may pre-size the buffer to. */
         const val PREALLOCATE = 16L * 1024 * 1024
-        // the contact address is set by the user in Settings and appended to this per request (see simplemodelview.userAgent)
+        // the contact address is set by the user in Settings and appended to this for the weather providers only (see simplemodelview.userAgentFor)
         const val USER_AGENT = "simplemodelview/0.1 (unofficial viewer; +https://github.com/intelati26/simplemodelviewer;)"
     }
 }

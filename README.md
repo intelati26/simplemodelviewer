@@ -34,7 +34,7 @@ The app has no server and collects nothing. It asks the data sources directly:
 
 - A place's location goes to NOAA's weather services for its forecast.
 - A place search goes to Wikipedia and OpenStreetMap.
-- An email address is optional. If you set one, it goes with every request the app makes, so a provider can reach you.
+- An email address is optional. If you set one, it goes to the weather data providers only, so they can reach you.
 
 ## Build
 

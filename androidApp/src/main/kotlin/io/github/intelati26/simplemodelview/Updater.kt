@@ -38,7 +38,6 @@ import okhttp3.Request
 import simplemodelview.UpdateChannel
 import simplemodelview.UpdateInfo
 import simplemodelview.Updates
-import simplemodelview.userAgent
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -137,7 +136,7 @@ object Updater {
             file.delete()
         }
         val part = File(file.parentFile, file.name + ".part")
-        val request = Request.Builder().url(info.apkUrl).header("User-Agent", userAgent(OkHttpHttp.USER_AGENT, AppContainer.prefs.getString("contact_email", "").orEmpty())).build()
+        val request = Request.Builder().url(info.apkUrl).header("User-Agent", OkHttpHttp.USER_AGENT).build()
         val digest = MessageDigest.getInstance("SHA-256")
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("the download failed (HTTP ${response.code})")

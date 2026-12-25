@@ -25,4 +25,14 @@ class HttpTest {
     }
 
     @Test fun contactIsCapped() = assertEquals(100, userAgent("", "x".repeat(500)).removePrefix(" contact: ").length)
+
+    @Test fun onlyWeatherProvidersGetTheContact() {
+        val providers = listOf("www.spc.noaa.gov", "nomads.ncep.noaa.gov", "data.nssl.noaa.gov", "api.weather.gov", "aviationweather.gov", "mapservices.weather.noaa.gov",
+            "mesonet.agron.iastate.edu", "meteor.geol.iastate.edu", "cimss.ssec.wisc.edu", "data.ecmwf.int", "data.dynamical.org",
+            "noaa-mrms-pds.s3.amazonaws.com", "noaa-nbm-grib2-pds.s3.amazonaws.com", "ecmwf-forecasts.s3.eu-central-1.amazonaws.com")
+        providers.forEach { assertEquals("$base contact: me@example.com", userAgentFor(it, base, "me@example.com"), it) }
+        val others = listOf("api.github.com", "github.com", "objects.githubusercontent.com", "en.wikipedia.org", "nominatim.openstreetmap.org",
+            "notnoaa.gov", "noaa.gov.example.com", "other.s3.amazonaws.com", "noaa-x.s3.amazonaws.com.example.com", "127.0.0.1", "")
+        others.forEach { assertEquals(base, userAgentFor(it, base, "me@example.com"), it) }
+    }
 }
