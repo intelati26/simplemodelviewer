@@ -256,7 +256,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val globeKit = GlobeGpuKit(core, globeRenderer, { gpu }, fieldsKept = 12)       // (the wide and the sharp set, up to six fields each)
 
     /** The borders the GPU draws on the globe (its field and the sphere under it come with the frame). */
-    fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe && GLOBE_ON_GPU) globeKit.borders(globeW, globeH, st.cam.radius, dark, st.settings.counties) else emptyList()
+    fun globeGpuLines(st: MrmsState): List<GpuLayer> = if (st.globe && GLOBE_ON_GPU) globeKit.borders(globeW, globeH, st.cam.radius, dark, st.settings.counties, roads = false) else emptyList()
 
     /** The MRMS globe on the GPU (it closed the app at the first touch until the sphere picture stopped being recycled while drawn). */
     private val GLOBE_ON_GPU = true

@@ -20,13 +20,17 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
     private var borderKey: String? = null
     private var borderLayers: List<GpuLayer> = emptyList()
 
-    /** The state borders, sized as the picture's own, for a globe picture [w] x [h] with a camera [radius] pixels across. */
-    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1, polar: simplemodelview.PolarCamera? = null): List<GpuLayer> = synchronized(linesLock) {
+    /**
+     * The state borders, sized as the picture's own, for a globe picture [w] x [h] with a camera [radius] pixels across; on the screen ([counties] 0 or more) the highways
+     * too, when they are on and the globe is close enough ([roads] false: the page draws its own).
+     */
+    fun borders(w: Int, h: Int, radius: Double, dark: Boolean, counties: Int = -1, polar: simplemodelview.PolarCamera? = null, roads: Boolean = AppContainer.extras.state.value.roads): List<GpuLayer> = synchronized(linesLock) {
         val mode = mode()
         if (mode < 2 || w == 0) return@synchronized emptyList()
         val scale = maxOf(1f, minOf(w, h) / 1100f)
         val zoomedIn = radius > w * 1.4
-        val key = "$mode|$dark|$scale|$zoomedIn|$counties|${polar != null}"
+        val highways = roads && counties >= 0 && polar == null && w / radius * 6371.0 <= ROADS_MAX_KM
+        val key = "$mode|$dark|$scale|$zoomedIn|$counties|${polar != null}|$highways"
         if (key != borderKey) {
             borderKey = key
             val seg = AppContainer.lines.unitSegments("statev2")
@@ -36,7 +40,8 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
             val extras = if (counties < 0) emptyList() else listOf(
                 GpuLayer(AppContainer.lines.unitSegments("mx"), gray, 0.8f * boost * scale, sphere = true),
                 GpuLayer(AppContainer.lines.unitSegments("ca"), gray, 0.8f * boost * scale, sphere = true),
-            ) + (if (when (counties) { 1 -> true; 2 -> false; else -> zoomedIn }) listOf(GpuLayer(AppContainer.lines.unitSegments("county"), if (dark) 0x50AAAAAA else 0x50606060, 0.45f * boost * scale, sphere = true)) else emptyList())
+            ) + (if (when (counties) { 1 -> true; 2 -> false; else -> zoomedIn }) listOf(GpuLayer(AppContainer.lines.unitSegments("county"), if (dark) 0x50AAAAAA else 0x50606060, 0.45f * boost * scale, sphere = true)) else emptyList()) +
+                (if (highways) listOf(globeRoads(w, h, radius)) else emptyList())
             borderLayers = extras + listOf(
                 GpuLayer(seg, if (dark) 0x99000000.toInt() else 0xB0FFFFFF.toInt(), 3.2f * boost * scale, sphere = true),
                 GpuLayer(seg, if (dark) 0xFFE0E4E8.toInt() else 0xFF2A3036.toInt(), 1.7f * boost * scale, sphere = true),
