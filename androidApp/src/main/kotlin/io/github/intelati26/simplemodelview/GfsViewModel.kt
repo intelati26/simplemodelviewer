@@ -402,7 +402,6 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val begun = HashSet<Long>()
-    private val complete = HashSet<Long>()
 
     private suspend fun checkLate() {
         val now = System.currentTimeMillis() / 1000
@@ -411,14 +410,9 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun last(run: Long): Int? = repo.listFrames(NbmCycle.ofEpoch(run, simplemodelview.GfsBucket.VERSION), "gfs").lastOrNull()?.leadHours
         try {
             var late: simplemodelview.Late? = null
-            val started = lateness.newestDue(now, 6) { lateness.gfs.first }
+            val started = lateness.newestDue(now, 6) { lateness.gfs }
             if (started != null && started !in begun) {
-                if (last(started) == null) late = simplemodelview.Late(started, started + lateness.gfs.first) else begun += started
-            }
-            val done = lateness.newestDue(now, 6) { lateness.gfs.done }
-            if (late == null && done != null && done !in complete) {
-                val hours = last(done) ?: 0
-                if (hours < lateness.GFS_LAST) late = simplemodelview.Late(done, done + lateness.gfs.done, hours, lateness.GFS_LAST) else complete += done
+                if (last(started) == null) late = simplemodelview.Late(started, started + lateness.gfs) else begun += started
             }
             update { it.copy(late = late) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }

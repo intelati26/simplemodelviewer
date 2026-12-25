@@ -708,13 +708,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val runs = repo.listRuns(model, now, count = 12)
             val newest = runs.firstOrNull { it.hasHourlyFiles } ?: return
             if (_state.value.model == model) update { it.copy(nextRun = simplemodelview.Lateness.nextHourly(model, newest.epoch)) }
-            var late = simplemodelview.Lateness.notBegun(now, 1, newest.epoch) { due(it)?.first }
-            val done = simplemodelview.Lateness.newestDue(now, 1) { due(it)?.done }
-            if (late == null && done != null) {
-                val run = simplemodelview.HourlyRun(model, done)
-                val last = repo.leads(run).maxOrNull() ?: 0
-                if (last < run.maxLead) late = simplemodelview.Late(done, done + due(done)!!.done, last, run.maxLead)
-            }
+            val late = simplemodelview.Lateness.notBegun(now, 1, newest.epoch, ::due)
             if (_state.value.model == model) update { it.copy(late = late) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* a failed check says nothing */ }
     }
