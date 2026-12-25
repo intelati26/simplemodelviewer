@@ -106,7 +106,8 @@ Cleaned 2026-12-16 (the owner: "a lot of already done features"): every line bel
 - Parked: GLM total lightning; mPING (waiting on a key); [NOMADS SPC products](nomads-spc-post.md); a [stable release channel](update-channels.md); Level II velocity in the app (wX does it; the link to wX declined for now).
 - Parked: sparse barbs over the moving particles (owner, 2026-12-11: particles show only on wind-speed maps, so the fill already gives the speed).
 - Waiting for the right feature (owner, 2026-12-21): notifications and location-based alerts. Not declined, and not to be added on their own; a feature has to earn them.
-- Not possible: simulated radar from AIFS (owner asked 2026-12-25). ECMWF publishes no reflectivity for it, single run or ensemble, and it steps 6 hours at a time; coloring its 6-hour rain like radar would mislead. It does publish convective rain and snowfall, which the app does not show.
+- Not possible: simulated radar from AIFS (owner asked 2026-12-25). ECMWF publishes no reflectivity for it, single run or ensemble, and it steps 6 hours at a time; coloring its 6-hour rain like radar would mislead.
+- Declined: AIFS's convective precipitation (owner, 2026-12-25, after seeing it beside the total: "leave off"). It is the model's own split of a 6-hour total on a 0.25 degree grid, not storm coverage; SPC's outlooks and the GEFS severe chances answer that better.
 - Declined: route numbers on the highways (owner, 2026-12-25: fine to leave off; wX and RadarScope have never had them).
 - Declined: Vulkan (owner, 2026-12-12: tabled for good); the GPU layer stays OpenGL ES, and the Vulkan plan is kept only as history; more "bulging" work before the GPU engine.
 
