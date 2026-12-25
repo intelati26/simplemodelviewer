@@ -39,6 +39,9 @@ object NsslMpas {
         return out
     }
 
+    /** How many forecast hours a run has: MPAS-RN 84, MPAS-HT2 48. */
+    fun lastHour(model: MpasModel): Int = if (model == MpasModel.RN) 84 else 48
+
     /** The 00Z and 12Z runs of the last [days] days that are old enough to have been posted, newest first. */
     fun recentRuns(now: Long, days: Int = 3): List<Cycle> {
         val out = ArrayList<Cycle>()
@@ -214,10 +217,13 @@ class MpasSource(
         return there
     }
 
-    suspend fun compositeReflectivity(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? {
+    suspend fun compositeReflectivity(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? = reflectivityMessage(model, cycle, hour, onStep)?.let { decode(it) }
+
+    /** The composite reflectivity's message: the second of the hour, so it is read from the start of the file. */
+    suspend fun reflectivityMessage(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): ByteArray? {
         val url = NsslMpas.tarUrl(model, cycle)
         val name = "REFC f$hour"
-        messages?.get(url, name)?.let { return decode(it) }
+        messages?.get(url, name)?.let { return it }
         val entry = walker(url).find(NsslMpas.memberName(model, cycle, hour), onStep) ?: return null
         var want = FIRST_BYTES
         while (want <= MAX_BYTES) {
@@ -225,7 +231,7 @@ class MpasSource(
             if (got.status != 206 && got.status != 200 || got.body.isEmpty()) return null
             val plain = gunzip(got.body)
             when (val found = findGribMessage(plain, 0, 16, 196, 10)) {
-                is GribFind.Found -> { messages?.put(url, name, found.message); return decode(found.message) }
+                is GribFind.Found -> { messages?.put(url, name, found.message); return found.message }
                 is GribFind.NotFound -> return null
                 is GribFind.NeedMore -> if (want >= entry.size) return null
             }
@@ -236,6 +242,11 @@ class MpasSource(
 
     /** The hourly helicity fields: four make one frame's maximum, and the next frame uses three of them again (both models: the two are looked at in turn). */
     private val hours = SyncCache<String, FloatArray>(5, accessOrder = true)
+
+    /** A product's message ([HourlyCatalog.mpasProducts]) of a run on the hourly models' page. */
+    suspend fun message(model: MpasModel, cycle: Cycle, hour: Int, message: GfsMessage, onStep: (Int) -> Unit = {}): ByteArray? =
+        if (message.variable == "REFC") reflectivityMessage(model, cycle, hour, onStep)
+        else MpasField.entries.firstOrNull { it.id == message.tag }?.let { middleMessage(model, cycle, hour, it, onStep) }
 
     /** Hours read far enough without finding it: a loop asks every frame, and would read the same megabytes again. */
     private val unreadable = SyncCache<String, Boolean>(64, accessOrder = true)
@@ -256,38 +267,44 @@ class MpasSource(
         return out
     }
 
+    /** One hour's maximum of the 2 to 5 km updraft helicity. */
+    suspend fun hourHelicity(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? = middleMessage(model, cycle, hour, MpasField.UH25, onStep)?.let { decode(it) }
+
     /**
-     * One hour's maximum of the 2 to 5 km updraft helicity, without reading the half of the file before it: it lies 47 to 48% into the gzipped hour, so a piece from there is
-     * unpacked from the middle ([DeflateJump]) and the messages in it say whether to read on or back up.
+     * The message of a [field] that lies far into the hour's file, without reading what is before it: a piece from where it usually is ([MpasField.jump]) is unpacked from the middle
+     * ([DeflateJump]) and the messages in it say whether to read on or back up. Another known field that was in the piece is kept too, so it needs no read of its own.
      */
-    suspend fun hourHelicity(model: MpasModel, cycle: Cycle, hour: Int, onStep: (Int) -> Unit = {}): FloatArray? {
+    suspend fun middleMessage(model: MpasModel, cycle: Cycle, hour: Int, field: MpasField, onStep: (Int) -> Unit = {}): ByteArray? {
         val unpack = inflate ?: return null
         val url = NsslMpas.tarUrl(model, cycle)
-        val name = "UH25 f$hour"
-        messages?.get(url, name)?.let { return decode(it) }
-        if (unreadable.get("$url $hour") == true) return null
+        fun name(f: MpasField) = "${f.id} f$hour"
+        messages?.get(url, name(field))?.let { return it }
+        if (unreadable.get("$url ${name(field)}") == true) return null
         val entry = walker(url).find(NsslMpas.memberName(model, cycle, hour), onStep) ?: return null
         suspend fun read(from: Long, until: Long): ByteArray? {
             val got = http.getRange(url, entry.offset + from, entry.offset + until - 1)
             return got.body.takeIf { got.status == 206 && it.size.toLong() == until - from }
         }
-        var from = (entry.size * JUMP).toLong()
-        var until = minOf(from + JUMP_BYTES, entry.size)
+        var from = (entry.size * field.jump).toLong()
+        var until = minOf(from + field.bytes, entry.size)
         var piece = read(from, until) ?: return null
         while (true) {
-            val landed = decoding { DeflateJump.unpack(piece, unpack)?.let { findUpdraftHelicity(it) } } ?: MiddleFind.Nothing
-            if (landed is MiddleFind.Found) return decode(landed.message)?.also { messages?.put(url, name, landed.message) }
-            if (piece.size + MORE_BYTES > JUMP_MOST) { unreadable.put("$url $hour", true); return null }
+            val others = LinkedHashMap<MpasField, ByteArray>()
+            val landed = decoding { DeflateJump.unpack(piece, unpack)?.let { findInMiddle(it, field) { f, bytes -> others[f] = bytes } } } ?: MiddleFind.Nothing
+            for ((f, bytes) in others) messages?.put(url, name(f), bytes)
+            if (landed is MiddleFind.Found) { messages?.put(url, name(field), landed.message); return landed.message }
             // on, or back: the piece grows by what is next to it, and is unpacked anew
-            if (landed === MiddleFind.Later && until < entry.size) {
+            val on = landed === MiddleFind.Later
+            if (piece.size + MORE_BYTES > JUMP_MOST || (if (on) until >= entry.size else from <= 0)) { unreadable.put("$url ${name(field)}", true); return null }
+            if (on) {
                 val to = minOf(until + MORE_BYTES, entry.size)
                 piece += read(until, to) ?: return null
                 until = to
-            } else if (landed !== MiddleFind.Later && from > 0) {
+            } else {
                 val back = maxOf(from - MORE_BYTES, 0)
                 piece = (read(back, from) ?: return null) + piece
                 from = back
-            } else { unreadable.put("$url $hour", true); return null }
+            }
         }
     }
 
@@ -299,8 +316,6 @@ class MpasSource(
     private companion object {
         const val FIRST_BYTES = 2_500_000L          // composite reflectivity ends about 1.8 MB into the gzipped hour
         const val MAX_BYTES = 16_000_000L
-        const val JUMP = 0.461                      // (the helicity began at 0.470 to 0.487 of the hour and ended by 0.492: six hours of both models, F07 to F36)
-        const val JUMP_BYTES = 3_200_000L
         const val MORE_BYTES = 2_000_000L
         const val JUMP_MOST = 13_000_000L
     }

@@ -40,6 +40,8 @@ import simplemodelview.HourlyModel
 import simplemodelview.Sector
 
 private const val HOURLY_DISCLAIMER = "Data: NOAA HRRR and RRFS (hourly runs). Experimental viewer, not a warning or decision-support tool."
+private const val MPAS_DISCLAIMER = "Data: NOAA NSSL, experimental MPAS. Experimental viewer, not a warning or decision-support tool."
+private fun disclaimer(model: HourlyModel) = if (model.mpas != null) MPAS_DISCLAIMER else HOURLY_DISCLAIMER
 
 /** The hourly models page: HRRR or RRFS, the newest runs, hours 1 to 18, and the GFS page's surface products, over the same map as the other pages. */
 @Composable
@@ -74,8 +76,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
             bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && !s.playing ->
                 ComparePanes(
                     Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })),
-                    bitmap, s.paneB, "${s.model.title} \u00B7 ${s.product.title}", s.titleB ?: (if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR).title, mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied,
-                    loadingA = s.product.title.takeIf { s.busy }, loadingB = (if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR).title.takeIf { s.busy || (s.paneBLoading && s.error == null) },
+                    bitmap, s.paneB, "${s.model.title} \u00B7 ${s.product.title}", s.titleB ?: s.model.beside.title, mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied,
+                    loadingA = s.product.title.takeIf { s.busy }, loadingB = s.model.beside.title.takeIf { s.busy || (s.paneBLoading && s.error == null) },
                     gpuA = vm.gpuLayers()?.let { layers -> GpuPane(layers, if (s.gpuFields.isNotEmpty()) s.gpuFields else listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed,
                 )
             bitmap != null -> {
@@ -89,7 +91,15 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
             ModelHeader(
                 page = "hourly", onOpen = onOpen, bare = true,
                 top = {
-                    for (m in HourlyModel.entries) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
+                    // two models are two buttons; with NSSL's MPAS runs on there are four, one button with a menu
+                    if (!mpasOn()) for (m in HourlyModel.noaa) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
+                    else Box {
+                        var open by remember { mutableStateOf(false) }
+                        AssistChip(onClick = { open = true }, label = { Text(s.model.title + " \u25BE", maxLines = 1) }, modifier = Modifier.chipSize())
+                        DropdownMenu(open, { open = false }) {
+                            for (m in HourlyModel.entries) DropdownMenuItem(text = { Text(m.title + if (m.mpas != null) "  (NSSL, experimental; storms only)" else "") }, onClick = { open = false; vm.pickModel(m) })
+                        }
+                    }
                     Box(Modifier.weight(1f))
                 },
                 product = {
@@ -115,7 +125,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                 busy = s.busy && s.map != null,
                 run = {
                     Box {
-                        AssistChip(onClick = { runMenu = true }, label = { Text(s.run?.let { "Run " + it.label.substringAfterLast(' ') } ?: "Run") }, modifier = Modifier.chipSize())
+                        AssistChip(onClick = { runMenu = true }, label = { Text(s.run?.let { "Run " + (if (it.model.mpas != null) "${it.day.substring(4, 6)}/${it.day.substring(6)} " else "") + it.label.substringAfterLast(' ') } ?: "Run") }, modifier = Modifier.chipSize())
                         DropdownMenu(runMenu, { runMenu = false }) {
                             val now = System.currentTimeMillis() / 1000
                             s.nextRun?.text(now) { LocalTimes.clock(it, now) }?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -129,7 +139,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                 onReload = vm::load, status = s.status, extra = { s.late?.let { LateLine(it) } },
                 menu = {
                     SettingsMenuButton(onChange = vm::setSettings) { close ->
-                        val otherModel = if (s.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR
+                        val otherModel = s.model.beside
                         DropdownMenuItem(text = { Text(if (s.compare) "One picture" else "Compare with ${otherModel.title}") }, onClick = { close(); vm.setCompare(!s.compare) })
                         if (s.compare) DropdownMenuItem(text = { Text(if (s.diff) "Show ${otherModel.title} itself" else "Show ${s.model.title} minus ${otherModel.title}") }, onClick = { close(); vm.setDifference(!s.diff) })
                         DropdownMenuItem(text = { Text("Places") }, onClick = { close(); places = true })
@@ -151,7 +161,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                     s.frames, s.index, s.playing, s.loopSpanHours, s.loopTimes != null, vm.upperAir(s), vm::pickIndex, vm::togglePlay, vm::setLoopSpan, vm::setLoopTimes, { vm.loopWindowFor(s) }, vm::restartLoop,
                 )
                 s.prefetch?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
-                Text(HOURLY_DISCLAIMER, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(disclaimer(s.model), Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
@@ -180,11 +190,12 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
     if (places) PlacesDialog(s.places, onDismiss = { places = false }, onGo = { places = false; vm.goToPlace(it) }, onDelete = AppContainer.places::delete, live = live, onEdit = AppContainer.places::edit, read = vm::readAt, marked = s.tapLatLon)
     if (about) AboutDialog("About the hourly models page", { about = false },
         "HRRR (the High-Resolution Rapid Refresh) and RRFS (the Rapid Refresh Forecast System) from NOAA, read from NOAA's open data on AWS (noaa-hrrr-bdp-pds, noaa-rrfs-ops-pds). " +
+            "With the MPAS switch in Settings on: MPAS-RN and MPAS-HT2, experimental runs of NOAA's National Severe Storms Laboratory at 00Z and 12Z, posted 8 to 15 hours after they start. " +
             "A new run starts every hour; hours 1 to 18 (more on some runs) are shown, over the contiguous US.\n\n" +
             "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for warnings or safety decisions; follow official NWS products.",
     )
     if (sharing) ModelShareDialog(
         sector = s.sector.name, canLoop = s.leads.size > 1, estimate = vm::estimateLoopMegabytes, makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile,
-        loopTitle = "${s.model.title} loop · ${s.product.title}", onNotice = vm::reportNotice, disclaimer = HOURLY_DISCLAIMER, onDismiss = { sharing = false },
+        loopTitle = "${s.model.title} loop · ${s.product.title}", onNotice = vm::reportNotice, disclaimer = disclaimer(s.model), onDismiss = { sharing = false },
     )
 }

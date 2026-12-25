@@ -261,6 +261,39 @@ class NsslMpasTest {
         assertEquals(emptyList(), windowTimeIndices(CompareWindow.Day, start, times.filter { it != start + 9 * 3600L }, start + 30 * 3600L))          // a time is missing
         assertEquals(listOf(0, 1, 2, 3), windowTimeIndices(CompareWindow.Early, start, times, start + 30 * 3600L))
     }
+
+    // ---- the runs as models of the hourly page ----
+
+    @Test fun anMpasRunOffersTheStormsAndItsOwnHours() {
+        val start = cycleStart(cycle)
+        val rn = HourlyRun(HourlyModel.MPAS_RN, start); val ht2 = HourlyRun(HourlyModel.MPAS_HT2, start)
+        assertEquals(84, rn.maxLead); assertEquals(48, ht2.maxLead)
+        assertEquals("mpasht2_nssl_2026121712f03.grib2.gz", ht2.key(3))
+        val ids = HourlyCatalog.products(ht2).map { it.id }
+        assertEquals(listOf("refc_gfs", HourlyCatalog.COMPOSITE_UH, HourlyCatalog.UH25, "uh03_hourly", "wmax_hourly", "wmin_hourly"), ids)
+        assertEquals(ids, HourlyCatalog.products(rn).map { it.id })
+        // each names a field the reader knows, except the reflectivity (read from the start of the file)
+        for (p in HourlyCatalog.products(rn).filter { !it.id.startsWith("refc") }) assertTrue(MpasField.entries.any { it.id == p.wanted.single().tag }, p.id)
+        // a downdraft is shown as a speed
+        assertEquals(12f, HourlyCatalog.byId(HourlyModel.MPAS_RN, "wmin_hourly")!!.convert(-12f))
+    }
+
+    @Test fun noaasModelsAreAsTheyWereAndNoScheduleIsHeldAgainstMpas() {
+        assertEquals(listOf(HourlyModel.HRRR, HourlyModel.RRFS), HourlyModel.noaa)
+        assertEquals(HourlyModel.RRFS, HourlyModel.HRRR.beside); assertEquals(HourlyModel.HRRR, HourlyModel.RRFS.beside); assertEquals(HourlyModel.HRRR, HourlyModel.MPAS_RN.beside)
+        assertNull(Lateness.hourly(HourlyModel.MPAS_HT2, 0))
+    }
+
+    @Test fun onlyPostedRunsAreListedNewestFirst() = runTest {
+        val posted = listOf(Cycle(2026, 12, 18, 0), Cycle(2026, 12, 17, 12)).map { NsslMpas.tarUrl(MpasModel.HT2, it) }
+        val http = object : Http {
+            override suspend fun get(url: String) = HttpResult(404, ByteArray(0))
+            override suspend fun getRange(url: String, first: Long, lastInclusive: Long) = if (url in posted) HttpResult(206, ByteArray(1)) else HttpResult(404, ByteArray(0))
+        }
+        val source = MpasSource(http, StubCore, MemoryIndex(), null) { it }
+        val runs = HourlyRepository(http, StubCore, mpas = source).listRuns(HourlyModel.MPAS_HT2, epochOf(2026, 12, 18, 23, 0, 0))
+        assertEquals(listOf("MPAS-HT2 20261218 00Z", "MPAS-HT2 20261217 12Z"), runs.map { it.label })
+    }
 }
 
 class MemberReachTest {

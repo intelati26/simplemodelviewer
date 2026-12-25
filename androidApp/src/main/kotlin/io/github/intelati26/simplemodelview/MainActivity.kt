@@ -1278,7 +1278,7 @@ internal fun SettingsDialog(
                 )
                 run {
                     var on by remember { mutableStateOf(mpasOn()) }
-                    SwitchRow("NSSL MPAS (tar reader)", "Experimental: NSSL can stop posting these without notice, and they are then simply absent. NSSL's MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), and on the Compare page both live and in \"Score the earlier runs\". A member's reflectivity has its updraft helicity over it: about 3 MB an hour, four hours for the first picture. About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
+                    SwitchRow("NSSL MPAS (tar reader)", "Experimental: NSSL can stop posting these without notice, and they are then simply absent. NSSL's MPAS runs (MPAS-RN and MPAS-HT2, 00Z and 12Z), read out of its tar files: two more REFS members and two more in the member probability (the newest posted run of each, to 84 hours), models of their own on the HRRR/RRFS page (storms: about 3 MB a product and hour), and on the Compare page both live and in \"Score the earlier runs\". A member's reflectivity has its updraft helicity over it: about 3 MB an hour, four hours for the first picture. About 7 MB a tar when scoring; they are posted about 15 hours after the run, and the first look takes some seconds.", on) {
                         on = it
                         AppContainer.prefs.edit { putBoolean("mpas", it) }
                     }

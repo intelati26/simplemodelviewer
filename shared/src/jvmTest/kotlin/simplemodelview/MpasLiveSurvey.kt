@@ -9,7 +9,7 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlinx.coroutines.runBlocking
 
-/** Reads the 2 to 5 km helicity of hours of NSSL's posted MPAS runs and prints what each took. Only with MPAS_RUNS set (`2026122200,2026122312`); nothing otherwise. */
+/** Reads the fields of [MpasField] of hours of NSSL's posted MPAS runs and prints what each took. Only with MPAS_RUNS set (`2026122200,2026122312`); nothing otherwise. */
 class MpasLiveSurvey {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()
 
@@ -46,20 +46,23 @@ class MpasLiveSurvey {
             }
             val kept = HashMap<String, String>()
             val index = object : TarIndexStore { override fun read(key: String) = kept[key]; override fun write(key: String, text: String) { kept[key] = text } }
-            val got = ArrayList<Int>()
-            val core = java.lang.reflect.Proxy.newProxyInstance(Core::class.java.classLoader, arrayOf(Core::class.java)) { _, m, a -> if (m.name == "decodeGrib") { got += (a[0] as ByteArray).size; throw IllegalStateException("bytes only") }; null } as Core
-            val source = MpasSource(http, core, index, null, inflate) { it }
+            val core = java.lang.reflect.Proxy.newProxyInstance(Core::class.java.classLoader, arrayOf(Core::class.java)) { _, _, _ -> null } as Core
             val sorted = hours.filter { it > 0 }.sorted()
             for (hour in (0 until each).map { sorted[it * (sorted.size - 1) / maxOf(1, each - 1)] }.distinct()) {
-                got.clear(); val b = http.big; val n = http.bigs; val t = System.nanoTime()
-                source.hourHelicity(model, run, hour)
-                println("SURVEY ${model.title} ${run.label} f$hour ${if (got.isEmpty()) "NOT FOUND" else "found ${got[0] / 1000} KB"} downloaded ${(http.big - b) / 1000} KB in ${http.bigs - n} reads, ${(System.nanoTime() - t) / 1_000_000} ms")
+                // the fields in turn, what one read brought along kept for the next: as the app does
+                val source = MpasSource(http, core, index, MemoryGribStore(), inflate) { it }
+                val told = MpasField.entries.map { field ->
+                    val big = http.big; val n = http.bigs
+                    val m = source.middleMessage(model, run, hour, field)
+                    "${field.id} ${if (m == null) "NOT FOUND" else "ok"} ${(http.big - big) / 100_000 / 10.0} MB/${http.bigs - n}"
+                }.joinToString("  ")
+                println("SURVEY ${model.title} ${run.label} f$hour  $told")
             }
         }
     }
 
     @Test fun survey() {
         val runs = System.getenv("MPAS_RUNS")?.split(',')?.map { Cycle(it.substring(0, 4).toInt(), it.substring(4, 6).toInt(), it.substring(6, 8).toInt(), it.substring(8, 10).toInt()) } ?: return
-        MpasModel.values().map { m -> thread { survey(m, runs, 14, 4) } }.forEach { it.join() }
+        MpasModel.values().map { m -> thread { survey(m, runs, 14, 3) } }.forEach { it.join() }
     }
 }

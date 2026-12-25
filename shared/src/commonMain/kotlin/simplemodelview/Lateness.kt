@@ -38,6 +38,7 @@ object Lateness {
 
     /** The deadline of an hourly model's run at [hour] UTC; null when the run writes no hourly files. */
     fun hourly(model: HourlyModel, hour: Int): Long? = when {
+        model.mpas != null -> null                 // (NSSL's experimental runs: no schedule to hold them to)
         model == HourlyModel.HRRR -> hm(1, 10)
         hour % 6 == 0 -> hm(2, 15)
         hour % 3 == 0 -> hm(1, 40)

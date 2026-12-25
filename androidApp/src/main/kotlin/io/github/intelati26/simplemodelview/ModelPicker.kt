@@ -17,7 +17,7 @@ internal fun modelGroup(id: String): String = when {
     id.startsWith("apcp") || id.startsWith("snod") || id.startsWith("asnow") || id.startsWith("weasd") || id.startsWith("cpofp") || id.startsWith("ptype") -> "Rain and snow"
     id.startsWith("pmsl") || id.startsWith("pwat") -> "Pressure and moisture"
     id.startsWith("gust") || id.startsWith("wind10") -> "Wind"
-    id.contains("cape") || id.contains("cin") || id.startsWith("uh") || id.startsWith("srh") -> "Storms"
+    id.contains("cape") || id.contains("cin") || id.startsWith("uh") || id.startsWith("wm") || id.startsWith("srh") -> "Storms"
     else -> "Pressure and moisture"
 }
 

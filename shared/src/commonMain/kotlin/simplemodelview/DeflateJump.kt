@@ -79,6 +79,17 @@ object DeflateJump {
     }
 }
 
+/**
+ * A field read from the middle of an MPAS hour. Both models write an hour's messages in one order; [rank] is the message's place among those near it ([mpasRank]), [jump] the share
+ * of the gzipped hour to begin reading at and [bytes] how much to read first (measured on six hours of both models, F07 to F36, 2026-12-25; a miss reads on or backs up).
+ */
+enum class MpasField(val id: String, val category: Int, val number: Int, val levelType: Int, val top: Int, val bottom: Int, val rank: Int, val jump: Double, val bytes: Long) {
+    UPDRAFT("WMAX", 2, 220, 108, 40000, 100000, 1, 0.432, 4_200_000),
+    DOWNDRAFT("WMIN", 2, 221, 108, 40000, 100000, 2, 0.432, 4_200_000),
+    UH25("UH25", 7, 199, 103, 5000, 2000, 6, 0.461, 3_200_000),
+    UH03("UH03", 7, 199, 103, 3000, 0, 10, 0.482, 3_200_000);
+}
+
 /** What landing in the middle of an MPAS hour showed of the message wanted. */
 sealed class MiddleFind {
     class Found(val message: ByteArray) : MiddleFind()
@@ -90,33 +101,51 @@ sealed class MiddleFind {
 }
 
 /**
- * The 2 to 5 km hourly maximum of updraft helicity in what [landed] shows of an MPAS hour. The hours of both models are written in one order (checked 2026-12-25, F12 and F36
- * of each): the isobaric levels, the updraft and downdraft maxima, this message, then the other helicities and the surface, so any message seen tells which way it is.
+ * Where a message stands in an MPAS hour's order around its middle: the isobaric levels (0), the hour's strongest updraft and downdraft (1, 2), the low-level vertical velocity and
+ * the two reflectivities (3 to 5), the helicities of 2 to 5, 0 to 2 and 0 to 3 km, the maximum before the minimum (6 to 11), and all that follows (12).
  */
-fun findUpdraftHelicity(landed: DeflateJump.Landed): MiddleFind {
+private fun mpasRank(category: Int, number: Int, level: Int, top: Int): Int = when {
+    level == 100 -> 0
+    category == 2 && number == 220 -> 1
+    category == 2 && number == 221 -> 2
+    category == 2 && number == 9 -> 3
+    category == 16 && number == 198 -> 4
+    category == 16 -> 5
+    category == 7 && (number == 199 || number == 200) && top in intArrayOf(5000, 2000, 3000) -> 6 + 2 * intArrayOf(5000, 2000, 3000).indexOf(top) + (number - 199)
+    else -> 12
+}
+
+/** [want] in what [landed] shows of an MPAS hour, or which way it lies. The other known fields that were whole there too are given to [also]. */
+fun findInMiddle(landed: DeflateJump.Landed, want: MpasField, also: (MpasField, ByteArray) -> Unit = { _, _ -> }): MiddleFind {
     val b = landed.zeros
     fun u8(at: Int) = b[at].toInt() and 255
     fun u32(at: Int) = (u8(at) shl 24) or (u8(at + 1) shl 16) or (u8(at + 2) shl 8) or u8(at + 3)
     var at = 0
-    var seen: MiddleFind = MiddleFind.Nothing
+    var found: ByteArray? = null
+    var before = false; var after = false; var cut = false; var doubtful = false
     while (at + 16 <= b.size) {
         if (!(u8(at) == 0x47 && u8(at + 1) == 0x52 && u8(at + 2) == 0x49 && u8(at + 3) == 0x42 && u8(at + 7) == 2 && u32(at + 8) == 0)) { at++; continue }
         val length = u32(at + 12)
         var p = at + 16
         while (p + 5 <= b.size && u8(p + 4) < 4 && u32(p) in 5..10_000) p += u32(p)
-        if (length < 100 || length > 1 shl 28 || p + 34 > b.size || u8(p + 4) != 4) { at++; continue }
-        if (!landed.certain(at, at + 16) || !landed.certain(p, p + 34)) { at++; continue }
-        val category = u8(p + 9); val number = u8(p + 10); val level = u8(p + 22)
-        if (u8(at + 6) == 0 && category == 7 && number == 199 && level == 103 && u32(p + 24) == 5000 && u32(p + 30) == 2000) {
+        if (length < 100 || length > 1 shl 28 || p + 34 > b.size || u8(p + 4) != 4 || !landed.certain(at, at + 16) || !landed.certain(p, p + 34)) { at++; continue }
+        val discipline = u8(at + 6); val category = u8(p + 9); val number = u8(p + 10); val level = u8(p + 22); val top = u32(p + 24); val bottom = u32(p + 30)
+        val field = MpasField.entries.firstOrNull { discipline == 0 && it.category == category && it.number == number && it.levelType == level && it.top == top && it.bottom == bottom }
+        if (field != null) {
             val end = at + length
-            if (end > b.size || end > landed.ones.size) return MiddleFind.Later
-            val whole = landed.certain(at, end) && (1..4).all { u8(end - it) == 0x37 }
-            return if (whole) MiddleFind.Found(b.copyOfRange(at, end)) else MiddleFind.Nothing
+            if (end > b.size || end > landed.ones.size) { if (field == want) cut = true }
+            else if (landed.certain(at, end) && (1..4).all { u8(end - it) == 0x37 }) { val whole = b.copyOfRange(at, end); if (field == want) found = whole else also(field, whole) }
+            else if (field == want) doubtful = true
         }
-        val before = level == 100 || category == 2 && (number == 220 || number == 221 || number == 9) || category == 16
-        if (!before) return if (seen === MiddleFind.Later) MiddleFind.Nothing else MiddleFind.Earlier          // (passed it: it was there and could not be read, or it is before the jump)
-        seen = MiddleFind.Later
+        if (field != want) { if (mpasRank(category, number, level, top) < want.rank) before = true else after = true }
         at += minOf(length, b.size - at)
     }
-    return seen
+    return when {
+        found != null -> MiddleFind.Found(found)
+        cut -> MiddleFind.Later
+        doubtful || before && after -> MiddleFind.Nothing          // (it was passed, and could not be read)
+        before -> MiddleFind.Later
+        after -> MiddleFind.Earlier
+        else -> MiddleFind.Nothing
+    }
 }

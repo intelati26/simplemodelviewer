@@ -103,10 +103,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private val globeRenderer = GlobeRenderer(core, AppContainer.lines)
     private val globe = GlobeDriver(viewModelScope, { renderGlobeNow(it) }, { turn -> update { it.copy(cam = turn(it.cam)) } }, { GlobeDomains.of(core, shown?.first?.grid) }, { _state.value.globeField != null })
 
-    private fun HourlyRepository() = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore)
+    private fun HourlyRepository() = simplemodelview.HourlyRepository(AppContainer.http, core, AppContainer.gribStore, AppContainer.mpas)
 
     private fun initial(): HourlyState {
-        val model = HourlyModel.of(prefs.getString("hourly_model", null)) ?: HourlyModel.HRRR
+        val model = HourlyModel.of(prefs.getString("hourly_model", null))?.takeIf { it.mpas == null || mpasOn(prefs) } ?: HourlyModel.HRRR
         val products = HourlyCatalog.products(model)
         val product = products.firstOrNull { it.id == prefs.getString("hourly_product", null) } ?: HourlyCatalog.default(products)
         val sector = Sector.all.firstOrNull { it.name == prefs.getString("hourly_sector", null) } ?: Sector.all[0]
@@ -145,7 +145,8 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val (all, uploads) = repo.leadsAndUploads(run)
         val leads = all.filter { it in run.viewLeads }
         if (leads.isEmpty()) throw IllegalStateException("${run.label} has no forecast hours yet.")
-        val at = keepValid?.let { leads.indexOf(((it - run.epoch) / 3600).toInt()) }?.takeIf { it >= 0 } ?: 0
+        val at = keepValid?.let { leads.indexOf(((it - run.epoch) / 3600).toInt()) }?.takeIf { it >= 0 }
+            ?: (if (run.model.mpas != null) leads.indexOfFirst { run.valid(it) >= System.currentTimeMillis() / 1000 }.takeIf { it >= 0 } else null) ?: 0          // (an MPAS run is posted hours after its start: it opens at the present, not in the past)
         val products = HourlyCatalog.products(run)
         update { st -> st.copy(run = run, leads = leads, uploads = uploads, index = at, products = products, product = products.firstOrNull { it.id == st.product.id } ?: HourlyCatalog.default(products)) }
         showFrame()
@@ -434,7 +435,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val uv = if (HourlyCatalog.hasBarbs(st.product.id)) repo.loadWind10(run, lead) else null
             shownWind = uv?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) }
             // the composite's updraft helicity (lines, fill and tap read-out), read before the globe or the flat map is drawn: both show it
-            val uhField = if (st.product.id == HourlyCatalog.COMPOSITE_UH || st.product.id == "refc_gfs") loadUh(run, lead) else null
+            val uhField = if (st.product.id == HourlyCatalog.COMPOSITE_UH || (st.product.id == "refc_gfs" && st.model.mpas == null)) loadUh(run, lead) else null
             shownUh = uhField                                        // (for the tap readout: the value of the helicity where a storm is rotating)
             if (st.globe) { update { it.copy(style = product.style) }; if (globe.w > 0) renderGlobeNow(1) else update { it.copy(busy = false, status = null) }; return }
             // the composite with the updraft helicity over it: its lines of 50 (thin) and 100 (heavy), where a storm is rotating
@@ -590,7 +591,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun computePaneB(product: GfsProduct, shownProduct: Product, field: GridField, v: View, run: HourlyRun, lead: Int, gf: GpuField?, windFields: List<GpuField>?, overA: Bitmap) {
         val st = _state.value
         showSecondPane(st.compare && !st.playing, st.paneB != null, SECOND) {
-            val other = if (st.model == HourlyModel.HRRR) HourlyModel.RRFS else HourlyModel.HRRR
+            val other = st.model.beside
             val valid = run.valid(lead)
             update { it.copy(paneBLoading = true) }
             val (runB, leadB) = runWith(other, valid, product) ?: throw NoSecondPane("${other.title} has no run with this hour yet.")
@@ -702,6 +703,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun checkLate() {
         val model = _state.value.model
+        if (model.mpas != null) return
         val now = System.currentTimeMillis() / 1000
         fun due(run: Long) = simplemodelview.Lateness.hourly(model, (run % 86400 / 3600).toInt())
         try {

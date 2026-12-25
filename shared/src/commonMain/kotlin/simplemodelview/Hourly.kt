@@ -10,11 +10,20 @@ import kotlinx.coroutines.async
  *    and 18Z to 84 hours, 03, 09, 15 and 21Z to 18; the other runs write only the sub-hourly files (`...2dfld.3km.subh.f<FFF>.conus.grib2`), whose hour FFF holds the
  *    messages at 15, 30, 45 and 60 minutes later than hour FFF-1 (the one at the full hour has the same words as an hourly file's).
  */
-enum class HourlyModel(val id: String, val title: String, val bucket: String) {
+enum class HourlyModel(val id: String, val title: String, val bucket: String, /** NSSL's MPAS run it is (a tar a run, not files of a bucket: see [MpasSource]). */ val mpas: MpasModel? = null) {
     HRRR("hrrr", "HRRR", "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"),
-    RRFS("rrfs", "RRFS", "https://noaa-rrfs-ops-pds.s3.amazonaws.com");
+    RRFS("rrfs", "RRFS", "https://noaa-rrfs-ops-pds.s3.amazonaws.com"),
+    MPAS_RN("mpasrn", "MPAS-RN", NsslMpas.BASE, MpasModel.RN),
+    MPAS_HT2("mpasht2", "MPAS-HT2", NsslMpas.BASE, MpasModel.HT2);
 
-    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
+    /** The model a comparison puts beside this one: RRFS beside HRRR, HRRR beside the others. */
+    val beside: HourlyModel get() = if (this == HRRR) RRFS else HRRR
+
+    companion object {
+        fun of(id: String?) = entries.firstOrNull { it.id == id }
+        /** The two that NOAA runs operationally, every hour. */
+        val noaa: List<HourlyModel> get() = entries.filter { it.mpas == null }
+    }
 }
 
 /** One run of an hourly model, by its initialization time. */
@@ -33,6 +42,7 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
     val maxLead: Int get() = when (model) {
         HourlyModel.HRRR -> if (hour % 6 == 0) 48 else 18
         HourlyModel.RRFS -> if (hour % 6 == 0) 84 else 18
+        HourlyModel.MPAS_RN, HourlyModel.MPAS_HT2 -> NsslMpas.lastHour(model.mpas!!)
     }
 
     /** The hours the page shows: 1 to the run's last (18; the full 48 or 84 for the runs that go that far). */
@@ -44,16 +54,20 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
     fun key(lead: Int): String = when (model) {
         HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfsfcf${two(lead)}.grib2"
         HourlyModel.RRFS -> "rrfs.$day/${two(hour)}/rrfs.t${two(hour)}z.2dfld.3km.${if (hasHourlyFiles) "" else "subh."}f${three(lead)}.conus.grib2"
+        HourlyModel.MPAS_RN, HourlyModel.MPAS_HT2 -> NsslMpas.memberName(model.mpas!!, cycle, lead)
     }
     /**
      * Whether the run has pressure-level files (heights, winds, temperature at 45 levels from 1000 to 2 mb, on the same grid): every HRRR run (`wrfprsf`) and the RRFS runs
      * that write the hourly files (`prslev.3km`); the RRFS runs with only sub-hourly files (the other hours) have none.
      */
-    val hasPressureFiles: Boolean get() = hasHourlyFiles
+    val hasPressureFiles: Boolean get() = hasHourlyFiles && model.mpas == null
+
+    val cycle: Cycle get() = Cycle(civil[0], civil[1], civil[2], hour)
 
     fun pressureKey(lead: Int): String? = if (!hasPressureFiles) null else when (model) {
         HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfprsf${two(lead)}.grib2"
         HourlyModel.RRFS -> "rrfs.$day/${two(hour)}/rrfs.t${two(hour)}z.prslev.3km.f${three(lead)}.conus.grib2"
+        HourlyModel.MPAS_RN, HourlyModel.MPAS_HT2 -> null
     }
 
     fun url(lead: Int): String = "${model.bucket}/${key(lead)}"
@@ -64,6 +78,7 @@ class HourlyRun(val model: HourlyModel, val epoch: Long) {
         when (model) {
             HourlyModel.HRRR -> "hrrr.$day/conus/hrrr.t${two(hour)}z.wrfsfcf"
             HourlyModel.RRFS -> "$head.f"
+            HourlyModel.MPAS_RN, HourlyModel.MPAS_HT2 -> head
         }
     }
 
@@ -186,6 +201,7 @@ object HourlyCatalog {
             GfsMessage("MXUPHL", layer, "uh") { lead -> "${lead - 1}-$lead hour max fcst" })
         fun srh(id: String, title: String, layer: String) = GfsProduct(id, title, GfsCatalog.SURFACE, Style(Kind.Banded, Palettes.helicity, hideBelow = 50.0, units = "m2/s2", digits = 0), FloatMap { it }, GfsMessage("HLCY", layer))
         val refc = own.first { it.id == "refc_gfs" }
+        if (model.mpas != null) return mpasProducts(refc, uh(UH25, "Updraft Helicity, 2-5 km (max, last hour)", ""), uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", ""))
         // the composite reflectivity with the 2 to 5 km updraft helicity drawn over it as lines (the page loads both)
         val composite = GfsProduct(COMPOSITE_UH, "Composite Reflectivity + Updraft Helicity", GfsCatalog.SURFACE, refc.style, refc.convert, refc.message)
         // the 10 m wind: its speed from the u and v components (along the grid's axes; the speed does not depend on that), drawn with its barbs
@@ -199,6 +215,18 @@ object HourlyCatalog {
             uh("uh03_hourly", "Updraft Helicity, 0-3 km (max, last hour)", "3000-0 m above ground"),
             srh("srh3_hourly", "Storm-Relative Helicity, 0-3 km", "3000-0 m above ground"),
             srh("srh1_hourly", "Storm-Relative Helicity, 0-1 km", "1000-0 m above ground"),
+        )
+    }
+
+    /** What the page offers of NSSL's MPAS runs: the storms. Each message is named by its [MpasField.id]; the strongest downdraft is shown as a speed. */
+    private fun mpasProducts(refc: GfsProduct, uh25: GfsProduct, uh03: GfsProduct): List<GfsProduct> {
+        fun named(p: GfsProduct, field: MpasField) = GfsProduct(p.id, p.title, p.group, p.style, p.convert, GfsMessage(field.id, "", field.id))
+        val speed = siteStyle("wmax_04h_max_overlap_max", Style(Kind.Banded, units = "m/s", digits = 0))
+        return listOf(
+            refc, GfsProduct(COMPOSITE_UH, "Composite Reflectivity + Updraft Helicity", GfsCatalog.SURFACE, refc.style, refc.convert, refc.message),
+            named(uh25, MpasField.UH25), named(uh03, MpasField.UH03),
+            GfsProduct("wmax_hourly", "Strongest Updraft (max, last hour)", GfsCatalog.SURFACE, speed, FloatMap { it }, GfsMessage(MpasField.UPDRAFT.id, "", MpasField.UPDRAFT.id)),
+            GfsProduct("wmin_hourly", "Strongest Downdraft (max, last hour)", GfsCatalog.SURFACE, speed, FloatMap { kotlin.math.abs(it) }, GfsMessage(MpasField.DOWNDRAFT.id, "", MpasField.DOWNDRAFT.id)),
         )
     }
 
@@ -219,7 +247,7 @@ object HourlyCatalog {
 }
 
 /** Lists, downloads and decodes an hourly model's files over [http]: runs and hours from the bucket's listing, one field from its byte range. */
-class HourlyRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore()) {
+class HourlyRepository(private val http: Http, private val core: Core, private val store: GribStore = MemoryGribStore(), private val mpas: MpasSource? = null) {
     private val indexes = SyncCache<String, List<GribIndexEntry>>(24, accessOrder = true)
 
     /** The forecast hours the run has so far (a run is written hour by hour). Empty when the run is not there yet. */
@@ -227,6 +255,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** [leads], with when each hour's file was uploaded (epoch seconds). */
     suspend fun leadsAndUploads(run: HourlyRun): Pair<List<Int>, Map<Int, Long>> {
+        run.model.mpas?.let { m -> return (0..NsslMpas.lastHour(m)).toList() to emptyMap() }          // (a tar has no listing; a run is posted whole)
         val result = http.get("${run.model.bucket}/?list-type=2&max-keys=1000&prefix=${run.filesPrefix}")
         if (result.status != 200) return emptyList<Int>() to emptyMap()
         val xml = result.body.decodeToString()
@@ -235,6 +264,7 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** Whether the file of [run]'s hour [lead] is in the bucket yet: the surface file, or the pressure-level one (a run writes its files hour by hour, and an RRFS run may list an hour before its pressure file). */
     suspend fun hasFile(run: HourlyRun, lead: Int, pressure: Boolean): Boolean {
+        if (run.model.mpas != null) return !pressure && lead in 0..run.maxLead
         val key = (if (pressure) run.pressureKey(lead) else run.key(lead)) ?: return false
         return try {
             val head = http.get("${run.model.bucket}/?list-type=2&max-keys=1&prefix=$key")
@@ -244,6 +274,14 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** The newest runs ([count] of them, newest first) of [model] that have at least their first hour, looking back up to [lookBackHours] hours from [nowEpochSeconds]. */
     suspend fun listRuns(model: HourlyModel, nowEpochSeconds: Long, count: Int = 12, lookBackHours: Int = 36): List<HourlyRun> {
+        model.mpas?.let { m ->
+            // the runs NSSL still has (about three days of them): each asked for by its tar
+            val source = mpas ?: return emptyList()
+            return kotlinx.coroutines.coroutineScope {
+                NsslMpas.lastRuns(nowEpochSeconds, 7).map { c -> async { try { c.takeIf { source.isPosted(m, it, nowEpochSeconds) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } } }
+                    .mapNotNull { it.await() }.map { HourlyRun(model, cycleStart(it)) }
+            }
+        }
         val start = HourlyRun.atOrBefore(model, nowEpochSeconds)
         val found = ArrayList<HourlyRun>()
         var from = 0
@@ -295,6 +333,11 @@ class HourlyRepository(private val http: Http, private val core: Core, private v
 
     /** The message's bytes: from the cache, or the file's index and then just its byte range. */
     private suspend fun message(run: HourlyRun, lead: Int, message: GfsMessage, pressure: Boolean = false, status: (String) -> Unit): ByteArray {
+        run.model.mpas?.let { m ->
+            status("Reading ${message.variable} from NSSL\u2026")
+            return mpas?.message(m, run.cycle, lead, message) { n -> if (n % 5 == 0) status("Looking through NSSL's file\u2026 ($n)") }
+                ?: throw RefsException("${run.model.title} ${run.label.substringAfter(' ')} has no such field for hour $lead, or it could not be read")
+        }
         val url = if (pressure) "${run.model.bucket}/${run.pressureKey(lead) ?: throw RefsException("${run.label} has no pressure-level files")}" else run.url(lead)
         reading { store.get(url, message.key) }?.let { return it }
         val index = indexes.get(url) ?: run {

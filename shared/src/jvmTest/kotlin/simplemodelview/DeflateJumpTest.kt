@@ -50,14 +50,25 @@ class DeflateJumpTest {
     @Test fun landingBeforeTheHelicityFindsItToTheByte() {
         val at = hour.size / 2                                   // among the isobaric levels
         val landed = assertNotNull(DeflateJump.unpack(hour.copyOfRange(at, hour.size), inflate))
-        assertContentEquals(wanted, assertIs<MiddleFind.Found>(findUpdraftHelicity(landed)).message)
+        assertContentEquals(wanted, assertIs<MiddleFind.Found>(findInMiddle(landed, MpasField.UH25)).message)
+    }
+
+    @Test fun aFieldInTheSamePieceIsKeptToo() {
+        val up = message(2, 220, 108, 40000, 100000, 500_000, random); val down = message(2, 221, 108, 40000, 100000, 240_000, random)
+        val file = gzip(before + up + down + near + wanted + after)
+        val landed = assertNotNull(DeflateJump.unpack(file.copyOfRange(file.size / 2, file.size), inflate))
+        val also = HashMap<MpasField, ByteArray>()
+        assertContentEquals(up, assertIs<MiddleFind.Found>(findInMiddle(landed, MpasField.UPDRAFT) { f, b -> also[f] = b }).message)
+        assertContentEquals(down, also[MpasField.DOWNDRAFT]); assertContentEquals(wanted, also[MpasField.UH25])
+        // a field the file does not have, though what is before and after it is there: not looked for further
+        assertEquals(MiddleFind.Nothing, findInMiddle(landed, MpasField.UH03))
     }
 
     @Test fun landingShortOrPastSaysWhichWayItIs() {
         val short = assertNotNull(DeflateJump.unpack(hour.copyOfRange(hour.size / 5, hour.size / 2), inflate))
-        assertEquals(MiddleFind.Later, findUpdraftHelicity(short))
+        assertEquals(MiddleFind.Later, findInMiddle(short, MpasField.UH25))
         val past = assertNotNull(DeflateJump.unpack(hour.copyOfRange(hour.size * 4 / 5, hour.size), inflate))
-        assertEquals(MiddleFind.Earlier, findUpdraftHelicity(past))
+        assertEquals(MiddleFind.Earlier, findInMiddle(past, MpasField.UH25))
     }
 
     @Test fun whatWasCopiedFromBeforeTheJumpIsNotVouchedFor() {
@@ -111,7 +122,7 @@ class DeflateJumpTest {
             for (at in listOf(0.44, 0.45, 0.455, 0.458, 0.46, 0.463, 0.466, 0.468)) {
                 val from = (size * at).toInt(); val t = System.nanoTime()
                 val landed = DeflateJump.unpack(b.copyOfRange(from, minOf(b.size, from + 5_000_000)), inflate)
-                val find = landed?.let { findUpdraftHelicity(it) }
+                val find = landed?.let { findInMiddle(it, MpasField.UH25) }
                 val ms = (System.nanoTime() - t) / 1_000_000
                 val same = (find as? MiddleFind.Found)?.let { java.security.MessageDigest.getInstance("MD5").digest(it.message).joinToString("") { x -> "%02x".format(x) } == hash }
                 val firstSure = landed?.let { l -> l.zeros.indices.reversed().firstOrNull { l.zeros[it] != l.ones[it] } }

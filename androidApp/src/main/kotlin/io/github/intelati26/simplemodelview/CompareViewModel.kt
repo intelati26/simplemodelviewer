@@ -264,7 +264,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         // the REFS cycle after this one, when it is due (its HRRR and RRFS have their first hour) but not out: the gap the hourly runs fill
         val next = start + (start - cycleStart(run.previous()))
         hourlySources = if (next + 3600 > now) emptyList() else coroutineScope {
-            simplemodelview.HourlyModel.entries.map { m ->
+            simplemodelview.HourlyModel.noaa.map { m ->
                 async {
                     try {
                         val r = simplemodelview.HourlyRun(m, next)
