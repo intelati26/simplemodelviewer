@@ -39,5 +39,6 @@ internal fun DataCredits() {
         Source("Iowa State University", "BUFKIT sounding profiles.")
         Source("Place search", "Wikipedia, \u00A9 OpenStreetMap contributors.")
         Source("Map lines and cities", "From the wX project (GPLv3).")
+        Source("Highways", "U.S. Census Bureau (2026 TIGER/Line) and Bureau of Transportation Statistics.")
     }
 }
