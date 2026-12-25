@@ -185,8 +185,11 @@ class SurfaceRepository(private val http: Http, private val core: Core, private 
         return decoding { try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the $name message: ${e.message}") } }
     }
 
-    /** Downloads both messages of [pick] (a loop's prefetch), without decoding them. */
-    suspend fun prefetch(pick: SurfacePick) { message(pick, tmp); message(pick, dpt) }
+    /** Downloads the temperature and dewpoint of [pick] (a loop's prefetch), and the messages [also] of an analysis, without decoding them. */
+    suspend fun prefetch(pick: SurfacePick, also: List<String> = emptyList()) {
+        message(pick, tmp); message(pick, dpt)
+        if (pick.rtma) for (name in also) message(pick, GribField(name, ""))
+    }
 
     private suspend fun field(pick: SurfacePick, f: GribField): GridField {
         val bytes = message(pick, f)

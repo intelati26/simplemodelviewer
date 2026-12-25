@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -213,6 +214,12 @@ data class MrmsState(
     val file: MrmsFile? get() = files.getOrNull(index)
 }
 
+/** The cells a playing loop's winds are kept on, in meters: closer than the barbs of any but the closest view. */
+private const val LOOP_WIND_CELL = 7500.0
+
+/** What the winds of a loop may hold together: about 24 analyses (6 hours of them), half as many with the gust. */
+private const val LOOP_WIND_BYTES = 40_000_000
+
 /** How long a layer may take before the picture so far is shown while it loads (see MrmsViewModel.showCurrent). */
 private const val STAGE_WAIT_MS = 120L
 
@@ -392,7 +399,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     // the saved places are one list for every page: this page's copy follows it
     // memory is short (the system says so): the decoded windows and the surface fields are let go; they are read again when the page needs them
-    private val trim: () -> Unit = { synchronized(underValues) { underValues.clear() }; synchronized(underWinds) { underWinds.clear() }; decoded.clear(); around.clear() }
+    private val trim: () -> Unit = { synchronized(underValues) { underValues.clear() }; synchronized(underWinds) { underWinds.clear() }; synchronized(loopWinds) { loopWinds.clear() }; decoded.clear(); around.clear() }
     init { MemoryTrim.callbacks += trim }
     override fun onCleared() { MemoryTrim.callbacks -= trim; super.onCleared() }
 
@@ -1617,21 +1624,74 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val underWinds = LinkedHashMap<String, SurfaceWind>(4, 0.75f, true)
 
     /** The barbs of [t]'s analysis (the wind, with a red barb under each for the gust's excess for "gust"), or null when they are off or cannot be had. */
-    private suspend fun underWind(st: MrmsState, t: UnderTemp): SurfaceWind? {
+    private suspend fun underWind(st: MrmsState, t: UnderTemp, loop: Boolean = false): SurfaceWind? {
         if (st.underBarbs == "off") return null
+        if (loop) return loopWind(st, t.pick)
         val key = "${t.pick.url}|${st.underBarbs}"
         synchronized(underWinds) { underWinds[key] }?.let { return it }
-        val wind = try {
+        val wind = Timings.timed("surface wind read") { try {
             // the gust choice draws the sustained wind as barbs with the gust (a second analysis download) as a red number under each
             val (from, speed) = withContext(Dispatchers.IO) { surface.raw(t.pick, "WDIR") to surface.raw(t.pick, "WIND") }
             val gust = if (st.underBarbs == "gust") withContext(Dispatchers.IO) { surface.raw(t.pick, "GUST") } else null
             withContext(Dispatchers.Default) { SurfaceWind(from.grid, Underlay.windPlanes(from.values, speed.values), gust?.let { Underlay.windPlanes(from.values, it.values) }) }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null } }
         // only one is kept: each is 60 MB on the analysis' grid (120 with the gust), and three of them in a loop took the heap most of the way to its limit
         synchronized(underWinds) { underWinds.clear(); underWinds[key] = wind }
         synchronized(movingWinds) { movingWinds.keys.removeAll { it.first !== wind } }          // (their keys would hold the old winds)
         return wind
     }
+
+    /** The winds of a loop's analyses, small enough to keep them all (about 2 MB each, twice that with the gust); [loopWindLock] so that a frame and the reading ahead do not both read one. */
+    private class LoopWind(val grid: Grid, val wind: simplemodelview.PackedWind, val gust: simplemodelview.PackedWind?) { val bytes get() = wind.bytes + (gust?.bytes ?: 0) }
+    private val loopWinds = LinkedHashMap<String, LoopWind>(16, 0.75f, true)
+    private val loopWindLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The barbs of a playing loop for [pick]'s analysis, on every third cell or so of it ([LOOP_WIND_CELL]): read once, ahead of its frame, and kept for the next time round.
+     * The whole analysis is 60 MB unpacked, so only one could be kept, and each new one held the loop up while it was read.
+     */
+    private suspend fun loopWind(st: MrmsState, pick: SurfacePick): SurfaceWind? {
+        val key = "${pick.url}|${st.underBarbs}"
+        synchronized(underWinds) { underWinds["$key|loop"] }?.let { return it }
+        val kept = keepLoopWind(st, pick) ?: return null
+        val wind = withContext(Dispatchers.Default) { SurfaceWind(kept.grid, kept.wind.planes(), kept.gust?.planes()) }
+        synchronized(underWinds) { underWinds.clear(); underWinds["$key|loop"] = wind }
+        synchronized(movingWinds) { movingWinds.keys.removeAll { it.first !== wind } }
+        return wind
+    }
+
+    private suspend fun keepLoopWind(st: MrmsState, pick: SurfacePick): LoopWind? = loopWindLock.withLock {
+        val key = "${pick.url}|${st.underBarbs}"
+        synchronized(loopWinds) { loopWinds[key] }?.let { return it }
+        val read = try {
+            Timings.timed("surface wind read") {
+                suspend fun raw(name: String) = withContext(Dispatchers.IO) { surface.raw(pick, name) }
+                val from = raw("WDIR")
+                val grid = loopWindGrid(from.grid)
+                suspend fun packed(name: String): simplemodelview.PackedWind {
+                    val speed = raw(name)
+                    return withContext(Dispatchers.Default) {
+                        val planes = Underlay.windPlanes(from.values, speed.values)
+                        val n = from.grid.cells
+                        fun part(k: Int) = core.reproject(planes.copyOfRange(n * k, n * (k + 1)), from.grid, grid)
+                        simplemodelview.PackedWind.of(part(WindProducts.U), part(WindProducts.V))
+                    }
+                }
+                LoopWind(grid, packed("WIND"), if (st.underBarbs == "gust") packed("GUST") else null)
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null } catch (_: OutOfMemoryError) { return null }
+        synchronized(loopWinds) {
+            loopWinds[key] = read
+            while (loopWinds.size > 1 && loopWinds.values.sumOf { it.bytes } > LOOP_WIND_BYTES) loopWinds.remove(loopWinds.keys.first())
+        }
+        read
+    }
+
+    private var loopGrid: Pair<Int, Grid>? = null
+
+    /** The coarser grid the loop's winds are kept on, over the same area as the analysis' own ([grid]). */
+    private fun loopWindGrid(grid: Grid): Grid = loopGrid?.takeIf { it.first == grid.id }?.second
+        ?: ((try { core.planLambertCrop(grid, 0.0, 0.0, grid.columns - 1.0, grid.rows - 1.0, LOOP_WIND_CELL) } catch (_: Exception) { null }) ?: grid).also { loopGrid = grid.id to it }
 
     private val movingWinds = LinkedHashMap<Pair<SurfaceWind, View>, simplemodelview.ParticleWind>(4, 0.75f, true)
 
@@ -1667,8 +1727,25 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val scale = pixelScale(grid, most = 3)
         val view = View("under", 0, 0, grid.columns, grid.rows, scale, 1, grid)
         val argb = IntArray(view.pixelWidth * view.pixelHeight)
-        withContext(Dispatchers.Default) { core.render(f.values, view, f.style.copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) }
+        withContext(Dispatchers.Default) { Timings.timed("surface fill picture") { core.render(f.values, view, f.style.copy(opacity = Underlay.FILL_OPACITY), IntArray(10), argb) } }
         return Overlay(Bitmap.createBitmap(argb, view.pixelWidth, view.pixelHeight, Bitmap.Config.ARGB_8888), dst, bold = false, source = OverlaySource(f.values, f.style.copy(opacity = Underlay.FILL_OPACITY), grid, smooth = true))
+    }
+
+    private class LaidBarbs(val wind: SurfaceWind, val view: View, val dark: Boolean, val density: Int, val layers: List<GpuLayer>)
+    private var lastBarbs: LaidBarbs? = null
+
+    /** The analysis' barbs over the picture of [v], laid out again only for another analysis, view, theme or density. */
+    private fun barbsFor(wind: SurfaceWind, v: View, density: Int): List<GpuLayer>? {
+        lastBarbs?.let { if (it.wind === wind && it.view == v && it.dark == dark && it.density == density) return it.layers }
+        return Timings.timed("surface barbs") { gpu.surfaceWindBarbs(wind, v, dark, density) }.also { lastBarbs = it?.let { l -> LaidBarbs(wind, v, dark, density, l) } }
+    }
+
+    private var lastFill: Triple<UnderFill, View, GpuField>? = null
+
+    /** The fill as a GPU field over the picture of [v]: the last one again while the analysis, its colors and the view are the same (a loop's scans of a quarter hour), so it is sent to the GPU once. */
+    private fun fillGpuFor(grid: Grid, f: UnderFill, v: View): GpuField? {
+        lastFill?.let { (was, view, field) -> if (was.values === f.values && was.style == f.style && view == v) return field }
+        return gpu.fieldOn(f.style.copy(opacity = Underlay.FILL_OPACITY), f.values, grid, v, rectOn(grid, v), 0, true).also { lastFill = it?.let { g -> Triple(f, v, g) } }
     }
 
     private fun dewLines(t: UnderTemp, td: FloatArray, dst: android.graphics.RectF?) =
@@ -2113,7 +2190,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     if (st.underLines) stage { underLineSet(st, t, null) }.let { set ->
                         globeLines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
                     }
-                    if (st.underBarbs != "off") stage { underWind(st, t) }?.let { globeWind = it; dirty = true }
+                    if (st.underBarbs != "off") stage { underWind(st, t, loop = st.playing) }?.let { globeWind = it; dirty = true }
                 }
             }
             if (st.refsGuidance != null) stage { guidanceLines(st, file.validTime, null, null) }?.let { globeLines = globeLines + it.lines; dirty = true }
@@ -2139,7 +2216,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         mapRegion = sector.name
         shown = synthetic to window.values
         var ov: List<OverlayResult> = emptyList()
-        var fill: Overlay? = null
+        var fill: Overlay? = null              // (made only when the bitmap has to draw it)
+        var fillField: Pair<UnderTemp, UnderFill>? = null
         var fillGpu: GpuField? = null
         var fillStyle: Style = tempStyle()
         var wind: SurfaceWind? = null
@@ -2157,7 +2235,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 // the GPU takes the scan with every layer over and under it when each can be drawn there (a grid layer, strike crosses, the surface fill); else the bitmap keeps them all
                 map.contours = withContext(Dispatchers.Default) { map.traceContours(synthetic, synthetic.style, window.values, v, dark, _state.value.settings.contours) }
                 val baseGpu = gpuFieldFor(synthetic, window.values, v, product)
-                val gf = if (baseGpu != null && ov.all { it.gpu != null || it.marks != null } && (fill == null || fillGpu != null)) baseGpu else null
+                val gf = if (baseGpu != null && ov.all { it.gpu != null || it.marks != null } && (fillField == null || fillGpu != null)) baseGpu else null
+                if (gf == null && fill == null) fill = fillField?.let { (t, f) -> underFill(t.grid, f, rectOn(t.grid, v)) }
                 val fieldsAll = if (gf == null) emptyList() else listOfNotNull(fillGpu) + gf + ov.mapNotNull { it.gpu }
                 lastStorm = AppContainer.extras.of(file.validTime).reports
                 val allAlerts = alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + iceDraws(core, iceFor(file.validTime), v) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime)
@@ -2168,12 +2247,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 val particles = if (gf != null) moving else null
                 val wind = wind.takeIf { particles == null }
                 // the analysis' barbs (with the gust's red barbs on the wind's staff) and the lines of other fields (the model's dewpoint, the guidance) are GPU layers too when the GPU draws the field
-                val barbsGpu = if (gf != null && wind != null) gpu.surfaceWindBarbs(wind, v, dark, _state.value.settings.barbDensity) else null
+                val barbsGpu = if (gf != null && wind != null) barbsFor(wind, v, _state.value.settings.barbDensity) else null
                 val linesGpu = gf != null && withContext(Dispatchers.Default) { map.gpuFieldLines(lines, v, dark) }
                 val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, ov.map { it.layer }, alertsRest, contours = _state.value.settings.contours && !map.contoursOwned(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, halo = mrmsHasHalo(product), underlay = fill, surfaceWind = if (barbsGpu != null) null else wind, fieldLines = if (linesGpu) emptyList() else lines, stations = if (over) emptyList() else plots, barbZoom = if (st.playing) (viewport[2] - viewport[0]).coerceIn(0.1f, 1f) else 1f, extras = AppContainer.extras.of(file.validTime).let { if (over) MapExtras(false, emptyList(), emptyList()) else it }, part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !over) } }
                 shownOverlays = ov.map { it.shown } + under
                 shownPlots = plots
-                val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fill?.let { fillStyle })
+                val styles = st.overlays.map { l -> styleForLayer(l) } + listOfNotNull(fillField?.let { fillStyle })
                 update { it.copy(map = bitmap, gpuField = gf, gpuFields = fieldsAll, gpuParticles = particles, gpuOver = over, gpuAlerts = alertGpu + (barbsGpu ?: emptyList()), detail = null, focus = handoff.takeFocus(v), style = synthetic.style, busy = !final, cellKilometers = window.sourceCellDegrees * step * 111.0, overlayStyles = styles, overlayInfo = joinInfo(overlayInfoFor(ov), underInfo)) }
             } else if (final) update { it.copy(busy = false) }
         }
@@ -2190,7 +2269,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.underTemp) {
                     val f = stage { underFillField(st, t) }
                     if (f == null) underInfo += "no ${AnalysisCatalog.byId(st.underFill)?.title?.lowercase() ?: "fill"}"
-                    else { fill = underFill(t.grid, f, rectOn(t.grid, v)); fillGpu = gpu.fieldOn(f.style.copy(opacity = Underlay.FILL_OPACITY), f.values, t.grid, v, rectOn(t.grid, v), 0, true); fillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
+                    else { fill = null; fillField = t to f; fillGpu = fillGpuFor(t.grid, f, v); fillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                 }
             }
             dirty = true      // (the read-out note changes too)
@@ -2206,7 +2285,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             lines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
         }
         if (st.underBarbs != "off" && t != null) {
-            wind = stage { underWind(st, t) }
+            wind = stage { underWind(st, t, loop = st.playing) }
             if (wind == null) underInfo += if (st.underBarbs == "moving") "no surface wind" else "no ${st.underBarbs} barbs"
             else if (st.underBarbs == "moving" && cmp == null) moving = movingWind(wind, v)
             dirty = true
@@ -2782,7 +2861,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         st.loopTimes?.let { (a, b) -> simplemodelview.loopIndices(st.files.map { it.validTime }, a, b) }
             ?: (if (AppContainer.loopFromShown.value) loopWindowFromShown(st.files.size, st.loopLength, st.index) else loopWindowEndingAt(st.files.size, st.loopLength, st.index))
 
-    fun togglePlay() { if (_state.value.playing) stopPlaying() else startPlaying() }
+    fun togglePlay() {
+        if (!_state.value.playing) { startPlaying(); return }
+        stopPlaying()
+        if (_state.value.underBarbs != "off") showFrame()          // (the still picture has the whole analysis' barbs, not the loop's thinned ones)
+    }
 
     private var asleep = false
 
@@ -2797,6 +2880,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel(); preloadJob?.cancel(); readoutJob?.cancel(); globeDetailJob?.cancel()
         trim()
         synchronized(underWinds) { underWinds.clear() }
+        synchronized(loopWinds) { loopWinds.clear() }
+        lastFill = null; lastBarbs = null
         shown = null; secondShown = null; shownOverlays = emptyList(); shownPlots = emptyList()
         globeLayers = emptyList(); globeUnder = null; globeLines = emptyList(); globeWind = null; globeReports = emptyList(); globeDetail = null
         globeKit.drop()
@@ -2836,11 +2921,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                         if (!there) update { it.copy(missing = it.missing + st.files[i].validTime) }
                         for (layer in st.overlays) overlayFile(layer, st.files[i], st)?.let { f -> try { repo.prefetch(f) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                         // the surface analysis last: one file (two messages) serves the scans of a quarter hour
-                        if (underOn) underPick(st.files[i])?.takeIf { underFetched.add(it.url) }?.let { pick -> try { surface.prefetch(pick) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+                        if (underOn) underPick(st.files[i])?.takeIf { underFetched.add(it.url) }?.let { pick ->
+                            try {
+                                surface.prefetch(pick, if (st.underTemp) AnalysisCatalog.byId(st.underFill)?.needs ?: emptyList() else emptyList())
+                                if (st.underBarbs != "off" && pick.rtma) keepLoopWind(st, pick)          // (unpacked too, so its first frame does not wait for it)
+                            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                        }
                         there
                     },
                     onProgress = { p -> update { it.copy(prefetch = p) } },
-                    show = { next -> update { it.copy(index = next) }; showCurrent() },
+                    show = { next -> update { it.copy(index = next) }; Timings.timed("loop frame") { showCurrent() } },
                     dwell = { 150L })
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(playing = false, prefetch = null, busy = false, error = e.message) }

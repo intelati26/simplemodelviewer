@@ -363,7 +363,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         val contours = if (paint) paintballLines(grid, values, members.size, maxOf(w, h), dark)
             else if (contoursOn && product != null) contours(grid, values, style, product, frameKey, maxOf(w, h), dark, renderer.contourEvery(grid, cam, w, h)) else emptyList()
         val barbs = if (product != null && barbsOn) renderer.barbLayers(grid, values, product, cam, w, h, dark, barbDensity, trueFrame, polar) else emptyList()
-        return Plan(gf, contours, barbs, renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar))
+        return Plan(gf, contours, barbs, Timings.timed("surface barbs") { renderer.surfaceWindLayers(surfaceWind, cam, w, h, dark, barbDensity, polar) })
     }
 
     /**
