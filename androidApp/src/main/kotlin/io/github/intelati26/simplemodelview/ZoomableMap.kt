@@ -357,6 +357,8 @@ internal fun GlobeSurface(
     mapPolar: simplemodelview.PolarCamera? = null,
     /** The read-out of the tapped point, as a card beside it. */
     card: TapCard? = null,
+    /** What is being loaded (null: nothing). Said over the globe only until its first data is on screen: a bare globe looks like calm weather. */
+    loading: String? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
@@ -377,7 +379,11 @@ internal fun GlobeSurface(
         val gpuPicture = backdrop != 0 && bitmap != null && pictureFrom != null && gpuHere
         val skip = blank && gpuUnder && gpuHere
         val overlay = if (gpuPicture && !skip) GpuOverlay(bitmap!!, pictureFrom!!) else null
-        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop, overlay, gpuText)
+        // (the GPU's first frame, with the outlines and the field to send, comes some time after the data: up to seconds on a slow phone)
+        var drawn by remember { mutableStateOf(false) }
+        var lastLoading by remember { mutableStateOf<String?>(null) }
+        androidx.compose.runtime.LaunchedEffect(loading) { if (loading != null) lastLoading = loading }
+        if (gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, backdrop, overlay, gpuText, onShown = { drawn = true })
         if (!gpuPicture && !skip) bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
         if (!gpuUnder && gpuHere) GpuGlobeLayer(particles, gpuLines, gpuFields, cam, polar, size, 0, null, gpuText)
         tapLatLon?.let { (lat, lon) ->
@@ -389,15 +395,16 @@ internal fun GlobeSurface(
             }
             if (p != null && card != null) TapPopup(card, Offset(p[0].toFloat(), p[1].toFloat()))
         }
+        LoadingCover(if (mapCam == null) loading else if (gpuUnder && gpuHere && !drawn) loading ?: lastLoading else null)
     }
 }
 
 /** The GPU's part of a globe: line layers, fields and the moving wind, with the globe's camera. */
 @Composable
-private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize, backdrop: Int, overlay: GpuOverlay?, text: List<GpuTextLayer> = emptyList()) {
+private fun GpuGlobeLayer(particles: GpuParticles?, lines: List<GpuLayer>, fields: List<GpuField>, cam: simplemodelview.GlobeCamera, polar: simplemodelview.PolarCamera?, size: IntSize, backdrop: Int, overlay: GpuOverlay?, text: List<GpuTextLayer> = emptyList(), /** A frame is on screen, or the GPU has given up and none will come. */ onShown: () -> Unit = {}) {
     var failed by remember { mutableStateOf(false) }
     if (!failed) androidx.compose.ui.viewinterop.AndroidView(
-        factory = { GpuMapView(it) { failed = true } },
+        factory = { GpuMapView(it) { failed = true; onShown() }.also { v -> v.onPresented = { onShown() } } },
         modifier = Modifier.fillMaxSize(),
         update = {
             val w = size.width.toFloat(); val h = size.height.toFloat()

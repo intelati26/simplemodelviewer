@@ -552,7 +552,7 @@ private fun tapCard(s: UiState, vm: RefsViewModel, top: Int, bottom: Int, onSave
 /** The REFS globe (see [GlobeSurface]). */
 @Composable
 private fun GlobeView(vm: RefsViewModel, card: TapCard?) {
-    Live(vm.state) { s -> GlobeSurface(s.map, s.cam, s.tapLatLon, "SPC REFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam, card = card) }
+    Live(vm.state) { s -> GlobeSurface(s.map, s.cam, s.tapLatLon, "SPC REFS globe", onSize = vm::setGlobeSize, onGesture = vm::globeGesture, onTap = vm::onGlobeTap, gpuLines = vm.globeGpuLines(s) + s.globeContours + s.globeBarbs, gpuFields = listOfNotNull(s.globeField, s.globeUhFill), under = s.globeUnder, mapCam = s.mapCam, card = card, loading = s.product?.title.orEmpty().takeIf { s.busy }) }
 }
 
 /** The REFS map picture (see [ZoomableMap]). */
