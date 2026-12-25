@@ -48,5 +48,11 @@ fun pointDays(table: PointTable): List<Pair<Int, String>> {
     return out
 }
 
+/** The longest form of a [pointDays] label that [fits] its day's columns: "Thu 15 Oct", "Thu 15" or "Thu" (a day the table enters late has room for little). */
+fun dayHeading(label: String, fits: (String) -> Boolean): String {
+    val words = label.split(' ')
+    return (words.size downTo 1).map { words.take(it).joinToString(" ") }.firstOrNull(fits) ?: words.first()
+}
+
 /** The hour label of a column: "18Z". */
 fun pointHourLabel(column: PointColumn): String = formatUtc(column.valid).substringAfterLast(' ')

@@ -28,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +53,7 @@ import simplemodelview.Cycle
 import simplemodelview.NbmTextElements
 import simplemodelview.PointColumn
 import simplemodelview.PointTable
+import simplemodelview.dayHeading
 import simplemodelview.formatUtc
 import simplemodelview.pointDays
 import simplemodelview.pointHourLabel
@@ -150,6 +155,17 @@ private fun PointBody(table: PointTable, upper: Map<Long, UpperAir>, zone: ZoneI
     val apiColor = MaterialTheme.colorScheme.tertiary
     val days = remember(table) { pointDays(table) }
     val dayStarts = remember(days) { days.map { it.first }.toSet() }
+    val dayStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold))
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // each day's heading by its first column, shortened to the room its own columns give it (3 dp before it and 3 after)
+    val headings = remember(days, dayStyle, density) {
+        days.mapIndexed { d, (first, label) ->
+            val columns = (days.getOrNull(d + 1)?.first ?: table.columns.size) - first
+            val room = with(density) { (COLUMN_WIDTH * columns - 6.dp).toPx() }
+            first to dayHeading(label) { measurer.measure(it, dayStyle, maxLines = 1, softWrap = false).size.width <= room }
+        }.toMap()
+    }
     fun cell(i: Int, content: @Composable () -> Unit, height: Dp, background: Color = Color.Transparent): @Composable () -> Unit = {
         Box(Modifier.width(COLUMN_WIDTH).height(height).background(if (i == selected) highlight else background).clickable { onSelect(i) }, contentAlignment = Alignment.Center) { content() }
     }
@@ -163,7 +179,7 @@ private fun PointBody(table: PointTable, upper: Map<Long, UpperAir>, zone: ZoneI
     class RowDef(val label: String, val height: Dp, val content: @Composable () -> Unit)
     val rows = ArrayList<RowDef>()
     rows += RowDef("", 22.dp) {
-        Row { table.columns.indices.forEach { i -> Box(Modifier.width(COLUMN_WIDTH).height(22.dp)) { days.firstOrNull { it.first == i }?.let { Text(it.second, Modifier.wrapContentWidth(unbounded = true, align = Alignment.Start).padding(start = 3.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) } } } }
+        Row { table.columns.indices.forEach { i -> Box(Modifier.width(COLUMN_WIDTH).height(22.dp)) { headings[i]?.let { Text(it, Modifier.wrapContentWidth(unbounded = true, align = Alignment.Start).padding(start = 3.dp), style = dayStyle, maxLines = 1, softWrap = false) } } } }
     }
     rows += RowDef("UTC", 22.dp) { valueRow(text = { pointHourLabel(it) }, color = { if (it.source == "API") apiColor else Color.Unspecified }) }
     rows += RowDef(localName(zone), 22.dp) { valueRow(text = { localHour(zone, it.valid) }, color = { Color.Gray }) }

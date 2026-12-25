@@ -62,4 +62,9 @@ class PointTableTest {
         assertEquals("18Z", pointHourLabel(t.columns[0]))
         assertEquals("00Z", pointHourLabel(t.columns[2]))
     }
+
+    @Test fun aDayHeadingIsCutToTheRoomItHas() {
+        fun at(chars: Int) = dayHeading("Thu 24 Dec") { it.length <= chars }
+        assertEquals(listOf("Thu 24 Dec", "Thu 24", "Thu 24", "Thu", "Thu"), listOf(10, 9, 6, 5, 1).map(::at))
+    }
 }
