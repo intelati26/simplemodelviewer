@@ -72,6 +72,7 @@ class MeteogramWidgetProvider : AppWidgetProvider() {
         val fresh = WidgetUpdater.restore(context, manager, ids, page = "today", clearBackground = true)
         if (fresh.isNotEmpty()) WidgetUpdater.show(context, manager, fresh.toIntArray(), null, "Loading forecast graph…", page = "today", clearBackground = true)
         if (fresh.isNotEmpty() || WidgetUpdater.due("meteogram_widget_time")) enqueueNow(context)
+        onEnabled(context)       // (the schedule is kept up to date: the red bar for now moves every half hour)
     }
 
     /** The widget was resized: the graph is drawn again for its new shape (the picture is made to the widget's width and height, so a stretched one would blur). */
@@ -83,7 +84,7 @@ class MeteogramWidgetProvider : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()   // (no battery condition: a widget that waits for a full battery was hours behind)
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("meteogram_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MeteogramWidgetWorker>(3, TimeUnit.HOURS).setConstraints(constraints).addTag(WidgetUpdater.SCHEDULED).build())
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("meteogram_widget", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MeteogramWidgetWorker>(30, TimeUnit.MINUTES).setConstraints(constraints).addTag(WidgetUpdater.SCHEDULED).build())
     }
 
     override fun onDisabled(context: Context) { WorkManager.getInstance(context).cancelUniqueWork("meteogram_widget") }
@@ -150,9 +151,12 @@ class MeteogramWidgetWorker(context: Context, params: WorkerParameters) : Corout
                     continue
                 }
                 val aspect = SynopticWidgetRefresh.aspectOf(manager, intArrayOf(id)) ?: 2f
+                // the graph begins at the place's local midnight whatever the observations have: the day stays where it is and the red bar for now moves across it
+                val midnight = java.time.Instant.ofEpochSecond(now).atZone(data.zone).toLocalDate().atStartOfDay(data.zone).toEpochSecond()
+                val shown = if (data.meteogram.start > midnight) MeteogramData(data.meteogram.withStart(midnight), data.zone, data.source, data.station) else data
                 // a tap opens the Today page on this place, with the same length of graph
                 WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.TODAY, place = place.name, hours = MeteogramWidgetChoice.hours(id)))
-                val picture = meteogramBitmap(data, MeteogramWidgetChoice.hours(id), place.name, aspect, MeteogramWidgetChoice.style(id), MeteogramWidgetChoice.opacity(id), MeteogramLook.palette)
+                val picture = meteogramBitmap(shown, MeteogramWidgetChoice.hours(id), place.name, aspect, MeteogramWidgetChoice.style(id), MeteogramWidgetChoice.opacity(id), MeteogramLook.palette)
                 WidgetUpdater.show(applicationContext, manager, intArrayOf(id), picture, null, page = "today", clearBackground = true)
             }
             WidgetUpdater.stamp("meteogram_widget_time")

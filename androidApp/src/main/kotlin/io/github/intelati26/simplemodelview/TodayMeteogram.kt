@@ -538,7 +538,7 @@ private fun DrawScope.drawMeteogramBody(data: MeteogramData, hours: Int, measure
         }
         for (place in last) place()
         drawLine(faint, Offset(0f, topH), Offset(w, topH), 1f); drawLine(faint, Offset(0f, axisY), Offset(w, axisY), 1f)
-        if (nowT in t0..t1) drawLine(Color(0xFFE53935), Offset(x(nowT), 0f), Offset(x(nowT), axisY), 2f)
+        if (nowT in t0..t1) drawLine(Color(0xFFE53935), Offset(x(nowT), 0f), Offset(x(nowT), axisY), 2.dp.toPx())
 
         if (strips) {
             // the timing strips, one cell an hour: thunder chance, gusts (or the wind where no gust is given), rain (the shade is the chance, a red edge marks 0.1 inch or more in the hour)

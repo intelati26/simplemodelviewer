@@ -34,6 +34,9 @@ class Meteogram(
     /** The same series with the cloud layers of the GFS added. */
     fun withClouds(layers: List<CloudLayers>) = Meteogram(from, until, points, rain, past, layers.sortedBy { it.t }, start, extremes)
 
+    /** The same series with the graph's left edge at [edge] (the widget keeps it at local midnight, so the day stays put and only the now bar moves). */
+    fun withStart(edge: Long) = Meteogram(from, until, points, rain, past, clouds, edge, extremes)
+
     /** The layers at [t], between the two readings around it (the nearest one when [t] is past an end by less than [slack] seconds); null when there are none. */
     fun cloudsAt(t: Long, slack: Long = 5 * 3600L): CloudLayers? {
         val before = clouds.lastOrNull { it.t <= t }; val after = clouds.firstOrNull { it.t >= t }
