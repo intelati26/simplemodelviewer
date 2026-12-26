@@ -1502,6 +1502,8 @@ internal fun ShareDialog(
     val jobs by AppContainer.renders.jobs.collectAsStateWithLifecycle()
     if (renders) RendersDialog { renders = false }
     var saveToPhotos by remember { mutableStateOf(AppContainer.prefs.getBoolean("export_save", false)) }
+    val places by AppContainer.places.places.collectAsStateWithLifecycle()
+    var radius by remember { mutableStateOf(AppContainer.prefs.getInt("export_radius_km", 200).let { if (it in AROUND_RADII) it else 200 }) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Share") },
@@ -1514,6 +1516,22 @@ internal fun ShareDialog(
                     } else {
                         item { AreaRow("This screen area", area == ShareArea.Screen) { area = ShareArea.Screen } }
                         item { AreaRow("Whole map ($current)", area == ShareArea.Whole) { area = ShareArea.Whole } }
+                    }
+                    if (mesoAreas && places.isNotEmpty()) {
+                        item { Text("Around a saved place", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge) }
+                        item {
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (km in AROUND_RADII) FilterChip(radius == km, {
+                                    radius = km; AppContainer.prefs.edit { putInt("export_radius_km", km) }
+                                    (area as? ShareArea.Meso)?.takeIf { it.sector.name.startsWith("Around ") }?.let { cur -> places.firstOrNull { "Around ${it.name}" == cur.sector.name }?.let { p -> area = ShareArea.Meso(sectorAround(p, km)) } }
+                                }, label = { Text("$km km") })
+                            }
+                        }
+                        items(places) { place ->
+                            val box = sectorAround(place, radius)
+                            AreaRow("Around ${place.name} ($radius km)", (area as? ShareArea.Meso)?.sector == box) { area = ShareArea.Meso(box) }
+                        }
                     }
                     if (mesoAreas) {
                         item { Text("Meso areas", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge) }

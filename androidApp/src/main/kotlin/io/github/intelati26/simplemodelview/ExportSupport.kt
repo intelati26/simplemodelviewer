@@ -19,6 +19,16 @@ import kotlin.math.floor
  */
 class ExportCtx<S>(val st: S, val view: View?, val viewport: FloatArray, val globeW: Int, val globeH: Int, val grid: Grid? = null)
 
+/** The box [radiusKm] around a saved place (the longitude half-width widens with the latitude), as the export area "Around <name>". */
+internal fun sectorAround(place: simplemodelview.Place, radiusKm: Int): simplemodelview.Sector {
+    val dLat = radiusKm / 111.0
+    val dLon = radiusKm / (111.0 * kotlin.math.cos(Math.toRadians(place.lat.coerceIn(-80.0, 80.0))))
+    return simplemodelview.Sector("Around ${place.name}", (place.lon - dLon).coerceAtLeast(-180.0), (place.lat - dLat).coerceAtLeast(-90.0), (place.lon + dLon).coerceAtMost(180.0), (place.lat + dLat).coerceAtMost(90.0))
+}
+
+/** The radii offered for the area around a saved place, in kilometers. */
+internal val AROUND_RADII = listOf(50, 100, 200, 400)
+
 /** The grid window an export covers: a meso sector, the part on screen ([viewport] of [base]), or the whole of [base]; drawn at the export's resolution. */
 internal fun exportWindow(core: Core, area: ShareArea, grid: Grid, base: View, viewport: FloatArray, maxPerCell: Int = 6): View {
     val window = when (area) {
