@@ -1,6 +1,16 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- placeholder icon: concentric storm-cell rings; no NOAA / NWS / SPC marks -->
-    <path android:fillColor="#FFE6E61E" android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0" />
-    <path android:fillColor="#FFFFA000" android:pathData="M54,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
-    <path android:fillColor="#FFE03020" android:pathData="M54,54m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- the app icon: streamlines from the model fields wrap round a storm cell and turn into radar arcs (green to magenta); the cell is an R with its motion arrow. No NOAA / NWS / SPC marks. Art inside the 66 dp safe circle. -->
+    <path android:pathData="M25.42,37.5H54A16.5,16.5 0 0 1 54,70.5H25.42M27.9,33.8H54A20.2,20.2 0 0 1 54,74.2H27.9M31.25,30.1H54A23.9,23.9 0 0 1 54,77.9H31.25M35.91,26.4H54A27.6,27.6 0 0 1 54,81.6H35.91" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="21" android:startY="54" android:endX="84" android:endY="54">
+                <item android:offset="0" android:color="#FF4CAF50" />
+                <item android:offset="0.28" android:color="#FFFDD835" />
+                <item android:offset="0.45" android:color="#FFFB8C00" />
+                <item android:offset="0.62" android:color="#FFE53935" />
+                <item android:offset="1" android:color="#FFAD1457" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M45.92,64.34L45.92,43.33L58.85,43.33L50.77,53.43L58.2,60.87" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M62.73,65.39L61.74,57.33L54.67,64.4Z" android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="1" android:strokeLineJoin="round" />
 </vector>
