@@ -867,11 +867,37 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val rainData = if (st.kind == OutlookType.Rainfall || st.tab == WEEK2) null else if (st.tab == EXTENDED) st.rainDays[st.day]?.takeIf { st.mode == MapMode.Both }
                 else st.outlooks[OutlookType.Rainfall]?.takeIf { st.kind == null || st.mode == MapMode.Both }
             val rain = rainData?.let { outlookAt(it.shapes, ll[0], ll[1])?.title }
-            update { it.copy(crosshair = fx to fy, tapped = "${simplemodelview.placeLabel(ll[0], ll[1])}: " + listOfNotNull(outlookAt(data.shapes, ll[0], ll[1])?.title ?: none, rain).joinToString(" · ")) }
+            update { it.copy(crosshair = fx to fy, tapped = "${simplemodelview.placeLabel(ll[0], ll[1])}: " + listOfNotNull(outlookAt(data.shapes, ll[0], ll[1])?.title ?: none, rain, shadeAt(st, column, row, ll[0], ll[1])).joinToString(" · ")) }
             return
         }
         val shape = outlookAt(st.areas, ll[0], ll[1]) ?: return
         regionFor(shape.polygons.flatten(), Sector.all)?.let { pickSector(it) }
+    }
+
+    /**
+     * What the shading under the map (and its dashed line, when it has one) says at the tapped point: "Thunder chance 70%", "Severe chance under 2%", with ", inside the 2% line" where the
+     * line goes around it. Null when the map has no shading or the point is off its grid.
+     */
+    private fun shadeAt(st: OverviewState, column: Double, row: Double, lat: Double, lon: Double): String? {
+        val under = st.under ?: return null
+        val grid = under.product.grid
+        val c = Math.round(column).toInt(); val r = Math.round(row).toInt()
+        if (c !in 0 until grid.columns || r !in 0 until grid.rows) return null
+        val raw = under.values.getOrNull(r * grid.columns + c)?.takeIf { !it.isNaN() } ?: return null
+        val style = under.style
+        val name = if (st.kind == OutlookType.FireWeather) under.product.name else when (shading) {
+            Shading.Thunder -> "Thunder chance"
+            Shading.Severe -> "Severe chance"
+            Shading.SevereSig -> "Significant severe chance"
+            Shading.Rain -> "Chance of 1 in of rain"
+            Shading.Wind -> if (st.tab <= 3) "Storm gust" else "Chance of a 34 kt gust"
+            Shading.None -> return null
+        }
+        val value = raw * style.factor + style.offset
+        val shown = if (style.digits <= 0) Math.round(value).toString() else "%.${style.digits}f".format(value)
+        val text = if (raw < style.hideBelow) "under ${if (style.digits <= 0) Math.round(style.hideBelow * style.factor + style.offset).toString() else "%.${style.digits}f".format(style.hideBelow * style.factor + style.offset)}${style.units}" else "$shown${style.units}"
+        val line = under.outline?.let { outlookAt(it.shapes, lat, lon) }?.let { ", inside the ${it.title} line" }.orEmpty()
+        return "$name $text$line"
     }
 
     /** The regions with a hazard in them: an outlook risk area (Slight or higher for the categories, any area of the others), a fire weather area, or an alert's outline touching the region's box. */
