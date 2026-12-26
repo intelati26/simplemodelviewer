@@ -885,7 +885,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         if (c !in 0 until grid.columns || r !in 0 until grid.rows) return null
         val raw = under.values.getOrNull(r * grid.columns + c)?.takeIf { !it.isNaN() } ?: return null
         val style = under.style
-        val name = if (st.kind == OutlookType.FireWeather) under.product.name else when (shading) {
+        val name = if (st.kind == OutlookType.FireWeather) under.product.title else when (shading) {
             Shading.Thunder -> "Thunder chance"
             Shading.Severe -> "Severe chance"
             Shading.SevereSig -> "Significant severe chance"
