@@ -70,7 +70,9 @@ class MeteogramReader(private val bulletins: NbmTextRepository, private val poin
         val zone = try { ZoneId.of(zoneId) } catch (_: Exception) { ZoneId.systemDefault() }
         val files = try { coroutineScope { listOf("NBE", "NBX").map { kind -> async { kind to (try { bulletins.newest(kind, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) } }.map { it.await() }.toMap() } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyMap() }
         val probe = files["NBE"] ?: files["NBX"]
-        val saved = try { probe?.let { points.stationOf(place, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        // the station found before is kept: the observations do not wait for the bulletins (a background run whose bulletin files did not come still has the day so far)
+        val kept = AppContainer.prefs.getString("point_station_${place.lat}_${place.lon}", null)?.split("|")?.takeIf { it.size == 4 }
+        val saved = kept ?: try { probe?.let { points.stationOf(place, it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         var table: simplemodelview.PointTable? = null
         var observed: List<Pair<Long, Float>> = emptyList()
         if (saved != null) {
@@ -79,7 +81,11 @@ class MeteogramReader(private val bulletins: NbmTextRepository, private val poin
                 files.map { (kind, file) -> async { kind to file?.let { f -> try { bulletins.station(f, id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } } }.map { it.await() }.toMap()
             }
             table = try { buildPointTable(id, null, null, tables["NBE"], tables["NBX"], fromEpoch = now) } catch (_: Exception) { null }
-            observed = try { AppContainer.metars.history(id, 48, now).mapNotNull { m -> m.tempC?.let { m.time to (it * 9 / 5 + 32).toFloat() } } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            suspend fun observations() = AppContainer.metars.history(id, 48, now).mapNotNull { m -> m.tempC?.let { m.time to (it * 9 / 5 + 32).toFloat() } }
+            // one more try: a first request that fails (a radio just waking in a background run) must not leave the day so far empty
+            observed = try { observations() } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                try { kotlinx.coroutines.delay(1500); observations() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            }
         }
         val dayStart = java.time.Instant.ofEpochSecond(now).atZone(zone).toLocalDate().atStartOfDay(zone).toEpochSecond()
         val m = Meteogram.build(grid, table, observed, now, dayStart) ?: return null
