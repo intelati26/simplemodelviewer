@@ -1,7 +1,5 @@
 package io.github.intelati26.simplemodelview
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -57,12 +55,10 @@ internal object SettingsTransfer {
         return n
     }
 
-    /** Starts the app again (a short alarm opens it after this process ends), so the imported choices are read from the start. */
+    /** Starts the app again in a new process, so the imported choices are read from the start. Asked for while the app is on screen: Android does not let one that has ended (an alarm's) open itself. */
     fun restart(context: Context) {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val pending = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).set(AlarmManager.RTC, System.currentTimeMillis() + 400, pending)
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component ?: return
+        context.startActivity(Intent.makeRestartActivityTask(launch))
         Runtime.getRuntime().exit(0)
     }
 }

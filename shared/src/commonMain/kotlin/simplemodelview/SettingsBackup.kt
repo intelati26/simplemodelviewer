@@ -44,11 +44,15 @@ object BackupPrefs {
         "loc_marks" to bool(), "loc_marks_saved" to bool(), "loc_marks_gps" to bool(), "loc_marks_export" to bool(),     // the location markers: master, saved places, GPS, in exports
         "wind_streamlines" to bool(), "wind_particles" to bool(), "wind_particle_density" to int(1, 5), "wind_particle_trail" to int(1, 5), "wind_particle_size" to int(1, 5), "wind_particle_color" to bool(), "refs_vorticity" to bool(), "gfs_vorticity" to bool(), "loop_bar_open" to bool(), "pan_lock" to bool(),
         "refs_compare" to text(), "gfs_compare" to text(), "nbm_compare" to text(), "analysis_compare" to text(), "mrms_compare" to text(),     // each page's second compare pane
+        "hourly_model" to text(), "hourly_product" to text(), "hourly_sector" to text(), "hourly_level" to int(10, 1000), "hourly_color" to text(), "hourly_loop_hours" to int(-1000, 1000),
+        "gfs_aifs" to bool(), "aifs_product" to text(), "refs_overlay" to text(), "refs_window" to text(), "mpas" to bool(), "mpas_which" to int(0, 3), "mpas_runs" to int(1, 60),
+        "overview_map" to text(), "overview_under" to text(), "overview_cpc" to text(), "overview_group" to text(),
+        "mrms_winter" to bool(), "mrms_overlays_last" to text(), "velocity_check" to int(0, 100), "local_times" to bool(), "compare_day_any_network" to bool(), "crash_reports" to bool(),
         "sounding_favorites" to lines(),                  // the starred sounding stations: "id, name, latitude, longitude" with tabs
     )
 
-    /** Choices kept once per product, under a key that starts like this: a 3D radar field's height, an overlay's minimum. */
-    val perProduct: Map<String, Spec> = linkedMapOf("mrms_level_" to int(0, 200), "mrms_overlay_idx_" to int(-1, 200))
+    /** Choices kept once per product, under a key that starts like this: a 3D radar field's height, an overlay's minimum, the amount or the level last used of a REFS family, an overlay row's last choice. */
+    val perProduct: Map<String, Spec> = linkedMapOf("mrms_level_" to int(0, 200), "mrms_overlay_idx_" to int(-1, 200), "amount_" to text(), "fold_" to text(), "overlay_last_" to text())
 
     /** What may be done with [key]: a named choice, a source, or a per-product one; null for a key a backup does not carry. */
     fun specFor(key: String): Spec? = ui[key] ?: sources[key]

@@ -24,6 +24,7 @@ object CrashReport {
     /** A place's coordinates (a pair of decimals, as in a request address that an error message may repeat) and an email address are taken out of a report: it has no places or contact. */
     internal fun scrub(text: String): String = text
         .replace(Regex("-?\\d{1,3}\\.\\d{2,}\\s*,\\s*-?\\d{1,3}\\.\\d{2,}"), "‹coordinates›")
+        .replace(Regex("(?i)\\b([a-z]*(?:lat|lon)(?:itude|gitude)?)=-?\\d+(?:\\.\\d+)?"), "$1=‹coordinate›")
         .replace(Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"), "‹email›")
 
     private fun file(app: Context) = File(app.filesDir, "last_crash.txt")
