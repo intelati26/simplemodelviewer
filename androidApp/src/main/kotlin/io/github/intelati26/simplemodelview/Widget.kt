@@ -31,7 +31,9 @@ class RefsWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val missing = WidgetUpdater.restore(context, manager, ids)
         if (missing.isNotEmpty()) WidgetUpdater.show(context, manager, missing.toIntArray(), null, "Loading SPC REFS...")
-        if (missing.isNotEmpty() || WidgetUpdater.due("refs_widget_time")) WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WidgetWorker>().build())
+        // (not before there is a network: a refresh asked for after a restart often has none yet)
+        val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        if (missing.isNotEmpty() || WidgetUpdater.due("refs_widget_time")) WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WidgetWorker>().setConstraints(connected).build())
     }
 
     override fun onEnabled(context: Context) {
@@ -98,7 +100,7 @@ object WidgetUpdater {
     /** Puts [picture] (or [message]) on the widgets [ids]; a tap opens the app, on [page] when it is given. */
     private fun cacheFile(context: Context, id: Int) = java.io.File(context.cacheDir, "widget_$id.png")
 
-    fun hasPicture(context: Context, id: Int) = cacheFile(context, id).exists()
+    fun hasPicture(context: Context, id: Int) = cacheFile(context, id).length() > 0          // (an empty file, left by a power cut, is no picture)
 
     fun forget(context: Context, id: Int) { cacheFile(context, id).delete(); AppContainer.prefs.edit { remove("widget_open_$id") } }
 
@@ -161,8 +163,11 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             WidgetUpdater.show(applicationContext, manager, ids, picture, null)
             WidgetUpdater.stamp("refs_widget_time")
             Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            WidgetUpdater.show(applicationContext, manager, ids, null, "Could not load SPC REFS: ${e.message}")
+            // a picture that is already there stays (its header says its run and time); only an empty widget says what went wrong
+            ids.filter { !WidgetUpdater.hasPicture(applicationContext, it) }.takeIf { it.isNotEmpty() }?.let { WidgetUpdater.show(applicationContext, manager, it.toIntArray(), null, "Could not load SPC REFS: ${e.message ?: e.javaClass.simpleName}") }
             WidgetUpdater.failed(this)
         }
     }
@@ -171,13 +176,20 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val prefs = AppContainer.prefs
         val repo = AppContainer.repo
         val core = AppContainer.core
-        val cycle = repo.findCycles(System.currentTimeMillis() / 1000, wanted = 1).firstOrNull() ?: error("no REFS run found")
-        val store = repo.open(cycle)
         val wanted = prefs.getString("product", null)
-        val product = store.products.firstOrNull { it.id == wanted } ?: store.products.first()
-        val times = repo.validTimes(store, product)
         val now = System.currentTimeMillis() / 1000
-        val t = times.indexOfFirst { it >= now }.let { if (it < 0) times.lastIndex.coerceAtLeast(0) else it }
+        // the newest run that has the hour on the server: a run lists its hours before their files are written, and an unwritten one would be an empty map that looks like calm weather
+        var found: Triple<simplemodelview.CycleStore, simplemodelview.Product, Int>? = null
+        var times: List<Long> = emptyList()
+        for (candidate in repo.findCycles(now, wanted = 3)) {
+            val st = try { repo.open(candidate) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
+            val pr = st.products.firstOrNull { it.id == wanted } ?: st.products.first()
+            val tm = try { repo.validTimes(st, pr) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
+            val at = tm.indexOfFirst { it >= now }.let { if (it < 0) tm.lastIndex.coerceAtLeast(0) else it }
+            if (repo.frameWritten(st, pr, at) != null) { found = Triple(st, pr, at); times = tm; break }
+        }
+        val (store, product, t) = found ?: error("no REFS run has this hour yet")
+        val cycle = store.cycle
         val values = repo.readFrame(store, product, t, 0)
         val style = withAutoStops(product.style, values)
         val sector = Sector.all.firstOrNull { it.name == prefs.getString("sector", null) } ?: Sector.all[0]

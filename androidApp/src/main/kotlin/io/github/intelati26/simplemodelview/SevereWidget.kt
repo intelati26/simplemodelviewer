@@ -87,7 +87,9 @@ object SevereWidgetArea {
         SevereFrames.forget(context, id)
         WidgetUpdater.show(context, AppWidgetManager.getInstance(context), intArrayOf(id), null, "Loading jet + dew…")
         val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("severe_widget_now", androidx.work.ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<SevereWidgetWorker>().setConstraints(connected).build())      // (one render at a time: each holds about 60 MB)
+        // in place of one that is running: the system starts a render when the widget is added, before its area is chosen, and that one's first picture has just been thrown away
+        // (kept instead, it left the widget on "Loading" until the next hour's refresh)
+        WorkManager.getInstance(context).enqueueUniqueWork("severe_widget_now", androidx.work.ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<SevereWidgetWorker>().setConstraints(connected).build())
     }
 }
 
@@ -160,7 +162,7 @@ object SevereFrames {
     /** The most pictures a widget keeps (see [SevereWidgetPlan]). */
     const val FRAMES = 10
     private fun file(context: Context, id: Int, k: Int) = java.io.File(context.cacheDir, "severe_${id}_$k.png")
-    private fun count(context: Context, id: Int) = (0 until FRAMES).count { file(context, id, it).exists() }
+    private fun count(context: Context, id: Int) = (0 until FRAMES).count { file(context, id, it).length() > 0 }          // (an empty file, left by a power cut, is no picture)
     fun has(context: Context, id: Int) = count(context, id) > 0
     /** How many pictures the widget has kept (a mixed widget's GFS pass goes on after its REFS ones). */
     fun saved(context: Context, id: Int) = count(context, id)
@@ -352,7 +354,10 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             val pr = st.products.firstOrNull { it.id == wantedId } ?: continue
             val tm = try { repo.validTimes(st, pr) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { continue }
             val first = tm.indexOfFirst { it >= now }.let { if (it < 0) tm.lastIndex.coerceAtLeast(0) else it }
-            val reach = union.map { it to first + it }.filter { it.second < tm.size || (tm.isEmpty() && it.second == first) }.ifEmpty { listOf(0 to first) }
+            val reach = union.map { it to first + it }.filter { it.second < tm.size || (tm.isEmpty() && it.second == first) }.ifEmpty { listOf(0 to first) }.toMutableList()
+            // (a run lists its hours before their files are written, in order of time: the unwritten end is left off, so an empty map is never drawn for one)
+            while (reach.isNotEmpty() && repo.frameWritten(st, pr, reach.last().second) == null) reach.removeAt(reach.lastIndex)
+            if (reach.isEmpty()) continue
             if (best == null || reach.size > bestSteps.size) { best = Triple(candidate, st, pr); bestTimes = tm; bestSteps = reach }
             if (reach.size >= union.size) break
         }
@@ -372,7 +377,7 @@ class SevereWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             val users = ids.filter { h in mine.getValue(it) }
             if (users.isEmpty()) continue
             try {
-                var values: FloatArray? = repo.readFrame(store, product, s, 0)
+                var values: FloatArray? = repo.readFrameTimed(store, product, s, 0).also { if (it.fileTime == null) error("the hour is not on the server") }.values
                 val styleNow = style ?: withAutoStops(product.style, values!!).also { style = it }      // (the colors of the first hour for all of them, so the pictures can be compared)
                 val valid = if (times.isEmpty()) now else times[s]
                 val hour = if (times.isEmpty()) 0 else (valid - cycle.epochSeconds) / 3600

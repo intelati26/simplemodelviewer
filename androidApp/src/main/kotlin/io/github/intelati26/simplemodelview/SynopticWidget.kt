@@ -94,7 +94,7 @@ object SynopticWidgetRefresh {
                 try {
                     val picture = render(aspectOf(manager, ids), ids)
                     WidgetUpdater.show(context, manager, ids, picture, null, "mrms")
-                    prefs.edit { putBoolean("synoptic_widget_shown", true).putLong("synoptic_widget_time", System.currentTimeMillis() / 1000) }
+                    prefs.edit { putLong("synoptic_widget_time", System.currentTimeMillis() / 1000) }
                     return true
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -104,7 +104,7 @@ object SynopticWidgetRefresh {
                 }
             }
             // a picture that is already on the widget stays (old, but better than a message); only an empty widget says what went wrong
-            if (!prefs.getBoolean("synoptic_widget_shown", false)) WidgetUpdater.show(context, manager, ids, null, friendly(failure), "mrms")
+            ids.filter { !WidgetUpdater.hasPicture(context, it) }.takeIf { it.isNotEmpty() }?.let { WidgetUpdater.show(context, manager, it.toIntArray(), null, friendly(failure), "mrms") }
             return false
         } finally { running.set(false) }
     }
@@ -180,7 +180,7 @@ object SynopticWidgetRefresh {
         val map = MapRenderer(core, AppContainer.lines).render(picture, picture.style, frame.window.values, emptyList(), view, dark = true, contours = false, halo = mrmsHasHalo(product), underlay = fill, fieldLines = lines, gpu = true)
         // a tap opens the radar page on what this picture shows: the scan, its area, the temperature and the heights
         for (id in ids) WidgetUpdater.setTarget(id, simplemodelview.StateConfig(simplemodelview.AppPage.MRMS, sector = sector.name, valid = file.validTime))
-        return caption(cropTo(map, aspect), zulu(file.validTime) + (if (surface.isNotEmpty()) " · ${surface.replace("RTMA ", "RTMA\u00A0")}" else "") + range + (if (upper.isNotEmpty()) " · $upper" else ""))
+        return caption(cropTo(map, aspect), zuluDay(file.validTime) + (if (surface.isNotEmpty()) " · ${surface.replace("RTMA ", "RTMA\u00A0")}" else "") + range + (if (upper.isNotEmpty()) " · $upper" else ""))
     }
 
     /** Width over height of the first widget (from its size in dp), or null when the launcher does not say. */
@@ -207,6 +207,9 @@ object SynopticWidgetRefresh {
     /** [map] scaled to at most 900 pixels wide, with [text] over its bottom edge on a translucent dark band (the picture keeps all the room). */
     /** A time as Zulu on the clock only: "22:00Z" (the map widgets start their captions with it). */
     internal fun zulu(epoch: Long): String = java.time.format.DateTimeFormatter.ofPattern("HH:mm'Z'").withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochSecond(epoch))
+
+    /** The same with its (UTC) day ahead, "Mon 22:00Z": a picture that has not been renewed since yesterday must not read as today's. */
+    internal fun zuluDay(epoch: Long): String = java.time.format.DateTimeFormatter.ofPattern("EEE ", java.util.Locale.US).withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochSecond(epoch)) + zulu(epoch)
 
     /** The same time with the device's own clock after it: "22:00Z (Thu 12/03 5 PM CST)" (the zone the phone is in when the picture is drawn; the day and date are there since a slide can be days ahead). */
     internal fun zuluLocal(epoch: Long): String =
