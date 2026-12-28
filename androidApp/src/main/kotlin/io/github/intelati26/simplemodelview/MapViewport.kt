@@ -77,6 +77,13 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
     }
 
     /**
+     * The line layers of a compare's second pane: the shared borders, outlines and marks, with only the contours, barbs and field lines given here. The page's own ([contours], [barbs],
+     * the field lines) belong to the first pane and are never drawn on the second.
+     */
+    fun secondLayers(v: View?, dark: Boolean, counties: Int, contoursOf: GpuContours?, barbsOf: Pair<View, List<GpuLayer>>? = null, linesOf: Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? = null): List<GpuLayer>? =
+        layers(v, dark, counties, contoursOf = contoursOf, barbsOf = barbsOf, linesOf = linesOf)
+
+    /**
      * The member-probability lines of a paintball-lines product (10 / 30 / 50 / 70 / 90 % of the members over the threshold, blurred over a neighborhood, a color a level, the 50 % line
      * heavier) as GPU layers with their labels, as the exports draw them. True when the GPU draws them (the bitmap then leaves them out).
      */

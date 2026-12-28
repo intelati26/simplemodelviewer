@@ -560,7 +560,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val times = repo.validTimes(sB, b)
             val idx = times.indices.minByOrNull { kotlin.math.abs(times[it] - valid!!) }?.takeIf { kotlin.math.abs(times[it] - valid!!) <= 1800 }
                 ?: throw NoSecondPane("${b.title} has no time near this one" + (runB?.let { " in the ${it.label} run" } ?: "") + ".")
-            val frame = repo.readFrameTimed(sB, b, idx, st.otherMember ?: st.member)
+            val memberB = st.otherMember ?: st.member
+            val frame = repo.readFrameTimed(sB, b, idx, memberB)
+            val uhB = if (st.diff) null else loadMemberUh(sB, b, idx, memberB)      // (its own helicity lines, never the first pane's)
             val bTitle0 = b.title + memberTag(st, st.otherMember) + (runB?.let { " \u00B7 ${it.hour.toString().padStart(2, '0')}Z f${(times[idx] - it.epochSeconds) / 3600}" } ?: "")
             val sector = st.sector
             val settings = st.settings
@@ -579,7 +581,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
                 val gfB = if (gf != null && bv === v && !PaintballLines.isPaintballLines(b.id)) map.field(bp, style, bvals, bv, allows = true, members = st.members) else null
                 if (gfB != null) {
                     val cB = if (diffVals != null) null else map.traceContours(b, style, frame.values, bv, dark, settings.contours)
-                    val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
+                    val linesB = if (diffVals != null) null else map.traceFieldLines(uhLines(b.grid, uhB, "${sB.cycle.label}|$idx|$memberB"), bv, dark)
+                    val layersB = map.secondLayers(bv, dark, settings.counties, contoursOf = cB, linesOf = linesB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, bTitle, style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
@@ -873,8 +876,8 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             // the member's helicity: a faint fill (a second GPU field) and its lines, GPU layers where they can be, else on the picture
             uhFill = if (uh != null && gf != null && !_state.value.compare && !gpu.off && gpu.mode() == 4 && map.contoursOwned()) gpu.field(UH_FILL_STYLE, uh, v) else null
             val rotation = uhLines(product.grid, uh, "${_state.value.cycle?.label}|${_state.value.timeIndex}|${_state.value.member}")
-            val rotationOnGpu = gf != null && !_state.value.compare && map.gpuFieldLines(rotation, v, dark)
-            if (rotation.isEmpty() && !PaintballLines.isPaintballLines(product.id)) map.gpuFieldLines(rotation, v, dark)
+            // (a member-probability product has its own lines there, made just above: not to be cleared)
+            val rotationOnGpu = !PaintballLines.isPaintballLines(product.id) && map.gpuFieldLines(if (gf != null) rotation else emptyList(), v, dark) && gf != null
             val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines) + (if (rotationOnGpu) emptyList() else rotation), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
             Four(picture, style, v, gf)
         }

@@ -521,7 +521,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                 val gfB = if (gf != null && bv === v) map.field(syn, syn.style, vals, bv, allows = true) else null
                 if (gfB != null) {
                     val cB = if (diffVals != null) null else map.traceContours(syn, syn.style, vals, bv, dark, settings.contours)
-                    val layersB = map.layers(bv, dark, settings.counties, contoursOf = cB)
+                    val layersB = map.secondLayers(bv, dark, settings.counties, contoursOf = cB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, titleB, syn.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(

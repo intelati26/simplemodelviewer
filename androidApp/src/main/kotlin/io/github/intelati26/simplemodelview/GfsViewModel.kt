@@ -945,7 +945,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The compare's second picture: the other product at this same frame, as its own field only, with the lines and alerts over it once. */
-    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.bitmaps(), gpuB = p?.gpu, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
+    private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, loadStatus = null, paneB = p?.bitmaps(), gpuB = p?.gpu, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
     /** What a compare's lower picture holds, for the tapped read-out. */
     private var secondShown: SecondShown? = null
@@ -982,7 +982,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                 val gfB = if (gf != null && overA != null) map.field(productB, productB.style, valuesB, view, allows = true) else null
                 if (gfB != null && overA != null) {
                     val cB = if (diffVals != null) null else map.traceContours(productB, productB.style, valuesB, view, dark, settings.contours)
-                    val layersB = map.layers(view, dark, settings.counties, contoursOf = cB)
+                    val layersB = map.secondLayers(view, dark, settings.counties, contoursOf = cB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, titleB, productB.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 SecondPane(
