@@ -91,6 +91,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
     var picker by remember { mutableStateOf(false) }
     var overlayTree by remember { mutableStateOf(false) }
     var pickRain by remember { mutableStateOf(false) }
+    var iemRain by remember { mutableStateOf(false) }
     var overlayPicker by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf(false) }
@@ -185,7 +186,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                                              }
                         ProductStepButton(next = true, enabled = at in 0 until stepCount - 1) { vm.stepProduct(1) }
                     },
-                    menu = { MrmsMenu(onShare = if (ButtonSize.compact || s.map == null) null else ({ sharing = true }), onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
+                    menu = { MrmsMenu(onShare = if (ButtonSize.compact || s.map == null) null else ({ sharing = true }), onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, onIemRain = { iemRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
                     timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) " " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) " \u25CF" else "   \u25CF live" else "" } ?: "",
                     onTimeClick = { timePicker = true },
                     busy = s.busy && s.map != null,
@@ -422,6 +423,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         disclaimer = if (s.product.analysisId != null || s.underAny) ANALYSIS_NOTE else MRMS_DISCLAIMER, onDismiss = { sharing = false },
     )
     s.station?.let { StationDialog(it, s.units.celsius, onDismiss = vm::closeStation) }
+    if (iemRain) IemRainDialog(s.sector.name) { iemRain = false }
     if (pickRain) {
         val now = System.currentTimeMillis()
         val state = androidx.compose.material3.rememberDatePickerState(
@@ -555,13 +557,14 @@ private fun TwoPanes(filled: Boolean, faded: Boolean) {
 }
 
 @Composable
-internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, onRain: (() -> Unit)? = null, compare: Boolean = false, canCompare: Boolean = false, onGlobe: Boolean = false, onCompare: ((Boolean) -> Unit)? = null, onSwap: (() -> Unit)? = null, canSound: Boolean = false, onSounding: (() -> Unit)? = null, diff: Boolean = false, onDiff: ((Boolean) -> Unit)? = null, onShare: (() -> Unit)? = null) {
+internal fun MrmsMenu(onPlaces: () -> Unit, onSettings: () -> Unit, onAbout: () -> Unit, onRain: (() -> Unit)? = null, onIemRain: (() -> Unit)? = null, compare: Boolean = false, canCompare: Boolean = false, onGlobe: Boolean = false, onCompare: ((Boolean) -> Unit)? = null, onSwap: (() -> Unit)? = null, canSound: Boolean = false, onSounding: (() -> Unit)? = null, diff: Boolean = false, onDiff: ((Boolean) -> Unit)? = null, onShare: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.height(ButtonSize.height).widthIn(min = ButtonSize.width), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⋮", fontSize = 22.sp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onShare != null) DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; onShare() })
             if (onRain != null) DropdownMenuItem(text = { Text("Rainfall since a date and time\u2026") }, onClick = { open = false; onRain() })
+            if (onIemRain != null) DropdownMenuItem(text = { Text("Rainfall between two dates (IEM)\u2026") }, onClick = { open = false; onIemRain() })
             if (onCompare != null && !AppMode.simple) DropdownMenuItem(text = { Text(if (compare) "One picture" else if (onGlobe) "Compare (on the nearest region)" else "Compare two products") }, enabled = compare || canCompare, onClick = { open = false; onCompare(!compare) })
             if (compare && onSwap != null && !AppMode.simple) DropdownMenuItem(text = { Text("Swap the two panes") }, onClick = { open = false; onSwap() })
             if (compare && onDiff != null && !AppMode.simple) DropdownMenuItem(text = { Text(if (diff) "Show the lower pane itself" else "Show 1 minus 2 in the lower pane") }, onClick = { open = false; onDiff(!diff) })
