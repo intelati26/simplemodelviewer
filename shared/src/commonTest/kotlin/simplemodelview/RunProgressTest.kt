@@ -70,5 +70,24 @@ class RunProgressTest {
         assertEquals(earlier.getValue(4), p.lastFile)
     }
 
+    /** SPC's server makes each file before it writes it: one that is still empty (seen 2026-12-28) is an hour that is not there yet, not a broken run. */
+    @Test fun anHourStillBeingWrittenIsNotThereYet() = runTest {
+        var writing = 4
+        val inner = RunsHttp(mapOf(now12 to (0..5).associateWith { 50_000L + it }))
+        val http = object : Http {
+            private fun unwritten(url: String) = url.endsWith("/valid_time/$writing") || "/cref_max/$writing." in url
+            override suspend fun get(url: String) = if (unwritten(url)) HttpResult(200, ByteArray(0), 50_000L) else inner.get(url)
+            override suspend fun getRange(url: String, first: Long, lastInclusive: Long) = if (unwritten(url)) HttpResult(200, ByteArray(0), 50_000L) else inner.getRange(url, first, lastInclusive)
+        }
+        val repo = RefsRepository(http, StubCore)
+        val store = repo.open(now12); val product = store.products.single()
+        assertEquals((1..4).map { now12.epochSeconds + it * 3600L }, repo.validTimes(store, product))      // the hours before it are there to use
+        assertNull(repo.frameWritten(store, product, 4))
+        assertNull(repo.readFrameTimed(store, product, 4, 0).fileTime)
+        writing = -1
+        assertEquals(6, repo.validTimes(store, product).size)                                              // and the short list was not kept
+        assertEquals(50_004L, repo.frameWritten(store, product, 4))
+    }
+
     @Test fun nothingThereSaysNothing() = runTest { assertNull(progress(emptyMap(), 50_100)) }
 }

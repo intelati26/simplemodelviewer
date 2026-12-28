@@ -52,6 +52,8 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
             if (response.isSuccessful && "noaa-mrms-pds" in url && "MultiSensor_QPE_24H_Pass2" in url && url.endsWith("-000000.grib2.gz")) {
                 return@Interceptor response.newBuilder().removeHeader("Pragma").header("Cache-Control", "no-store").build()
             }
+            // a file the server has made but not written yet comes as an empty one: never kept, or it would stand for the real one all day
+            if (response.isSuccessful && response.body?.contentLength() == 0L) return@Interceptor response.newBuilder().removeHeader("Pragma").header("Cache-Control", "no-store").build()
             // a run's consolidated metadata says how many hours it has so far, and changes while the run is being written: the server's own headers stay,
             // which ask it every time whether the file changed (a short "not modified" answer when it did not)
             if (".zarr/" in url && url.endsWith("/.zmetadata")) return@Interceptor response
@@ -70,7 +72,7 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
         }.apply { isDaemon = true }.start()
     }
 
-    /** The disk cache's copy of a response is damaged (the phone lost power before it was all written): to be asked of the server again. */
+    /** The disk cache's copy of a response is empty or cut (an unfinished file of the server's kept by an earlier version, or a phone that lost power while writing): to be asked of the server again. */
     private class DamagedCopy(cause: IOException?) : IOException("the stored copy is damaged", cause)
 
     /** One request, listed in [DownloadMonitor] while it runs: the body is read in pieces so the list can show its progress. */

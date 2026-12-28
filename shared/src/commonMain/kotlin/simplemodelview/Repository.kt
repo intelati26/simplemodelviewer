@@ -289,7 +289,7 @@ class RefsRepository(private val http: Http, private val core: Core) {
             val onMask = paintball?.mask?.let { store.arrays.containsKey(it) } == true
             val index = if (!onMask && (paintball != null || level == null && product.hasMembers)) listOf(0, timeIndex, 0, 0) else listOf(timeIndex, 0, 0)
             val url = "${store.cycle.storeUrl(array.kind)}/${array.path}/${chunkKey(index)}"
-            val time = written.get(url) ?: http.getRange(url, 0, 0).takeIf { it.status == 206 || it.status == 200 }?.lastModified?.also { written.put(url, it) } ?: return null
+            val time = written.get(url) ?: http.getRange(url, 0, 0).takeIf { (it.status == 206 || it.status == 200) && it.body.isNotEmpty() }?.lastModified?.also { written.put(url, it) } ?: return null
             latest = maxOf(latest ?: time, time)
         }
         return latest
@@ -352,15 +352,18 @@ class RefsRepository(private val http: Http, private val core: Core) {
             chunks.map { i ->
                 async {
                     gate.withPermit {
-                        val raw = fetchChunk(store.cycle, array, listOf(i))?.body ?: throw RefsException("no time chunk $name/$i")
+                        val raw = fetchChunk(store.cycle, array, listOf(i))?.body ?: return@withPermit null
                         val bytes = if (array.compressed) core.inflate(raw) else raw
                         (0 until minOf(chunk, count - i * chunk)).map { k -> readTime(bytes, k * 8, array.dtype) }
                     }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
-        validTimes.put(key, values)
-        return values
+        // a run that is being written may have an hour's time missing for a moment: the hours before it are used, and the list is asked for again next time
+        val whole = values.takeWhile { it != null }.filterNotNull()
+        if (whole.isEmpty() && count > 0) throw RefsException("no time chunk $name/0")
+        if (whole.size == values.size) validTimes.put(key, whole.flatten())
+        return whole.flatten()
     }
 
     /** Member names (paintball bit order) for 4-D products; empty when the store has none. */
@@ -386,14 +389,15 @@ class RefsRepository(private val http: Http, private val core: Core) {
         return names
     }
 
-    /** Chunk bytes, or null for a chunk the server never wrote (404 / 403: treated as the fill value). */
+    /** Chunk bytes, or null for a chunk the server has not written (404 / 403, or still empty: treated as the fill value). */
     private class Fetched(val body: ByteArray, val lastModified: Long?)
 
     private suspend fun fetchChunk(cycle: Cycle, array: ArrayInfo, index: List<Int>): Fetched? {
         val url = "${cycle.storeUrl(array.kind)}/${array.path}/${chunkKey(index)}"
         val result = http.get(url)
         return when (result.status) {
-            200 -> if (result.body.isEmpty()) throw RefsException("empty chunk ${array.name}/${chunkKey(index)}") else Fetched(result.body, result.lastModified)
+            // (the server makes a file before it writes it: for some seconds an hour of a new run is there with nothing in it, which is not written yet)
+            200 -> if (result.body.isEmpty()) null else Fetched(result.body, result.lastModified)
             404, 403 -> null
             else -> throw RefsException("chunk ${array.name}/${chunkKey(index)} could not be downloaded (HTTP ${result.status})")
         }

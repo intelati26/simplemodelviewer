@@ -39,6 +39,7 @@ class OkHttpHttpTest {
                             fun head(length: Int) = out.write("HTTP/1.1 200 OK\r\nContent-Length: $length\r\nConnection: close\r\n\r\n".toByteArray())
                             when (path) {
                                 "/slow" -> try { head(1_000_000); repeat(1200) { out.write(ByteArray(100)); out.flush(); Thread.sleep(50) } } catch (_: IOException) { hungUp.countDown() }
+                                "/new.tif" -> if (asked.get() == 1) { head(0); out.flush() } else { head(body.size); out.write(body); out.flush() }
                                 "/cut" -> { head(body.size); out.write(body, 0, 2000); out.flush() }
                                 else -> { head(body.size); out.write(body); out.flush() }
                             }
@@ -88,6 +89,16 @@ class OkHttpHttpTest {
             damage(0); whole(2, "the empty copy"); whole(2, "the new copy is kept")
             damage(2000); whole(3, "the cut copy"); whole(3, "the new copy is kept")
             dir.deleteRecursively()
+        }
+    }
+
+    /** SPC's server makes a file of a new run before it writes it. */
+    @Test fun anEmptyAnswerIsNotKept() = runBlocking<Unit> {
+        Server().use { server ->
+            val http = client()
+            assertEquals(0, http.get(server.url + "/new.tif").body.size)
+            assertArrayEquals(body, http.get(server.url + "/new.tif").body); assertArrayEquals(body, http.get(server.url + "/new.tif").body)
+            assertEquals("the empty one is asked for again, the whole one is kept", 2, server.asked.get())
         }
     }
 
