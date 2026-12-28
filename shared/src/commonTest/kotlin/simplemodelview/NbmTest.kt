@@ -144,6 +144,25 @@ class NbmTest {
         assertTrue(NbmCatalog.families.size < 50)
     }
 
+    @Test fun dryWindyWeatherOffersThePairsThatAreMade() {
+        val f = NbmCatalog.families.first { it.id == "probrhwind" }
+        assertEquals(16, f.variants.size)
+        assertEquals("probrhlte20wspdgte15", f.first.id)                    // the REFS page's pair, not the first of the list
+        assertEquals(listOf("35", "30", "25", "20", "15", "10").map { "RH \u2264 $it%" }, f.firstChoices)
+        assertEquals(listOf("Wind \u2265 30 mph"), f.secondChoices("RH \u2264 10%"))
+        assertEquals("probrhlte15wgustgte35", f.variant("RH \u2264 15%", "Gusts \u2265 35 mph").id)
+        // the names are the bucket's folders (the table was made from its listing), all on the 00/06/12/18Z runs
+        assertTrue(f.variants.all { NbmCoverage.brief(it.id) == "00/06/12/18Z runs" })
+        assertEquals("%", f.first.style.units)
+    }
+
+    @Test fun ventilationIsShownInKnotFeet() {
+        val p = NbmCatalog.byId("vrate")!!
+        assertEquals("kt\u00B7ft", p.style.units)
+        assertEquals(1000.0, p.style.factor)                                  // the files have thousands
+        assertEquals(NbmCatalog.FIRE, p.group)
+    }
+
     @Test fun contourLinesOnlyForTheTemperatureFields() {
         for (id in listOf("nbm_temp", "nbm_appttemp", "nbm_dewpoint", "nbm_maxt", "nbm_mint", "nbm_tempp90")) assertNotNull(Contours.specFor(id, "F"), id)
         assertNull(Contours.specFor("nbm_temp", "C"))

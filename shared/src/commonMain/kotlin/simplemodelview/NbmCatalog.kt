@@ -12,9 +12,9 @@ data class NbmProduct(
     val pickerId: String get() = "nbm_$id"
 }
 
-/** A product of the picker: its fields (variants), the first being the one shown when it is picked. */
-class NbmFamily(val id: String, val title: String, val group: String, val variants: List<NbmProduct>) {
-    val first: NbmProduct get() = variants.first()
+/** A product of the picker: its fields (variants), in the order of its choices. The one shown when it is picked is [start], or the first. */
+class NbmFamily(val id: String, val title: String, val group: String, val variants: List<NbmProduct>, private val start: String? = null) {
+    val first: NbmProduct get() = variants.firstOrNull { it.id == start } ?: variants.first()
     /** The values of the first drop list (time window, hour or 24 h maximum, ...), in order. */
     val firstChoices: List<String> get() = variants.map { it.a }.distinct()
     /** The values of the second drop list (percentile, threshold) that go with [a], in order. */
@@ -35,9 +35,9 @@ object NbmCatalog {
     const val SKY = "Sky and visibility"
     const val STORMS = "Storms"
     const val PROBABILITY = "Probabilities"
-    const val OTHER = "Fire and more"
+    const val FIRE = "Fire weather"
 
-    val groups = listOf(TEMPERATURE, WIND, PRECIP, SKY, STORMS, PROBABILITY, OTHER)
+    val groups = listOf(TEMPERATURE, WIND, PRECIP, SKY, STORMS, PROBABILITY, FIRE)
 
     // the colors are the REFS viewer's (SpcColormaps), so the same field looks the same on every page
     private val dewpoint = siteStyle("td2m_mean", Style(
@@ -73,6 +73,10 @@ object NbmCatalog {
     private val mixingHeight = Style(Kind.Blended, Palettes.rainbow(0.0, 6000.0), factor = 100.0, units = "ft", digits = 0)
     private val snowLevel = Style(Kind.Blended, Palettes.rainbow(0.0, 14000.0), hideBelow = 1.0, units = "ft", digits = 0)
     private val snowRatio = Style(Kind.Blended, Palettes.rainbow(5.0, 20.0), hideBelow = 1.0, units = ":1", digits = 0)
+    // the chance of dry air and wind together, in the colors of the REFS page's product of the same meaning
+    private val dryWind = siteStyle("rh2m_s10m_prob_t<020_t>015", probability)
+    // stored in thousands of knot-feet (28 485 m2/s in the GRIB file of the same hour is 182 here), shown in knot-feet
+    private val ventilation = Style(Kind.Blended, Palettes.rainbow(0.0, 150000.0), factor = 1000.0, units = "kt\u00B7ft", digits = 0)
     private val fireIndex = Style(Kind.Blended, Palettes.rainbow(0.0, 60.0), units = "", digits = 0)
     private val hours = Style(Kind.Blended, Palettes.rainbow(0.0, 12.0), hideBelow = 0.5, units = "h", digits = 0)
 
@@ -107,10 +111,10 @@ object NbmCatalog {
             add(percentile(1), a, P01); add(percentile(5), a, P05); add(percentile(10), a, LOW); add(percentile(25), a, P25); add(percentile(50), a, MEDIAN)
             add(percentile(75), a, P75); add(percentile(90), a, HIGH); add(percentile(95), a, P95); add(percentile(99), a, P99)
         }
-        fun build() = NbmFamily(id, title, group, fields)
+        fun build(start: String?) = NbmFamily(id, title, group, fields, start)
     }
 
-    private fun family(id: String, title: String, group: String, style: Style, body: FamilyBuilder.() -> Unit) = FamilyBuilder(id, title, group, style).apply(body).build()
+    private fun family(id: String, title: String, group: String, style: Style, start: String? = null, body: FamilyBuilder.() -> Unit) = FamilyBuilder(id, title, group, style).apply(body).build(start)
 
     /** The picker's products. Where the files have several time windows, percentiles or thresholds of one quantity they are choices of one product. */
     val families: List<NbmFamily> = listOf(
@@ -125,7 +129,6 @@ object NbmCatalog {
         family("wspd24max", "Wind speed, 24 h maximum", WIND, wind) { spread(null) { "wspd24maxp$it" } },
         family("wgust24max", "Wind gust, 24 h maximum", WIND, wind) { spread(null) { "wgust24maxp$it" } },
         family("windheight", "Wind speed at a height", WIND, wind) { add("windspd30", "30 m"); add("windspd80", "80 m") },
-        family("trwspd", "Transport wind speed", WIND, wind) { add("trwspd") },
 
         family("qpf", "Rainfall", PRECIP, rain) {
             add("qpf01", "1 h", BLEND); add("qpf06", "6 h", BLEND); add("qpf06p90", "6 h", HIGH); add("qpf06total", "Total so far", BLEND)
@@ -151,7 +154,6 @@ object NbmCatalog {
         family("vis", "Visibility", SKY, visibility) { add("vis") },
         family("ceil", "Cloud ceiling", SKY, ceiling) { add("ceil") },
         family("dswrf", "Downward solar radiation", SKY, solar) { add("dswrf") },
-        family("mixhgt", "Mixing height", SKY, mixingHeight) { add("mixhgt") },
 
         family("sbcape", "Surface-based CAPE", STORMS, cape) { add("sbcape", b = BLEND); add("sbcapep10", b = LOW); add("sbcapep50", b = MEDIAN); add("sbcapep90", b = HIGH) },
         family("tstm", "Chance of thunderstorms", STORMS, probability) { add("tstm01", "1 h"); add("tstm03", "3 h"); add("tstm06", "6 h"); add("tstm12", "12 h") },
@@ -194,7 +196,17 @@ object NbmCatalog {
             add("visplte5", b = "5 mi or less")
         },
 
-        family("fosindx", "Fire weather index (Fosberg)", OTHER, fireIndex) { add("fosindx") },
+        // wind (or gust) and humidity together: only these pairs are made; the folder names have the wind in mph
+        family("probrhwind", "Dry, windy chance", FIRE, dryWind, start = "probrhlte20wspdgte15") {
+            for ((rh, kind, mph) in listOf(
+                Triple(35, "wspd", 10), Triple(35, "wgust", 25), Triple(30, "wspd", 15), Triple(25, "wspd", 10), Triple(25, "wspd", 15), Triple(25, "wspd", 20), Triple(25, "wgust", 30), Triple(25, "wgust", 55),
+                Triple(20, "wspd", 15), Triple(20, "wspd", 20), Triple(20, "wspd", 30), Triple(15, "wspd", 15), Triple(15, "wspd", 20), Triple(15, "wgust", 25), Triple(15, "wgust", 35), Triple(10, "wspd", 30),
+            )) add("probrhlte$rh${kind}gte$mph", "RH \u2264 $rh%", (if (kind == "wspd") "Wind" else "Gusts") + " \u2265 $mph mph")
+        },
+        family("fosindx", "Fire weather index (Fosberg)", FIRE, fireIndex) { add("fosindx") },
+        family("vrate", "Ventilation rate", FIRE, ventilation) { add("vrate") },
+        family("mixhgt", "Mixing height", FIRE, mixingHeight) { add("mixhgt") },
+        family("trwspd", "Transport wind speed", FIRE, wind) { add("trwspd") },
     )
 
     /** Every field of every product (the bucket's folder names are unique). */

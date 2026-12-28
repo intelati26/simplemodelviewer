@@ -1,6 +1,9 @@
 # NBM fire weather: what exists, what is missing, what building it needs
 
-Written 2026-12-20 from the real indexes of the 12Z run of 2026-12-19 (CONUS), the NBM v5.0 service change notice (SCN 26-24) and the app's code. Nothing is built.
+Written 2026-12-20 from the real indexes of the 12Z run of 2026-12-19 (CONUS), the NBM v5.0 service change notice (SCN 26-24) and the app's code.
+
+**Built 2026-12-28, more simply than planned here.** The rendered (GeoTIFF) files of v5.1 do have the 16 joint chances, as folders named with the thresholds: `probrhlte25wspdgte15` is humidity 25% or less with wind 15 mph or more, `probrhlte25wgustgte30` the same with gusts. That settles the unit (mph) and makes the GRIB reader below unnecessary; the 25% / 15 mph file of f024 (12Z 27 Dec) has the same mean and maximum as the GRIB record labeled `RH_le_25_WSPD_ge_6.7`. Hours: 1-60 hourly, 63-204 every 3, 210-264 every 6 h, on the 00, 06, 12 and 18Z runs. The rendered ventilation rate is in thousands of knot-feet (28,485 m2/s is 182). SPC's Days 3-8 are on the Overview's Fire map. The rest of this page is the plan as it was written.
+
 Owner's aim: use NBM more, rather than add another global model.
 
 ## What NBM has for fire weather

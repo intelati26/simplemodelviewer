@@ -117,6 +117,21 @@ class NbmGribTest {
         assertEquals(before + 1, http.urls.size)
     }
 
+    @Test fun barbsTakeTheDirectionOfTheirOwnWind() = runTest {
+        val asked = ArrayList<String>()
+        val http = FakeHttp { url, _ -> asked += url; HttpResult(200, ByteArray(4) { 1 }) }
+        val core = object : Core by StubCore { override fun decodeGeotiff(bytes: ByteArray) = GridField(Grid(7, 1, 1), floatArrayOf(290f)) }
+        val run = NbmCycle(2026, 12, 27, 12, "blendv5.1").epoch
+        fun file(f: String) = NbmFile("blendv5.1/conus/2026/12/27/1200/$f/blendv5.1_conus_${f}_2026-12-27T12:00_2026-12-28T12:00.tif", run, run + 24 * 3600, null, 1L)
+        val repo = NbmRepository(http, core)
+        assertEquals(290f, repo.loadWindDirection(file("trwspd"))!![0])
+        repo.loadWindDirection(file("windgust"))
+        assertEquals(listOf("trwdir", "winddir"), asked.map { it.substringAfter("/1200/").substringBefore('/') })
+        assertTrue(asked[0].contains("_conus_trwdir_2026"))
+        assertNull(repo.loadWindDirection(file("mixhgt")))
+        assertEquals(2, asked.size)
+    }
+
     @Test fun newerGribRunsGoOnTopWhenTheRenderedFilesAreBehind() = runTest {
         val now = epochOf(2026, 11, 5, 16, 0, 0)
         val http = FakeHttp { url, _ ->

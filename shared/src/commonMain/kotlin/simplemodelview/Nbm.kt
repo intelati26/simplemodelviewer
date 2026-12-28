@@ -339,7 +339,8 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
             } else {
                 val folder = file.key.split('/').dropLast(1).lastOrNull() ?: return null
                 if (!nbmFieldHasBarbs(folder)) return null
-                val key = file.key.replace("/$folder/", "/winddir/").replace("_${folder}_", "_winddir_")
+                val from = if (folder == "trwspd") "trwdir" else NbmGribFields.WIND_DIRECTION          // (the transport wind has a direction of its own)
+                val key = file.key.replace("/$folder/", "/$from/").replace("_${folder}_", "_${from}_")
                 download(file.copy(key = key)).let { decoding { core.decodeGeotiff(it).values } }
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
@@ -393,5 +394,5 @@ class NbmRepository(private val http: Http, private val core: Core, private val 
     }
 }
 
-/** Whether a blend field's frames get wind barbs (see [NbmRepository.loadWindDirection]): the wind speed, the gust, their percentiles and the speed at 30 and 80 m. */
-fun nbmFieldHasBarbs(field: String): Boolean = field in setOf("windspd", "windgust", "windspd30", "windspd80") || field.startsWith("wspdp") || field.startsWith("wgustp")
+/** Whether a blend field's frames get wind barbs (see [NbmRepository.loadWindDirection]): the wind speed, the gust, their percentiles, the speed at 30 and 80 m and the transport wind. */
+fun nbmFieldHasBarbs(field: String): Boolean = field in setOf("windspd", "windgust", "windspd30", "windspd80", "trwspd") || field.startsWith("wspdp") || field.startsWith("wgustp")
