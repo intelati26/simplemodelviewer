@@ -73,7 +73,7 @@ internal class RadarCarScreen(carContext: CarContext) : Screen(carContext) {
         val now = System.currentTimeMillis() / 1000
         val valid = radar.validTime
         val pane = Pane.Builder()
-            .addRow(Row.Builder().setTitle(radar.product.displayTitle).addText(radar.message ?: valid?.let { "Valid ${formatClock(it, now)}  ·  ${formatAge(now - it)} ago" } ?: "No scan yet").build())
+            .addRow(Row.Builder().setTitle(radar.product.displayTitle).addText(listOfNotNull(valid?.let { "Valid ${formatClock(it, now)}  ·  ${formatAge(now - it)} ago" }, radar.message).joinToString("  ·  ").ifEmpty { "No scan yet" }).build())
             .addRow(Row.Builder().setTitle(radar.sector.name).addText("MRMS, NOAA/NSSL. Not for warnings or safety decisions.").build())
             .addAction(Action.Builder().setTitle("‹ Product").setOnClickListener { radar.stepProduct(-1) }.build())
             .addAction(Action.Builder().setTitle("Product ›").setOnClickListener { radar.stepProduct(1) }.build())

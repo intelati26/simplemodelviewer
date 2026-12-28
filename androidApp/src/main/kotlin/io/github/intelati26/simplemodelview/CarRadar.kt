@@ -40,6 +40,7 @@ internal class CarRadar(private val scope: CoroutineScope, private val onChange:
     var sectorIndex = 0; private set
     var bitmap: Bitmap? = null; private set
     var validTime: Long? = null; private set
+    private var drawn: Pair<Int, Int>? = null          // the product and sector [bitmap] is of
     var message: String? = "Loading…"; private set
     var dark = true
 
@@ -54,6 +55,9 @@ internal class CarRadar(private val scope: CoroutineScope, private val onChange:
         job?.cancel()
         val product = product
         val sector = sector
+        // (the last picture stays while its own newer scan is read, never under another product's or sector's name)
+        val asked = productIndex to sectorIndex
+        if (drawn != asked) { bitmap = null; validTime = null; drawn = null }
         message = "Loading…"
         onChange()
         job = scope.launch {
@@ -71,6 +75,7 @@ internal class CarRadar(private val scope: CoroutineScope, private val onChange:
                     renderer.render(picture, picture.style, frame.window.values, emptyList(), view, dark, contours = false, halo = mrmsHasHalo(product))
                 }
                 bitmap = map
+                drawn = asked
                 validTime = file.validTime
                 message = null
             } catch (e: CancellationException) {
