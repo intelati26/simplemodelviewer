@@ -871,13 +871,13 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             windFields = gpuWindFieldsFor(product, style, data, v)
             particles = if (windFields != null) GpuParticles.forGridWind(product, data, v, dark, _state.value.settings) else null
             map.barbs = if (windFields != null && !windStreamlines(product) && particles == null) gpu.windBarbs(product, data, v, dark, _state.value.settings.barbDensity)?.let { v to it } else null
+            if (!PaintballLines.isPaintballLines(product.id)) map.noPaintballLines()
             var gf = gpuFieldFor(product, style, data, v) ?: windFields?.firstOrNull()
             if (gf != null && PaintballLines.isPaintballLines(product.id) && !map.gpuPaintballLines(product, data, members.size, v, dark)) gf = null
             // the member's helicity: a faint fill (a second GPU field) and its lines, GPU layers where they can be, else on the picture
             uhFill = if (uh != null && gf != null && !_state.value.compare && !gpu.off && gpu.mode() == 4 && map.contoursOwned()) gpu.field(UH_FILL_STYLE, uh, v) else null
             val rotation = uhLines(product.grid, uh, "${_state.value.cycle?.label}|${_state.value.timeIndex}|${_state.value.member}")
-            // (a member-probability product has its own lines there, made just above: not to be cleared)
-            val rotationOnGpu = !PaintballLines.isPaintballLines(product.id) && map.gpuFieldLines(if (gf != null) rotation else emptyList(), v, dark) && gf != null
+            val rotationOnGpu = map.gpuFieldLines(if (gf != null) rotation else emptyList(), v, dark) && gf != null
             val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines) + (if (rotationOnGpu) emptyList() else rotation), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
             Four(picture, style, v, gf)
         }

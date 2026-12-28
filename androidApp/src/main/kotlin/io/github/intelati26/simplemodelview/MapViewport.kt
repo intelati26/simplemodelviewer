@@ -35,22 +35,25 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
     // ---- what the GPU draws ----
 
     class GpuContours(val view: View, val layers: List<GpuLayer>, val labels: GpuTextLayer?)
+    private val own = PaneLines()
     var contours: GpuContours? = null
-    private var outlineLayers: Pair<View, List<GpuLayer>>? = null
+        set(value) { field = value; own.contours = value?.laid() }
     var barbs: Pair<View, List<GpuLayer>>? = null
-    private var fieldLines: Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? = null
+        set(value) { field = value; own.barbs = value?.let { LaidLines(it.first, it.second) } }
+
+    private fun GpuContours.laid() = LaidLines(view, layers, listOfNotNull(labels))
 
     /**
      * A page's own lines of other fields (the updraft helicity's, the model's dewpoint beside the radar's) as GPU layers for [v], traced as the bitmap does (the renderer keeps the
      * traced lines). True when the GPU draws them, and the page then leaves them off its bitmap; false when it cannot (the bitmap keeps them).
      */
     fun gpuFieldLines(lines: List<FieldLines>, v: View, dark: Boolean): Boolean {
-        fieldLines = traceFieldLines(lines, v, dark)
-        return lines.isEmpty() || fieldLines != null
+        own.field = traceFieldLines(lines, v, dark)
+        return lines.isEmpty() || own.field != null
     }
 
     /** [lines] traced for [v] without keeping them as the page's own (a compare's second pane has its own); null when there are none or the GPU cannot draw them. */
-    fun traceFieldLines(lines: List<FieldLines>, v: View, dark: Boolean): Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? {
+    fun traceFieldLines(lines: List<FieldLines>, v: View, dark: Boolean): LaidLines? {
         if (lines.isEmpty() || gpu.off || !contoursOwned()) return null
         val layers = ArrayList<GpuLayer>(); val labels = ArrayList<GpuTextLayer>()
         for (f in lines) {
@@ -58,7 +61,7 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
             layers += gpu.contourLayers(traced, v, f.spec.color, dark, f.dashed)
             if (f.labeled) gpu.contourLabels(traced, v, f.spec.color, dark)?.let { labels += it }
         }
-        return v to (layers to labels)
+        return LaidLines(v, layers, labels)
     }
 
     /**
@@ -66,51 +69,47 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
      * contours, the outlines, the wind barbs, [extra] (a page's own), then the place marks on top. Null when the GPU does not draw lines (it then draws nothing: the
      * bitmap has it all, see [bitmapExtras]).
      */
-    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList(), contoursOf: GpuContours? = contours, barbsOf: Pair<View, List<GpuLayer>>? = barbs, linesOf: Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? = fieldLines): List<GpuLayer>? {
-        if (v == null) return null
-        val lines = gpu.layers(v, dark, roads, counties) ?: return null
-        val c = contoursOf?.takeIf { it.view === v }?.layers ?: emptyList()
-        val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
-        val b = barbsOf?.takeIf { it.first === v }?.second ?: emptyList()
-        val f = linesOf?.takeIf { it.first === v }?.second?.first ?: emptyList()
-        return lines + c + f + o + b + extra + gpu.markLayers(LocationMarks.current(), v, dark)
-    }
+    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList()): List<GpuLayer>? =
+        if (v == null) null else withBorders(v, dark, counties, roads, own.first(v) + extra)
 
-    /**
-     * The line layers of a compare's second pane: the shared borders, outlines and marks, with only the contours, barbs and field lines given here. The page's own ([contours], [barbs],
-     * the field lines) belong to the first pane and are never drawn on the second.
-     */
-    fun secondLayers(v: View?, dark: Boolean, counties: Int, contoursOf: GpuContours?, barbsOf: Pair<View, List<GpuLayer>>? = null, linesOf: Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? = null): List<GpuLayer>? =
-        layers(v, dark, counties, contoursOf = contoursOf, barbsOf = barbsOf, linesOf = linesOf)
+    /** The line layers of a compare's second pane: the shared borders, outlines and marks, with only the contours, barbs and field lines given here (never the first pane's: [PaneLines]). */
+    fun secondLayers(v: View, dark: Boolean, counties: Int, contoursOf: GpuContours?, barbsOf: Pair<View, List<GpuLayer>>? = null, linesOf: LaidLines? = null): List<GpuLayer>? =
+        withBorders(v, dark, counties, AppContainer.extras.state.value.roads, own.second(v, contoursOf?.laid(), linesOf, barbsOf?.let { LaidLines(it.first, it.second) }))
+
+    private fun withBorders(v: View, dark: Boolean, counties: Int, roads: Boolean, over: List<GpuLayer>): List<GpuLayer>? =
+        gpu.layers(v, dark, roads, counties)?.let { it + over + gpu.markLayers(LocationMarks.current(), v, dark) }
 
     /**
      * The member-probability lines of a paintball-lines product (10 / 30 / 50 / 70 / 90 % of the members over the threshold, blurred over a neighborhood, a color a level, the 50 % line
      * heavier) as GPU layers with their labels, as the exports draw them. True when the GPU draws them (the bitmap then leaves them out).
      */
     fun gpuPaintballLines(product: Product, mask: FloatArray, members: Int, v: View, dark: Boolean): Boolean {
-        if (gpu.off || !contoursOwned() || mask.size < product.grid.cells) { fieldLines = null; return false }
+        if (gpu.off || !contoursOwned() || mask.size < product.grid.cells) { own.probability = null; return false }
         val grid = product.grid
         val share = simplemodelview.PaintballLines.share(mask, grid.columns, grid.rows, members.takeIf { it > 0 } ?: 10)
         val lines = Contours.lines(share, grid, v, Style(), simplemodelview.ContourSpec(10.0, boldEvery = 50.0, labelSuffix = "%"), smoothing = 1, levelsOverride = simplemodelview.PaintballLines.levels) + simplemodelview.PaintballLines.outlines(mask, grid, v)
         val k = (v.pixelWidth / android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()).coerceAtLeast(0.35f)
         val (layers, labels) = gpu.paintballLayers(lines, v, dark, k)
-        fieldLines = v to (layers to labels)
+        own.probability = LaidLines(v, layers, labels)
         return true
     }
+
+    /** The page shows a product without probability lines. */
+    fun noPaintballLines() { own.probability = null }
 
     /** What the bitmap draws of the shared map extras: the highways, when they are on and the GPU does not draw the lines. */
     fun bitmapExtras(): MapExtras? = if (AppContainer.extras.state.value.roads && !gpu.linesOwned()) MapExtras(roads = true) else null
 
-    /** The names the GPU draws for [v]: the contours' labels. */
-    fun text(v: View?): List<GpuTextLayer> = (contours?.takeIf { !gpu.off && v != null && it.view === v }?.labels?.let { listOf(it) } ?: emptyList()) + (fieldLines?.takeIf { !gpu.off && v != null && it.first === v }?.second?.second ?: emptyList())
+    /** The names the GPU draws for [v]: the labels of its contours and other lines. */
+    fun text(v: View?): List<GpuTextLayer> = if (gpu.off || v == null) emptyList() else own.labels(v)
 
     /**
      * Warning and outlook outlines: drawn by the GPU when it draws the field ([gf]), so they stay sharp at every zoom; else they go back to the bitmap.
      * Returns what the bitmap still has to draw.
      */
     fun outlines(v: View, gf: GpuField?, draws: List<AlertDraw>, edge: Int = 0): List<AlertDraw> {
-        outlineLayers = if (gf != null && !gpu.off) v to gpu.alertLayers(draws, v, edge) else null
-        return if (outlineLayers != null) emptyList() else draws
+        own.outlines = if (gf != null && !gpu.off) LaidLines(v, gpu.alertLayers(draws, v, edge)) else null
+        return if (own.outlines != null) emptyList() else draws
     }
 
     /**
@@ -141,7 +140,7 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
         gpu.fail()
         contours = null
         barbs = null
-        outlineLayers = null
+        own.clear()
     }
 
     // ---- taps and places ----
