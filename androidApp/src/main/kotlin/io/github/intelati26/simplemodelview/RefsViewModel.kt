@@ -874,7 +874,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             uhFill = if (uh != null && gf != null && !_state.value.compare && !gpu.off && gpu.mode() == 4 && map.contoursOwned()) gpu.field(UH_FILL_STYLE, uh, v) else null
             val rotation = uhLines(product.grid, uh, "${_state.value.cycle?.label}|${_state.value.timeIndex}|${_state.value.member}")
             val rotationOnGpu = gf != null && !_state.value.compare && map.gpuFieldLines(rotation, v, dark)
-            if (rotation.isEmpty()) map.gpuFieldLines(rotation, v, dark)
+            if (rotation.isEmpty() && !PaintballLines.isPaintballLines(product.id)) map.gpuFieldLines(rotation, v, dark)
             val picture = renderer.render(product, style, data, members, v, dark, extras = map.bitmapExtras(), alerts = outlines(v, gf, outlookDraws(core, outlook, v, valid)), contours = _state.value.settings.contours && !gpuContoursOn(), counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity, fieldLines = listOfNotNull(guide?.lines) + (if (rotationOnGpu) emptyList() else rotation), part = if (gf != null) RenderPart.Over else RenderPart.All, borders = !gpu.linesOwned(), windBarbs = map.barbs == null && particles == null)
             Four(picture, style, v, gf)
         }
