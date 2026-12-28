@@ -325,26 +325,47 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun areaView(area: ShareArea, grid: Grid): View = exportWindow(core, area, grid, viewFor(_state.value.sector, grid), floatArrayOf(0f, 0f, 1f, 1f))
 
-    /** What an export of the hours at [indices] of the run on show is: each hour's field read again (kept on the disk), over the area chosen. */
-    private fun exportJob(area: ShareArea, indices: List<Int>): ExportJob {
+    /** What an export of the hours at [indices] of the run on show is: each hour's field read again (kept on the disk), over the area chosen.
+     * In a compare the second picture is on it too, from one run for all the hours; an hour that run lacks is left out (its last picture under a later time would mislead).
+     */
+    private suspend fun exportJob(area: ShareArea, indices: List<Int>): ExportJob {
         val st = _state.value
         val run = st.run ?: throw IllegalStateException("no run")
         val product = st.product
-        val leads = indices.map { st.leads[it] }
-        val pane = ExportPane(product.title) { i ->
+        val asked = indices.map { st.leads[it] }
+        val beside = if (st.compare) exportBeside(st, product, run, asked) else null
+        val leads = if (beside == null) asked else asked.filter { beside.has(run.valid(it)) }
+        val first = ExportPane((if (beside != null) "${st.model.title} \u00B7 " else "") + product.title) { i ->
             val lead = leads[i]
             val field = repo.loadProduct(run, lead, product)
             val shown = Product(product.id, product.title, product.group, product.style, hasMembers = false, timeDimension = null, grid = field.grid)
-            val lines = if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead, loadUh(run, lead)) else emptyList()
+            val lines = linesOver(run, lead, product)
             outlook.ensure(run.valid(lead), run.epoch)
-            val wind = if (HourlyCatalog.hasBarbs(product.id)) repo.loadWind10(run, lead)?.let { (u, w) -> SurfaceWind(field.grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) } else null
+            val wind = barbsOver(run, lead, product, field.grid)
             PaneField(field.grid, field.values, shown, extras = { box -> RenderExtras(fieldLines = lines, alerts = outlookDraws(core, outlook, box, run.valid(lead), run.epoch), surfaceWind = wind) })
         }
+        val panes = if (beside == null) listOf(first) else listOf(first, ExportPane(if (st.diff) "${st.model.title} minus ${beside.label} \u00B7 ${product.title}" else "${beside.label} \u00B7 ${beside.title}") { i ->
+            val a = first.field(i)!!
+            val b = beside.read(run.valid(leads[i]))
+            if (!sameCells(b.product.grid, a.grid)) throw NoSecondPane("${beside.name} is on another grid than ${st.model.title}.")
+            val pane = PaneField(a.grid, b.values, b.product.copy(grid = a.grid), members = b.members, extras = { box ->
+                RenderExtras(fieldLines = if (st.diff) emptyList() else b.lines, alerts = outlookDraws(core, outlook, box, run.valid(leads[i]), run.epoch), surfaceWind = b.wind.takeIf { !st.diff })
+            })
+            if (st.diff) differencePane(a, pane) ?: throw NoSecondPane("The difference needs a plain field in the same units.") else pane
+        })
         return ExportJob(
-            leads.map { lead -> ExportFrame({ "${st.model.title} ${run.label}  +$lead h  valid ${simplemodelview.formatUtc(run.valid(lead))}" }) },
-            listOf(pane), { grid -> areaView(area, grid) }, Drawing(false, 2, DEFAULT_BARB_DENSITY),
+            leads.map { lead -> ExportFrame({ "${run.label}  +$lead h  valid ${simplemodelview.formatUtc(run.valid(lead))}" }) },
+            panes, { grid -> areaView(area, grid) }, Drawing(false, 2, DEFAULT_BARB_DENSITY),
             { ext -> "${st.model.id}_${product.id}_${run.epoch}_f${leads.first()}.$ext" }, frameMillis = 250,
         )
+    }
+
+    /** The run beside this one for an export of the hours [leads]: the newest with the last of them, else with the first. Null, and said so, when there is none: the export is then of the one picture. */
+    private suspend fun exportBeside(st: HourlyState, product: GfsProduct, run: HourlyRun, leads: List<Int>): BesideRun? {
+        var why: String? = null
+        for (lead in listOf(leads.last(), leads.first()).distinct()) try { return besideAt(st, product, run, run.valid(lead)) } catch (e: NoSecondPane) { why = e.message }
+        reportNotice("Only ${st.model.title} is shared. $why")
+        return null
     }
 
     suspend fun buildShareFile(area: ShareArea, size: VideoSize?): java.io.File? {
@@ -357,13 +378,17 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         val window = loopFramesFor(st).ifEmpty { st.leads.indices.toList() }
         if (window.size < 2) return null
-        return exporter.loop(exportJob(area, window), size, onProgress)
+        val job = exportJob(area, window)
+        val left = window.size - job.frames.size
+        if (job.frames.size < 2) throw NoSecondPane("the other run has too few of these hours")
+        if (left > 0) reportNotice("$left of ${window.size} hours are left out of the loop: the other run does not have them.")
+        return exporter.loop(job, size, onProgress)
     }
 
     fun estimateLoopMegabytes(area: ShareArea, size: VideoSize): Double {
         val grid = shown?.first?.grid ?: return 0.0
         val window = areaView(area, grid)
-        return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight + window.pixelWidth / 6, loopFramesFor(_state.value).size.coerceAtLeast(1), frameMillis = 250)
+        return VideoSize.estimateMegabytes(size, window.pixelWidth, window.pixelHeight * (if (_state.value.compare) 2 else 1) + window.pixelWidth / 6, loopFramesFor(_state.value).size.coerceAtLeast(1), frameMillis = 250)
     }
 
     private fun windColorOf(id: String): String? = simplemodelview.WindProducts.parse(id)?.second?.key
@@ -591,19 +616,44 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A compare's second field: what it is called, its run and hour for the title, and the field as the renderer takes it. */
-    private class Beside(val name: String, val tag: String, val product: Product, val values: FloatArray, val members: List<String> = emptyList())
+    private class Beside(val name: String, val tag: String, val product: Product, val values: FloatArray, val members: List<String> = emptyList(),
+        val lines: List<FieldLines> = emptyList(), val wind: SurfaceWind? = null)      // (its own helicity lines and 10 m barbs, never the first map's)
 
-    /** [product] at [valid] from the other model's newest run that has it, or from this model's run before [run]. */
-    private suspend fun modelBeside(st: HourlyState, product: GfsProduct, run: HourlyRun, valid: Long): Beside {
+    /** The run a compare's second field comes from ([label]: "RRFS 28 12Z") and the field's [title], the times it [has] (asked for an export only), and how an hour of it is [read]: one for the picture on screen, the same one for every hour of a loop. */
+    private class BesideRun(val name: String, val label: String, val title: String, val has: suspend (Long) -> Boolean, val read: suspend (Long) -> Beside)
+
+    /** What the page compares [product] with, from the newest run that has [valid]. */
+    private suspend fun besideAt(st: HourlyState, product: GfsProduct, run: HourlyRun, valid: Long): BesideRun =
+        if (st.beside == simplemodelview.HourlyBeside.REFS) refsBeside(product, valid) else modelBeside(st, product, run, valid)
+
+    /** [product] from the other model's newest run that has [valid], or from this model's run before [run]. */
+    private suspend fun modelBeside(st: HourlyState, product: GfsProduct, run: HourlyRun, valid: Long): BesideRun {
         val earlier = st.beside == simplemodelview.HourlyBeside.EARLIER
         val other = if (earlier) st.model else st.model.beside
         val (runB, leadB) = runWith(other, valid, product, if (earlier) run.epoch else Long.MAX_VALUE)
             ?: throw NoSecondPane(if (earlier) "No earlier ${other.title} run reaches this hour." else "${other.title} has no run with this hour yet.")
         val productB = HourlyCatalog.products(runB).firstOrNull { it.id == product.id } ?: throw NoSecondPane("${other.title} has no ${product.title}.")
-        val f = repo.loadProduct(runB, leadB, productB)
+        var leads: Set<Int>? = null
         val at = runB.label.substringAfter(' ')
-        return Beside(if (earlier) at.substringAfter(' ') else other.title, "${other.title} $at f$leadB", Product(productB.id, productB.title, productB.group, productB.style, hasMembers = false, timeDimension = null, grid = f.grid), f.values)
+        val name = if (earlier) at.substringAfter(' ') else other.title
+        fun leadOf(time: Long) = ((time - runB.epoch) / 3600).toInt()
+        return BesideRun(name, "${other.title} $at", productB.title, { time ->
+            val have = leads ?: (repo.leads(runB).filter { it in runB.viewLeads }.toSet() + leadB).also { leads = it }
+            time >= runB.epoch && leadOf(time) in have
+        }) { time ->
+            val f = repo.loadProduct(runB, leadOf(time), productB)
+            Beside(name, "${other.title} $at f${leadOf(time)}", Product(productB.id, productB.title, productB.group, productB.style, hasMembers = false, timeDimension = null, grid = f.grid), f.values,
+                lines = linesOver(runB, leadOf(time), productB), wind = barbsOver(runB, leadOf(time), productB, f.grid))
+        }
     }
+
+    /** The updraft helicity lines that go over [product] at an hour of [run]; none for a product without them. */
+    private suspend fun linesOver(run: HourlyRun, lead: Int, product: GfsProduct): List<FieldLines> =
+        if (product.id == HourlyCatalog.COMPOSITE_UH) uhLines(run, lead, loadUh(run, lead)) else emptyList()
+
+    /** The 10 m wind barbs that go over [product] (the wind and the gust) at an hour of [run]. */
+    private suspend fun barbsOver(run: HourlyRun, lead: Int, product: GfsProduct, grid: Grid): SurfaceWind? =
+        if (HourlyCatalog.hasBarbs(product.id)) repo.loadWind10(run, lead)?.let { (u, w) -> SurfaceWind(grid, simplemodelview.Underlay.componentPlanes(u, w), trueFrame = false) } else null
 
     /** Whether two grids have their cells at the same places: the REFS grid is the HRRR's, but known by its own number. */
     private fun sameCells(a: simplemodelview.Grid, b: simplemodelview.Grid): Boolean {
@@ -617,18 +667,21 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
 
     private var refsStore: simplemodelview.CycleStore? = null
 
-    /** The REFS field that goes with [product] at [valid], from SPC's newest run that has the hour. */
-    private suspend fun refsBeside(product: GfsProduct, valid: Long): Beside {
+    /** The REFS field that goes with [product] from SPC's newest run that has [valid]. */
+    private suspend fun refsBeside(product: GfsProduct, valid: Long): BesideRun {
         val id = simplemodelview.HourlyBeside.refsProduct(product.id) ?: throw NoSecondPane("REFS has nothing to set beside ${product.title}.")
         val refs = AppContainer.repo
         for (cycle in refs.findCycles(System.currentTimeMillis() / 1000)) {
             if (valid < cycle.epochSeconds) continue
             val s = refsStore?.takeIf { it.cycle == cycle } ?: refs.open(cycle)
             val p = s.products.firstOrNull { it.id == id } ?: continue
-            val at = refs.validTimes(s, p).indexOf(valid)
-            if (at < 0) continue
+            val times = refs.validTimes(s, p)
+            if (valid !in times) continue
             refsStore = s
-            return Beside("REFS", "REFS ${cycle.hour.toString().padStart(2, '0')}Z f${(valid - cycle.epochSeconds) / 3600}", p, refs.readFrame(s, p, at, 0), refs.members(s))
+            val label = "REFS ${cycle.hour.toString().padStart(2, '0')}Z"
+            return BesideRun("REFS", label, p.title, { time -> time in times }) { time ->
+                Beside("REFS", "$label f${(time - cycle.epochSeconds) / 3600}", p, refs.readFrame(s, p, times.indexOf(time), 0), refs.members(s))
+            }
         }
         throw NoSecondPane("REFS has no run with this hour yet.")
     }
@@ -639,10 +692,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         showSecondPane(st.compare && !st.playing, st.paneB != null, SECOND) {
             val valid = run.valid(lead)
             update { it.copy(paneBLoading = true) }
-            val b = when (st.beside) {
-                simplemodelview.HourlyBeside.REFS -> refsBeside(product, valid)
-                else -> modelBeside(st, product, run, valid)
-            }
+            val b = besideAt(st, product, run, valid).read(valid)
             if (!sameCells(b.product.grid, field.grid)) throw NoSecondPane("${b.name} is on another grid than ${st.model.title}.")
             val tag = b.tag + " \u00B7 "      // (first: the title is cut at the end)
             val syn0 = b.product.copy(grid = field.grid)

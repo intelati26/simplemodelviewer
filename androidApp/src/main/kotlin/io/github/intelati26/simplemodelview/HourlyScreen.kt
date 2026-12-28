@@ -201,7 +201,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
             "Not affiliated with or endorsed by NOAA or the NWS. Experimental viewing only: do not use it for warnings or safety decisions; follow official NWS products.",
     )
     if (sharing) ModelShareDialog(
-        sector = s.sector.name, canLoop = s.leads.size > 1, estimate = vm::estimateLoopMegabytes, makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile,
+        sector = s.sector.name, canLoop = s.leads.size > 1, comparing = s.compare, estimate = vm::estimateLoopMegabytes, makePicture = vm::buildShareFile, makeLoop = vm::buildLoopFile,
         loopTitle = "${s.model.title} loop · ${s.product.title}", onNotice = vm::reportNotice, disclaimer = disclaimer(s.model), onDismiss = { sharing = false },
     )
 }
