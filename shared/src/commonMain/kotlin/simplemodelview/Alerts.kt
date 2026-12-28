@@ -402,6 +402,9 @@ class LastAlerts {
     }
 }
 
+/** Of the outlines read before, those of [kinds] still in force at [now]: what stays on the map when a new reading fails, so that a warning is not taken down by a lost connection. */
+fun stillInForce(before: List<AlertShape>, kinds: Set<AlertKind>, now: Long): List<AlertShape> = before.filter { it.kind in kinds && (it.expires ?: Long.MAX_VALUE) > now }
+
 class AlertsRepository(private val http: Http, private val last: LastAlerts = LastAlerts.shared) {
     /** An answer with nothing in it: with these types asked for across the whole country, the service failing rather than a quiet day. */
     private fun emptyAnswer(body: ByteArray) = body.size < 200 && "\"features\":[]" in body.decodeToString().filterNot { it.isWhitespace() }
@@ -470,7 +473,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
 
     /**
      * The active SPC mesoscale discussions and WPC mesoscale precipitation discussions: each index page names the recent ones, each is read and kept
-     * when its validity covers now. A source that cannot be read is skipped (the other still shows).
+     * when its validity covers now. A source that cannot be read is skipped (the other still shows); neither answering is an error, not "none".
      */
     suspend fun discussions(nowEpochSeconds: Long): List<AlertShape> {
         val found = ArrayList<AlertShape>()
@@ -488,6 +491,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
                 if (page.status == 200) parseDiscussionPage(page.body.decodeToString(), number, spc = false, nowEpochSeconds = nowEpochSeconds)?.takeIf { active(it, nowEpochSeconds) }?.let { found += it }
             }
         }
+        if (spcIndex?.status != 200 && wpcIndex?.status != 200) throw RefsException("could not read the discussions")
         return found
     }
 

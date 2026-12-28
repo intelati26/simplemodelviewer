@@ -285,6 +285,8 @@ data class ProbSevereState(
     val shapes: List<simplemodelview.PlaceShape> = emptyList(),
     val asOf: Long? = null,
     val note: String? = null,
+    /** The last reading failed: [note] says why (else it is only a remark). */
+    val failed: Boolean = false,
     val busy: Boolean = false,
 )
 
@@ -328,7 +330,7 @@ class ProbSevereModel(private val repo: simplemodelview.ProbSevereRepository, pr
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (_state.value.enabled) _state.value = _state.value.copy(busy = false, note = e.message ?: "ProbSevere could not be read")
+                if (_state.value.enabled) _state.value = _state.value.copy(busy = false, failed = true, note = e.message ?: "ProbSevere could not be read")
             }
         }
     }
@@ -341,6 +343,8 @@ class ProbSevereModel(private val repo: simplemodelview.ProbSevereRepository, pr
 
 /** Storm motion arrows (from NOAA's MRMS ProbSevere JSON): on or off; [version] changes when there is something new to draw. */
 data class StormMotionState(val enabled: Boolean = false, val version: Int = 0, val asOf: Long? = null, val note: String? = null, val busy: Boolean = false,
+    /** The last reading failed: [note] says why (else it is only a remark). */
+    val failed: Boolean = false,
     /** "Check velocity": storms whose ProbSevere tornado chance is this % or more are outlined and listed with the closest working radar; 0 is off. */
     val checkAt: Int = 0) {
     /** Storms are read for the arrows or for the check. */
@@ -385,6 +389,9 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
     fun storms(at: Long): List<simplemodelview.StormTrack> =
         if (!_state.value.reading) emptyList() else simplemodelview.nearestStormTime(files.keys, at)?.let { sets[it] }.orEmpty()
 
+    /** Whether the storms for a radar frame of [at] have been looked for: read, or none posted near it. */
+    fun read(at: Long): Boolean = files.isNotEmpty() && simplemodelview.nearestStormTime(files.keys, at).let { it == null || sets.containsKey(it) }
+
     /** The storms of [at] at or over the check's ProbTor (empty when the check is off). */
     fun flagged(at: Long): List<simplemodelview.StormTrack> =
         _state.value.checkAt.takeIf { it > 0 }?.let { limit -> storms(at).filter { (it.probTor ?: 0) >= limit } }.orEmpty()
@@ -407,20 +414,20 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
                     files = repo.list(); listedAt = now()
                 }
                 val time = simplemodelview.nearestStormTime(files.keys, at)
-                if (time == null) { _state.value = _state.value.copy(busy = false, note = "No storm motion is posted for this time"); return }
+                if (time == null) { _state.value = _state.value.copy(busy = false, failed = false, note = "No storm motion is posted for this time"); return }
                 if (sets[time] == null) {
                     _state.value = _state.value.copy(busy = true)
                     val storms = repo.load(files.getValue(time))
                     if (sets.size >= 40) sets.clear()
                     sets[time] = storms
-                    if (_state.value.reading) _state.value = _state.value.copy(version = _state.value.version + 1, asOf = time, busy = false,
+                    if (_state.value.reading) _state.value = _state.value.copy(version = _state.value.version + 1, asOf = time, busy = false, failed = false,
                         note = if (storms.none { it.moving } && _state.value.enabled) "No moving storms at this time" else null)
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (_state.value.reading) _state.value = _state.value.copy(busy = false, note = e.message ?: "Storm motion could not be read")
+            if (_state.value.reading) _state.value = _state.value.copy(busy = false, failed = true, note = e.message ?: "Storm motion could not be read")
         }
     }
 }

@@ -97,6 +97,17 @@ class MrmsTest {
         assertFailsWith<RefsException> { MrmsRepository(http, StubCore).listFiles(cref, 1790946100L) }
     }
 
+    @Test fun aPageInPlaceOfTheListingIsAFailedRead() = runTest {
+        val http = object : Http { override suspend fun get(url: String) = HttpResult(200, "<html>Sign in to the network</html>".encodeToByteArray()) }
+        assertFailsWith<RefsException> { MrmsRepository(http, StubCore).listFiles(cref, 1790946100L) }
+        assertFailsWith<RefsException> { MrmsRepository(http, StubCore).fileNear(cref, 1790946100L, 600) }
+    }
+
+    @Test fun anHourlyTotalIsNotCalledOldForBeingHourly() {
+        assertEquals(600L, staleAfter(cref))
+        assertEquals(3 * 3600L, staleAfter(MrmsCatalog.byId("MultiSensor_QPE_24H_Pass2_00.00")!!))
+    }
+
     @Test fun stepKeepsAWindowAboutTheTargetWidth() {
         assertEquals(3, mrmsStep(0.01, -125.0, -66.5, 2000))      // CONUS: 5850 cells -> 1950 wide
         assertEquals(1, mrmsStep(0.01, -98.1, -84.9, 2000))       // a meso sector keeps every 1 km cell

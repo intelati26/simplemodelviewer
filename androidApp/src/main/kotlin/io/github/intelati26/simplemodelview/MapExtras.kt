@@ -76,6 +76,7 @@ class MapExtrasModel(private val context: Context, private val repo: simplemodel
                 if (days.size >= 8) days.clear()
                 days[day] = Day(reports, now())
                 if (kept == null || kept.reports.size != reports.size) _state.value = _state.value.copy(asOf = now(), note = null, version = _state.value.version + 1)
+                else if (_state.value.note != null) _state.value = _state.value.copy(note = null)
             }
         } catch (e: CancellationException) {
             throw e

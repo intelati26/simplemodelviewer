@@ -201,6 +201,7 @@ data class MrmsState(
     val alertShapes: List<AlertShape> = emptyList(),  // everything read for those layers
     val alertsAsOf: Long? = null,                     // when they were read (epoch seconds)
     val alertNote: String? = null,                    // why a layer could not be read
+    val alertsUnread: Set<AlertKind> = emptySet(),    // the kinds chosen that the archive did not give for the (past) frame shown
     val alertRegion: Sector? = null,                  // the region an opened alert or discussion lies in (for the dialog's zoom button)
     val alertHits: List<AlertShape> = emptyList(),    // the outlines under the tapped point
     val alertImage: android.graphics.Bitmap? = null,   // the graphic of the discussion being read
@@ -213,6 +214,9 @@ data class MrmsState(
     val overlayName: String get() = overlayName(overlays)
     val file: MrmsFile? get() = files.getOrNull(index)
 }
+
+/** The state without the layers the GPU draws of the last flat picture. */
+private fun MrmsState.withoutGpu() = copy(gpuField = null, gpuFields = emptyList(), gpuParticles = null, gpuOver = false, gpuAlerts = emptyList(), gpuText = emptyList(), gpuMarks = emptyList())
 
 /** The cells a playing loop's winds are kept on, in meters: closer than the barbs of any but the closest view. */
 private const val LOOP_WIND_CELL = 7500.0
@@ -231,6 +235,8 @@ data class StationDetail(val metar: simplemodelview.Metar, val history: List<sim
 private const val STRIKE_REACH_KM = 8.0
 
 private const val AROUND_CELLS = 2_500_000
+
+private const val NO_STATIONS = "no station reports near this time"
 
 /** How long the map must rest before the zoomed-in redraw begins. */
 private const val DETAIL_WAIT_MS = 80L
@@ -559,6 +565,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** (Re)reads the list of newest files and shows the latest one. */
     fun load() {
         stopPlaying()
+        if (_state.value.product.rainDays > 0) { showFrame(); return }      // (a long total has no files of its own to list)
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             listJob = coroutineContext[Job]
@@ -585,6 +592,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     pickTime = null
                     val pickedIndex = picked?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) } }
                     update { it.copy(files = listed, index = pickedIndex ?: near ?: (listed.size - 1)) }
+                    listedOf = _state.value.product.directory
                     listJob = null
                     refreshOverlayFiles()
                     showCurrent()
@@ -598,8 +606,24 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             listJob = null
-            update { it.copy(busy = false, error = failure?.message ?: "Something went wrong") }
+            // the scans still listed are another product's: left there, the next redraw would show one of them under this product's name
+            if (listedOf != _state.value.product.directory) update { it.copy(files = emptyList(), index = 0) }
+            failed(failure?.message ?: "Something went wrong")
         }
+    }
+
+    /** The product directory the listed scans are of. */
+    private var listedOf: String? = null
+
+    /** Says what went wrong. A picture of something else than what is chosen now goes with it: no try after this may start from it. */
+    private fun failed(message: String?) {
+        val st = _state.value
+        if (st.rainSince != null || shown?.first?.id != st.product.directory) {
+            shown = null; secondShown = null; shownOverlays = emptyList(); shownPlots = emptyList()
+            map.detail.cancel()
+            update { it.withoutGpu().copy(map = null, paneB = null, gpuB = null, titleB = null, styleB = null, detail = null, globeFields = emptyList(), globeText = emptyList(), globeBarbs = emptyList(), crosshair = null, readout = null, tapLatLon = null) }
+        }
+        update { it.copy(busy = false, error = message ?: "Something went wrong") }
     }
 
     private var resumeJob: Job? = null
@@ -640,11 +664,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val files = newestScans(st.product, System.currentTimeMillis() / 1000)
             lastLoad = System.currentTimeMillis()
-            if (files.isEmpty() || files.last().key == st.files.last().key || _state.value.product.id != st.product.id) return true
-            val atNewest = st.index == st.files.size - 1
-            val keep = st.file?.key
+            val now = _state.value
+            if (files.isEmpty() || files.last().key == st.files.last().key) return true
+            // the page went on to something else while the server answered (another product or height, a picked time, a loop): the list is not for it
+            if (now.files !== st.files || now.product.directory != st.product.directory || now.frames15 != st.frames15 || now.playing || now.rainSince != null || now.history != null) return true
+            val atNewest = now.index == now.files.size - 1
+            val keep = now.file?.key
             // an older scan being looked at that the new listing no longer reaches stays in front
-            val older = st.file?.takeIf { !atNewest && it.validTime < files.first().validTime }
+            val older = now.file?.takeIf { !atNewest && it.validTime < files.first().validTime }
             val listed = listOfNotNull(older) + files
             update { it.copy(files = listed, index = if (atNewest) listed.size - 1 else listed.indexOfFirst { f -> f.key == keep }.coerceAtLeast(0)) }
             refreshOverlayFiles()
@@ -667,7 +694,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         liveJob = viewModelScope.launch {
             while (true) {
                 delay((_state.value.product.cadenceMinutes * 30L).coerceIn(60L, 300L) * 1000)
-                checkForNewer()
+                // (a page left on an error, a connection lost for a moment, comes back by itself)
+                if (_state.value.error != null && _state.value.history == null) {
+                    if (System.currentTimeMillis() / 1000 - (keepTime ?: 0L) > 600) keepTime = null      // (to the newest scan, not to the time of the one before a long gap)
+                    load()
+                } else checkForNewer()
                 AppContainer.lightning.refreshIfStale()
                 AppContainer.probSevere.refreshIfStale()
                 if (_state.value.alertKinds.isNotEmpty()) { refreshAlerts(force = false); showFrameIfNewest() }
@@ -694,14 +725,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private val otherFiles = HashMap<String, Pair<Long, List<MrmsFile>>>()
 
     /** One pane's field: what [spec] is at [validTime] on the sector's grid (a scan: the one nearest within [tolerance]; a total: the sum from its start to now). Null: nothing near. */
-    private class SpecField(val values: FloatArray, val grid: Grid, val product: Product, val halo: Boolean)
+    private class SpecField(val values: FloatArray, val grid: Grid, val product: Product, val halo: Boolean, val note: String = "")
 
     private suspend fun fieldOf(spec: PaneSpec, validTime: Long, tolerance: Long, sector: Sector): SpecField? {
         val now = System.currentTimeMillis() / 1000
         if (spec.isTotal) {
             val since = spec.since ?: (now / 3600 * 3600 - spec.product.rainDays * 86400L)
             val r = rainTotal(sector, since, report = false) ?: return null
-            return SpecField(r.values, r.grid, r.product, halo = false)
+            return SpecField(r.values, r.grid, r.product, halo = false, note = if (r.missing > 0) " (${r.missing} of ${r.plan.pieces.size} pieces missing)" else "")
         }
         val product = spec.product
         val cacheKey = "${product.id}|${product.level}"
@@ -725,12 +756,12 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val g = f.grid
         if (v != null && gpuOver != null && WindProducts.planeLevel(f.product.id) == null && !(_state.value.settings.contours && Contours.specFor(f.product.id, f.product.style.units) != null)) {
             val gf = gpu.fieldOn(f.product.style, f.values, g, v, rectOn(g, v), if (f.halo) 1 else 0, g.id != v.grid.id)
-            if (gf != null) { secondShown = SecondShown(f.product, f.values); return PaneBDrawn(listOf(gpuOver), specTitle(spec), f.product.style, gf) }
+            if (gf != null) { secondShown = SecondShown(f.product, f.values); return PaneBDrawn(listOf(gpuOver), specTitle(spec) + f.note, f.product.style, gf) }
         }
         val bv = View(sector.name, 0, 0, g.columns, g.rows, pixelScale(g), 1, g)
         val field = withMemory { withContext(Dispatchers.Default) { renderer.render(f.product, f.product.style, f.values, emptyList(), bv, dark, halo = f.halo, part = RenderPart.Field) } }
         secondShown = SecondShown(f.product, f.values)
-        return PaneBDrawn(listOf(field, over), specTitle(spec), f.product.style)
+        return PaneBDrawn(listOf(field, over), specTitle(spec) + f.note, f.product.style)
     }
 
     /** The A/B button: back to the product shown before this one, at the same time, with the same zoom, crosshair and overlays. */
@@ -880,7 +911,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun isNewest(file: MrmsFile): Boolean = _state.value.files.lastOrNull()?.key == file.key
 
-    private fun archiveKey(file: MrmsFile, kinds: Set<AlertKind>) = "${file.validTime / 600}|${kinds.sorted().joinToString(",")}"        // frames ten minutes apart share one reading
+    private fun archiveKey(file: MrmsFile, kind: AlertKind) = "${file.validTime / 600}|$kind"        // frames ten minutes apart share one reading
 
     /** The warnings and watches to draw on [file]'s picture without waiting for anything: the live ones on the newest frame, an archived reading already made otherwise. */
     private fun alertShapesNow(file: MrmsFile): List<AlertShape> {
@@ -889,34 +920,37 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (kinds.isEmpty()) return emptyList()
         val hidden = AppContainer.hiddenWarnings.value
         if (isNewest(file)) return st.alertShapes.filter { it.kind in kinds && AlertTypes.shown(it, hidden) }
-        val past = kinds - AlertKind.Discussion
-        return archivedAlerts[archiveKey(file, past)]?.filter { it.kind in past && AlertTypes.shown(it, hidden) && (it.issued ?: 0L) <= file.validTime && (it.expires ?: Long.MAX_VALUE) > file.validTime } ?: emptyList()
+        return (kinds - AlertKind.Discussion).sorted().flatMap { archivedAlerts[archiveKey(file, it)].orEmpty() }
+            .filter { AlertTypes.shown(it, hidden) && (it.issued ?: 0L) <= file.validTime && (it.expires ?: Long.MAX_VALUE) > file.validTime }
     }
 
     /** [alertShapesNow], reading the archive first when this frame has no reading yet (a loop that is playing keeps to what has been read, so it does not stall). */
     private suspend fun alertShapesFor(file: MrmsFile, st: MrmsState = _state.value): List<AlertShape> {
-        if (st.alertKinds.isEmpty() || isNewest(file)) return alertShapesNow(file)
-        val past = st.alertKinds - AlertKind.Discussion
-        if (past.isEmpty()) return emptyList()
-        if (archiveKey(file, past) !in archivedAlerts && !st.playing) readArchivedAlerts(file, past)
-        return alertShapesNow(file)
+        val past = if (isNewest(file)) emptySet() else st.alertKinds - AlertKind.Discussion
+        if (past.isNotEmpty() && !st.playing) readArchivedAlerts(file, past)
+        val unread = past.filter { archiveKey(file, it) !in archivedAlerts }.toSet()
+        if (!st.playing && _state.value.file?.key == file.key && _state.value.alertsUnread != unread) update { it.copy(alertsUnread = unread) }
+        return if (st.alertKinds.isEmpty()) emptyList() else alertShapesNow(file)
     }
 
-    private suspend fun readArchivedAlerts(file: MrmsFile, kinds: Set<AlertKind>) {
-        val key = archiveKey(file, kinds)
-        val shapes = try { kotlinx.coroutines.withTimeoutOrNull(12_000L) { alertsRepo.archived(file.validTime, kinds) } }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return          // not read: nothing is drawn, and the next time asks again
-        archivedAlerts[key] = shapes
-        while (archivedAlerts.size > 60) archivedAlerts.remove(archivedAlerts.keys.first())
+    /** Reads the [kinds] not read yet, each by itself: one that fails is asked for again the next time, and does not pass for "none" beside the other. */
+    private suspend fun readArchivedAlerts(file: MrmsFile, kinds: Set<AlertKind>) = coroutineScope {
+        for (kind in kinds) {
+            val key = archiveKey(file, kind)
+            if (key !in archivedAlerts) launch {
+                val shapes = try { withTimeoutOrNull(12_000L) { alertsRepo.archived(file.validTime, setOf(kind)) } }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
+                archivedAlerts[key] = shapes
+                while (archivedAlerts.size > 120) archivedAlerts.remove(archivedAlerts.keys.first())
+            }
+        }
     }
 
     /** Before a loop plays: the archived warnings of its frames, read a few at a time, so every frame has them when it is shown. */
     private suspend fun prefetchArchivedAlerts(files: List<MrmsFile>) {
         val kinds = _state.value.alertKinds - AlertKind.Discussion
         if (kinds.isEmpty()) return
-        for (file in files.filter { !isNewest(it) }.distinctBy { archiveKey(it, kinds) }) {
-            if (archiveKey(file, kinds) !in archivedAlerts) readArchivedAlerts(file, kinds)
-        }
+        for (file in files.filter { !isNewest(it) }.distinctBy { it.validTime / 600 }) readArchivedAlerts(file, kinds)
     }
 
     private fun showFrameIfNewest() { val st = _state.value; if (st.files.isNotEmpty() && st.index == st.files.lastIndex && !st.playing) showFrame() }
@@ -926,19 +960,28 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val kinds = _state.value.alertKinds
         if (kinds.isEmpty()) { update { it.copy(alertShapes = emptyList(), alertsAsOf = null, alertNote = null, alertHits = emptyList()) }; return }
         val now = System.currentTimeMillis() / 1000
-        var note: String? = null
+        val notes = ArrayList<String>()
         val shapes = ArrayList<AlertShape>()
-        if (AlertKind.Warning in kinds || AlertKind.Watch in kinds) {
-            try { shapes += alertsRepo.warningsAndWatches(now).filter { it.kind in kinds } }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { note = "Watches and warnings could not be read" }
+        var asOf: Long? = now
+        val issued = kinds - AlertKind.Discussion
+        if (issued.isNotEmpty()) {
+            try { shapes += alertsRepo.warningsAndWatches(now).filter { it.kind in issued } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) {
+                // the ones read before stay up while they are in force: a lost connection must not take a warning off the map
+                val kept = simplemodelview.stillInForce(_state.value.alertShapes, issued, now)
+                shapes += kept
+                asOf = _state.value.alertsAsOf
+                notes += if (asOf != null) "Watches and warnings as of ${LocalTimes.clock(asOf, now)}, not refreshed" else "Watches and warnings could not be read"
+            }
         }
         if (AlertKind.Discussion in kinds) {
+            val before = simplemodelview.stillInForce(_state.value.alertShapes, setOf(AlertKind.Discussion), now)
             if (force || now - lastDiscussionRead > 300) {
-                lastDiscussionRead = now
-                try { shapes += alertsRepo.discussions(now) } catch (e: CancellationException) { throw e } catch (_: Exception) { note = (note ?: "") + " Discussions could not be read" }
-            } else shapes += _state.value.alertShapes.filter { it.kind == AlertKind.Discussion }
+                try { shapes += alertsRepo.discussions(now); lastDiscussionRead = now }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { shapes += before; lastDiscussionRead = 0; notes += "Discussions could not be read" }
+            } else shapes += before
         }
-        update { it.copy(alertShapes = AlertTypes.drawOrder(shapes), alertsAsOf = now, alertNote = note?.trim()) }
+        update { it.copy(alertShapes = AlertTypes.drawOrder(shapes), alertsAsOf = asOf, alertNote = notes.joinToString(". ").ifEmpty { null }) }
     }
 
     /** Opens the full text of an alert (a warning's text is fetched from the NWS; a discussion's is already known). */
@@ -999,7 +1042,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel()
         frameJob = viewModelScope.launch {
             refreshOverlayFiles()
-            try { showCurrent(); preload() } catch (e: CancellationException) { throw e } catch (e: Exception) { update { it.copy(busy = false, error = e.message) } }
+            try { showCurrent(); preload() } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e.message) }
         }
     }
 
@@ -1389,10 +1432,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return RainOut(sum!!, g, product, plan, fellBack, missing)
     }
 
+    /** The pieces the total on screen lacks (it says so): a finer drawing that lacks more is not put over it. */
+    private var rainMissing = 0
+
     private suspend fun showRain(st: MrmsState, since: Long) {
         update { it.copy(busy = true, error = null, rainInfo = "Finding the newest totals\u2026") }
         // on the globe the total covers everything the globe's radar does, at its cells
-        val r = (if (st.globe) rainTotalOf(globeBox, "globe", { p -> globeStep(p) }, since, report = true, first = FrameTarget.LatLon) else rainTotal(st.sector, since, report = true)) ?: return
+        val r = (if (st.globe) rainTotalOf(globeBox, "globe", { p -> globeStep(p) }, since, report = true, first = FrameTarget.LatLon) else rainTotal(st.sector, since, report = true)) ?: run { failed(_state.value.rainInfo); return }
+        rainMissing = r.missing
         val sector = st.sector
         val g = r.grid; val values = r.values; val product = r.product; val plan = r.plan
         val sources = buildString {
@@ -1420,7 +1467,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         shown = product to values
         shownOverlays = emptyList()
         shownPlots = emptyList()          // (no station plots over the total)
-        update { it.copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = product.style, busy = false, rainInfo = sources, overlayStyles = emptyList(), overlayInfo = null) }
+        // (the radar's own layers on the GPU go: left there, the last scan and its fill were drawn with the total)
+        update { it.withoutGpu().copy(map = bitmap, detail = null, focus = handoff.takeFocus(v), style = product.style, busy = false, rainInfo = sources, overlayStyles = emptyList(), overlayInfo = null) }
         // a compare: the other pane's field (a scan near now, or another total) on the same lines
         val other = _state.value.other
         if (st.compare && !_state.value.playing && other != null) {
@@ -1428,7 +1476,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             var why: Exception? = null
             val b = try { paneBFor(other, System.currentTimeMillis() / 1000, 1800, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e; null }
             update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) noSecond(specTitle(other), "near now", why) else it.notice) }
-        } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
+        } else if (_state.value.paneB != null) update { it.copy(paneB = null, gpuB = null, titleB = null, styleB = null) }
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
     }
 
@@ -1865,6 +1913,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return listOf(f(lo), f(hi))
     }
 
+    private fun noFill(st: MrmsState) = "no ${AnalysisCatalog.byId(st.underFill)?.title?.lowercase() ?: "fill"}"
+    private fun noWind(st: MrmsState) = if (st.underBarbs == "moving") "no surface wind" else "no ${st.underBarbs} barbs"
+
     private fun joinInfo(overlays: String?, under: List<String>): String? =
         (listOfNotNull(overlays) + under).joinToString("  \u00B7  ").ifEmpty { null }
 
@@ -1954,9 +2005,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frameJob?.cancel()
         preloadJob?.cancel()
         frameJob = viewModelScope.launch {
-            try { showCurrent(); preload() } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                update { it.copy(busy = false, error = e.message) }
-            }
+            try { showCurrent(); preload() } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e.message) }
         }
     }
 
@@ -1988,6 +2037,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (vil != null) dropAwayFromVil(f, product, vil, file, step)
         // without its type file the frame stays plain and is not kept, so that the next look tries again
         val typed = !winter || foldType(f, product, file, step)
+        if (winter && !quiet) { if (typed) untyped.remove(file.key) else untyped.add(file.key) }
         if (cache && typed) { decoded[key] = f; trimCache() }
         return f
     }
@@ -2014,6 +2064,11 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val values = withContext(Dispatchers.Default) { core.reproject(window.values, window.grid, grid) }
         return MrmsFrame(MrmsWindow(grid, values, window.validTime, window.sourceCellDegrees), file)
     }
+
+    /** Winter mode: the scans drawn without their precipitation type, all in the rain colors (the page says so: snow must not pass for rain). */
+    private val untyped = HashSet<String>()
+    private fun typeNote(file: MrmsFile, product: MrmsProduct): String? =
+        "No precipitation type for this scan: all drawn as rain".takeIf { winterOn(product) && file.key in untyped }
 
     /** Winter mode: puts MRMS' precipitation type of the scan's time into [f] (see [WinterRadar]); false when it could not be had. */
     private suspend fun foldType(f: MrmsFrame, product: MrmsProduct, file: MrmsFile, step: Int): Boolean {
@@ -2043,7 +2098,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Rotation is only real where there was weather: shear with no radar echo under it is clear-air, bird or clutter noise. The cells of [f] (the shear now, or a track of the last
-     * hour) are dropped where the composite reflectivity of the scan and of the hour before (the hourly maximum) never reached [MrmsCatalog.ECHO_GATE_DBZ]. When neither can be had
+     * hour) are dropped where the composite reflectivity of the scan and of the hour before (the hourly maximum) never reached [MrmsCatalog.ECHO_GATE_DBZ]. When the scan's own cannot be had
      * (no network, a loop frame older than the listing) the frame is left as it is.
      */
     private suspend fun dropWithoutEcho(f: MrmsFrame, product: MrmsProduct, file: MrmsFile, step: Int) {
@@ -2056,10 +2111,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val compFile = if (past) near(comp) else gateFiles(comp).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 300 }
         val hourFile = if (past) near(hourly) else gateFiles(hourly).filter { it.validTime <= file.validTime + 300 }.maxByOrNull { it.validTime }?.takeIf { file.validTime - it.validTime <= 3 * 3600 }
         val gateStep = maxOf(1, Math.round(step * product.cellDegrees / comp.cellDegrees).toInt())
-        val layers = listOfNotNull(compFile?.let { comp to it }, hourFile?.let { hourly to it }).mapNotNull { (p, gf) ->
-            try { decode(p, gf, "echo|${grid.id}", box, gateStep, true, FrameTarget.Onto(grid)).window.values } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (compFile == null) return          // (the hour before alone would take away a storm that has just formed)
+        val layers = listOfNotNull(comp to compFile, hourFile?.let { hourly to it }).mapNotNull { (p, gf) ->
+            try { decode(p, gf, "echo|${grid.id}", box, gateStep, true, FrameTarget.Onto(grid)).window.values } catch (e: CancellationException) { throw e } catch (_: Exception) { if (p === comp) return; null }
         }
-        if (layers.isEmpty()) return
         val v = f.window.values
         val limit = MrmsCatalog.ECHO_GATE_DBZ
         withContext(Dispatchers.Default) {       // (a million cells: on the caller's thread they held up the touches)
@@ -2161,7 +2216,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             var overlayShown: List<ShownOverlay> = emptyList()
             var globeFillStyle: Style? = null
             var globeOverlayNote: String? = null
-            val globeUnderNotes = ArrayList<String>()
+            val globeUnderNotes = arrayListOf(*listOfNotNull(typeNote(file, product)).toTypedArray())
             suspend fun paint(final: Boolean) {
                 if (dirty) {
                     dirty = false
@@ -2187,15 +2242,16 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 if (t != null) {
                     under += tempShown(t)
                     globeUnderNotes += t.pick.label; dirty = true
-                    if (st.underTemp) stage { underFillField(st, t) }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
+                    if (st.underTemp) stage { underFillField(st, t) }.also { if (it == null) { globeUnderNotes += noFill(st); dirty = true } }?.let { f -> globeUnder = GlobeOverlay(t.grid, f.values, f.style.copy(opacity = Underlay.FILL_OPACITY)); globeFillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                     if (st.underLines) stage { underLineSet(st, t, null) }.let { set ->
+                        for (m in set.missing) globeUnderNotes += "no $m"
                         globeLines = set.lines; under += set.shown.filter { s -> under.none { it.name == s.name } }; dirty = true
                     }
-                    if (st.underBarbs != "off") stage { underWind(st, t, loop = st.playing) }?.let { globeWind = it; dirty = true }
+                    if (st.underBarbs != "off") stage { underWind(st, t, loop = st.playing) }.let { if (it == null) globeUnderNotes += noWind(st) else globeWind = it; dirty = true }
                 }
             }
-            if (st.refsGuidance != null) stage { guidanceLines(st, file.validTime, null, null) }?.let { globeLines = globeLines + it.lines; dirty = true }
-            if (st.stations) { globeReports = stage { stationReports(file.validTime, globeBox) }; dirty = true }       // (last, as on the flat map)
+            if (st.refsGuidance != null) stage { guidanceLines(st, file.validTime, null, null) }.let { if (it == null) globeUnderNotes += "no ${st.refsGuidance.title} for this time" else globeLines = globeLines + it.lines; dirty = true }
+            if (st.stations) { globeReports = stage { stationReports(file.validTime, globeBox) }; if (globeReports.isEmpty()) globeUnderNotes += NO_STATIONS; dirty = true }       // (last, as on the flat map)
             paint(final = true)
             return
         }
@@ -2226,7 +2282,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var lines: List<FieldLines> = emptyList()
         var plots: List<StationPlot> = emptyList()
         val under = ArrayList<ShownOverlay>()
-        val underInfo = ArrayList<String>()
+        val underInfo = arrayListOf(*listOfNotNull(typeNote(file, product)).toTypedArray())
         var dirty = true
         val cmp = if (st.compare && !st.playing) st.other else null
         var over: Bitmap? = null
@@ -2269,7 +2325,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 underInfo += t.pick.label
                 if (st.underTemp) {
                     val f = stage { underFillField(st, t) }
-                    if (f == null) underInfo += "no ${AnalysisCatalog.byId(st.underFill)?.title?.lowercase() ?: "fill"}"
+                    if (f == null) underInfo += noFill(st)
                     else { fill = null; fillField = t to f; fillGpu = fillGpuFor(t.grid, f, v); fillStyle = f.style; shownFill = t.grid to f; under.removeAll { it.name == f.title }; under += fillShown(t, f); dirty = true }
                 }
             }
@@ -2277,7 +2333,8 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (st.stations) {
             plots = stage { plotsFor(file, v, sectorBox(sector, 0.5)) }
-            if (plots.isNotEmpty()) dirty = true
+            if (lastReports.isEmpty()) underInfo += NO_STATIONS
+            dirty = true
         } else shownPlots = emptyList()
         if (st.underLines && t != null) {
             val set = stage { underLineSet(st, t, rectOn(t.grid, v)) }
@@ -2287,7 +2344,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (st.underBarbs != "off" && t != null) {
             wind = stage { underWind(st, t, loop = st.playing) }
-            if (wind == null) underInfo += if (st.underBarbs == "moving") "no surface wind" else "no ${st.underBarbs} barbs"
+            if (wind == null) underInfo += noWind(st)
             else if (st.underBarbs == "moving" && cmp == null) moving = movingWind(wind, v)
             dirty = true
         }
@@ -2551,7 +2608,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val coords = doubleArrayOf(w.west - 0.05, w.south - 0.05, w.east + 0.05, w.north + 0.05)
         val stepOf = { p: MrmsProduct -> mrmsStep(p.cellDegrees, w.west, w.east, 3500) }
         val crop = core.planLambertCrop(v.grid, w.colMin, w.rowMin, w.colMax, w.rowMax, lambertCellMeters(ref.cellDegrees * stepOf(ref), w.south, w.north)) ?: return null
-        val r = rainTotalOf(coords, "rain-detail", stepOf, since, report = false, first = FrameTarget.Onto(crop)) ?: return null
+        val r = rainTotalOf(coords, "rain-detail", stepOf, since, report = false, first = FrameTarget.Onto(crop))?.takeIf { it.missing <= rainMissing } ?: return null
         val box = View("Detail", 0, 0, r.grid.columns, r.grid.rows, pixelScale(r.grid, 8), 1, r.grid)
         val bitmap = withMemory { withContext(Dispatchers.Default) { renderer.render(r.product, r.product.style, r.values, emptyList(), box, dark, contours = false, counties = _state.value.settings.counties, barbDensity = _state.value.settings.barbDensity) } }
         val cols = v.grid.columns.toFloat(); val rows = v.grid.rows.toFloat()

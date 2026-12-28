@@ -184,6 +184,17 @@ LAT...LON   32279675 31549647 30229670 29249734 29029813
         assertEquals(emptyList(), repo.discussions(epochOf(2026, 10, 1, 23, 0, 0)))                                // expired by then
     }
 
+    @Test fun noDiscussionPageAnsweringIsNotNone() = runTest {
+        val http = object : Http { override suspend fun get(url: String) = HttpResult(503, ByteArray(0)) }
+        assertFailsWith<RefsException> { AlertsRepository(http).discussions(now) }
+    }
+
+    @Test fun aFailedReadingKeepsWhatIsStillInForce() {
+        fun shape(kind: AlertKind, title: String, expires: Long?) = AlertShape(kind, title, 0, emptyList(), null, expires, "")
+        val before = listOf(shape(AlertKind.Warning, "on", now + 60), shape(AlertKind.Warning, "over", now), shape(AlertKind.Watch, "open", null), shape(AlertKind.Discussion, "other", now + 60))
+        assertEquals(listOf("on", "open"), stillInForce(before, setOf(AlertKind.Warning, AlertKind.Watch), now).map { it.title })
+    }
+
     @Test fun theRepositoryAsksForOnlyTheDrawnProducts() = runTest {
         var url = ""
         val http = object : Http { override suspend fun get(url0: String): HttpResult { url = url0; return HttpResult(200, """{"features":[]}""".encodeToByteArray()) } }

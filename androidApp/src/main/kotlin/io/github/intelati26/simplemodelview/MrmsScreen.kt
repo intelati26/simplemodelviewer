@@ -259,8 +259,10 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 NearReports(s.nearReports)
             }
             // the file's times are in the Overlays panel; over the map's strips only what is wrong: a layer that could not be had, a radar whose newest scan has gone old
-            s.overlayInfo?.takeIf { it.startsWith("No ") || "without data" in it || "  \u00B7  No " in it }?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium) }
-            StaleScanLine(s.file?.validTime.takeIf { s.live && s.history == null && s.rainSince == null && s.product.analysisId == null && s.index == s.files.lastIndex })
+            s.overlayInfo?.takeIf(::saysMissing)?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium) }
+            val unread = unreadLayers(s, outlookState, lightningState, probSevereState, stormMotionState, extrasState) { AppContainer.outlook.choiceFor(it)?.id }
+            for (line in unread) Text(line, Modifier.fillMaxWidth().padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium)
+            StaleScanLine(s.file?.validTime.takeIf { s.live && s.history == null && s.rainSince == null && s.product.analysisId == null && s.index == s.files.lastIndex }, simplemodelview.staleAfter(s.product))
             // (the bar is left for where there is no one point: a compare's panes, or no crosshair)
             if (if (s.globe) s.tapLatLon == null else s.compare || s.crosshair == null) ModelReadout(s.readout, if (s.tapLatLon != null) ({ savingPlace = true }) else null, vm::clearTap, before = alerts, after = { near() })
             else BackgroundWorkLine()      // (the card beside the point has the watches, warnings, station and reports)
@@ -282,7 +284,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                 Column(Modifier.fillMaxWidth().clickable(enabled = groups.isNotEmpty()) { open = !open }.padding(horizontal = 12.dp, vertical = if (ButtonSize.compact) 2.dp else 10.dp)) {
                     when {
-                        flagged.isEmpty() -> Text(if (AppContainer.stormMotion.storms(frameAt).isEmpty()) "Check velocity: no ProbSevere storms for this time" else "Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        flagged.isEmpty() -> Text(if (!AppContainer.stormMotion.read(frameAt)) (if (stormMotionState.failed) "Check velocity: the storms could not be read" else "Check velocity: reading the storms\u2026") else if (AppContainer.stormMotion.storms(frameAt).isEmpty()) "Check velocity: no ProbSevere storms for this time" else "Check velocity: no storm at ProbTor ${stormMotionState.checkAt}% or more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         groups.isEmpty() -> Text("Check velocity: ${flagged.size} storm${if (flagged.size == 1) "" else "s"} at ProbTor ${stormMotionState.checkAt}%+, finding the working radars…", style = MaterialTheme.typography.labelSmall)
                         !open -> Text(
                             buildAnnotatedString {
@@ -653,17 +655,35 @@ private fun NearStation(m: simplemodelview.Metar, celsius: Boolean, onOpen: () -
 
 /** "Newest scan is 14 min old", when the radar's newest has gone old; nothing while it is current. */
 @Composable
-private fun StaleScanLine(validTime: Long?) {
+private fun StaleScanLine(validTime: Long?, limit: Long) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(10_000) } }
-    if (validTime != null && now - validTime > STALE_SCAN) Text(
+    if (validTime != null && now - validTime > limit) Text(
         "Newest scan is ${(now - validTime) / 60} min old", Modifier.fillMaxWidth().background(Color(0xFF5C4008)).padding(horizontal = 12.dp, vertical = 2.dp),
         color = Color(0xFFFFCD64), style = MaterialTheme.typography.labelMedium,
     )
 }
 
-/** A scan comes every two minutes and is a minute or two late: past this the feed has stopped. */
-private const val STALE_SCAN = 10 * 60L
+/** Whether the note of the layers under and over the radar says that one is missing ("no dewpoint", "(1 without data)"). */
+internal fun saysMissing(info: String): Boolean = "without data" in info || info.split("  \u00B7  ").any { it.startsWith("no ", ignoreCase = true) }
+
+/** What was asked for over the radar and could not be read, as lines for the page: the map without it looks like a quiet day. [outlookAt] names the outlook file of a time. */
+internal fun unreadLayers(
+    s: MrmsState, outlook: OutlookState, lightning: LightningState, probSevere: ProbSevereState, storms: StormMotionState, extras: MapExtrasState, outlookAt: (Long?) -> String?,
+): List<String> = buildList {
+    val past = s.index != s.files.lastIndex
+    if (!past && s.alertKinds.isNotEmpty()) s.alertNote?.let { add("$it.") }
+    if (past && !s.playing) s.alertsUnread.filter { it in s.alertKinds }.takeIf { it.isNotEmpty() }
+        ?.let { kinds -> add(kinds.sorted().joinToString(" and ") { it.label.lowercase() }.replaceFirstChar { it.uppercase() } + " of this time could not be read.") }
+    val names = listOfNotNull(
+        "outlook".takeIf { outlook.type != null && outlookAt(s.file?.validTime)?.let { it in outlook.notes && it !in outlook.loaded } == true },
+        "LightningCast".takeIf { lightning.enabled && lightning.note != null },
+        "ProbSevere".takeIf { probSevere.enabled && probSevere.failed },
+        "storm motion".takeIf { storms.reading && storms.failed },
+        "storm reports".takeIf { extras.reports && extras.note != null },
+    )
+    if (names.isNotEmpty()) add("Could not be read: ${names.joinToString(", ")}.")
+}
 
 /** A history loop longer than this asks first (its download). */
 private const val BIG_LOOP_FRAMES = 48

@@ -202,7 +202,7 @@ internal fun OverlayTreeDialog(
                             }
                         }
                         if (alertKinds.isNotEmpty()) {
-                            Note((alertsAsOf?.let { "As of ${formatClock(it)}. " } ?: "") + (alertNote ?: if (newestOnly) "Alerts are shown on the newest frame only." else ""), alertNote != null || newestOnly)
+                            Note((alertsAsOf?.let { "As of ${formatClock(it)}. " } ?: "") + (alertNote?.let { "$it." } ?: if (newestOnly && AlertKind.Discussion in alertKinds) "Discussions are shown on the newest frame only." else ""), alertNote != null)
                         }
                         Note("Tap an outline for its text. Unofficial copy of public NWS, SPC and WPC data, can be late or incomplete: use weather.gov for warnings.")
                     }

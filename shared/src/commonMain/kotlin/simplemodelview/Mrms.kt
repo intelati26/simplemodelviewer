@@ -144,6 +144,10 @@ fun parseMrmsListing(xml: String): List<MrmsFile> {
     return files.sortedBy { it.validTime }
 }
 
+/** [parseMrmsListing] of a server's answer: one that is not a listing (an error page, a hotel's sign-in page) is a failed read, never "no scans". */
+internal fun mrmsListing(xml: String): List<MrmsFile> =
+    if ("<ListBucketResult" in xml) parseMrmsListing(xml) else throw RefsException("the server's answer was not a list of MRMS files")
+
 /** The file whose valid time is closest to [validTime], or null when none is within [toleranceSeconds] (an overlay matched to a radar frame). */
 fun nearestFile(files: List<MrmsFile>, validTime: Long, toleranceSeconds: Long): MrmsFile? =
     files.minByOrNull { kotlin.math.abs(it.validTime - validTime) }?.takeIf { kotlin.math.abs(it.validTime - validTime) <= toleranceSeconds }
@@ -224,7 +228,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         val count = (2 * tolerance / (product.cadenceMinutes * 60L) + 3).coerceAtMost(100L)
         val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=$count&prefix=$prefix&start-after=$after")
         if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
-        return nearestFile(reading { parseMrmsListing(result.body.decodeToString()) }, time, tolerance)
+        return nearestFile(reading { mrmsListing(result.body.decodeToString()) }, time, tolerance)
     }
 
     /**
@@ -269,7 +273,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
             val after = "$prefix${four(c[0])}${two(c[1])}${two(c[2])}/MRMS_${product.directory}_${four(c[0])}${two(c[1])}${two(c[2])}-${two(c[3])}${two(c[4])}${two(c[5])}.grib2.gz"
             val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=1000&prefix=$prefix&start-after=$after")
             if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
-            val files = reading { parseMrmsListing(result.body.decodeToString()) }.filter { it.validTime <= nowEpochSeconds + 300 }
+            val files = reading { mrmsListing(result.body.decodeToString()) }.filter { it.validTime <= nowEpochSeconds + 300 }
             if (files.isNotEmpty()) return files.takeLast(product.frames)
         }
         return emptyList()
@@ -293,7 +297,7 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         val after = "$prefix${four(c[0])}${two(c[1])}${two(c[2])}/MRMS_${product.directory}_${four(c[0])}${two(c[1])}${two(c[2])}-${two(c[3])}${two(c[4])}${two(c[5])}.grib2.gz"
         val result = http.get("${MrmsCatalog.BUCKET}/?list-type=2&max-keys=1000&prefix=$prefix&start-after=$after")
         if (result.status != 200) throw RefsException("could not list MRMS files (HTTP ${result.status})")
-        return reading { parseMrmsListing(result.body.decodeToString()) }.filter { it.validTime >= sinceEpochSeconds - product.cadenceMinutes * 60 && it.validTime <= nowEpochSeconds + 300 }
+        return reading { mrmsListing(result.body.decodeToString()) }.filter { it.validTime >= sinceEpochSeconds - product.cadenceMinutes * 60 && it.validTime <= nowEpochSeconds + 300 }
     }
 
     /** Downloads the file (an HTTP cache keeps it) and decodes the [west]..[east] x [south]..[north] window, every [step]-th cell. */
@@ -353,6 +357,12 @@ class MrmsRepository(private val http: Http, private val core: Core, private val
         }
     }
 }
+
+/**
+ * How old (seconds) the newest file of [product] is when its feed has stopped: ten minutes for the scans (one every two minutes, a minute or two late), three times
+ * the spacing for the slower ones (an hourly multi-sensor total is posted over an hour after its time).
+ */
+fun staleAfter(product: MrmsProduct): Long = maxOf(600L, if (product.cadenceMinutes <= 2) 0L else product.cadenceMinutes * 180L)
 
 /** How far back a radar loop that follows the analysis times reaches. */
 const val SPACED_HOURS = 6
