@@ -23,7 +23,7 @@ jobs:
         run: echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dev.jks"
       # ANDROID_HOME is set on GitHub's runners, which also enables the :androidApp module in settings.gradle.kts
       - name: Shared tests and debug APK
-        run: ./gradlew :shared:jvmTest :androidApp:assembleDebug :androidApp:lintDebug --stacktrace
+        run: ./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:assembleDebug :androidApp:lintDebug --stacktrace
         env:
           DEBUG_KEYSTORE: ${{ runner.temp }}/dev.jks       # (the file exists only when the secret was there: see the build file)
           ALPHA_BUILD: ${{ github.run_number }}            # the alpha app's version code is 1,000 plus this

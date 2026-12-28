@@ -12,8 +12,8 @@ class ViewerAuditDump {
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     @Test fun dump() {
-        val dir = System.getenv("VIEWER_AUDIT_DIR") ?: return
-        val out = System.getenv("VIEWER_AUDIT_OUT") ?: return
+        val dir = needed("VIEWER_AUDIT_DIR")
+        val out = needed("VIEWER_AUDIT_OUT")
         val arrays = StoreKind.values().flatMap { kind ->
             val f = File(dir, kind.filePrefix + ".json")
             if (f.exists()) parseZMetadata(f.readText(), kind).values else emptyList()

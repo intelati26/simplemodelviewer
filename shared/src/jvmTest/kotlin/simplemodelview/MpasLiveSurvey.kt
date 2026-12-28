@@ -62,7 +62,7 @@ class MpasLiveSurvey {
     }
 
     @Test fun survey() {
-        val runs = System.getenv("MPAS_RUNS")?.split(',')?.map { Cycle(it.substring(0, 4).toInt(), it.substring(4, 6).toInt(), it.substring(6, 8).toInt(), it.substring(8, 10).toInt()) } ?: return
+        val runs = needed("MPAS_RUNS").split(',').map { Cycle(it.substring(0, 4).toInt(), it.substring(4, 6).toInt(), it.substring(6, 8).toInt(), it.substring(8, 10).toInt()) }
         MpasModel.values().map { m -> thread { survey(m, runs, 14, 3) } }.forEach { it.join() }
     }
 }

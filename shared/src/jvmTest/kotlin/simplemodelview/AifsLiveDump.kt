@@ -13,12 +13,12 @@ import kotlinx.coroutines.runBlocking
 
 /**
  * Spike harness: reads live AIFS through [AifsZarr] and writes the boxes as raw floats. It runs only when AIFS_TOOL (a host program around the core's
- * blosc decoder) and AIFS_OUT (a folder) are set; otherwise it does nothing.
+ * blosc decoder) and AIFS_OUT (a folder) are set; otherwise it is skipped.
  */
 class AifsLiveDump {
     @Test fun dump() {
-        val tool = System.getenv("AIFS_TOOL") ?: return
-        val out = System.getenv("AIFS_OUT") ?: return
+        val tool = needed("AIFS_TOOL")
+        val out = needed("AIFS_OUT")
         val client = HttpClient.newHttpClient()
         fun fetch(url: String, range: String?): HttpResult {
             val request = HttpRequest.newBuilder(URI(url)).header("User-Agent", "weather-app-test/1.0").apply { if (range != null) header("Range", range) }.build()

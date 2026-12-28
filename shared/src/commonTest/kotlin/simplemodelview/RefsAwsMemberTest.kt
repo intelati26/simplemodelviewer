@@ -34,6 +34,18 @@ class RefsAwsMemberTest {
         assertEquals(2, http.asked.size)
     }
 
+    @Test fun theFourHourMaximumIsTheLargestOfItsHours() = runTest {
+        val byHour = mapOf(3 to 10f, 4 to 80f, 5 to Float.NaN, 6 to 20f)
+        val index = "1:0:d=2026122018:MXUPHL:5000-2000 m above ground:0-1 hour max fcst:\n2:900:d=2026122018:TMP:surface:1 hour fcst:"
+        val http = Fake { url, _ -> if (url.endsWith(".idx")) HttpResult(200, index.encodeToByteArray()) else HttpResult(206, ByteArray(10) { Regex("f0(\\d\\d)").find(url)!!.groupValues[1].toInt().toByte() }) }
+        val core = object : Core by StubCore {
+            override fun decodeGrib(bytes: ByteArray) = GridField(Grid(0, RefsAwsMember.REFS_CELLS, 1), FloatArray(RefsAwsMember.REFS_CELLS) { i -> if (i == 1) bytes[0].toFloat() else byHour.getValue(bytes[0].toInt()) })
+        }
+        val max = assertNotNull(RefsAwsMember(http, core).maxHelicity4h(cycle, 4, 6))
+        assertEquals(80f, max[0]); assertEquals(6f, max[1])
+        assertNull(RefsAwsMember(http, core).maxHelicity4h(cycle, 4, 3))
+    }
+
     @Test fun aMissingHourIsNotAskedForAgainUntilTheWaitIsOver() = runTest {
         var clock = 1000L
         val http = Fake { _, _ -> HttpResult(404, ByteArray(0)) }

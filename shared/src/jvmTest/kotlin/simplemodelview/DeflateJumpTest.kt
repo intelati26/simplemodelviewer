@@ -75,9 +75,9 @@ class DeflateJumpTest {
         // the same 20 KB over and over: after a jump all of it is copied from what is not known
         val part = Random(1).nextBytes(20_000)
         val file = gzip((0 until 400).map { part }.reduce { a, b -> a + b } + Random(2).nextBytes(100).let { r -> ByteArray(300_000) { r[Random(it).nextInt(12)] } })
-        val landed = DeflateJump.unpack(file.copyOfRange(file.size / 8, file.size), inflate) ?: return
-        val copied = landed.zeros.indices.firstOrNull { landed.zeros[it] != landed.ones[it] }
-        if (copied != null) assertTrue(!landed.certain(copied, copied + 1))
+        val landed = assertNotNull(DeflateJump.unpack(file.copyOfRange(file.size / 8, file.size), inflate))
+        val copied = assertNotNull(landed.zeros.indices.firstOrNull { landed.zeros[it] != landed.ones[it] }, "nothing was copied from before the jump")
+        assertTrue(!landed.certain(copied, copied + 1))
         assertTrue(!landed.certain(0, landed.zeros.size + 1))
     }
 
@@ -115,7 +115,7 @@ class DeflateJumpTest {
 
     /** Against real hours: MPAS_DATA is a folder of `*.gz` starts with their `.json` of message hashes (made by hand; skipped without it). */
     @Test fun realHoursAreReadToTheByte() {
-        val dir = System.getenv("MPAS_DATA")?.let(::File)?.takeIf { it.isDirectory } ?: return
+        val dir = File(needed("MPAS_DATA"))
         for (f in dir.listFiles()!!.filter { it.name.endsWith(".gz") }.sortedBy { it.name }) {
             val hash = Regex("\"([0-9a-f]{32})\"").findAll(File(f.path + ".json").readText().split("], [").first { "7, 199, 103, 5000, 2000," in it }).first().groupValues[1]
             val b = f.readBytes(); val size = b.size / 0.53
