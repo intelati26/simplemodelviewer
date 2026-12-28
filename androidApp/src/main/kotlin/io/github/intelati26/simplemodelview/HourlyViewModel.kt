@@ -712,8 +712,10 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
                 val gfB = if (gf == null) null else if (wind) map.gpu.field(syn.style, vals.copyOfRange(0, cells), v) else map.field(syn, syn.style, vals, v, allows = true, members = b.members)
                 if (gfB != null) {
                     val cB = if (diffVals != null) null else map.traceContours(syn, syn.style, vals, v, dark, settings.contours)
-                    val barbsB = if (wind) map.gpu.windBarbs(syn, vals, v, dark, settings.barbDensity)?.let { v to it } else null
-                    val layersB = map.layers(v, dark, settings.counties, contoursOf = cB, barbsOf = barbsB)
+                    val barbsB = if (wind) map.gpu.windBarbs(syn, vals, v, dark, settings.barbDensity)?.let { v to it }
+                        else b.wind?.takeIf { diffVals == null }?.let { map.gpu.surfaceWindBarbs(it, v, dark, settings.barbDensity) }?.let { v to it }
+                    val linesB = if (diffVals == null) map.traceFieldLines(b.lines, v, dark) else null
+                    val layersB = map.layers(v, dark, settings.counties, contoursOf = cB, barbsOf = barbsB, linesOf = linesB)
                     if (layersB != null) return@withContext SecondPane(overA, overA, titleB, syn.style, GpuPane(layersB, listOf(gfB), cB?.labels?.let { listOf(it) } ?: emptyList()))
                 }
                 // (the bitmap path: this pane's field alone, and over it the lines and the outlook once, with the borders the GPU would have drawn)

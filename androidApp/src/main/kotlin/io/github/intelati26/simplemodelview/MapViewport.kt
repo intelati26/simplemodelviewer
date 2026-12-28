@@ -45,15 +45,20 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
      * traced lines). True when the GPU draws them, and the page then leaves them off its bitmap; false when it cannot (the bitmap keeps them).
      */
     fun gpuFieldLines(lines: List<FieldLines>, v: View, dark: Boolean): Boolean {
-        if (lines.isEmpty() || gpu.off || !contoursOwned()) { fieldLines = null; return lines.isEmpty() }
+        fieldLines = traceFieldLines(lines, v, dark)
+        return lines.isEmpty() || fieldLines != null
+    }
+
+    /** [lines] traced for [v] without keeping them as the page's own (a compare's second pane has its own); null when there are none or the GPU cannot draw them. */
+    fun traceFieldLines(lines: List<FieldLines>, v: View, dark: Boolean): Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? {
+        if (lines.isEmpty() || gpu.off || !contoursOwned()) return null
         val layers = ArrayList<GpuLayer>(); val labels = ArrayList<GpuTextLayer>()
         for (f in lines) {
             val traced = renderer.fieldLinesFor(f, v)
             layers += gpu.contourLayers(traced, v, f.spec.color, dark, f.dashed)
             if (f.labeled) gpu.contourLabels(traced, v, f.spec.color, dark)?.let { labels += it }
         }
-        fieldLines = v to (layers to labels)
-        return true
+        return v to (layers to labels)
     }
 
     /**
@@ -61,13 +66,13 @@ internal class MapViewport(private val core: Core, private val renderer: MapRend
      * contours, the outlines, the wind barbs, [extra] (a page's own), then the place marks on top. Null when the GPU does not draw lines (it then draws nothing: the
      * bitmap has it all, see [bitmapExtras]).
      */
-    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList(), contoursOf: GpuContours? = contours, barbsOf: Pair<View, List<GpuLayer>>? = barbs): List<GpuLayer>? {
+    fun layers(v: View?, dark: Boolean, counties: Int, roads: Boolean = AppContainer.extras.state.value.roads, extra: List<GpuLayer> = emptyList(), contoursOf: GpuContours? = contours, barbsOf: Pair<View, List<GpuLayer>>? = barbs, linesOf: Pair<View, Pair<List<GpuLayer>, List<GpuTextLayer>>>? = fieldLines): List<GpuLayer>? {
         if (v == null) return null
         val lines = gpu.layers(v, dark, roads, counties) ?: return null
         val c = contoursOf?.takeIf { it.view === v }?.layers ?: emptyList()
         val o = outlineLayers?.takeIf { it.first === v }?.second ?: emptyList()
         val b = barbsOf?.takeIf { it.first === v }?.second ?: emptyList()
-        val f = fieldLines?.takeIf { it.first === v }?.second?.first ?: emptyList()
+        val f = linesOf?.takeIf { it.first === v }?.second?.first ?: emptyList()
         return lines + c + f + o + b + extra + gpu.markLayers(LocationMarks.current(), v, dark)
     }
 
