@@ -630,7 +630,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
     }
 
     /** The picture to share from a compare: both panes one above the other, each with its name on it and its own color key. */
-    fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0, colorKeys: List<ColorKey> = emptyList(), lineKey: List<LineKeyItem> = emptyList()): Bitmap {
+    fun shareCompareImage(a: Bitmap, b: Bitmap, titleA: String, titleB: String, productA: Product, styleA: Style, productB: Product, styleB: Style, header: String, maxWidth: Int = 0, colorKeys: List<ColorKey> = emptyList(), lineKey: List<LineKeyItem> = emptyList(), membersA: List<String> = emptyList(), membersB: List<String> = emptyList()): Bitmap {
         val w = a.width
         val bScaled = if (b.width == w) b else b.scale(w, (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1))
         val pad = maxOf(12, w / 90)
@@ -641,7 +641,7 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val headerHeight = (titleSize * (3.2f + (lines.size - 1) + (titles.size - 1) * 1.15f)).toInt()
         val keyRows = lineKeyRows(lineKey, w - 2 * pad, titleSize * 0.7f)
         val keyHeight = if (keyRows.isEmpty()) 0 else (keyRows.size * titleSize * 1.1f + titleSize * 0.4f).toInt()
-        val bars = byFamily(combineKeys(listOf(KeyBar(emptyList(), styleA), KeyBar(emptyList(), styleB)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) }))
+        val bars = byFamily(combineKeys(listOf(KeyBar(emptyList(), styleA, membersA), KeyBar(emptyList(), styleB, membersB)) + colorKeys.map { KeyBar(listOf(it.name), it.style, marks = it.marks) }))
         val out = createBitmap(w, headerHeight + a.height + bScaled.height + barsHeight(bars, legendHeight, titleSize) + keyHeight)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)

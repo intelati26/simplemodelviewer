@@ -153,6 +153,6 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         val lineKey = LineKey.items(lines) + marks.distinctBy { it.text }
         if (maps.size == 1) return renderer.shareImage(a, pa.product, pa.style, frame.header(), pa.members, lineKey, colorKeys)
         val (b, pb, tb) = maps[1]
-        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys, lineKey)
+        return renderer.shareCompareImage(a, b, ta, tb, pa.product, pa.style, pb.product, pb.style, frame.header(), maxWidth, colorKeys, lineKey, pa.members, pb.members)
     }
 }
