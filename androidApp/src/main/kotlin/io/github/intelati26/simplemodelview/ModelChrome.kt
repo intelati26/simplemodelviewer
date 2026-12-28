@@ -133,7 +133,7 @@ internal fun ModelShareDialog(
             hidden = true
             scope.launch {
                 try {
-                    if (!loop) makePicture(area, size)?.let { shareFile(context, it, "image/png", "Share map") }
+                    if (!loop) (makePicture(area, size) ?: throw IllegalStateException("there is no map at this time")).let { shareFile(context, it, "image/png", "Share map") }
                     else AppContainer.renders.enqueueLoop(loopTitle, onNotice) { progress -> makeLoop(area, size, progress) }
                 } catch (e: Exception) {
                     onNotice("Could not make the ${if (loop) "video" else "picture"}: ${e.message}")

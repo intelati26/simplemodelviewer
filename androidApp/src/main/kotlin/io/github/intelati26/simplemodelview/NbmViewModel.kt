@@ -831,7 +831,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         return "nbm_${product.id}_${c[0]}${p(c[1])}${p(c[2])}${p(c[3])}.$extension"
     }
 
-    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }, ::reportNotice) { exportDir(getApplication()) }
 
     /**
      * What an export of [frames] (the shown product's, or a loop's) is, taken from [x]: the extractor of each pane (the file decoded whole; in a compare
@@ -856,7 +856,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
             if (other != null) add(ExportPane((if (st.diff) (if (st.product.id == other.id) "1 minus 2 \u00B7 " else st.product.title + " minus ") else "") + other.title + (runB?.let { runTag(it, frames[0].valid) } ?: "")) { i ->
                 val valid = frames[i].valid
                 val pb = framesB.minByOrNull { kotlin.math.abs(it.valid - valid) }?.takeIf { kotlin.math.abs(it.valid - valid) <= 5400 }?.let { field(other, it) }
-                if (st.diff && pb != null) first.field(i)?.let { pa -> differencePane(pa, pb) } ?: pb else pb      // (a difference when asked and possible, else the pane itself)
+                if (st.diff) differenceOf(first.field(i), pb) else pb
             })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && x.globeW > 0) { i, side ->
@@ -912,7 +912,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         val grid = shown?.first?.grid ?: return 0.0
         val frames = loopFramesFor(_state.value).count()       // a frame held for longer is encoded once: the cost is per picture
         val (w, h) = if (area == ShareArea.Globe) GLOBE_LOOP_SIDE to GLOBE_LOOP_SIDE else areaView(area, grid).let { it.pixelWidth to it.pixelHeight }
-        return VideoSize.estimateMegabytes(size, w, h + w / 6, frames, frameMillis = LOOP_BASE_MILLIS.toInt())   // + header and legend
+        return VideoSize.estimateMegabytes(size, w, h * (if (_state.value.compare && area != ShareArea.Globe) 2 else 1) + w / 6, frames, frameMillis = LOOP_BASE_MILLIS.toInt())   // + header and legend
     }
 
     private companion object {

@@ -1203,7 +1203,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         val v = resolveView(area)
         val pictureW = if (area == ShareArea.Globe && globeW > 0) GLOBE_LOOP_SIDE else v.pixelWidth
         val pictureH = if (area == ShareArea.Globe && globeW > 0) GLOBE_LOOP_SIDE else v.pixelHeight
-        return VideoSize.estimateMegabytes(size, pictureW, pictureH + pictureW / 6, loopFramesFor(_state.value).size)   // + header and legend
+        return VideoSize.estimateMegabytes(size, pictureW, pictureH * (if (_state.value.compare && area != ShareArea.Globe) 2 else 1) + pictureW / 6, loopFramesFor(_state.value).size)   // + header and legend
     }
 
     fun reportNotice(text: String) = update { it.copy(notice = text) }
@@ -1362,7 +1362,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }, ::reportNotice) { exportDir(getApplication()) }
 
     /**
      * What an export of the forecast times [ts] is, taken from [st]: the extractor of each pane (the product's frame read from the store; in a compare the
@@ -1378,7 +1378,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
         // the lower pane's run (a run compare): its own store and its product of the same id, named with the run and hour like the screen's titles
         val runB = st.otherCycle?.takeIf { other0 != null && it != cycle }
         val sB = if (runB == null) s else (storeB?.takeIf { it.cycle == runB } ?: repo.open(runB).also { storeB = it })
-        val other = if (runB == null) other0 else sB.products.firstOrNull { it.id == other0!!.id }
+        val other = if (runB == null) other0 else sB.products.firstOrNull { it.id == other0!!.id } ?: throw NoSecondPane("${other0!!.title} is not in the ${runB.label} run.")
         val timesB = other?.let { repo.validTimes(sB, it) } ?: emptyList()
         fun runTag(c: Cycle, valid: Long?) = " \u00B7 ${c.hour.toString().padStart(2, '0')}Z" + (valid?.let { " f${(it - c.epochSeconds) / 3600}" } ?: "")
         // the vorticity layer (drawn on the winds of the REFS grid) is on the exported picture too: it gets a color key
@@ -1397,9 +1397,11 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             if (other != null) add(ExportPane((if (st.diff) (if (product.id == other.id) "1 minus 2 \u00B7 " else product.title + " minus ") else "") + other.title + memberTag(st, st.otherMember) + (if (runB != null) runTag(runB, st.times.getOrNull(ts.first()).takeIf { ts.size == 1 }) else "")) { i ->
                 val valid = st.times.getOrNull(ts[i]) ?: return@ExportPane null
                 val idx = timesB.indices.minByOrNull { kotlin.math.abs(timesB[it] - valid) }?.takeIf { kotlin.math.abs(timesB[it] - valid) <= 1800 } ?: return@ExportPane null
-                val data = repo.readFrameTimed(sB, other, idx, st.otherMember ?: st.member).values
-                val pb = PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other))
-                if (st.diff) first.field(i)?.let { pa -> differencePane(pa, pb) } ?: pb else pb      // (a difference when asked and possible, else the pane itself)
+                val memberB = st.otherMember ?: st.member
+                val data = repo.readFrameTimed(sB, other, idx, memberB).values
+                val rotation = if (st.diff) emptyList() else uhLines(other.grid, loadMemberUh(sB, other, idx, memberB), "${sB.cycle.label}|$idx|$memberB")
+                val pb = PaneField(other.grid, data, other, withAutoStops(other.style, data), st.members, extras(valid, other, rotation))
+                if (st.diff) differenceOf(first.field(i), pb) else pb
             })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (area == ShareArea.Globe && globeW > 0) { i, side ->

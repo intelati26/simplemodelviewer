@@ -318,7 +318,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- sharing (the picture or a loop of the run's hours, as the other model pages: see Exporter) ----
-    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }, ::reportNotice) { exportDir(getApplication()) }
 
     fun reportNotice(text: String) = update { it.copy(notice = text) }
     fun dismissNotice() = update { it.copy(notice = null) }
@@ -351,7 +351,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
             val pane = PaneField(a.grid, b.values, b.product.copy(grid = a.grid), members = b.members, extras = { box ->
                 RenderExtras(fieldLines = if (st.diff) emptyList() else b.lines, alerts = outlookDraws(core, outlook, box, run.valid(leads[i]), run.epoch), surfaceWind = b.wind.takeIf { !st.diff })
             })
-            if (st.diff) differencePane(a, pane) ?: throw NoSecondPane("The difference needs a plain field in the same units.") else pane
+            if (st.diff) differenceOf(a, pane) else pane
         })
         return ExportJob(
             leads.map { lead -> ExportFrame({ "${run.label}  +$lead h  valid ${simplemodelview.formatUtc(run.valid(lead))}" }) },

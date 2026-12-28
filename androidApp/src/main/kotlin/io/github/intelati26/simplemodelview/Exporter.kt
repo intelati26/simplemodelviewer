@@ -54,6 +54,10 @@ fun differencePane(a: PaneField, b: PaneField): PaneField? {
     return PaneField(b.grid, dv, dp, dp.style, emptyList(), b.extras)
 }
 
+/** [differencePane] for an export that says it is a difference: null when a pane has nothing at this time, an error said to the user when the two cannot be subtracted (never the plain field under a difference's name). */
+fun differenceOf(a: PaneField?, b: PaneField?): PaneField? =
+    if (a == null || b == null) null else differencePane(a, b) ?: throw NoSecondPane("the difference needs two plain fields on one grid and in the same units")
+
 /** The page's drawing choices for an export. */
 class Drawing(val contours: Boolean, val counties: Int, val barbDensity: Int)
 
@@ -67,26 +71,32 @@ class ExportJob(
     val globe: (suspend (frame: Int, side: Int) -> Pair<Bitmap, PaneField>)? = null,
 )
 
-internal class Exporter(private val renderer: MapRenderer, private val gpu: () -> GpuMapEngine? = { null }, private val dir: () -> File) {
-    /** One picture of the first frame (with both panes in a compare), as a PNG no wider than [size], or null when it cannot be made. */
+internal class Exporter(private val renderer: MapRenderer, private val gpu: () -> GpuMapEngine? = { null }, private val notice: (String) -> Unit = {}, private val dir: () -> File) {
+    /**
+     * One picture of the first frame (with both panes in a compare), as a PNG no wider than [size], or null when it cannot be made. When a compare's second pane has nothing at this
+     * time, the first alone, and a notice says so.
+     */
     suspend fun picture(job: ExportJob, size: VideoSize? = null): File? = withContext(Dispatchers.Default) {
-        val image = frameImage(job, 0, GLOBE_EXPORT_SIDE, size?.width ?: 0, HashMap()) ?: return@withContext null
-        val compare = job.panes.size > 1 && job.globe == null
+        val both = frameImage(job, 0, GLOBE_EXPORT_SIDE, size?.width ?: 0)
+        val single = if (both == null && job.panes.size > 1) ExportJob(job.frames, job.panes.take(1), job.window, job.drawing, job.fileName, job.frameMillis, job.globe) else null
+        val image = both ?: single?.let { frameImage(it, 0, GLOBE_EXPORT_SIDE, size?.width ?: 0) }?.also { notice("Only the upper map is shared: the lower one has nothing at this time.") }
+            ?: return@withContext null
+        val compare = both != null && job.panes.size > 1 && job.globe == null
         image.savePng(File(dir(), (if (compare) "compare_" else "") + job.fileName("png")))
     }
 
-    /** Every frame as a video of the chosen size; [onProgress] gets (done, total). A frame whose second pane has nothing keeps the last one it had. */
+    /** Every frame as a video of the chosen size; [onProgress] gets (done, total). A time one of the panes has nothing for is left out, and a notice says how many (an older picture under a later time would mislead). */
     suspend fun loop(job: ExportJob, size: VideoSize, onProgress: (Int, Int) -> Unit): File? = withContext(Dispatchers.Default) {
         val n = job.frames.size
         if (n < 2) return@withContext null
         val out = File(dir(), job.fileName("mp4"))
         var exporter: LoopExporter? = null
         var videoSize: Pair<Int, Int>? = null          // the first picture's: the video's own
-        val last = HashMap<Int, PaneField>()
+        var left = 0
         try {
             for (i in 0 until n) {
-                var picture = frameImage(job, i, GLOBE_LOOP_SIDE, size.width, last)
-                if (picture == null) { onProgress(i + 1, n); continue }
+                var picture = frameImage(job, i, GLOBE_LOOP_SIDE, size.width)
+                if (picture == null) { left++; onProgress(i + 1, n); continue }
                 val first = videoSize
                 if (first == null) {
                     val (sw, sh) = size.scaled(picture.width, picture.height)
@@ -98,6 +108,7 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
                 onProgress(i + 1, n)
             }
             exporter?.finish()
+            if (left in 1 until n) notice("$left of $n times are left out of the loop: a map has nothing for them.")
             if (exporter == null) null else out
         } catch (e: Exception) {
             exporter?.abort()
@@ -123,7 +134,7 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
     }
 
     /** One finished picture of frame [i]: header, the pane(s), the color key(s). [maxWidth] limits a compare's width. */
-    private suspend fun frameImage(job: ExportJob, i: Int, globeSide: Int, maxWidth: Int, last: HashMap<Int, PaneField>): Bitmap? {
+    private suspend fun frameImage(job: ExportJob, i: Int, globeSide: Int, maxWidth: Int): Bitmap? {
         val frame = job.frames[i]
         job.globe?.let { drawGlobe ->
             val (map, pf) = drawGlobe(i, globeSide)
@@ -135,8 +146,8 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
         val lines = ArrayList<simplemodelview.LineDesc>()
         val colorKeys = ArrayList<ColorKey>()
         val marks = ArrayList<LineKeyItem>()
-        for ((k, pane) in job.panes.withIndex()) {
-            val pf = pane.field(i)?.also { last[k] = it } ?: last[k] ?: return null
+        for (pane in job.panes) {
+            val pf = pane.field(i) ?: return null
             val view = (pf.window ?: job.window)(pf.grid)
             val extras = pf.extras(view)
             val d = pf.drawing ?: job.drawing

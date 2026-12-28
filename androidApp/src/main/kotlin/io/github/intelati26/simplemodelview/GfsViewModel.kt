@@ -1248,7 +1248,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- sharing ----
-    private val exporter = Exporter(renderer, { map.gpu }) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }, ::reportNotice) { exportDir(getApplication()) }
 
     /**
      * What an export of the frames at [indices] is, taken from [st]: the extractor of each pane (the frame's field on the sector's grid; in a compare the
@@ -1274,14 +1274,14 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val otherState = other?.let { st.copy(product = it.product, level = it.level, color = it.color, since = it.since) }
         // a run compare: the lower pane's file is the one of its own run at each frame's valid time
         val runB = st.otherCycle?.takeIf { otherState != null && it != st.cycle && !st.history }
-        val filesB = if (runB == null) files.map { it.second } else files.map { (_, f) -> fileInRun(runB, f.valid) ?: f }
-        val titleB = otherState?.let { o -> files.firstOrNull()?.let { (i, _) -> fieldFor(o.copy(index = i), filesB[0], gridFor(o.sector)).third + (runB?.let { runTag(it, filesB[0].valid) } ?: "") } }.orEmpty()
+        val filesB = if (runB == null) files.map { it.second } else files.map { (_, f) -> fileInRun(runB, f.valid) }      // (null: that run has no such hour)
+        val titleB = otherState?.let { o -> files.firstOrNull()?.let { (i, _) -> (filesB.firstOrNull { it != null } ?: throw NoSecondPane("No ${runB?.shortLabel} run frame near this time.")).let { fb -> fieldFor(o.copy(index = i), fb, gridFor(o.sector)).third + (runB?.let { runTag(it, fb.valid) } ?: "") } } }.orEmpty()
         val panes = buildList {
             val first = ExportPane(st.title + (if (runB != null) st.cycle?.let { runTag(it, files[0].second.valid) } ?: "" else "")) { k -> field(st.copy(index = files[k].first), files[k].second) }
             add(first)
             if (otherState != null) add(ExportPane((if (st.diff) "${st.title} minus " else "") + titleB) { k ->
-                val pb = field(otherState.copy(index = files[k].first), filesB[k], upper = false)
-                if (st.diff) first.field(k)?.let { pa -> differencePane(pa, pb) } ?: pb else pb      // (a difference when asked and possible, else the pane itself)
+                val pb = filesB[k]?.let { field(otherState.copy(index = files[k].first), it, upper = false) }
+                if (st.diff) differenceOf(first.field(k), pb) else pb
             })
         }
         val globe: (suspend (Int, Int) -> Pair<Bitmap, PaneField>)? = if (st.globe && globeSize > 0) { k, side ->
@@ -1342,7 +1342,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     fun estimateLoopMegabytes(area: ShareArea, size: simplemodelview.VideoSize): Double {
         val v = shown?.third ?: return 0.0
         val w = exportWindow(core, area, v.grid, v, viewport.copyOf(), GFS_MAX_PER_CELL)
-        return simplemodelview.VideoSize.estimateMegabytes(size, w.pixelWidth, w.pixelHeight + w.pixelWidth / 6, loopFramesFor(_state.value).size, frameMillis = 250)
+        return simplemodelview.VideoSize.estimateMegabytes(size, w.pixelWidth, w.pixelHeight * (if (_state.value.compare && !_state.value.globe) 2 else 1) + w.pixelWidth / 6, loopFramesFor(_state.value).size, frameMillis = 250)
     }
 
     private fun clearExportStatus() {

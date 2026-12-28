@@ -526,8 +526,10 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             sharing = false
             scope.launch {
                 if (!loop) {
-                    val file = vm.buildShareFile(area, size) ?: return@launch
-                    shareFile(context, file, "image/png", "Share map")
+                    try {
+                        val file = vm.buildShareFile(area, size) ?: throw IllegalStateException("there is no map at this time")
+                        shareFile(context, file, "image/png", "Share map")
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { vm.reportNotice("Could not make the picture: ${e.message}") }
                 } else {
                     // made in the background (the Renders list and a notification show how far it is): the share sheet opens when it is done
                     AppContainer.renders.enqueueLoop("REFS loop · ${s.product?.title.orEmpty()}", vm::reportNotice) { progress -> vm.buildLoopFile(area, size, progress) }
