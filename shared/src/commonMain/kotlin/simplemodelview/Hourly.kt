@@ -127,6 +127,12 @@ object HourlyCatalog {
     const val COMPOSITE_UH = "refc_uh_hourly"
     const val UH25 = "uh25_hourly"
     const val WIND10 = "wind10_hourly"
+
+    /**
+     * The updraft helicity's lines: 50, 100, 150 ... (the hundreds heavy), never 0. An RRFS run between the synoptic hours has the value at the hour in place of the hour's maximum:
+     * it wavers about 0 where there is no storm, and a line at 0 then covers the map.
+     */
+    val uhLines = ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2, fixed = (1..20).map { it * 50.0 })
     val WIND10_U = GfsMessage("UGRD", "10 m above ground")
     val WIND10_V = GfsMessage("VGRD", "10 m above ground")
 

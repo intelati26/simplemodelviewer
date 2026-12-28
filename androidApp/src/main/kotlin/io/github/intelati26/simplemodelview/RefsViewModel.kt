@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import simplemodelview.ContourSpec
 import simplemodelview.Cycle
 import simplemodelview.CycleStore
 import simplemodelview.GlobeCamera
@@ -823,7 +822,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Its lines, 50 (thin) and 100 (heavy), as on the HRRR page. */
     private fun uhLines(grid: Grid, uh: FloatArray?, key: String): List<FieldLines> =
-        if (uh == null) emptyList() else listOf(FieldLines(uh, grid, Style(simplemodelview.Kind.Banded, simplemodelview.Palettes.updraftHelicity, hideBelow = 25.0, units = "m2/s2", digits = 0), ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|$key", labeled = false))
+        if (uh == null) emptyList() else listOf(FieldLines(uh, grid, Style(simplemodelview.Kind.Banded, simplemodelview.Palettes.updraftHelicity, hideBelow = 25.0, units = "m2/s2", digits = 0), simplemodelview.HourlyCatalog.uhLines, "uh|$key", labeled = false))
 
     private fun uhNote(product: Product, column: Int, row: Int): String =
         memberUh?.getOrNull(row * product.grid.columns + column)?.takeIf { !it.isNaN() && it >= 1f }?.let { "   \u00B7 UH ${it.toInt()} m\u00B2/s\u00B2 (4 h max)" } ?: ""

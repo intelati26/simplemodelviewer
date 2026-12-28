@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import simplemodelview.epochSeconds
-import simplemodelview.ContourSpec
 import simplemodelview.GfsProduct
 import simplemodelview.GridField
 import simplemodelview.Grid
@@ -714,7 +713,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private fun uhLines(run: HourlyRun, lead: Int, uh: GridField?): List<FieldLines> {
         uh ?: return emptyList()
         val uhProduct = HourlyCatalog.products(run).firstOrNull { it.id == HourlyCatalog.UH25 } ?: return emptyList()
-        return listOf(FieldLines(uh.values, uh.grid, uhProduct.style, ContourSpec(50.0, boldEvery = 100.0, color = 0xD500F9, smoothing = 2), "uh|${run.epoch}|$lead", labeled = false))
+        return listOf(FieldLines(uh.values, uh.grid, uhProduct.style, HourlyCatalog.uhLines, "uh|${run.model.id}|${run.epoch}|$lead", labeled = false))
     }
 
     /** The sector's window of the model's grid, drawn at as many whole pixels per cell as keep the picture under about six million. */

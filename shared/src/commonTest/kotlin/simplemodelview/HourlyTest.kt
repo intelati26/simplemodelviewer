@@ -137,4 +137,14 @@ class HourlyTest {
         if (!off.hasPressureFiles) assertTrue(HourlyCatalog.products(off).none { it.pressureFile })
         assertTrue(HourlyCatalog.products(HourlyRun(HourlyModel.HRRR, 1797292800L)).any { it.pressureFile })
     }
+
+    @Test fun helicityLinesAreNeverDrawnAtZero() {
+        // the instantaneous helicity wavers about 0 away from storms: no line there, and one ring each at 50 and 100 round a storm
+        val n = 60
+        val v = FloatArray(n * n) { i -> val c = i % n - 30; val r = i / n - 30; (if ((i % n / 5 + i / n / 5) % 2 == 0) 3f else -3f) + 140f * kotlin.math.exp(-(c * c + r * r) / 60f) }
+        val grid = Grid(1, n, n)
+        val lines = Contours.lines(v, grid, View("t", 0, 0, n, n, 1, 1, grid), Style(), HourlyCatalog.uhLines)
+        assertEquals(listOf(50.0, 100.0), lines.map { it.level }.sorted())
+        assertEquals(listOf(false, true), lines.sortedBy { it.level }.map { it.bold })
+    }
 }
