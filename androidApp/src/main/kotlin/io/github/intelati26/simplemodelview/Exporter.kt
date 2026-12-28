@@ -71,7 +71,7 @@ class ExportJob(
     val globe: (suspend (frame: Int, side: Int) -> Pair<Bitmap, PaneField>)? = null,
 )
 
-internal class Exporter(private val renderer: MapRenderer, private val gpu: () -> GpuMapEngine? = { null }, private val notice: (String) -> Unit = {}, private val dir: () -> File) {
+internal class Exporter(private val renderer: MapRenderer, private val gpu: () -> GpuMapEngine? = { null }, private val notice: (String) -> Unit = {}, private val videoDir: () -> File, private val dir: () -> File) {
     /**
      * One picture of the first frame (with both panes in a compare), as a PNG no wider than [size], or null when it cannot be made. When a compare's second pane has nothing at this
      * time, the first alone, and a notice says so.
@@ -89,7 +89,7 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
     suspend fun loop(job: ExportJob, size: VideoSize, onProgress: (Int, Int) -> Unit): File? = withContext(Dispatchers.Default) {
         val n = job.frames.size
         if (n < 2) return@withContext null
-        val out = File(dir(), job.fileName("mp4"))
+        val out = File(videoDir(), job.fileName("mp4"))
         var exporter: LoopExporter? = null
         var videoSize: Pair<Int, Int>? = null          // the first picture's: the video's own
         var left = 0
@@ -110,7 +110,7 @@ internal class Exporter(private val renderer: MapRenderer, private val gpu: () -
             exporter?.finish()
             if (left in 1 until n) notice("$left of $n times are left out of the loop: a map has nothing for them.")
             if (exporter == null) null else out
-        } catch (e: Exception) {
+        } catch (e: Throwable) {          // (out of memory too: an encoder left open would keep the next one from starting)
             exporter?.abort()
             throw e
         }

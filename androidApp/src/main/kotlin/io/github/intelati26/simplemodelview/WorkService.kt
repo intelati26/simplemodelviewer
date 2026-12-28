@@ -81,6 +81,13 @@ class WorkService : Service() {
             .setAutoCancel(true).setContentIntent(open()).build())
     }
 
+    /** Android ends a data-sync service after six hours away from the screen, and the app with it when the service does not stop: the work is stopped. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        AppContainer.work.items.value.filter { !it.finished }.forEach { it.onStop?.invoke() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     companion object {
         private const val ACTION_STOP = "stop"
         private const val CHANNEL_PROGRESS = "work"

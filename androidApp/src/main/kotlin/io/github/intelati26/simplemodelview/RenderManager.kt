@@ -97,7 +97,7 @@ class RenderManager(private val app: Application) {
         val files = done.map { it.file!! }
         val title = (if (stack) "Stacked: " else "Joined: ") + done.joinToString(" + ") { it.title.substringAfter(" · ", it.title) }.take(80)
         enqueue(title) { progress ->
-            val out = File(exportDir(app), (if (stack) "stacked_" else "joined_") + "${System.currentTimeMillis() / 1000}.mp4")
+            val out = File(videoDir(app), (if (stack) "stacked_" else "joined_") + "${System.currentTimeMillis() / 1000}.mp4")
             if (stack) VideoCombiner.stack(files[0], files[1], out, AppContainer.videoSize, progress)
             else VideoCombiner.join(files, out, AppContainer.videoSize, progress)
         }
@@ -121,12 +121,14 @@ class RenderManager(private val app: Application) {
 /** The foreground service behind a running render: while it lives the process is kept, and the notification shows how far the queue has got. */
 class RenderService : Service() {
     private var watcher: Job? = null
+    private var lastStart = 0
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannels(this)
+        lastStart = startId
         val manager = AppContainer.renders
         if (intent?.action == ACTION_CANCEL) manager.cancel(intent.getLongExtra(EXTRA_RENDER, -1L))      // the Cancel button of the notification
         ServiceCompat.startForeground(
@@ -134,16 +136,17 @@ class RenderService : Service() {
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
         if (watcher == null) watcher = scope.launch {
-            var finishedBefore = manager.jobs.value.count { !it.active }
+            var told = manager.jobs.value.filter { !it.active }.map { it.id }.toSet()
             manager.jobs.collect { list ->
                 if (list.any { it.active }) {
                     notifier().notify(NOTE_PROGRESS, progressNote(list))
                 } else {
-                    // all done: say so when the app is away, then stop
-                    val ready = list.lastOrNull { it.state == RenderState.Done }
-                    if (!manager.appVisible && ready != null && list.count { !it.active } > finishedBefore) doneNote(ready)
+                    // all done: say how the newest ended when the app is away (a cancelled one needs no word), then stop, unless another was asked for meanwhile
+                    val ended = list.lastOrNull { it.id !in told && (it.state == RenderState.Done || it.state == RenderState.Failed) }
+                    told = list.map { it.id }.toSet()
+                    if (!manager.appVisible && ended != null) doneNote(ended)
                     stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopSelf(lastStart)
                 }
             }
         }
@@ -176,7 +179,7 @@ class RenderService : Service() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         notifier().notify(NOTE_DONE, NotificationCompat.Builder(this, CHANNEL_DONE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Ready to share").setContentText(job.title)
+            .setContentTitle(if (job.state == RenderState.Done) "Ready to share" else "The video could not be made").setContentText(job.title)
             .setAutoCancel(true).setContentIntent(open(job.id)).build())
     }
 

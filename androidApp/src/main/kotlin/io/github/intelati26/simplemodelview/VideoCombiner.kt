@@ -84,7 +84,7 @@ internal object VideoCombiner {
                     onProgress(k + 1, times.size)
                 }
                 exporter.finish()
-            } catch (e: Exception) { exporter.abort(); throw e }
+            } catch (e: Throwable) { exporter.abort(); throw e }
             out
         } finally { ca.close(); cb.close() }
     }
@@ -114,7 +114,7 @@ internal object VideoCombiner {
                     }
                 }
                 exporter.finish()
-            } catch (e: Exception) { exporter.abort(); throw e }
+            } catch (e: Throwable) { exporter.abort(); throw e }
             out
         } finally { clips.forEach { it.close() } }
     }

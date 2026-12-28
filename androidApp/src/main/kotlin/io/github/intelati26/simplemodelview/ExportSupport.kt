@@ -75,6 +75,9 @@ internal suspend fun readSettingsFile(resolver: ContentResolver, uri: Uri): Sett
 /** The folder an export is written to (emptied: only the latest export is kept there). */
 internal fun exportDir(context: android.content.Context): File = File(context.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
 
+/** The folder a video is made in, apart from [exportDir]: a picture shared meanwhile empties that one. Videos are made one at a time, so it is emptied for each. */
+internal fun videoDir(context: android.content.Context): File = File(context.cacheDir, "renders/making").apply { deleteRecursively(); mkdirs() }
+
 /**
  * Saves an export into the phone's Photos / Gallery (Pictures or Movies, in a "simplemodelview" folder) with no share sheet and no permission (Android 10 and later; older ones return false,
  * and the caller shares instead). The name carries the date and time, so nothing is overwritten.

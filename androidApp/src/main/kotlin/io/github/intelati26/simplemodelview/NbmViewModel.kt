@@ -831,7 +831,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
         return "nbm_${product.id}_${c[0]}${p(c[1])}${p(c[2])}${p(c[3])}.$extension"
     }
 
-    private val exporter = Exporter(renderer, { map.gpu }, ::reportNotice) { exportDir(getApplication()) }
+    private val exporter = Exporter(renderer, { map.gpu }, ::reportNotice, { videoDir(getApplication()) }) { exportDir(getApplication()) }
 
     /**
      * What an export of [frames] (the shown product's, or a loop's) is, taken from [x]: the extractor of each pane (the file decoded whole; in a compare
