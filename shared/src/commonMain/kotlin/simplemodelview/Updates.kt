@@ -40,34 +40,38 @@ data class UpdateChannel(val title: String, val tag: String?) {
 object Updates {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** The newest build of [channel], or null when there is none (or it could not be read). A failure to reach the server throws. */
+    private fun unread(status: Int): Nothing = error(if (status == 0) "no answer from GitHub" else "GitHub answered HTTP $status")
+
+    /** The newest build of [channel], or null when there is none. What cannot be read (no answer, a build that is just being posted) throws: it is not "up to date". */
     suspend fun latest(http: Http, channel: UpdateChannel): UpdateInfo? {
         val release: JsonObject = if (channel.tag != null) {
             val r = http.get("https://api.github.com/repos/${UpdateChannel.REPO}/releases/tags/${channel.tag}")
             if (r.status == 404) return null
-            if (r.status != 200) error("could not read the releases (HTTP ${r.status})")
+            if (r.status != 200) unread(r.status)
             json.parseToJsonElement(r.body.decodeToString()).jsonObject
         } else {
             val r = http.get("https://api.github.com/repos/${UpdateChannel.REPO}/releases?per_page=15")
-            if (r.status != 200) error("could not read the releases (HTTP ${r.status})")
+            if (r.status != 200) unread(r.status)
             val all = json.parseToJsonElement(r.body.decodeToString()).jsonArray
             newestRelease(all) ?: return null
         }
         val assets = (release["assets"] as? JsonArray).orEmpty().map { it.jsonObject }
         fun asset(match: (String) -> Boolean) = assets.firstOrNull { match(it["name"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
-        val apk = asset { it.endsWith(".apk") } ?: return null
-        val apkUrl = apk["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: return null
+        val posting = "the newest build is still being posted"
+        val apk = asset { it.endsWith(".apk") } ?: error(posting)
+        val apkUrl = apk["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: error(posting)
         val apkName = apk["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val info = asset { it == "latest.json" }?.get("browser_download_url")?.jsonPrimitive?.contentOrNull?.let { url ->
             val r = http.get(url)
-            if (r.status == 200) parseLatest(r.body.decodeToString(), apkUrl, apkName) else null
+            if (r.status == 200) parseLatest(r.body.decodeToString(), apkUrl, apkName) else if (r.status == 404) null else unread(r.status)
         }
         // GitHub works out a SHA-256 for every release asset itself ("digest": "sha256:..."): used when latest.json has none (a release made before it did)
         val digest = apk["digest"]?.jsonPrimitive?.contentOrNull?.removePrefix("sha256:")?.takeIf { it.length == 64 }
         // a release made before latest.json existed: the number is worked out from the tag
         return info?.let { if (it.sha256 == null) it.copy(sha256 = digest) else it }
             ?: UpdateVersion.code(tag)?.let { UpdateInfo(it, tag.removePrefix("v"), apkUrl, apkName, digest, emptyList(), null) }
+            ?: error(posting)          // (the rolling release without its latest.json: the two files are replaced one after the other)
     }
 
     /** The release of the beta line to offer: the newest by version code among the published (not draft) "v" releases. */

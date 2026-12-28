@@ -22,13 +22,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -52,14 +53,23 @@ import androidx.core.content.edit
 object Updater {
     sealed interface State {
         data object Idle : State
-        data object Checking : State
+        data class Checking(val info: UpdateInfo?) : State
         data class UpToDate(val checkedAt: Long) : State
         data class Available(val info: UpdateInfo) : State
         data class Downloading(val info: UpdateInfo, val done: Long, val total: Long) : State
         data class Installing(val info: UpdateInfo) : State
         data class NeedsPermission(val info: UpdateInfo) : State
         data class Failed(val message: String, val info: UpdateInfo?) : State
+
+        /** The build on offer in this state, if any: looking again, or failing to, does not take it away. */
+        val offer: UpdateInfo? get() = when (this) {
+            is Available -> info; is Downloading -> info; is Installing -> info; is NeedsPermission -> info; is Failed -> info; is Checking -> info
+            is UpToDate, Idle -> null
+        }
     }
+
+    /** Checks and downloads run here, not in the page that asked: leaving the page neither stops them nor leaves the state at "Downloading" for good. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _state = MutableStateFlow<State>(Updater.State.Idle)
     val state: StateFlow<State> = _state
@@ -75,35 +85,49 @@ object Updater {
         androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt()
     } catch (_: Exception) { 0 }
 
-    /** The check on opening the app: at most once a day (the answer is remembered; a failed check does not count). */
-    suspend fun checkIfDue(context: Context) {
-        val last = AppContainer.prefs.getLong("update_checked", 0L)
-        if (System.currentTimeMillis() - last < 24L * 3600 * 1000) return
-        check(context)
+    /** The check on opening the app: at most once a day (a failed check does not count), or each time while a newer build was found and is not installed yet, so its offer comes back. */
+    fun checkIfDue(context: Context) {
+        val prefs = AppContainer.prefs
+        val since = System.currentTimeMillis() - prefs.getLong("update_checked", 0L)
+        if (since in 0 until 24L * 3600 * 1000 && prefs.getInt("update_found", 0) <= installedCode(context)) return
+        if (_state.value == State.Idle) check(context)
     }
 
-    suspend fun check(context: Context) {
-        if (_state.value is State.Downloading || _state.value is State.Installing) return
-        _state.value = State.Checking
+    fun check(context: Context) {
+        val app = context.applicationContext
+        val before = _state.value
+        if (before is State.Downloading || before is State.Checking) return
+        _state.value = State.Checking(before.offer)
+        scope.launch { look(app, before.offer) }
+    }
+
+    private suspend fun look(context: Context, offer: UpdateInfo?) {
         try {
             val info = Updates.latest(AppContainer.http, channel(context))
             val now = System.currentTimeMillis()
-            AppContainer.prefs.edit { putLong("update_checked", now) }
-            _state.value = if (info != null && Updates.isNewer(installedCode(context), info)) State.Available(info) else State.UpToDate(now)
+            val newer = info?.takeIf { Updates.isNewer(installedCode(context), it) }
+            AppContainer.prefs.edit { putLong("update_checked", now).putInt("update_found", newer?.versionCode ?: 0) }
+            _state.value = if (newer != null) State.Available(newer) else State.UpToDate(now)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.value = State.Failed("Could not look for an update: ${e.message ?: e.javaClass.simpleName}", null)
+            _state.value = State.Failed("Could not look for an update: ${e.message ?: e.javaClass.simpleName}", offer)
         }
     }
 
     private val client by lazy { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build() }
 
     /** Downloads [info]'s APK (checking its SHA-256 when the release gives one) and starts the system's install. */
-    suspend fun install(context: Context, info: UpdateInfo) {
+    fun install(context: Context, info: UpdateInfo) {
+        if (_state.value is State.Downloading) return
+        val app = context.applicationContext
         if (!context.packageManager.canRequestPackageInstalls()) { _state.value = State.NeedsPermission(info); return }
         offered = info
         _state.value = State.Downloading(info, 0, -1)
+        scope.launch { fetch(app, info) }
+    }
+
+    private suspend fun fetch(context: Context, info: UpdateInfo) {
         try {
             val file = withContext(Dispatchers.IO) { download(context, info) }
             _state.value = State.Installing(info)
@@ -207,7 +231,7 @@ class UpdateReceiver : BroadcastReceiver() {
 internal fun UpdateBanner() {
     val context = LocalContext.current
     val state by Updater.state.collectAsStateWithLifecycle()
-    val info = when (val s = state) { is Updater.State.Available -> s.info; is Updater.State.Downloading -> s.info; is Updater.State.Installing -> s.info; is Updater.State.NeedsPermission -> s.info; is Updater.State.Failed -> s.info; else -> null } ?: return
+    val info = state.offer ?: return
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), shape = MaterialTheme.shapes.small) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { UpdateBody(context, info, state) }
     }
@@ -217,7 +241,6 @@ internal fun UpdateBanner() {
 @Composable
 internal fun UpdateSettings() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val state by Updater.state.collectAsStateWithLifecycle()
     val channel = remember(context) { Updater.channel(context) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -229,15 +252,14 @@ internal fun UpdateSettings() {
             is Updater.State.Failed -> Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             else -> {}
         }
-        val info = when (val s = state) { is Updater.State.Available -> s.info; is Updater.State.Downloading -> s.info; is Updater.State.Installing -> s.info; is Updater.State.NeedsPermission -> s.info; is Updater.State.Failed -> s.info; else -> null }
+        val info = state.offer
         if (info != null) UpdateBody(context, info, state)
-        TextButton(onClick = { scope.launch { Updater.check(context) } }, enabled = state !is Updater.State.Checking && state !is Updater.State.Downloading) { Text("Check now") }
+        TextButton(onClick = { Updater.check(context) }, enabled = state !is Updater.State.Checking && state !is Updater.State.Downloading) { Text("Check now") }
     }
 }
 
 @Composable
 private fun UpdateBody(context: Context, info: UpdateInfo, state: Updater.State) {
-    val scope = rememberCoroutineScope()
     Text("Update available: ${info.versionName} (build ${info.versionCode})", style = MaterialTheme.typography.titleSmall)
     for (line in info.changes.take(8)) Text("• $line", style = MaterialTheme.typography.bodySmall)
     when (state) {
@@ -246,11 +268,15 @@ private fun UpdateBody(context: Context, info: UpdateInfo, state: Updater.State)
             else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Text("Downloading… ${state.done / 1024 / 1024} MB" + if (state.total > 0) " of ${state.total / 1024 / 1024} MB" else "", style = MaterialTheme.typography.bodySmall)
         }
-        is Updater.State.Installing -> Text("Installing: confirm if the system asks.", style = MaterialTheme.typography.bodySmall)
+        is Updater.State.Installing -> {
+            // (the system's question can be closed without an answer reaching the app: it can be asked again)
+            Text("Installing: confirm if the system asks.", style = MaterialTheme.typography.bodySmall)
+            Row { TextButton(onClick = { Updater.install(context, info) }) { Text("Ask again") } }
+        }
         is Updater.State.NeedsPermission -> {
             Text("Android needs your say-so once: allow this app to install apps, then come back and tap Update again.", style = MaterialTheme.typography.bodySmall)
-            Row { TextButton(onClick = { try { context.startActivity(Updater.permissionIntent(context)) } catch (_: Exception) { } }) { Text("Open the setting") } }
+            Row { TextButton(onClick = { try { context.startActivity(Updater.permissionIntent(context)) } catch (_: Exception) { } }) { Text("Open the setting") }; Button(onClick = { Updater.install(context, info) }) { Text("Update") } }
         }
-        else -> Button(onClick = { scope.launch { Updater.install(context, info) } }) { Text("Update") }
+        else -> Button(onClick = { Updater.install(context, info) }, enabled = state !is Updater.State.Checking) { Text("Update") }
     }
 }

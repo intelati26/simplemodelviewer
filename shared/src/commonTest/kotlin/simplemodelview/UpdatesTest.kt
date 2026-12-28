@@ -58,5 +58,17 @@ class UpdatesTest {
         assertNotNull(info)
         assertEquals(digest, info.sha256)
     }
-}
 
+    @Test fun whatCannotBeReadIsNotUpToDate() = kotlinx.coroutines.test.runTest {
+        fun server(answer: (String) -> HttpResult) = object : Http { override suspend fun get(url: String) = answer(url) }
+        suspend fun said(http: Http, channel: UpdateChannel = UpdateChannel.ALPHA) = try { Updates.latest(http, channel); "" } catch (e: IllegalStateException) { e.message }
+        val release = """{"tag_name":"alpha","assets":[{"name":"app.apk","browser_download_url":"https://x/app.apk"},{"name":"latest.json","browser_download_url":"https://x/latest.json"}]}"""
+        assertEquals("no answer from GitHub", said(server { HttpResult(0, ByteArray(0)) }))
+        assertEquals("GitHub answered HTTP 403", said(server { HttpResult(403, ByteArray(0)) }, UpdateChannel.BETA))
+        assertEquals("no answer from GitHub", said(server { if (it.endsWith("latest.json")) HttpResult(0, ByteArray(0)) else HttpResult(200, release.encodeToByteArray()) }))
+        // the rolling release while its files are replaced one after the other
+        assertEquals("the newest build is still being posted", said(server { HttpResult(200, """{"tag_name":"alpha","assets":[]}""".encodeToByteArray()) }))
+        assertEquals("the newest build is still being posted", said(server { if (it.endsWith("latest.json")) HttpResult(404, ByteArray(0)) else HttpResult(200, release.encodeToByteArray()) }))
+        assertNull(Updates.latest(server { HttpResult(404, ByteArray(0)) }, UpdateChannel.ALPHA))          // (no alpha line at all)
+    }
+}

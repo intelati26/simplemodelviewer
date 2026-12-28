@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
         AppContainer.lines.warm(roads = AppContainer.extras.state.value.roads)        // (the state and county lines: read while the first page is set up, instead of when it asks for them)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        lifecycleScope.launch { Updater.checkIfDue(applicationContext) }      // (at most once a day)
+        Updater.checkIfDue(applicationContext)      // (at most once a day)
         androidx.work.WorkManager.getInstance(applicationContext).cancelUniqueWork("update_check")      // (builds before this one looked for updates in the background: that job is dropped)
         if (savedInstanceState == null) widgetIntent.value = intent          // (not again after a rotation)
         intent?.getLongExtra(RenderService.EXTRA_RENDER, -1L)?.takeIf { it >= 0 }?.let { AppContainer.renders.offer.value = it }
