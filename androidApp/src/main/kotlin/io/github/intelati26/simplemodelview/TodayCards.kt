@@ -61,6 +61,14 @@ internal fun ExpandCard(
 }
 
 /** The hours of a timing card as a row of small blocks (a block is outlined where it is past the line). */
+/** When the NWS wrote its forecast: "updated 3:05 am", with the day ahead of the time when it was not today ("updated Sat 3:05 am": a grid that has stopped being renewed). */
+internal fun updatedLabel(epoch: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = java.time.Instant.ofEpochSecond(epoch).atZone(zone)
+    val today = at.toLocalDate() == java.time.Instant.ofEpochSecond(now).atZone(zone).toLocalDate()
+    val clock = java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US).format(at).lowercase(java.util.Locale.US)
+    return "updated " + (if (today) "" else java.time.format.DateTimeFormatter.ofPattern("EEE ", java.util.Locale.US).format(at)) + clock
+}
+
 /** One height for every strip and bar of the Today cards, so they read as one family. */
 internal const val BAR_HEIGHT = 14
 

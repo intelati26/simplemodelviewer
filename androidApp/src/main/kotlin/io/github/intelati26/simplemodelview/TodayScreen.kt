@@ -123,7 +123,14 @@ data class TodayState(
     val meteoClassic: Boolean = false,
     val now: NowData? = null,
     val updated: Long? = null,
-)
+) {
+    /** The page for [other]: nothing that was read for the last place stays under the new one's name, only the reader's own choices. */
+    fun at(other: Place?): TodayState =
+        if (other == place) this else TodayState(place = other, places = places, day = day, line = line, gustLine = gustLine, meteoHours = meteoHours, meteoClassic = meteoClassic)
+
+    /** Another outlook day: the last day's outlook and discussion go, the rest is not the day's. */
+    fun on(other: Int): TodayState = if (other == day) this else copy(day = other, outlook = null, discussion = null)
+}
 
 /**
  * The Today screen's data for the active place (a saved place chosen here): the day's SPC outlook read at that point, the forecasters' discussion headline, and the
@@ -153,7 +160,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private val precipReader = PrecipReader(AppContainer.nbmText, pointReader, AppContainer.nws)
 
     init {
-        viewModelScope.launch { AppContainer.places.places.collect { list -> update { s -> s.copy(places = list, place = pick(list, s.place?.name ?: prefs.getString("today_place", null))) }; load() } }
+        viewModelScope.launch { AppContainer.places.places.collect { list -> update { s -> s.at(pick(list, s.place?.name ?: prefs.getString("today_place", null))).copy(places = list) }; load() } }
     }
 
     private fun pick(list: List<Place>, name: String?): Place? = list.firstOrNull { it.name == name } ?: list.firstOrNull()
@@ -164,13 +171,13 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         if (hours != null && hours > 0) setMeteoHours(hours)
     }
 
-    fun pickPlace(place: Place) { prefs.edit { putString("today_place", place.name) }; update { it.copy(place = place) }; load() }
-    fun pickDay(day: Int) { update { it.copy(day = day) }; load() }
+    fun pickPlace(place: Place) { prefs.edit { putString("today_place", place.name) }; update { it.at(place) }; load() }
+    fun pickDay(day: Int) { update { it.on(day) }; loadOutlook() }
     fun setLine(line: Int) { prefs.edit { putInt("today_thunder_line", line) }; update { it.copy(line = line) } }
     fun setGustLine(line: Int) { prefs.edit { putInt("today_gust_line", line) }; update { it.copy(gustLine = line) } }
     fun refresh() = load()
-    /** The Now card alone, for a screen left open. */
-    fun refreshNow() = loadNow(_state.value.place)
+    /** For a screen left open: the Now card, and the whole page every half hour, or at once after a failed read. */
+    fun refreshOpen() { if (_state.value.error != null || System.currentTimeMillis() / 1000 - (_state.value.updated ?: 0L) >= 1800) load() else loadNow(_state.value.place) }
 
     private fun loadPoint(place: Place?) {
         pointJob?.cancel()
@@ -285,7 +292,6 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private var nowPlace: Place? = null
 
     private fun load() {
-        job?.cancel()
         loadNow(_state.value.place)
         loadThunder(_state.value.place)
         loadWind(_state.value.place)
@@ -293,13 +299,20 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         loadPrecip(_state.value.place)
         loadMeteo(_state.value.place)
         loadDayRisks(_state.value.place)
+        loadOutlook()
+    }
+
+    /** The picked day's outlook and discussion, and the mesoscale discussions: each is shown even when another could not be read. */
+    private fun loadOutlook() {
+        job?.cancel()
         val st = _state.value
         val place = st.place
         job = viewModelScope.launch {
             update { it.copy(busy = true, error = null) }
             try {
                 coroutineScope {
-                    val outlookJob = async { place?.let { readOutlook(it, st.day) } }
+                    var failed: String? = null
+                    val outlookJob = async { try { place?.let { readOutlook(it, st.day) } } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e.message ?: "The SPC outlook could not be read (${e.javaClass.simpleName})."; null } }
                     val textJob = async { try { readDiscussion(st.day) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
                     val mcdJob = async { try { readMesoscale() } catch (e: CancellationException) { throw e } catch (e: Exception) { null to (e.message ?: "The mesoscale discussions could not be read.") } }
                     val outlook = outlookJob.await()
@@ -307,7 +320,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
                     val now = System.currentTimeMillis() / 1000
                     val active = (mcds ?: emptyList()).filter { it.activeAt(now) }
                     val covering = if (place == null) emptyList() else active.filter { it.covers(place.lat, place.lon) }
-                    update { it.copy(outlook = outlook, discussion = textJob.await(), covering = covering, nearby = active - covering.toSet(), mesoNote = note, busy = false, updated = now) }
+                    update { it.copy(outlook = outlook, discussion = textJob.await(), covering = covering, nearby = active - covering.toSet(), mesoNote = note, busy = false, error = failed, updated = now) }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 update { it.copy(busy = false, error = e.message ?: "Today could not be read.") }
@@ -351,6 +364,8 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun readMesoscale(): Pair<List<MesoscaleDiscussion>?, String?> {
         val r = AppContainer.http.get(SpcMesoscale.url(12))
         if (r.status != 200) return null to "The mesoscale discussions could not be read (HTTP ${r.status})."
+        // (the archive always has the last dozen, however old: an answer with none in it is not a quiet day)
+        if (!SpcMesoscale.readable(r.body.decodeToString())) return null to "The mesoscale discussions could not be read (the archive answered with something else)."
         return SpcMesoscale.parseAll(r.body.decodeToString(), System.currentTimeMillis() / 1000) to null
     }
 }
@@ -444,7 +459,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
     // a card about now is read again every 5 minutes while the page is in front
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(owner) {
-        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { while (true) { kotlinx.coroutines.delay(300_000); vm.refreshNow() } }
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { while (true) { kotlinx.coroutines.delay(300_000); vm.refreshOpen() } }
     }
     var placeMenu by remember { mutableStateOf(false) }
     var expandedMcd by remember { mutableStateOf<Int?>(null) }
@@ -477,9 +492,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 confirmButton = { TextButton(onClick = { AppMode.set(true) }) { Text("Simple") } },
                 dismissButton = { TextButton(onClick = { AppMode.set(false) }) { Text("Advanced") } },
             )
-            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (s.dayRisksRead) "no area here" else null, onOpen)
+            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (!s.dayRisksRead) null else if (s.dayMaps.getOrNull(0) == null) "could not be read" else "no area here", onOpen)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f)) { vm.pickDay(d) }
+                for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f), missing = s.dayRisksRead && s.dayMaps.getOrNull(d - 1) == null) { vm.pickDay(d) }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }

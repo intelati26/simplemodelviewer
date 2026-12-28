@@ -29,6 +29,9 @@ object SpcMesoscale {
     private val validLine = Regex("""Valid (\d{2})(\d{4})Z - (\d{2})(\d{4})Z""")
 
     /** The mesoscale discussions in [raw] (several products, as the archive returns them); [now] decides which month and year the day numbers belong to. */
+    /** Whether [raw] is an answer of discussions at all. */
+    fun readable(raw: String): Boolean = "ACUS11 KWNS" in raw
+
     fun parseAll(raw: String, now: Long): List<MesoscaleDiscussion> =
         raw.replace("\r", "").split(Regex("""(?m)^ACUS11 KWNS""")).drop(1).mapNotNull { parse("ACUS11 KWNS$it", now) }
 

@@ -52,7 +52,7 @@ class NwsWindReader(private val nws: simplemodelview.NwsPointClient) {
         val grid = nws.grid(url) ?: return null
         val hours = simplemodelview.NwsWind.hours(grid, now, STRIP_HOURS)
         if (hours.isEmpty()) return null
-        return WindData("updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(grid.updated * 1000)).lowercase(Locale.getDefault()), hours, "NWS")
+        return WindData(updatedLabel(grid.updated, now), hours, "NWS")
     }
 }
 

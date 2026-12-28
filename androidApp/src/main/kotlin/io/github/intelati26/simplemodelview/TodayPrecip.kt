@@ -48,7 +48,7 @@ class PrecipReader(private val bulletins: NbmTextRepository, private val points:
         val hours = simplemodelview.NwsPrecip.hours(grid, now, 24)
         if (hours.isEmpty()) return null
         val zone = try { ZoneId.of(zoneId) } catch (_: Exception) { ZoneId.systemDefault() }
-        return PrecipData("", place.name, zone, "updated " + java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(grid.updated * 1000)).lowercase(Locale.getDefault()), hours, source = "NWS")
+        return PrecipData("", place.name, zone, updatedLabel(grid.updated, now), hours, source = "NWS")
     }
 
     private suspend fun fromBulletin(place: Place, now: Long): PrecipData? {

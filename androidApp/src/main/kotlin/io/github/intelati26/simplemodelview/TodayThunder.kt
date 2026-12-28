@@ -95,7 +95,7 @@ class NwsThunderReader(private val nws: simplemodelview.NwsPointClient) {
         val to = simplemodelview.NwsThunder.convectiveDayEnd(now)
         fun peak(list: List<HourChance>) = list.maxOfOrNull { it.percent }
         return ThunderData(
-            run = "updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(grid.updated * 1000)).lowercase(Locale.getDefault()),
+            run = updatedLabel(grid.updated, now),
             hours = hours, earlierHours = emptyMap(),
             nextHour = Chance(hours.first().percent, null),
             next4 = Chance(peak(hours.take(4)), null),

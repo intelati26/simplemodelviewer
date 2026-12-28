@@ -70,7 +70,7 @@ class PointForecastReader(private val bulletins: NbmTextRepository, private val 
         val zone = try { ZoneId.of(zoneId) } catch (_: Exception) { ZoneId.systemDefault() }
         val days = PointSummary.daysFromGrid(grid, { t -> ZonedDateTime.ofInstant(Instant.ofEpochSecond(t), zone).toLocalDate().toEpochDay().toInt() }, now - 3 * 3600L)
         if (days.size < 3) return null
-        return PointForecast("", place.name, zone, days, "updated " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(grid.updated * 1000)).lowercase(java.util.Locale.getDefault()), "NWS")
+        return PointForecast("", place.name, zone, days, updatedLabel(grid.updated, now), "NWS")
     }
 
     private suspend fun fromBulletins(place: Place, now: Long): PointForecast? {
