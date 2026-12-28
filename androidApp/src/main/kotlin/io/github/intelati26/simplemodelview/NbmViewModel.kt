@@ -225,13 +225,14 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                     if (chosen == null) {
                         var best: Pair<NbmCycle, List<NbmFile>>? = null
                         var older: Pair<NbmCycle, List<NbmFile>>? = null
+                        val having = simplemodelview.NbmCoverage.runsWith(product.id, cycles)
                         // the newest two runs are asked about together (the second only matters when the first is still arriving)
-                        val firstTwo = cycles.take(2).map { c -> async { c to repo.listFrames(product.id, c) } }.awaitAll()
+                        val firstTwo = having.take(2).map { c -> async { c to repo.listFrames(product.id, c) } }.awaitAll()
                         for ((c, frames) in firstTwo) {
                             if (frames.isEmpty()) continue
                             if (best == null) best = c to frames else { older = c to frames; break }
                         }
-                        if (best == null) for (c in cycles.drop(2).take(4)) {
+                        if (best == null) for (c in having.drop(2).take(4)) {
                             val frames = repo.listFrames(product.id, c)
                             if (frames.isEmpty()) continue
                             if (best == null) best = c to frames else { older = c to frames; break }
@@ -244,7 +245,7 @@ class NbmViewModel(app: Application) : AndroidViewModel(app) {
                     if (picked.first.grib) note = "NOAA's rendered files are behind, so this run comes from its GRIB files. Only temperature, dewpoint, wind, cloud cover, humidity, visibility, ceiling, precipitable water and CAPE are there; the other products show the last rendered run."
                     // NOAA's rendered (GeoTIFF) files can stop while the model keeps running: say how old the newest run is
                     val ageHours = (now - picked.first.epoch) / 3600
-                    if (hand == null && !picked.first.grib && ageHours >= 6) note = "The newest run NOAA has published in this format is ${picked.first.label}, ${if (ageHours >= 48) "${ageHours / 24} days" else "$ageHours hours"} old. The rendered files may be behind; the model itself may be newer."
+                    if (hand == null && !picked.first.grib && ageHours >= simplemodelview.NbmCoverage.staleHours(product.id)) note = "The newest run NOAA has published in this format is ${picked.first.label}, ${if (ageHours >= 48) "${ageHours / 24} days" else "$ageHours hours"} old. The rendered files may be behind; the model itself may be newer."
                     lastLoad = System.currentTimeMillis()
                     val frames = picked.second
                     val index = keepValid?.let { nearest(frames, it) } ?: frames.indexOfFirst { it.valid >= now - 1800 }.let { if (it < 0) frames.size - 1 else it }

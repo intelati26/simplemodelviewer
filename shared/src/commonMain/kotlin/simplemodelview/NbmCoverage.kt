@@ -59,6 +59,15 @@ object NbmCoverage {
         1 -> hour % 6 == 0; 2 -> hour % 6 == 1; else -> true
     }
 
+    /**
+     * The runs of [cycles] (newest first) that have [fieldId], judged by their hour; all of them when none would. Without this a field of the 00/06/12/18Z runs is not found while the newest of
+     * those is still arriving: the one before it is further back than the page looks.
+     */
+    fun runsWith(fieldId: String, cycles: List<NbmCycle>): List<NbmCycle> = cycles.filter { onRun(fieldId, it.hour) }.ifEmpty { cycles }
+
+    /** How old (hours) the newest run with [fieldId] may be before NOAA's files are said to be behind: a field of every sixth run is up to eight hours old on a good day. */
+    fun staleHours(fieldId: String): Int = if ((NbmCoverageData.byField[fieldId]?.div(1000) ?: 0) == 0) 6 else 12
+
     /** The run kinds and the coverage together, for a choice list: "00, 06, 12 and 18Z runs only · hourly to +60 h, 3-hourly to +204 h, 6-hourly to +276 h". */
     fun note(fieldId: String): String? {
         val run = runs(fieldId) ?: return null

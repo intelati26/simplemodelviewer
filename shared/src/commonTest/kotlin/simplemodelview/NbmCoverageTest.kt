@@ -42,6 +42,17 @@ class NbmCoverageTest {
         assertEquals(null, NbmCoverage.brief("not_a_field"))
     }
 
+    @Test fun aFieldOfSomeRunsIsLookedForOnThoseRuns() {
+        // 12Z down to 00Z: while 12Z is arriving, 06Z is the seventh run back
+        val cycles = (12 downTo 0).map { NbmCycle(2026, 12, 28, it) }
+        assertEquals(listOf(12, 6, 0), NbmCoverage.runsWith("probrhlte20wspdgte15", cycles).map { it.hour })
+        assertEquals(listOf(7, 1), NbmCoverage.runsWith("snowamt24", cycles).map { it.hour })
+        assertEquals(cycles, NbmCoverage.runsWith("temp", cycles))
+        assertEquals(listOf(6, 12, 12, 6), listOf("temp", "probrhlte20wspdgte15", "snowamt24", "not_a_field").map(NbmCoverage::staleHours))
+        assertEquals(cycles, NbmCoverage.runsWith("not_a_field", cycles))
+        assertEquals(cycles.subList(1, 4), NbmCoverage.runsWith("tempp10", cycles.subList(1, 4)))       // none of the right hour: all, not nothing
+    }
+
     private fun longerOf(id: String): String? = NbmCatalog.all.first { it.id == id }.let { p -> NbmCoverage.longer(NbmCatalog.familyOf(p), p)?.id }
 
     @Test fun anEarlyFieldPointsToTheLongerWindowOfItsFamily() {
