@@ -25,8 +25,10 @@ class PlacesStore(private val prefs: SharedPreferences) {
         _places.value = list
     }
 
-    fun save(name: String, lat: Double, lon: Double) =
-        write(_places.value.filter { it.name != name } + Place(name.ifBlank { placeLabel(lat, lon) }, lat, lon))
+    fun save(name: String, lat: Double, lon: Double) {
+        val named = name.ifBlank { placeLabel(lat, lon) }          // (names are the keys: the label too)
+        write(_places.value.filter { it.name != named } + Place(named, lat, lon))
+    }
 
     fun delete(place: Place) = write(_places.value - place)
 

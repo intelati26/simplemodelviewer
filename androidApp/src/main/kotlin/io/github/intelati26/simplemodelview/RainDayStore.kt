@@ -52,13 +52,15 @@ class RainDayStore(private val dir: File, private val keepDays: Int = 90, privat
             .sortedBy { it.first }
             .mapNotNull { (end, f) -> try { end to f.readBytes() } catch (_: Exception) { null } }
 
-    fun write(dayEnd: Long, day: RainDay) {
+    /** Keeps [day]; false when it could not be written (a full phone): it is then only downloaded again next time. */
+    fun write(dayEnd: Long, day: RainDay): Boolean {
         dir.mkdirs()
         val tmp = File(dir, "day-$dayEnd.tmp")
-        tmp.writeBytes(day.toBytes())
-        if (!tmp.renameTo(fileOf(dayEnd))) tmp.delete()
+        val kept = try { tmp.writeBytes(day.toBytes()); tmp.renameTo(fileOf(dayEnd)) } catch (_: java.io.IOException) { false }
+        if (!kept) tmp.delete()
         expire()
         trim()
+        return kept
     }
 
     /** The bytes the cache holds, and how many days. */
