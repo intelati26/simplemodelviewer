@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.Interceptor
@@ -69,6 +70,9 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
         }.apply { isDaemon = true }.start()
     }
 
+    /** The disk cache's copy of a response is damaged (the phone lost power before it was all written): to be asked of the server again. */
+    private class DamagedCopy(cause: IOException?) : IOException("the stored copy is damaged", cause)
+
     /** One request, listed in [DownloadMonitor] while it runs: the body is read in pieces so the list can show its progress. */
     private fun read(call: Call, url: String, range: String?): HttpResult {
         val id = DownloadMonitor.start(url, range)
@@ -87,7 +91,7 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
                     var received = 0L
                     var shown = 0L
                     while (true) {
-                        val n = input.read(buffer)
+                        val n = try { input.read(buffer) } catch (e: IOException) { throw if (response.cacheResponse != null && !call.isCanceled()) DamagedCopy(e) else e }
                         if (n < 0) break
                         out.write(buffer, 0, n)
                         received += n
@@ -95,6 +99,8 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
                         val t = System.currentTimeMillis()
                         if (t - shown > 250) { shown = t; val r = received; DownloadMonitor.update(id) { it.copy(received = r) } }
                     }
+                    // (the network's own answers are held to their length by the client; the disk cache's are not)
+                    if (response.cacheResponse != null && response.code == 200 && (received == 0L || total >= 0 && received != total)) throw DamagedCopy(null)
                     out.toByteArray()
                 }
                 val ok = response.code in 200..299 || response.code == 304
@@ -118,9 +124,18 @@ class OkHttpHttp(cacheDir: File, cacheMegabytes: Long = 150, private val contact
         suspendCancellableCoroutine { waiting ->
             val builder = Request.Builder().url(url)
             if (range != null) builder.header("Range", range)
-            val call = client.newCall(builder.build())
-            waiting.invokeOnCancellation { call.cancel() }
-            waiting.resumeWith(runCatching { try { read(call, url, range) } catch (e: IOException) { HttpResult(0, ByteArray(0)) } })
+            val call = java.util.concurrent.atomic.AtomicReference(client.newCall(builder.build()))
+            waiting.invokeOnCancellation { call.get().cancel() }
+            waiting.resumeWith(runCatching {
+                try {
+                    try { read(call.get(), url, range) } catch (e: DamagedCopy) {
+                        // once more, from the server: its answer takes the damaged copy's place
+                        call.set(client.newCall(builder.cacheControl(CacheControl.FORCE_NETWORK).build()))
+                        if (waiting.isCancelled) call.get().cancel()
+                        read(call.get(), url, range)
+                    }
+                } catch (e: IOException) { HttpResult(0, ByteArray(0)) }
+            })
         }
     }
 

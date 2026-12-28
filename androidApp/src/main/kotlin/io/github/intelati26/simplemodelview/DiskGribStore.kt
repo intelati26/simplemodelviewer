@@ -52,6 +52,8 @@ class DiskGribStore(context: Context, private val dir: File, private val capByte
             val length = (row[2] as Long).toInt()
             if (!file.exists() || file.length() < offset + length) return null
             val bytes = RandomAccessFile(file, "r").use { it.seek(offset); ByteArray(length).also { b -> it.readFully(b) } }
+            // (the phone lost power before the message was written out: the file has its length but holds zeros there)
+            if (length >= 4 && (0 until 4).all { bytes[it] == 0.toByte() }) return null
             // (only a note of when it was last used: written later, so that a reader does not wait for the disk)
             notes.execute {
                 synchronized(lock) {

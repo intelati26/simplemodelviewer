@@ -24,12 +24,14 @@ class OkHttpHttpTest {
     /** "/slow" sends a little every 50 ms for a minute and tells [hungUp] when the other side leaves; "/cut" closes half way; anything else is [body]. */
     private inner class Server : AutoCloseable {
         val hungUp = CountDownLatch(1)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
         private val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         val url = "http://127.0.0.1:${socket.localPort}"
         init {
             thread(isDaemon = true) {
                 while (true) {
                     val s = try { socket.accept() } catch (_: IOException) { return@thread }
+                    asked.incrementAndGet()
                     thread(isDaemon = true) {
                         s.use {
                             val path = s.getInputStream().bufferedReader().let { r -> r.readLine().split(' ')[1].also { while (r.readLine().isNotEmpty()) Unit } }
@@ -71,6 +73,21 @@ class OkHttpHttpTest {
             val cut = http.get(server.url + "/cut")
             assertEquals(0, cut.status)
             assertEquals(0, cut.body.size)
+        }
+    }
+
+    /** A phone that loses power while files are being written keeps some of them empty or cut. */
+    @Test fun aDamagedStoredCopyIsDownloadedAgain() = runBlocking<Unit> {
+        Server().use { server ->
+            val dir = Files.createTempDirectory("okhttp-test").toFile()
+            val http = OkHttpHttp(dir, 1)
+            val url = server.url + "/scan.tif"
+            suspend fun whole(requests: Int, what: String) { val r = http.get(url); assertEquals(what, 200, r.status); assertArrayEquals(what, body, r.body); assertEquals(what, requests, server.asked.get()) }
+            fun damage(keep: Int) { val f = java.io.File(dir, "http").listFiles()!!.single { it.name.endsWith(".1") }; f.writeBytes(f.readBytes().copyOf(keep)) }
+            whole(1, "downloaded"); whole(1, "from the disk")
+            damage(0); whole(2, "the empty copy"); whole(2, "the new copy is kept")
+            damage(2000); whole(3, "the cut copy"); whole(3, "the new copy is kept")
+            dir.deleteRecursively()
         }
     }
 
