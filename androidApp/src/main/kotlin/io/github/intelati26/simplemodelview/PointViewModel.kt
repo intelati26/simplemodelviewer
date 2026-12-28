@@ -37,7 +37,10 @@ data class PointState(
     val selected: Int? = null,                // the column picked (an index into the table's columns)
     val upper: Map<Long, UpperAir> = emptyMap(),   // GFS at the place by valid time: pressure, 500 mb height, 850 mb temperature (filled in after the table shows)
     val checking: Boolean = false,            // looking for a REFS run that has the time picked
-)
+) {
+    /** Only the list of places and the one picked: nothing read for the last one. */
+    fun forNewPlace() = PointState(places = places, placeIndex = placeIndex)
+}
 
 /** The GFS's upper-air and pressure values at the place: sea-level pressure (hPa), 500 mb height (dam), 850 mb temperature (C). */
 data class UpperAir(val mslp: Float?, val height500: Float?, val temp850: Float?)
@@ -106,6 +109,8 @@ class PointViewModel(app: Application) : AndroidViewModel(app) {
     fun load() {
         val place = _state.value.places.getOrNull(_state.value.placeIndex) ?: return
         job?.cancel()
+        // another place's table is never shown under this one's name, not while it is read and not when that fails
+        if (place != loadedFor) { upperJob?.cancel(); loadedFor = null; update { it.forNewPlace() } }
         job = viewModelScope.launch {
             update { it.copy(busy = true, error = null, status = "Finding the newest bulletins") }
             try {
