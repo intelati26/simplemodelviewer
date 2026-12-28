@@ -730,21 +730,27 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val notices = statements.orEmpty().filter { it.rings.isNotEmpty() && AlertTypes.shown(it.event, hidden) }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
         val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc), discussions.orEmpty() + notices + watches + warnings, extra = ero?.let { rainOutlines(core, it, view) }.orEmpty()) }
         val lines = ArrayList<OverviewLine>()
+        notRead("SPC outlook" to spc, "WPC rain outlook" to ero)?.let { lines += it }
         spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
         ero?.let { lines += OverviewLine(rainLine("WPC excessive rain today", it)) }
         val counts = Danger.counts(alerts).filter { it.total > 0 }.sortedByDescending { c -> alerts.filter { it.event == c.event }.maxOf { Danger.rank(it) } }
-        if (counts.isEmpty()) lines += OverviewLine("No active tornado, severe thunderstorm or flash flood warnings or watches.")
+        if (nws == null && service == null) lines += OverviewLine("Warnings and watches could not be read.", 1)
+        else if (counts.isEmpty()) lines += OverviewLine("No active tornado, severe thunderstorm or flash flood warnings or watches.")
         for (c in counts) lines += OverviewLine(
             Danger.plural(c.total, c.event) + listOfNotNull(c.emergencies.takeIf { it > 0 }?.let { "$it emergency" }, c.dangerous.takeIf { it > 0 }?.let { "$it dangerous" }).let { if (it.isEmpty()) "" else " (" + it.joinToString(", ") + ")" },
             if (c.emergencies > 0) 3 else if (c.dangerous > 0) 2 else 0,
         )
-        if (nws == null) lines += OverviewLine("The NWS alerts API could not be read: warnings and watches come from the map service, without emergency or damage-threat flags.", -1)
+        if (nws == null && service != null) lines += OverviewLine("The NWS alerts API could not be read: warnings and watches come from the map service, without emergency or damage-threat flags.", -1)
         // watches come by county with no outline: the map service's, matched by the alert's id, give them a region and a radar button
         val items = withRings(alerts, service.orEmpty()).filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it) } +
             discussions.orEmpty().map { d -> simplemodelview.AlertGroups.Item(DangerAlert(d.title, "", d.issued, d.expires, 0, d.summary, d.title, d.text.orEmpty(), d.rings), simplemodelview.AlertGroups.Kind.Discussion) } +
             statements.orEmpty().filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it, simplemodelview.AlertGroups.Kind.Statement) }
         return OverviewState(0, false, null, bitmap, lines, emptyList(), legendOf(listOfNotNull(spc), watches + warnings + notices + discussions.orEmpty(), rain = ero), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)), items = items)
     }
+
+    /** A line for the outlooks that could not be read: their areas are missing from the map, which looks the same as a quiet day. */
+    private fun notRead(vararg maps: Pair<String, OutlookData?>): OverviewLine? =
+        maps.filter { it.second == null }.takeIf { it.isNotEmpty() }?.let { m -> OverviewLine("Could not be read, and not on the map: " + m.joinToString(", ") { it.first } + ".", 1) }
 
     // ---- the days ahead ----
 
@@ -791,6 +797,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         } }
         // everything together: the winter storm severity shaded first, under the outlooks' outlines (drawn when the All chip is picked: with the winter shapes it takes the longest of any picture)
         val lines = ArrayList<OverviewLine>()
+        notRead("SPC outlook" to cat, "WPC rain outlook" to ero)?.let { lines += it }
         cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
         val highest = hazardMaps.mapNotNull { (t, d) -> d?.let { m -> (if (t == OutlookType.Probability) "Severe" else t.label.replace("Damaging wind", "Wind")) to (m.shapes.filter { s -> !s.hatched }.mapNotNull { s -> TodayText.percent(s.title) }.maxOrNull() ?: 0) } }
         if (highest.isNotEmpty()) lines += OverviewLine("Highest chances anywhere: " + highest.joinToString(" · ") { (n, p) -> "$n $p%" }, if (highest.any { it.second >= 30 }) 2 else 0)
