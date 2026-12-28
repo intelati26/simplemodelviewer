@@ -76,8 +76,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
             bitmap != null && s.compare && (s.paneB != null || s.paneBLoading) && !s.playing ->
                 ComparePanes(
                     Modifier.padding(top = (if (MinimalUi.on) minimalCompareTop() else with(density) { topPx.toDp() }), bottom = (if (MinimalUi.on) minimalCompareBottom() else with(density) { bottomPx.toDp() })),
-                    bitmap, s.paneB, "${s.model.title} \u00B7 ${s.product.title}", s.titleB ?: s.model.beside.title, mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied,
-                    loadingA = s.product.title.takeIf { s.busy }, loadingB = s.model.beside.title.takeIf { s.busy || (s.paneBLoading && s.error == null) },
+                    bitmap, s.paneB, "${s.model.title} \u00B7 ${s.product.title}", s.titleB ?: s.beside.title(s.model), mapBackground, s.crosshair, s.detail, vm::setViewport, vm::onTap, vm::onTap, s.focus, vm::focusApplied,
+                    loadingA = s.product.title.takeIf { s.busy }, loadingB = s.beside.title(s.model).takeIf { s.busy || (s.paneBLoading && s.error == null) },
                     gpuA = vm.gpuLayers()?.let { layers -> GpuPane(layers, if (s.gpuFields.isNotEmpty()) s.gpuFields else listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed,
                 )
             bitmap != null -> {
@@ -139,9 +139,15 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                 onReload = vm::load, status = s.status, extra = { s.late?.let { LateLine(it) } },
                 menu = {
                     SettingsMenuButton(onChange = vm::setSettings) { close ->
-                        val otherModel = s.model.beside
-                        DropdownMenuItem(text = { Text(if (s.compare) "One picture" else "Compare with ${otherModel.title}") }, onClick = { close(); vm.setCompare(!s.compare) })
-                        if (s.compare) DropdownMenuItem(text = { Text(if (s.diff) "Show ${otherModel.title} itself" else "Show ${s.model.title} minus ${otherModel.title}") }, onClick = { close(); vm.setDifference(!s.diff) })
+                        val refs = simplemodelview.HourlyBeside.refsProduct(s.product.id)
+                        if (s.compare) {
+                            DropdownMenuItem(text = { Text("One picture") }, onClick = { close(); vm.compareWith(null) })
+                            // (members' storms are not a field to subtract)
+                            if (s.beside != simplemodelview.HourlyBeside.REFS || refs?.contains("_pb_") == false)
+                                DropdownMenuItem(text = { Text(if (s.diff) "Show ${s.beside.title(s.model)} itself" else "Show ${s.model.title} minus ${s.beside.title(s.model)}") }, onClick = { close(); vm.setDifference(!s.diff) })
+                        }
+                        for (b in simplemodelview.HourlyBeside.entries) if (!(s.compare && s.beside == b) && (b != simplemodelview.HourlyBeside.REFS || refs != null))
+                            DropdownMenuItem(text = { Text("Compare with ${b.title(s.model)}") }, onClick = { close(); vm.compareWith(b) })
                         DropdownMenuItem(text = { Text("Places") }, onClick = { close(); places = true })
                         DropdownMenuItem(text = { Text("About") }, onClick = { close(); about = true })
                     }

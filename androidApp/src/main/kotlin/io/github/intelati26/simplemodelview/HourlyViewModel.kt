@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import simplemodelview.epochSeconds
 import simplemodelview.ContourSpec
 import simplemodelview.GfsProduct
 import simplemodelview.GridField
@@ -69,7 +70,8 @@ data class HourlyState(
     val loopSpanHours: Int = 6,                  // how many hours of the run Play and a loop video show (0: all of them)
     val loopTimes: Pair<Long, Long>? = null,     // the loop as a range of valid times chosen on the time bar (overrides the span)
     val prefetch: Float? = null,                 // the share of a loop's hours read so far, while Play loads them
-    val compare: Boolean = false,                // the other model's picture of the same product and time under this one (HRRR against RRFS)
+    val compare: Boolean = false,                // the other model's picture of the same product and time under this one (what: [beside])
+    val beside: simplemodelview.HourlyBeside = simplemodelview.HourlyBeside.MODEL,
     val paneB: List<Bitmap>? = null,             // the other model's own field and, over it, the shared lines
     val gpuB: GpuPane? = null,                   // the second pane's field and lines when the GPU draws them (paneB then holds only what goes over)
     val paneBLoading: Boolean = false,           // that picture is being made (the pane says so)
@@ -559,11 +561,12 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
     private var secondShown: SecondShown? = null
     private val SECOND: (SecondPane?, String?) -> Unit = { p, notice -> update { it.copy(paneBLoading = false, paneB = p?.bitmaps(), gpuB = p?.gpu, titleB = p?.title, styleB = p?.style, notice = notice ?: it.notice) } }
 
-    /** The other model's picture under this one (HRRR against RRFS); on the globe it moves on to the flat map of the region in view, which is what a compare is drawn on. */
-    fun setCompare(on: Boolean) {
-        if (_state.value.compare == on) return
+    /** [beside]'s picture under this one (null: one picture again); on the globe it moves on to the flat map of the region in view, which is what a compare is drawn on. */
+    fun compareWith(beside: simplemodelview.HourlyBeside?) {
+        val on = beside != null
+        if (_state.value.compare == on && (beside == null || _state.value.beside == beside)) return
         stopPlaying()
-        update { it.copy(compare = on, paneB = null, gpuB = null, paneBLoading = on, titleB = null, styleB = null, diff = if (on) it.diff else false) }
+        update { it.copy(compare = on, beside = beside ?: it.beside, paneB = null, gpuB = null, paneBLoading = on, titleB = null, styleB = null, diff = false, notice = null) }
         secondShown = null
         if (on && _state.value.globe) { showMapHere(); return }
         if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
@@ -576,44 +579,88 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
         if (shown != null) { job?.cancel(); job = viewModelScope.launch { showFrame() } }
     }
 
-    /** The newest run of [other] that has the hour of [valid] (and the pressure-level files when the product needs them), with that hour's lead. */
-    private suspend fun runWith(other: HourlyModel, valid: Long, product: GfsProduct): Pair<HourlyRun, Int>? {
+    /** The newest run of [other] (started before [before]) that has the hour of [valid] and [product], with that hour's lead. */
+    private suspend fun runWith(other: HourlyModel, valid: Long, product: GfsProduct, before: Long = Long.MAX_VALUE): Pair<HourlyRun, Int>? {
         val runs = repo.listRuns(other, System.currentTimeMillis() / 1000)
-        for (r in runs.take(8)) {
+        for (r in runs.filter { it.epoch < before }.take(8)) {
             val lead = ((valid - r.epoch) / 3600).toInt()
             if (valid < r.epoch || lead !in r.viewLeads || (product.pressureFile && !r.hasPressureFiles)) continue
+            if (before != Long.MAX_VALUE && HourlyCatalog.products(r).none { it.id == product.id }) continue          // (an RRFS run between the 3-hourly ones lacks some)
             if (lead in repo.leads(r) && repo.hasFile(r, lead, product.pressureFile)) return r to lead
         }
         return null
+    }
+
+    /** A compare's second field: what it is called, its run and hour for the title, and the field as the renderer takes it. */
+    private class Beside(val name: String, val tag: String, val product: Product, val values: FloatArray, val members: List<String> = emptyList())
+
+    /** [product] at [valid] from the other model's newest run that has it, or from this model's run before [run]. */
+    private suspend fun modelBeside(st: HourlyState, product: GfsProduct, run: HourlyRun, valid: Long): Beside {
+        val earlier = st.beside == simplemodelview.HourlyBeside.EARLIER
+        val other = if (earlier) st.model else st.model.beside
+        val (runB, leadB) = runWith(other, valid, product, if (earlier) run.epoch else Long.MAX_VALUE)
+            ?: throw NoSecondPane(if (earlier) "No earlier ${other.title} run reaches this hour." else "${other.title} has no run with this hour yet.")
+        val productB = HourlyCatalog.products(runB).firstOrNull { it.id == product.id } ?: throw NoSecondPane("${other.title} has no ${product.title}.")
+        val f = repo.loadProduct(runB, leadB, productB)
+        val at = runB.label.substringAfter(' ')
+        return Beside(if (earlier) at.substringAfter(' ') else other.title, "${other.title} $at f$leadB", Product(productB.id, productB.title, productB.group, productB.style, hasMembers = false, timeDimension = null, grid = f.grid), f.values)
+    }
+
+    /** Whether two grids have their cells at the same places: the REFS grid is the HRRR's, but known by its own number. */
+    private fun sameCells(a: simplemodelview.Grid, b: simplemodelview.Grid): Boolean {
+        if (a == b) return true
+        if (a.columns != b.columns || a.rows != b.rows) return false
+        return listOf(0.0 to 0.0, a.columns - 1.0 to 0.0, 0.0 to a.rows - 1.0, a.columns - 1.0 to a.rows - 1.0).all { (c, r) ->
+            val p = core.gridToLatLon(a, c, r); val q = core.gridToLatLon(b, c, r)
+            Math.abs(p[0] - q[0]) < 0.005 && Math.abs(p[1] - q[1]) < 0.005          // (about a sixth of a cell)
+        }
+    }
+
+    private var refsStore: simplemodelview.CycleStore? = null
+
+    /** The REFS field that goes with [product] at [valid], from SPC's newest run that has the hour. */
+    private suspend fun refsBeside(product: GfsProduct, valid: Long): Beside {
+        val id = simplemodelview.HourlyBeside.refsProduct(product.id) ?: throw NoSecondPane("REFS has nothing to set beside ${product.title}.")
+        val refs = AppContainer.repo
+        for (cycle in refs.findCycles(System.currentTimeMillis() / 1000)) {
+            if (valid < cycle.epochSeconds) continue
+            val s = refsStore?.takeIf { it.cycle == cycle } ?: refs.open(cycle)
+            val p = s.products.firstOrNull { it.id == id } ?: continue
+            val at = refs.validTimes(s, p).indexOf(valid)
+            if (at < 0) continue
+            refsStore = s
+            return Beside("REFS", "REFS ${cycle.hour.toString().padStart(2, '0')}Z f${(valid - cycle.epochSeconds) / 3600}", p, refs.readFrame(s, p, at, 0), refs.members(s))
+        }
+        throw NoSecondPane("REFS has no run with this hour yet.")
     }
 
     /** The compare's second picture: [product] from the other model, at the hour of this one, as its own field with the lines and alerts over it once. */
     private suspend fun computePaneB(product: GfsProduct, shownProduct: Product, field: GridField, v: View, run: HourlyRun, lead: Int, gf: GpuField?, windFields: List<GpuField>?, overA: Bitmap) {
         val st = _state.value
         showSecondPane(st.compare && !st.playing, st.paneB != null, SECOND) {
-            val other = st.model.beside
             val valid = run.valid(lead)
             update { it.copy(paneBLoading = true) }
-            val (runB, leadB) = runWith(other, valid, product) ?: throw NoSecondPane("${other.title} has no run with this hour yet.")
-            val productB = HourlyCatalog.products(runB).firstOrNull { it.id == product.id } ?: throw NoSecondPane("${other.title} has no ${product.title}.")
-            val fieldB = repo.loadProduct(runB, leadB, productB)
-            if (fieldB.grid != field.grid) throw NoSecondPane("${other.title} is on another grid than ${st.model.title}.")
-            val tag = "${other.title} ${runB.label.substringAfter(' ')} f$leadB \u00B7 "      // (first: the title is cut at the end)
-            val syn0 = Product(productB.id, productB.title, productB.group, productB.style, hasMembers = false, timeDimension = null, grid = fieldB.grid)
+            val b = when (st.beside) {
+                simplemodelview.HourlyBeside.REFS -> refsBeside(product, valid)
+                else -> modelBeside(st, product, run, valid)
+            }
+            if (!sameCells(b.product.grid, field.grid)) throw NoSecondPane("${b.name} is on another grid than ${st.model.title}.")
+            val tag = b.tag + " \u00B7 "      // (first: the title is cut at the end)
+            val syn0 = b.product.copy(grid = field.grid)
             val wind = simplemodelview.WindProducts.planeLevel(syn0.id) != null
             // a difference: this model minus the other, on the shared grid and in the same units
             val diffVals = if (!st.diff) null else (if (!wind && simplemodelview.ModelDifference.comparable(shownProduct.style, syn0.style))
-                simplemodelview.ModelDifference.values(field.values, fieldB.values, simplemodelview.ModelDifference.echoFloor(shownProduct.style)) else null)
+                simplemodelview.ModelDifference.values(field.values, b.values, simplemodelview.ModelDifference.echoFloor(shownProduct.style)) else null)
                 ?: throw NoSecondPane("The difference needs a plain field in the same units.")
-            val syn = if (diffVals == null) syn0 else syn0.copy(id = "difference", title = "${st.model.title} minus ${other.title} \u00B7 ${product.title}", style = simplemodelview.ModelDifference.style(shownProduct.style, diffVals))
-            val vals = diffVals ?: fieldB.values
-            val titleB = if (diffVals != null) syn.title else tag + productB.title
-            secondShown = SecondShown(syn, vals)
+            val syn = if (diffVals == null) syn0 else syn0.copy(id = "difference", title = "${st.model.title} minus ${b.name} \u00B7 ${product.title}", style = simplemodelview.ModelDifference.style(shownProduct.style, diffVals))
+            val vals = diffVals ?: b.values
+            val titleB = if (diffVals != null) syn.title else tag + syn0.title
+            secondShown = SecondShown(syn, vals, b.members)
             val settings = st.settings
             withContext(Dispatchers.Default) {
                 // the GPU draws this pane too when it draws the first: its field (a wind product's color plane, with its own height lines and barbs), the shared lines
-                val cells = fieldB.grid.cells
-                val gfB = if (gf == null) null else if (wind) map.gpu.field(syn.style, vals.copyOfRange(0, cells), v) else map.field(syn, syn.style, vals, v, allows = true)
+                val cells = syn0.grid.cells
+                val gfB = if (gf == null) null else if (wind) map.gpu.field(syn.style, vals.copyOfRange(0, cells), v) else map.field(syn, syn.style, vals, v, allows = true, members = b.members)
                 if (gfB != null) {
                     val cB = if (diffVals != null) null else map.traceContours(syn, syn.style, vals, v, dark, settings.contours)
                     val barbsB = if (wind) map.gpu.windBarbs(syn, vals, v, dark, settings.barbDensity)?.let { v to it } else null
@@ -622,7 +669,7 @@ class HourlyViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 // (the bitmap path: this pane's field alone, and over it the lines and the outlook once, with the borders the GPU would have drawn)
                 SecondPane(
-                    renderer.render(syn, syn.style, vals, emptyList(), v, dark, contours = settings.contours && diffVals == null, barbDensity = settings.barbDensity, part = RenderPart.Field),
+                    renderer.render(syn, syn.style, vals, b.members, v, dark, contours = settings.contours && diffVals == null, barbDensity = settings.barbDensity, part = RenderPart.Field),
                     renderer.render(shownProduct, shownProduct.style, field.values, emptyList(), v, dark, alerts = outlookDraws(core, outlook, v, valid, run.epoch), counties = settings.counties, part = RenderPart.Over),
                     titleB, syn.style,
                 )
