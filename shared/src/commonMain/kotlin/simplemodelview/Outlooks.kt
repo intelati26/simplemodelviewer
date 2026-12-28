@@ -262,10 +262,10 @@ fun outlookAt(shapes: List<OutlookShape>, lat: Double, lon: Double): OutlookShap
     shapes.filter { !it.hatched && it.polygons.any { rings -> pointInRing(lat, lon, rings[0]) && rings.drop(1).none { hole -> pointInRing(lat, lon, hole) } } }
         .maxByOrNull { it.rank }
 
-/** "Slight Risk" -> "Day 1 categorical risk: Slight Risk", for the tap read-out. */
-fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?): String =
+/** "Slight Risk" -> "Day 1 categorical risk: Slight Risk", for the tap read-out; with [covered] false (see [Coverage]) an empty map is not a "no". */
+fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?, covered: Boolean = true): String =
     (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else if (choice.type == OutlookType.CpcTemp || choice.type == OutlookType.CpcPrecip) "CPC" else "SPC") + " ${choice.label}: " +
-        (shape?.title ?: when (choice.type) { OutlookType.WinterStorm -> "no impact area here"; OutlookType.MlSevere -> "under 1% here"; OutlookType.MlThunder -> "under 10% here"; OutlookType.CpcTemp, OutlookType.CpcPrecip -> "equal chances here"; else -> if (choice.day >= 4 && (choice.type == OutlookType.Categorical || choice.type == OutlookType.Probability)) "no 15% area here" else "no risk area here" })
+        (shape?.title ?: if (!covered) "does not cover this place" else when (choice.type) { OutlookType.WinterStorm -> "no impact area here"; OutlookType.MlSevere -> "under 1% here"; OutlookType.MlThunder -> "under 10% here"; OutlookType.CpcTemp, OutlookType.CpcPrecip -> "equal chances here"; else -> if (choice.day >= 4 && (choice.type == OutlookType.Categorical || choice.type == OutlookType.Probability)) "no 15% area here" else "no risk area here" })
 
 /** Loads SPC outlooks from SPC's public GIS data over [http]. */
 class OutlookRepository(private val http: Http, private val core: Core? = null) {

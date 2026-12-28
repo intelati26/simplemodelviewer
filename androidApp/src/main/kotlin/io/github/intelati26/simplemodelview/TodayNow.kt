@@ -71,6 +71,7 @@ class NowReader(private val thunderReader: ThunderReader) {
         fun set(change: NowData.() -> NowData) { data = data.change(); show(data) }      // (all on the caller's one thread)
         launch { val v = warnings(place, now); set { copy(warnings = v.lines, warningAlerts = v.warnings, watchAlerts = v.watches) } }
         launch {
+            if (outsideMrms(place)) { set { copy(strikes = NowLine("The lightning network does not cover this place"), struck = null, struckBefore = null) }; return@launch }
             val recent = async { strikes(place, now, 15) }
             val before = async { strikes(place, now, 30) }
             val a = recent.await(); val b = before.await()
@@ -81,9 +82,14 @@ class NowReader(private val thunderReader: ThunderReader) {
         launch { val v = observed(place, now); set { copy(observed = v) } }
     }
 
+    /** Outside the box of the MRMS products (20 to 55 N, 130 to 60 W). */
+    private fun outsideMrms(p: Place) = p.lat !in 20.2..54.8 || p.lon !in -129.8..-60.2
+
     private class Warnings(val lines: List<NowLine>, val warnings: List<NowLadder.Alert>?, val watches: List<NowLadder.Alert>?)
 
     private suspend fun warnings(p: Place, now: Long): Warnings = coroutineScope {
+        // (nobody of the NWS warns there: "none" would read as safe)
+        if (!simplemodelview.Coverage.warnings(p.lat, p.lon)) return@coroutineScope Warnings(listOf(NowLine("The National Weather Service does not warn for this place")), null, null)
         val api = async { tried { AppContainer.http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
         val map = async { tried { AlertsRepository(AppContainer.http).warningsAndWatches(now) } }
         fun covers(rings: List<DoubleArray>) = rings.any { pointInRing(p.lat, p.lon, it) }
@@ -154,7 +160,7 @@ class NowReader(private val thunderReader: ThunderReader) {
         val frame = frames?.let { lightningFrameFor(it, now) } ?: return NowLine("LightningCast could not be read")
         if (now - frame.start > OLD_SECONDS) return NowLine("LightningCast is old (${LocalTimes.clock(frame.start, now)})")
         val percent = frame.contours.filter { pointInRing(p.lat, p.lon, it.points) }.maxOfOrNull { it.percent }
-        return NowLine("LightningCast, next hour: " + (percent?.let { "$it% or more" } ?: "under 10%") + " (${LocalTimes.clock(frame.start, now)})" + if (coolSeason(now)) " · reads high in winter" else "")
+        return NowLine("LightningCast, next hour: " + (percent?.let { "$it% or more" } ?: if (simplemodelview.Coverage.outlooks(p.lat, p.lon)) "under 10%" else "no area here (it may not cover this place)") + " (${LocalTimes.clock(frame.start, now)})" + if (coolSeason(now)) " · reads high in winter" else "")
     }
 
     private suspend fun thunder(p: Place, now: Long): Pair<NowLine, ThunderData?> {
@@ -180,7 +186,7 @@ class NowReader(private val thunderReader: ThunderReader) {
         val wind = m.windKt?.let { kt ->
             if (kt == 0) "calm" else "wind ${(kt * 1.15078).roundToInt()} mph" + (m.gustKt?.let { " gusting ${(it * 1.15078).roundToInt()}" } ?: "")
         }
-        return NowLine(listOfNotNull("${m.id} ($miles mi) ${LocalTimes.clock(m.time, now)}", metarTemp(m.tempC, celsius)?.let { "$it°" }, wind, m.weather?.takeIf { it.isNotBlank() }).joinToString(" · "))
+        return NowLine(listOfNotNull("${m.id} ($miles mi) ${LocalTimes.clock(m.time, now)}", metarTemp(m.tempC, celsius)?.let { "$it°" + if (celsius) "C" else "F" }, wind, m.weather?.takeIf { it.isNotBlank() }).joinToString(" · "))
     }
 }
 

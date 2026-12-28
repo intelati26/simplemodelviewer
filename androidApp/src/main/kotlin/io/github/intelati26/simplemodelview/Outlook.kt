@@ -169,7 +169,7 @@ class OutlookModel(private val repo: OutlookRepository, private val prefs: Share
     fun readoutAt(lat: Double, lon: Double, valid: Long?, asOf: Long? = null): String? {
         val choice = choiceFor(valid, asOf) ?: return null
         val loaded = _state.value.loaded[choice.id] ?: return null
-        return outlookReadout(choice, outlookAt(loaded.data.shapes, lat, lon))
+        return outlookReadout(choice, outlookAt(loaded.data.shapes, lat, lon), simplemodelview.Coverage.of(choice.type, lat, lon))
     }
 }
 

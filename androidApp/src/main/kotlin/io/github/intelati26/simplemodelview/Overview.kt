@@ -870,7 +870,8 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         if (st.tab != 0) {          // a day tab reads the point; the names under the map open regions
             val data = (if (st.tab == WEEK2) st.week2[st.cpcView] else st.outlooks[st.kind ?: OutlookType.Categorical]) ?: return
-            val none = if (st.kind == OutlookType.CpcHazards) "no hazard area here" else if (st.tab != WEEK2) "no risk area here" else if (st.cpcView == CpcView.Hazards) "no hazard area here" else "equal chances here"
+            val covered = if (st.tab == WEEK2) simplemodelview.Coverage.climate(ll[0], ll[1]) else simplemodelview.Coverage.of(st.kind ?: OutlookType.Categorical, ll[0], ll[1])
+            val none = if (!covered) "not covered by this outlook" else if (st.kind == OutlookType.CpcHazards) "no hazard area here" else if (st.tab != WEEK2) "no risk area here" else if (st.cpcView == CpcView.Hazards) "no hazard area here" else "equal chances here"
             val rainData = if (st.kind == OutlookType.Rainfall || st.tab == WEEK2) null else if (st.tab == EXTENDED) st.rainDays[st.day]?.takeIf { st.mode == MapMode.Both }
                 else st.outlooks[OutlookType.Rainfall]?.takeIf { st.kind == null || st.mode == MapMode.Both }
             val rain = rainData?.let { outlookAt(it.shapes, ll[0], ll[1])?.title }

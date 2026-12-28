@@ -124,6 +124,9 @@ data class TodayState(
     val now: NowData? = null,
     val updated: Long? = null,
 ) {
+    /** SPC's and WPC's outlooks speak for the place: outside the lower 48 an empty map is no answer. */
+    val covered: Boolean get() = place == null || simplemodelview.Coverage.outlooks(place.lat, place.lon)
+
     /** The page for [other]: nothing that was read for the last place stays under the new one's name, only the reader's own choices. */
     fun at(other: Place?): TodayState =
         if (other == place) this else TodayState(place = other, places = places, day = day, line = line, gustLine = gustLine, meteoHours = meteoHours, meteoClassic = meteoClassic)
@@ -383,9 +386,9 @@ private fun riskFill(title: String?, chance: Boolean = false): Color? = when (if
 
 /** A day of the outlook as a button colored by its risk at the place; the chosen day has a heavy outline. */
 @Composable
-private fun DayRiskButton(label: String, title: String?, read: Boolean, selected: Boolean, modifier: Modifier, chance: Boolean = false, missing: Boolean = false, onClick: () -> Unit) {
+private fun DayRiskButton(label: String, title: String?, read: Boolean, selected: Boolean, modifier: Modifier, chance: Boolean = false, missing: Boolean = false, covered: Boolean = true, onClick: () -> Unit) {
     val fill = riskFill(title, chance)
-    val words = if (!read) "…" else if (missing) "–" else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "<15%") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
+    val words = if (!read) "…" else if (missing) "–" else if (!covered && title == null) (if (chance) "–" else "not covered") else if (chance) (TodayText.percent(title)?.let { "$it%" } ?: "<15%") else when (TodayText.level(title)) { 0 -> if (TodayText.isGeneralThunder(title)) "thunder" else "no risk"; else -> TodayText.levelName(TodayText.level(title)) }
     Column(
         modifier.clip(RoundedCornerShape(8.dp)).background(fill ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .border(if (selected) 2.dp else 0.5.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
@@ -429,6 +432,7 @@ private fun LaterDaysCard(s: TodayState, now: Long, onOpen: (String) -> Unit) {
             val text = when {
                 s.place == null -> "Save a place to see the later days for it."
                 !s.dayRisksRead -> "Reading…"
+                !s.covered && s.dayRisks.drop(3).all { it == null } -> "SPC's outlooks do not cover this place"
                 else -> TodayText.laterDays((4..8).map { d ->
                     val map = s.dayMaps.getOrNull(d - 1)
                     TodayText.LaterDay(names[d - 4], map != null, TodayText.percent(s.dayRisks.getOrNull(d - 1)), map?.shapes?.any { !it.hatched } == true, map?.note)
@@ -440,9 +444,9 @@ private fun LaterDaysCard(s: TodayState, now: Long, onOpen: (String) -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (d in 4..8) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val map = s.dayMaps.getOrNull(d - 1)
-                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, false, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null) { onOpen("outlook:$d") }
+                DayRiskButton(names[d - 4], s.dayRisks.getOrNull(d - 1), s.dayRisksRead, false, Modifier.fillMaxWidth(), chance = true, missing = s.dayRisksRead && map == null, covered = s.covered) { onOpen("outlook:$d") }
                 // where SPC only says "under 15%", the model's own number: always named, since it is not a forecaster's
-                if (s.dayRisksRead && TodayText.percent(s.dayRisks.getOrNull(d - 1)) == null) TodayText.gefsChance(s.dayGefs.getOrNull(d - 4))?.let { Text(it, Modifier.fillMaxWidth(), fontSize = 10.sp, lineHeight = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (s.covered && s.dayRisksRead && TodayText.percent(s.dayRisks.getOrNull(d - 1)) == null) TodayText.gefsChance(s.dayGefs.getOrNull(d - 4))?.let { Text(it, Modifier.fillMaxWidth(), fontSize = 10.sp, lineHeight = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 map?.let { OutlookThumb(it.shapes, s.place?.lat, s.place?.lon, Modifier.fillMaxWidth().aspectRatio(1.5f).clickable { onOpen("outlook:$d") }, filled = true) }
                 map?.note?.let { Text(it, fontSize = 9.sp, lineHeight = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -492,9 +496,9 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 confirmButton = { TextButton(onClick = { AppMode.set(true) }) { Text("Simple") } },
                 dismissButton = { TextButton(onClick = { AppMode.set(false) }) { Text("Advanced") } },
             )
-            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (!s.dayRisksRead) null else if (s.dayMaps.getOrNull(0) == null) "could not be read" else "no area here", onOpen)
+            NowCard(s.now, s.place?.name, s.dayRisks.getOrNull(0) ?: if (!s.dayRisksRead) null else if (s.dayMaps.getOrNull(0) == null) "could not be read" else if (!s.covered) "does not cover this place" else "no area here", onOpen)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f), missing = s.dayRisksRead && s.dayMaps.getOrNull(d - 1) == null) { vm.pickDay(d) }
+                for ((d, label) in listOf(1 to "Today", 2 to "Tomorrow", 3 to "Day 3")) DayRiskButton(label, s.dayRisks.getOrNull(d - 1), s.dayRisksRead, s.day == d, Modifier.weight(1f), missing = s.dayRisksRead && s.dayMaps.getOrNull(d - 1) == null, covered = s.covered) { vm.pickDay(d) }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
@@ -502,11 +506,14 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                 // ---- the outlook at the place
                 run {
                     val o = s.outlook
+                    // (outside the lower 48 with nothing drawn over or near it: zeros and "no risk" would say what nobody looked at)
+                    val uncovered = !s.covered && o != null && o.nothing && o.nearby.isEmpty()
                     ExpandCard(
                         "outlook", "\u26A0\uFE0F", "SPC outlook for ${s.place?.name ?: "your place"}",
                         summary = {
                             if (s.place == null) Text("Save a place to see what the outlook says for it.", fontSize = 14.sp)
                             else if (o == null) Text(if (s.busy) "Reading the outlook…" else "No outlook could be read.", fontSize = 14.sp)
+                            else if (uncovered) Text("SPC's and WPC's outlooks cover the lower 48 states only, not this place", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             else {
                                 val flash = o.rain?.takeIf { o.rainRead }?.let { " \u00B7 $it flash-flood risk" }.orEmpty()      // (the WPC's excessive rainfall outlook, in the same line as SPC's)
                                 val clear = o.nothing && o.nearby.isEmpty()
@@ -532,7 +539,7 @@ internal fun TodayScreen(vm: TodayViewModel, onOpen: (String) -> Unit) {
                             }
                         },
                     ) {
-                        if (o != null) {
+                        if (o != null && !uncovered) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { for (n in listOf("Thunder 10%", "Marginal", "Slight", "Enhanced", "Moderate", "High")) Text(n, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             if (o.rainRead) Text("Excessive rainfall (WPC, flash flooding): " + (o.rain?.let { "$it risk here" } ?: "no risk area here"), fontSize = 13.sp, color = if (o.rain == "Moderate" || o.rain == "High") warn else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (s.day <= 2) {
