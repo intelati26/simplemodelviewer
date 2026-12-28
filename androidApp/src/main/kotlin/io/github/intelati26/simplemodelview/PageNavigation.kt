@@ -75,11 +75,15 @@ class GpuPane(val layers: List<GpuLayer>, val fields: List<GpuField>, val text: 
 /** Thrown by a second-picture builder when the other product has nothing for this time: the text is shown as the notice. */
 class NoSecondPane(message: String) : Exception(message)
 
+/** Why a compare has no second picture: there is none at this time, or ([why]) it could not be read, which is not the same. */
+internal fun noSecond(title: String, near: String, why: Exception?): String =
+    if (why == null) "No $title $near to compare." else "$title could not be read: ${why.message ?: why.javaClass.simpleName}"
+
 /**
  * The part every page's second picture shares: nothing unless a compare is on and not playing (an old picture is cleared), else [build] draws it;
  * [NoSecondPane] or any failure clears it with a notice. [apply] puts the result (or null and the notice) into the page's state.
  */
 suspend fun showSecondPane(wanted: Boolean, hasPane: Boolean, apply: (SecondPane?, String?) -> Unit, build: suspend () -> SecondPane) {
     if (!wanted) { if (hasPane) apply(null, null); return }
-    try { apply(build(), null) } catch (e: CancellationException) { throw e } catch (e: Exception) { apply(null, e.message) }
+    try { apply(build(), null) } catch (e: CancellationException) { throw e } catch (e: Exception) { apply(null, e.message ?: "The second map could not be made (${e.javaClass.simpleName}).") }
 }

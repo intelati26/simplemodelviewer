@@ -1425,8 +1425,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val other = _state.value.other
         if (st.compare && !_state.value.playing && other != null) {
             val over = withMemory { withContext(Dispatchers.Default) { renderer.render(product, product.style, values, emptyList(), v, dark, counties = _state.value.settings.counties, part = RenderPart.Over) } }
-            val b = try { paneBFor(other, System.currentTimeMillis() / 1000, 1800, sector, over) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) "No ${specTitle(other)} near now to compare." else it.notice) }
+            var why: Exception? = null
+            val b = try { paneBFor(other, System.currentTimeMillis() / 1000, 1800, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e; null }
+            update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) noSecond(specTitle(other), "near now", why) else it.notice) }
         } else if (_state.value.paneB != null) update { it.copy(paneB = null, titleB = null, styleB = null) }
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
     }
@@ -2311,8 +2312,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             over = withMemory { withContext(Dispatchers.Default) { renderer.render(synthetic, synthetic.style, window.values, emptyList(), v, dark, emptyList(), alertDraws(v, alertShapes) + outlookDraws(core, outlook, v, file.validTime) + lightningDraws(core, AppContainer.lightning.state.value, v, file.validTime) + iceDraws(core, iceFor(file.validTime), v) + probSevereDraws(core, AppContainer.probSevere.state.value, v, file.validTime) + stormDraws(core, AppContainer.stormMotion, v, file.validTime), counties = _state.value.settings.counties, surfaceWind = wind, fieldLines = lines, stations = plots, part = RenderPart.Over, extras = AppContainer.extras.of(file.validTime)) } }
-            val b = try { paneBFor(cmp, file.validTime, 600, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) "No ${specTitle(cmp)} near this time to compare." else it.notice) }
+            var why: Exception? = null
+            val b = try { paneBFor(cmp, file.validTime, 600, sector, over) } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e; null }
+            update { it.copy(paneB = b?.bitmaps, gpuB = b?.gpu, titleB = b?.title, styleB = b?.style, notice = if (b == null) noSecond(specTitle(cmp), "near this time", why) else it.notice) }
         } else if (_state.value.paneB != null) update { it.copy(paneB = null, gpuB = null, titleB = null, styleB = null) }
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         scheduleDetail()
