@@ -57,6 +57,15 @@ internal object IemRain {
         return start.atZone(CENTRAL).toLocalDate() to end.atZone(CENTRAL).toLocalDate()
     }
 
+    /**
+     * Kind to IEM: a picture asked for before is read from the phone's cache (a range that ended before yesterday, Central, cannot change: 30 days; one that reaches into the
+     * last days is redrawn by IEM as the data fills in: 3 hours), a request is made only when Draw is tapped, one at a time, and a failed one is not retried by itself.
+     */
+    fun cacheFile(context: android.content.Context, url: String) = java.io.File(java.io.File(context.cacheDir, "iem").apply { mkdirs() }, "${url.hashCode().toUInt()}.png")
+    fun keepSeconds(last: LocalDate): Long = if (last < LocalDate.now(CENTRAL).minusDays(1)) 30L * 86_400 else 3L * 3600
+    fun fresh(file: java.io.File, last: LocalDate) = file.isFile && file.length() > 8 && System.currentTimeMillis() - file.lastModified() < keepSeconds(last) * 1000
+    fun tidy(context: android.content.Context) { java.io.File(context.cacheDir, "iem").listFiles()?.sortedByDescending { it.lastModified() }?.drop(30)?.forEach { it.delete() } }
+
     fun url(area: String, opt: String, cmap: String, first: LocalDate, last: LocalDate): String {
         val where = if (area == "conus") "sector:conus" else "sector:$area"
         return "https://mesonet.agron.iastate.edu/plotting/auto/plot/84/$where::src:mrms::opt:$opt::ptype:g::sdate:$first::edate:$last::cmap:$cmap::_r:169::dpi:100.png"
@@ -129,9 +138,17 @@ internal fun IemRainDialog(sectorName: String, onDismiss: () -> Unit) {
                 busy = true; error = null
                 scope.launch {
                     try {
-                        val r = withContext(Dispatchers.IO) { AppContainer.http.get(IemRain.url(area, opt, cmap, a, b)) }
-                        if (r.status == 200 && r.body.size > 8 && r.body[1] == 'P'.code.toByte()) { title = "${IemRain.MODES[mode].first}: ${if (area == "conus") "CONUS" else area}, $a to $b (Central days)"; png = r.body }
-                        else error = "IEM could not draw it (HTTP ${r.status})."
+                        val url = IemRain.url(area, opt, cmap, a, b)
+                        val cached = IemRain.cacheFile(context, url)
+                        val label = "${IemRain.MODES[mode].first}: ${if (area == "conus") "CONUS" else area}, $a to $b (Central days)"
+                        if (IemRain.fresh(cached, b)) { title = label; png = withContext(Dispatchers.IO) { cached.readBytes() } }
+                        else {
+                            val r = withContext(Dispatchers.IO) { AppContainer.http.get(url) }
+                            if (r.status == 200 && r.body.size > 8 && r.body[1] == 'P'.code.toByte()) {
+                                withContext(Dispatchers.IO) { cached.writeBytes(r.body); IemRain.tidy(context) }
+                                title = label; png = r.body
+                            } else error = "IEM could not draw it (HTTP ${r.status}). Try again in a few minutes."
+                        }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = "IEM could not be reached: ${e.message ?: e.javaClass.simpleName}" }
                     busy = false
                 }
