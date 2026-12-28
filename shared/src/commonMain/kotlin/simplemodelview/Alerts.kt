@@ -144,10 +144,10 @@ internal fun ringsOf(geometry: JsonObject?): List<DoubleArray> {
 
 /**
  * The warnings and watches of the NWS service's GeoJSON reply (one feature per polygon, with prod_type, issuance, expiration and url). Products that are
- * not drawn (advisories, statements, ...) and expired ones are dropped. Damaged text gives an empty list, never an exception.
+ * not drawn (advisories, statements, ...) and expired ones are dropped. An answer that is no map file is an error (see [mapFeatures]).
  */
 fun parseWatchWarnGeoJson(text: String, nowEpochSeconds: Long): List<AlertShape> {
-    val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+    val features = mapFeatures(text)
     val shapes = ArrayList<AlertShape>()
     for (feature in features) {
         try {
@@ -172,10 +172,10 @@ fun parseWatchWarnGeoJson(text: String, nowEpochSeconds: Long): List<AlertShape>
 
 /**
  * The forecast hazards (high wind, winter storm, red flag ...) of the NWS service's GeoJSON reply, as outlines with their onset: warnings are outlined (heavy), watches and advisories shaded.
- * Expired ones are dropped; damaged text gives an empty list.
+ * Expired ones are dropped; an answer that is no map file is an error.
  */
 fun parseHazardGeoJson(text: String, nowEpochSeconds: Long): List<AlertShape> {
-    val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+    val features = mapFeatures(text)
     val shapes = ArrayList<AlertShape>()
     for (feature in features) {
         try {
@@ -344,14 +344,12 @@ object AlertArchive {
 
     fun watchesUrl(valid: Long) = "$BASE/spc_watch_outline.geojson?valid=${iso(valid)}"
 
-    private fun featuresOf(text: String): JsonArray? = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null }
-
     private fun time(props: JsonObject, key: String): Long? = props[key]?.jsonPrimitive?.contentOrNull?.let { parseIsoWithOffset(it) }
 
     /** The warnings of a [warningsUrl] answer that were in force at [valid] (issued at or before it, not expired yet), as shapes to draw and tap. */
     fun parseWarnings(text: String, valid: Long): List<AlertShape> {
         val out = ArrayList<AlertShape>()
-        for (feature in featuresOf(text) ?: return emptyList()) {
+        for (feature in mapFeatures(text)) {
             try {
                 val obj = feature.jsonObject
                 val props = obj["properties"]?.jsonObject ?: continue
@@ -371,7 +369,7 @@ object AlertArchive {
     /** The SPC tornado and severe thunderstorm watches of a [watchesUrl] answer (the four-sided outlines) that were in force at [valid]. */
     fun parseWatches(text: String, valid: Long): List<AlertShape> {
         val out = ArrayList<AlertShape>()
-        for (feature in featuresOf(text) ?: return emptyList()) {
+        for (feature in mapFeatures(text)) {
             try {
                 val obj = feature.jsonObject
                 val props = obj["properties"]?.jsonObject ?: continue

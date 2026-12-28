@@ -55,9 +55,9 @@ object Cpc {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** The areas of a service answer (GeoJSON with prob, cat and the dates in milliseconds). Damaged text gives no areas, never an exception; the weaker areas come first. */
+    /** The areas of a service answer (GeoJSON with prob, cat and the dates in milliseconds). An answer that is no map file is an error; the weaker areas come first. */
     fun parse(text: String, type: OutlookType): OutlookData {
-        val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val features = mapFeatures(text)
         val shapes = ArrayList<OutlookShape>()
         var issued: Long? = null; var valid: Long? = null; var expires: Long? = null
         for (feature in features) {
@@ -101,9 +101,9 @@ object CpcHazards {
     private val skipped = setOf("Severe Weather")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** The areas of a layer's answer; damaged text gives none, never an exception. */
+    /** The areas of a layer's answer; an answer that is no map file is an error. */
     fun parse(text: String): List<Hazard> {
-        val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+        val features = mapFeatures(text)
         val out = ArrayList<Hazard>()
         for (feature in features) {
             try {

@@ -73,7 +73,7 @@ class OutlookTest {
     }
 
     @Test fun damagedFilesGiveNoAreas() {
-        assertEquals(0, parseOutlookGeoJson("not json").shapes.size)
+        kotlin.test.assertFailsWith<RefsException> { parseOutlookGeoJson("not json") }
         assertEquals(0, parseOutlookGeoJson("""{"features":[{"properties":{"LABEL":"SLGT"},"geometry":{"type":"Polygon","coordinates":[[[1,2]]]}}]}""").shapes.size)
         assertEquals(1, parseOutlookGeoJson("""{"features":[7, {"properties":{"LABEL":"ENH"},"geometry":{"type":"Polygon","coordinates":[${square(-100.0, 30.0, -90.0, 40.0)}]}}]}""").shapes.size)
         assertEquals(0, parseOutlookGeoJson("""{"type":"FeatureCollection","features":[]}""").shapes.size)
@@ -90,7 +90,7 @@ class OutlookTest {
         val all = Wssi.merge(listOf(one, two))
         assertEquals(listOf("Minor impacts", "Major impacts", "Extreme impacts"), all.shapes.map { it.title }); assertEquals(3, all.shapes[0].polygons.size)
         assertEquals(2, Wssi.featureCount("""{"features":[${feature("MINOR", -90.0)},${feature("MAJOR", -95.0)}]}"""))
-        assertEquals(0, Wssi.parse("not json").shapes.size); assertEquals(0, Wssi.featureCount("not json"))
+        kotlin.test.assertFailsWith<RefsException> { Wssi.parse("not json") }; assertEquals(0, Wssi.featureCount("not json"))
         assertTrue(OutlookChoice(2, OutlookType.WinterStorm).url.contains("/wpc_wssi/MapServer/2/query?"))
         assertEquals("Day 2 winter storm severity", OutlookChoice(2, OutlookType.WinterStorm).label)
         assertNull(outlookChoiceFor(OutlookType.WinterStorm, convectiveDayStart(1_800_000_000L) + 3 * 86400L, 1_800_000_000L))

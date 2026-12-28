@@ -104,7 +104,7 @@ class NwsThunderTest {
         assertEquals(null, outlookAt(d.shapes, 45.0, -98.0))
         // a day with none expected is one point feature: no areas
         assertEquals(0, parseEroGeoJson("""{"features":[{"properties":{"dn":0,"OUTLOOK":"None Expected","START_TIME":"2026-11-29 01:00:00","END_TIME":"2026-11-29 12:00:00"},"geometry":{"type":"Point","coordinates":[-100,40]}}]}""").shapes.size)
-        assertEquals(0, parseEroGeoJson("not json").shapes.size)
+        kotlin.test.assertFailsWith<RefsException> { parseEroGeoJson("not json") }
     }
 
     @Test fun theRainfallOutlookIsAskedForByDay() {
@@ -152,7 +152,9 @@ class NwsThunderTest {
         assertEquals(1, counts.getValue("Flash Flood Warning").emergencies)
         assertEquals(1, counts.getValue("Flash Flood Warning").dangerous)
         assertEquals(1, counts.getValue("Severe Thunderstorm Warning").dangerous)
-        assertEquals(0, Danger.parse("not json", now).size)
+        // a page of words or a map service's error is a failed read, not "no warnings"; an empty list of features is
+        for (bad in listOf("not json", "<html>Service Unavailable</html>", "{}", """{"error":{"code":500,"message":"Error performing query"}}""")) kotlin.test.assertFailsWith<RefsException>(bad) { Danger.parse(bad, now) }
+        assertEquals(0, Danger.parse("""{"type":"FeatureCollection","features":[]}""", now).size)
         assertTrue(Danger.url.startsWith("https://api.weather.gov/alerts/active?status=actual&area=AL,AZ,"))
         assertTrue(Danger.url.contains("&event=Tornado%20Warning"))
         assertEquals("1 Wind Advisory", Danger.plural(1, "Wind Advisory")); assertEquals("36 Wind Advisories", Danger.plural(36, "Wind Advisory")); assertEquals("5 High Wind Warnings", Danger.plural(5, "High Wind Warning"))

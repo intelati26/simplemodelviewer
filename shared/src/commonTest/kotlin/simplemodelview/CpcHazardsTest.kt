@@ -60,7 +60,7 @@ class CpcHazardsTest {
     }
 
     @Test fun damagedTextGeometryOrAFeatureWithoutDatesGivesNothingAndNoException() {
-        assertTrue(CpcHazards.parse("not json").isEmpty())
+        kotlin.test.assertFailsWith<RefsException> { CpcHazards.parse("not json") }
         assertTrue(CpcHazards.parse("""{"features":[${feature("High Winds", dec26, dec26, geometry = "null")},{"properties":{"label":"High Winds"}},{"properties":null}]}""").isEmpty())
         assertTrue(CpcHazards.data(emptyList()).shapes.isEmpty())
     }

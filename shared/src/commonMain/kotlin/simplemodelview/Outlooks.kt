@@ -215,12 +215,11 @@ internal fun polygonsOf(geometry: JsonObject?): List<List<DoubleArray>> {
 
 /**
  * The areas of an SPC outlook GeoJSON file (`dayNotlk_cat.lyr.geojson` and its relatives): one feature per risk level or probability, with DN, LABEL,
- * LABEL2, VALID / EXPIRE / ISSUE (yyyyMMddHHmm) and the stroke color SPC draws it in. Features that are not polygons (label points) are skipped; damaged text
- * gives no areas, never an exception. Shapes come back lowest level first.
+ * LABEL2, VALID / EXPIRE / ISSUE (yyyyMMddHHmm) and the stroke color SPC draws it in. Features that are not polygons (label points) are skipped; an answer that is
+ * no map file is an error. Shapes come back lowest level first.
  */
 fun parseOutlookGeoJson(text: String): OutlookData {
-    val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null }
-        ?: return OutlookData(emptyList(), null, null, null)
+    val features = mapFeatures(text)
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var valid: Long? = null; var expires: Long? = null; var note: String? = null
     for (feature in features) {
@@ -521,12 +520,11 @@ private fun eroTime(text: String?): Long? {
 
 /**
  * The areas of a WPC Excessive Rainfall Outlook file (`DayN_Latest.geojson`): one feature per category (`dn` 1 Marginal ... 4 High, `OUTLOOK` the name and its chance), with ISSUE_TIME
- * and the valid span (START_TIME / END_TIME, or VALID_TIME "12Z 11/29/26 - 12Z 11/30/26"), UTC. A day with no area is a single point feature ("None Expected"): no shapes. Damaged text gives
- * no areas, never an exception. Shapes come back lowest level first, titled "Moderate rainfall risk".
+ * and the valid span (START_TIME / END_TIME, or VALID_TIME "12Z 11/29/26 - 12Z 11/30/26"), UTC. A day with no area is a single point feature ("None Expected"): no shapes. An answer that
+ * is no map file is an error. Shapes come back lowest level first, titled "Moderate rainfall risk".
  */
 fun parseEroGeoJson(text: String): OutlookData {
-    val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null }
-        ?: return OutlookData(emptyList(), null, null, null)
+    val features = mapFeatures(text)
     val shapes = ArrayList<OutlookShape>()
     var issued: Long? = null; var valid: Long? = null; var expires: Long? = null
     for (feature in features) {
@@ -570,9 +568,9 @@ object FireOutlook {
     private val categories = mapOf(5 to ("Elevated fire weather" to 0xF4A460), 8 to ("Critical fire weather" to 0xFF0000), 10 to ("Extremely critical fire weather" to 0xFF00FF))
     private val dryThunder = mapOf(2 to ("Isolated dry thunderstorms" to 0x8B4513), 3 to ("Scattered dry thunderstorms" to 0xD2691E))
 
-    /** The areas of one layer's GeoJSON reply; damaged text gives no areas, never an exception. */
+    /** The areas of one layer's GeoJSON reply; an answer that is no map file is an error. */
     fun parse(text: String, layer: Int): OutlookData {
-        val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val features = mapFeatures(text)
         val names = if (isDryThunder(layer)) dryThunder else categories
         val shapes = ArrayList<OutlookShape>()
         var valid: Long? = null; var expires: Long? = null
@@ -614,9 +612,9 @@ object FireOutlook {
     private val windColors = mapOf(40 to 0xF4A460, 70 to 0xFF0000)
     private val dryColors = mapOf(10 to 0x8B4513, 40 to 0xD2691E)
 
-    /** The areas of one Day 3-8 layer's GeoJSON reply (`dn` 40 or 70 for winds, 10 or 40 for dry thunderstorms; `dn` 0 is a day with no area, its `label` the words, "Probability Too Low"). Damaged text gives no areas. */
+    /** The areas of one Day 3-8 layer's GeoJSON reply (`dn` 40 or 70 for winds, 10 or 40 for dry thunderstorms; `dn` 0 is a day with no area, its `label` the words, "Probability Too Low"). An answer that is no map file is an error. */
     fun parseExtended(text: String, layer: Int): OutlookData {
-        val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val features = mapFeatures(text)
         val dry = isExtendedDryThunder(layer)
         val names = if (dry) dryChances else windChances
         val colors = if (dry) dryColors else windColors
@@ -668,9 +666,9 @@ object Wssi {
     /** How many areas a reply holds (the page is full when it holds [PAGE]). */
     fun featureCount(text: String): Int = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray?.size ?: 0 } catch (e: Exception) { 0 }
 
-    /** The areas of one reply, joined by level (one shape of all its pieces) and shaded; damaged text gives no areas, never an exception. Lowest level first. */
+    /** The areas of one reply, joined by level (one shape of all its pieces) and shaded; an answer that is no map file is an error. Lowest level first. */
     fun parse(text: String): OutlookData {
-        val features = try { outlookJson.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return OutlookData(emptyList(), null, null, null)
+        val features = mapFeatures(text)
         val byLevel = HashMap<Int, ArrayList<List<DoubleArray>>>()
         var issued: Long? = null; var valid: Long? = null; var expires: Long? = null
         for (feature in features) {

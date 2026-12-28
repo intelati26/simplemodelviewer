@@ -135,7 +135,7 @@ LAT...LON   32279675 31549647 30229670 29249734 29029813
         assertEquals(epochOf(2026, 10, 3, 1, 45, 0), ffw.expires)
         assertEquals(1, ffw.rings.size); assertEquals(37.28, ffw.rings[0][0], 1e-9); assertEquals(-81.81, ffw.rings[0][1], 1e-9)
         assertEquals(AlertKind.Watch, shapes[1].kind)
-        assertEquals(emptyList(), parseWatchWarnGeoJson("not json", now))
+        kotlin.test.assertFailsWith<RefsException> { parseWatchWarnGeoJson("not json", now) }
         assertEquals(emptyList(), parseWatchWarnGeoJson("""{"features":[{"properties":{}}]}""", now))
     }
 

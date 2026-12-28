@@ -62,7 +62,7 @@ class FireOutlookDaysTest {
     }
 
     @Test fun damagedTextOrAnUnknownLevelGivesNoAreasAndNoException() {
-        assertTrue(FireOutlook.parseExtended("not json", 8).shapes.isEmpty())
+        kotlin.test.assertFailsWith<RefsException> { FireOutlook.parseExtended("not json", 8) }
         assertTrue(FireOutlook.parseExtended("""{"features":[${feature(55, "0.55")},{"properties":null}]}""", 8).shapes.isEmpty())
         assertTrue(FireOutlook.parseExtended("""{"features":[${feature(40, "0.40", geometry = "null")}]}""", 8).shapes.isEmpty())
     }

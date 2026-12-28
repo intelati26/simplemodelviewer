@@ -123,9 +123,9 @@ object Danger {
         }
     }
 
-    /** The active alerts of the API's GeoJSON reply, expired ones dropped; damaged text gives an empty list. Most dangerous first, then soonest to expire. */
+    /** The active alerts of the API's GeoJSON reply, expired ones dropped; an answer that is no map file is an error. Most dangerous first, then soonest to expire. */
     fun parse(text: String, now: Long, wanted: List<String> = events): List<DangerAlert> {
-        val features = try { json.parseToJsonElement(text).jsonObject["features"]?.jsonArray } catch (e: Exception) { null } ?: return emptyList()
+        val features = mapFeatures(text)
         val out = ArrayList<DangerAlert>()
         for (feature in features) {
             try {

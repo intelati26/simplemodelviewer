@@ -23,7 +23,7 @@ class CpcTest {
         assertNotNull(outlookAt(d.shapes, 35.0, -95.0)); assertEquals(null, outlookAt(d.shapes, 10.0, -95.0))
     }
 
-    @Test fun damagedTextGivesNoAreas() = assertTrue(Cpc.parse("not json", OutlookType.CpcPrecip).shapes.isEmpty())
+    @Test fun damagedTextIsAFailedRead() { kotlin.test.assertFailsWith<RefsException> { Cpc.parse("not json", OutlookType.CpcPrecip) } }
 
     @Test fun periodsAndChoices() {
         val now = 1797379200L + 20 * 3600L
