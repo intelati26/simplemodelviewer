@@ -15,6 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }      # (the changes since the last alpha are read from the history)
+      # before the build, so an alpha is not published over a test that was changed without saying why; everything since the last published alpha is looked at
+      - name: No existing test changed without a reason
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 .github/scripts/check_test_guard.py
+          base="${BASE:-$(git rev-parse -q --verify 'refs/tags/alpha^{commit}' || echo "${BEFORE:-HEAD~1}")}"
+          python3 .github/scripts/test_guard.py "$base"
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v6
