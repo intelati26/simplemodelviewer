@@ -9,6 +9,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,6 +87,7 @@ internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: (
  * Buttons to the model soundings (RRFS and GFS) of a station: its own where the model has one for it, else the nearest station that has one, named on the button.
  * Only the list of stations is read here; a sounding is downloaded when its button is tapped.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StationSoundings(m: Metar) {
     var found by remember(m.id) { mutableStateOf<Map<BufkitModel, BufkitStation?>?>(null) }
@@ -97,8 +100,9 @@ private fun StationSoundings(m: Metar) {
         }
     }
     open?.let { (station, model) -> SoundingScreen(station, model, from = m.id) { open = null } }
-    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Sounding", style = MaterialTheme.typography.labelLarge)
+    // (large text does not fit on one line: the second button goes under the first)
+    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Sounding", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelLarge)
         for (model in BufkitModel.entries) {
             val station = found?.get(model)
             FilledTonalButton(onClick = { station?.let { open = it to model } }, enabled = station != null, contentPadding = PaddingValues(horizontal = 14.dp)) {
