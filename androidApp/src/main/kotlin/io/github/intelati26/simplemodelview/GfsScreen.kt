@@ -100,6 +100,20 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
     var topPx by remember { mutableIntStateOf(0) }       // the heights of the strips floating over the map: the compare's panes fit between them
     var bottomPx by remember { mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
+    // the other model's picture stays covered until the new one is drawn, not only made (a slow GPU takes a while; without one, half a second is enough)
+    val coverSwitch by androidx.compose.runtime.produceState(false, s.switching) {
+        if (s.switching) { value = true; return@produceState }
+        if (!value) return@produceState
+        val made = android.os.SystemClock.elapsedRealtime()
+        kotlinx.coroutines.withTimeoutOrNull(20_000) {
+            while (true) {
+                kotlinx.coroutines.delay(50)
+                val drawn = Timings.drawnSince(100) ?: continue
+                if (drawn >= made || android.os.SystemClock.elapsedRealtime() - made > 500) break
+            }
+        }
+        value = false
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(mapBackground)) {
         // landscape and tablets: the controls are a column on the left and the map fills the rest
         val wide = maxWidth >= 720.dp && maxWidth > maxHeight
@@ -117,10 +131,12 @@ internal fun GfsScreen(vm: GfsViewModel, onOpen: (String) -> Unit, onRefs: (Long
                         gpuA = vm.gpuLayers()?.let { GpuPane(it, listOfNotNull(s.gpuField), vm.gpuText()) }, gpuB = s.gpuB, onGpuFailed = vm::gpuFailed)
                 bitmap != null -> {
                     ZoomableMap(bitmap, s.crosshair, "GFS map", detail = s.detail, onViewport = vm::setViewport, onTap = vm::onTap, focus = s.focus, onFocusApplied = vm::focusApplied, gpuLayers = vm.gpuLayers(), gpuField = s.gpuField, gpuFields = s.gpuFields, gpuParticles = s.gpuParticles, gpuText = vm.gpuText(), onGpuFailed = vm::gpuFailed)
-                    LoadingCover(gfsName(s.product).takeIf { s.busy && !s.playing })
+                    LoadingCover(gfsName(s.product).takeIf { s.busy && !s.playing && !s.switching })
                 }
                 else -> BusySpinner(big = true)
             }
+            // over the globe too: until the new picture is there, the old one is the other model's
+            if (s.error == null) LoadingCover((if (s.aifs) "AIFS" else "GFS").takeIf { coverSwitch && s.map != null })
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {

@@ -9,7 +9,7 @@ object ModelSwitch {
 
     /**
      * The other model's field for [shown]: the one of the same name; for AIFS's plain heights and temperatures of a level, the GFS's heights and winds there; or [stored], what
-     * that model showed last, when it has no such field. AIFS has fewer levels and colors: a missing one becomes 500 mb, or the wind speed.
+     * that model showed last, when it has no such field. AIFS has fewer levels and colors: a missing one becomes 500 mb, the 2-m dewpoint for the 2-m relative humidity, or the wind speed.
      */
     fun counterpart(shown: ModelPick, toAifs: Boolean, stored: ModelPick): ModelPick {
         val twin = when {
@@ -19,7 +19,7 @@ object ModelSwitch {
         } ?: stored
         if (!toAifs) return twin
         val level = twin.level.takeIf { AifsOpenData.has(it, "speed") } ?: 500
-        return twin.copy(level = level, color = twin.color.takeIf { AifsOpenData.has(level, it) } ?: "speed")
+        return twin.copy(level = level, color = (if (twin.color == "rh2m") "td2m" else twin.color).takeIf { AifsOpenData.has(level, it) } ?: "speed")
     }
 
     /** "z500_aifs" and "t850_aifs" as the heights and winds of that level, the temperature in color for the second. */

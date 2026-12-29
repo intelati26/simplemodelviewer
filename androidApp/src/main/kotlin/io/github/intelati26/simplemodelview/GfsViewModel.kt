@@ -57,6 +57,7 @@ data class GfsPick(val product: String, val level: Int, val color: String, val s
 
 data class GfsState(
     val aifs: Boolean = false,                        // ECMWF's AIFS in place of the GFS (a few fields, no winds)
+    val switching: Boolean = false,                   // the picture on screen is still the other model's
     val busy: Boolean = true,
     val loadStatus: String? = null,
     val source: String? = null,                       // where the last field came from: NOMADS (cropped) or AWS (whole fields, slower)
@@ -348,7 +349,8 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         switched = shown to pick
         leaveFor(on, pick.product)
         prefs.edit { putString(if (on) "aifs_product" else "gfs_product", pick.product) }
-        update { it.copy(level = pick.level, color = pick.color) }
+        update { it.copy(level = pick.level, color = pick.color, switching = true) }
+        this.shown = null; globeShown = null          // (a tap must not read the other model's values under this one's name)
         wantedValid = valid
         matching = valid != null
         val back = listed[on]
@@ -1052,7 +1054,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         val file = st.file ?: return
         preloadJob?.cancel()
         update { it.copy(busy = true, error = null) }
-        if (st.globe) { showGlobeFrame(st, file); preload(); return }
+        if (st.globe) { showGlobeFrame(st, file); update { it.copy(switching = false) }; preload(); return }
         placeholder()
         val target = gridFor(st.sector)
         // what is shown now against what was before: the compare keeps the one before
@@ -1085,7 +1087,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         map.detail.cancel()                // (a redraw of the frame before is of no use now)
         shown = Triple(product, values, view)
         mapRegion = st.sector.name
-        update { it.copy(map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
+        update { it.copy(switching = false, map = bitmap, gpuField = gf, gpuFields = windFields ?: emptyList(), gpuParticles = particles, style = product.style, title = title, busy = false, loadStatus = null, detail = detail, focus = handoff.takeFocus(view)) }
         computePaneB(product, values, view, file, target, gf = gf.takeIf { windFields == null }, overA = bitmap)
         _state.value.crosshair?.let { (fx, fy) -> onTap(fx, fy) }
         preload()
@@ -1235,7 +1237,7 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
         if (window.count() < 2) return
         outlook.wantAllAs(window.map { st.frames[it].valid to st.frames[it].run })      // the outlook of every day the loop reaches, ready when the loop gets there
         frameJob?.cancel()
-        update { it.copy(playing = true) }
+        update { it.copy(playing = true, switching = false) }
         playJob = viewModelScope.launch {
             try {
                 // download the frames' messages first (they are kept, so playing them is fast), then play
