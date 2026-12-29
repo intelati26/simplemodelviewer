@@ -1,7 +1,12 @@
 package simplemodelview
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 /** The AIFS fields the GFS page offers. The names start as the contour rules expect (z500, z850, pmsl), so lines are drawn as for the other models. */
 object AifsCatalog {
@@ -89,13 +94,21 @@ object AifsOpenData {
 /** AIFS runs and fields in the shapes the GFS page uses. */
 class AifsSource(private val http: Http, private val core: Core, private val kept: GribStore = MemoryGribStore()) {
     private val indexes = SyncCache<String, String>(16, accessOrder = true)
+    private val downloads = Semaphore(4)
 
     /** The fields of [wanted] at the time of [file], whole, on the model's global grid and in GRIB's own units (K, m/s, m): keys "VARIABLE:level". */
     suspend fun messages(file: NbmFile, wanted: List<GfsMessage>, status: (String) -> Unit = {}): Map<String, GridField> {
         val path = AifsOpenData.path(file.run, file.leadHours)
         val out = HashMap<String, GridField>()
+        val messages = HashMap<GfsMessage, ByteArray>()
+        for (m in wanted) reading { kept.get("aifs:$path", m.key) }?.let { messages[m] = it }
+        val missing = wanted.distinct().filter { it !in messages }
+        // the first one brings the hour's index with it; the rest come a few at a time (a stack of winds is eight fields)
+        suspend fun fetch(m: GfsMessage) = m to download(path, m, status)
+        val got = listOfNotNull(missing.firstOrNull()?.let { fetch(it) }) + coroutineScope { missing.drop(1).map { m -> async { downloads.withPermit { fetch(m) } } }.awaitAll() }
+        for ((m, bytes) in got) { messages[m] = bytes; reading { kept.put("aifs:$path", m.key, bytes) } }
         for (m in wanted) {
-            val bytes = reading { kept.get("aifs:$path", m.key) } ?: download(path, m, status).also { reading { kept.put("aifs:$path", m.key, it) } }
+            val bytes = messages.getValue(m)
             out[m.key] = decoding { try { core.decodeGrib(bytes) } catch (e: Exception) { throw RefsException("could not decode the AIFS message: ${e.message}") } }
         }
         status("Source: " + AifsCatalog.CREDIT_OPEN)
