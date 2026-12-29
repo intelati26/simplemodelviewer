@@ -322,11 +322,50 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- runs and frames ----
-    /** AIFS or GFS on this page. Each keeps its own product; what AIFS has no data for (winds, history, compare, the polar and worldwide views) is left. */
+    /** A model's runs and frames as last listed, for going back and forth between the two without listing them again; and the run chosen by hand. */
+    private class Listed(val cycles: List<NbmCycle>, val cycle: NbmCycle?, val frames: List<NbmFile>, val following: Boolean, val picked: NbmCycle?, val at: Long)
+    private val listed = HashMap<Boolean, Listed>()
+
+    /** What the last switch left and what it gave for it: going back without having changed the field returns to the one left. */
+    private var switched: Pair<simplemodelview.ModelPick, simplemodelview.ModelPick>? = null
+
+    /** The time asked for came from the other model: say so when this one has not got it. */
+    private var matching = false
+
+    /**
+     * AIFS or GFS on this page, to compare the two: the same time (the nearest the other has) and the same field where both have it ([simplemodelview.ModelSwitch]).
+     * What AIFS has no data for (history, compare, the polar and worldwide views) is left.
+     */
     fun setAifs(on: Boolean) {
-        if (_state.value.aifs == on) return
-        leaveFor(on, if (on) prefs.getString("aifs_product", null)?.takeIf { id -> id == "hw" || AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT else prefs.getString("gfs_product", null) ?: "hw")
-        load()
+        val st = _state.value
+        if (st.aifs == on) return
+        val valid = if (st.history) null else st.file?.valid ?: wantedValid
+        if (!st.history && st.frames.isNotEmpty()) listed[st.aifs] = Listed(st.cycles, st.cycle, st.frames, st.following, pickedCycle, lastLoad)
+        val shown = simplemodelview.ModelPick(st.product, st.level, st.color)
+        val id = if (on) prefs.getString("aifs_product", null)?.takeIf { id -> id == "hw" || AifsCatalog.products.any { it.id == id } } ?: AifsCatalog.DEFAULT
+            else prefs.getString("gfs_product", null)?.takeIf { it == "hw" || GfsCatalog.surfaceById(it) != null } ?: "hw"
+        val pick = switched?.takeIf { it.second == shown }?.first ?: simplemodelview.ModelSwitch.counterpart(shown, on, shown.copy(product = id))
+        switched = shown to pick
+        leaveFor(on, pick.product)
+        prefs.edit { putString(if (on) "aifs_product" else "gfs_product", pick.product) }
+        update { it.copy(level = pick.level, color = pick.color) }
+        wantedValid = valid
+        matching = valid != null
+        val back = listed[on]
+        pickedCycle = back?.picked
+        if (back == null || System.currentTimeMillis() - back.at > 10 * 60 * 1000) { load(); return }
+        lastLoad = back.at
+        val index = valid?.let { v -> simplemodelview.ModelSwitch.nearest(back.frames.map { it.valid }, v) } ?: 0
+        update { it.copy(cycles = back.cycles, cycle = back.cycle, frames = back.frames, following = back.following, index = index, notice = matchNote(back.frames[index].valid)) }
+        wantedValid = null
+        showFrame()
+    }
+
+    /** Said once after a switch, when the other model's time is not among this one's. */
+    private fun matchNote(got: Long): String? {
+        val wanted = wantedValid.takeIf { matching } ?: return null
+        matching = false
+        return simplemodelview.ModelSwitch.note(if (_state.value.aifs) "AIFS" else "GFS", wanted, got) { LocalTimes.day(it) }
     }
 
     private fun leaveFor(on: Boolean, product: String) {
@@ -381,10 +420,12 @@ class GfsViewModel(app: Application) : AndroidViewModel(app) {
                     val picked = chosen ?: throw IllegalStateException("No recent GFS data.")
                     if (picked.second.isEmpty()) throw IllegalStateException("The newest GFS run has no files yet.")
                     lastLoad = System.currentTimeMillis()
-                    val keep = wantedValid?.also { wantedValid = null } ?: _state.value.file?.valid
+                    val keep = wantedValid ?: _state.value.file?.valid
                     val frames = picked.second
                     val index = keep?.let { v -> frames.indices.minByOrNull { kotlin.math.abs(frames[it].valid - v) } } ?: frames.indexOfFirst { it.valid >= now - 1800 }.let { if (it < 0) frames.size - 1 else it }
-                    update { it.copy(cycles = cycles, cycle = picked.first, following = hand == null, frames = frames, index = index, notice = note ?: it.notice) }
+                    val other = matchNote(frames[index].valid)
+                    wantedValid = null
+                    update { it.copy(cycles = cycles, cycle = picked.first, following = hand == null, frames = frames, index = index, notice = listOfNotNull(note, other).joinToString(" ").ifEmpty { null } ?: it.notice) }
                     showCurrent()
                     return@launch
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
