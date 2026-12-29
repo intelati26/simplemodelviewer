@@ -640,17 +640,17 @@ private fun HeightRow(product: MrmsProduct, onPick: (Int) -> Unit) {
 
 private fun stationLine(m: simplemodelview.Metar, celsius: Boolean): String {
     val temps = listOf(m.tempC, m.dewC).joinToString("/") { c -> simplemodelview.metarTemp(c, celsius)?.let { "$it\u00B0" } ?: "--" }
-    return listOfNotNull(m.id, temps, m.weather?.takeIf { it.isNotBlank() }).joinToString("  ")
+    return listOfNotNull(m.id, temps, simplemodelview.weatherWords(m.weather)).joinToString("  ")
 }
 
 /** The station plot under the tap, with its temperature, dewpoint and weather; the button opens its reports. */
 @Composable
 private fun NearStation(m: simplemodelview.Metar, celsius: Boolean, onOpen: () -> Unit) {
-    Text(
-        stationLine(m, celsius) + "  \u00B7 obs \u203A",
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
-        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // (long weather is cut before the "obs" that says the line opens)
+        Text(stationLine(m, celsius), Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("  \u00B7 obs \u203A", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
 }
 
 /** "Newest scan is 14 min old", when the radar's newest has gone old; nothing while it is current. */

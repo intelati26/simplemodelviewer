@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import simplemodelview.FiveMinute
 import simplemodelview.Metar
 import simplemodelview.formatClock
+import simplemodelview.metarWords
 
 /** A tapped station: its newest report as sent, then a chart of its last day (temperature and dewpoint, wind and gusts) and its reports. */
 @Composable
@@ -51,7 +52,8 @@ internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: (
         title = { Text(m.id + (m.category?.let { "  ·  $it" } ?: "")) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                Text(m.raw, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                for (line in metarWords(m, celsius)) Text(line, style = MaterialTheme.typography.bodyMedium)
+                Text(m.raw, Modifier.padding(top = 8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 Text("Observed ${formatClock(m.time)}", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 StationSoundings(m)
                 val history = detail.history

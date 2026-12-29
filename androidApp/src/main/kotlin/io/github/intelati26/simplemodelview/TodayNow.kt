@@ -37,6 +37,7 @@ import simplemodelview.MrmsCatalog
 import simplemodelview.Place
 import simplemodelview.lightningFrameFor
 import simplemodelview.metarTemp
+import simplemodelview.weatherWords
 import simplemodelview.pointInRing
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -186,7 +187,7 @@ class NowReader(private val thunderReader: ThunderReader) {
         val wind = m.windKt?.let { kt ->
             if (kt == 0) "calm" else "wind ${(kt * 1.15078).roundToInt()} mph" + (m.gustKt?.let { " gusting ${(it * 1.15078).roundToInt()}" } ?: "")
         }
-        return NowLine(listOfNotNull("${m.id} ($miles mi) ${LocalTimes.clock(m.time, now)}", metarTemp(m.tempC, celsius)?.let { "$it°" + if (celsius) "C" else "F" }, wind, m.weather?.takeIf { it.isNotBlank() }).joinToString(" · "))
+        return NowLine(listOfNotNull("${m.id} ($miles mi) ${LocalTimes.clock(m.time, now)}", metarTemp(m.tempC, celsius)?.let { "$it°" + if (celsius) "C" else "F" }, wind, weatherWords(m.weather)?.lowercase()).joinToString(" · "))
     }
 }
 
