@@ -13,6 +13,8 @@ object ColorScales {
     /** The scale a style is drawn with (its units and the values of its stops), or null for one the choices do not apply to (categories, members). */
     fun key(style: Style): String? {
         if (style.kind != Kind.Banded && style.kind != Kind.Blended || style.stops.size < 2) return null
+        // winter mode's keys hold the plain radar's numbers, but its map is drawn with all three families in one table, which no choice reaches
+        if (WinterRadar.keys.any { it.second === style }) return null
         return "${style.units}|${style.stops.first().value}|${style.stops.last().value}|${style.stops.size}"
     }
 
