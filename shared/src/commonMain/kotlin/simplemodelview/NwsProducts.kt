@@ -31,6 +31,12 @@ object NwsProducts {
         }?.map { it.getValue("@id").jsonPrimitive.content }
     } catch (e: Exception) { null }
 
+    /** When the newest product under [collective] was sent out (epoch seconds), or null when the list has none or is no list. */
+    fun newestIssued(list: String, collective: String): Long? = try {
+        Json.parseToJsonElement(list).jsonObject["@graph"]?.jsonArray?.map { it.jsonObject }?.filter { it["wmoCollectiveId"]?.jsonPrimitive?.content == collective }
+            ?.mapNotNull { parseIsoWithOffset(it.getValue("issuanceTime").jsonPrimitive.content) }?.maxOrNull()
+    } catch (e: Exception) { null }
+
     /** The text of the newest product of [type] under [collective], or null when it cannot be had. */
     suspend fun newest(http: Http, type: String, collective: String): String? = try {
         http.get(typeUrl(type)).takeIf { it.status == 200 }?.let { newestLink(it.body.decodeToString(), collective) }

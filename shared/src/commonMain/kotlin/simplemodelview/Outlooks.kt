@@ -226,7 +226,7 @@ fun parseOutlookGeoJson(text: String): OutlookData {
         try {
             val obj = feature.jsonObject
             val props = obj["properties"]?.jsonObject ?: continue
-            fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            fun str(key: String) = (props[key] ?: props[key.lowercase()])?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             // the times are read first: a Days 4-8 file with no area still says which day it is for
             issued = issued ?: outlookTime(str("ISSUE")); valid = valid ?: outlookTime(str("VALID")); expires = expires ?: outlookTime(str("EXPIRE"))
             val polygons = polygonsOf(obj["geometry"] as? JsonObject)
@@ -267,7 +267,7 @@ fun outlookReadout(choice: OutlookChoice, shape: OutlookShape?, covered: Boolean
     (if (choice.type == OutlookType.Rainfall || choice.type == OutlookType.WinterStorm) "WPC" else if (choice.type == OutlookType.CpcTemp || choice.type == OutlookType.CpcPrecip) "CPC" else "SPC") + " ${choice.label}: " +
         (shape?.title ?: if (!covered) "does not cover this place" else when (choice.type) { OutlookType.WinterStorm -> "no impact area here"; OutlookType.MlSevere -> "under 1% here"; OutlookType.MlThunder -> "under 10% here"; OutlookType.CpcTemp, OutlookType.CpcPrecip -> "equal chances here"; else -> if (choice.day >= 4 && (choice.type == OutlookType.Categorical || choice.type == OutlookType.Probability)) "no 15% area here" else "no risk area here" })
 
-/** Loads SPC outlooks from SPC's public GIS data over [http]. */
+/** Loads the outlooks over [http]: SPC's and WPC's from the National Weather Service's map server (see [NwsOutlooks]) or the centers' own files. */
 class OutlookRepository(private val http: Http, private val core: Core? = null) {
     /**
      * The outlook of [choice] as of [now]. A file that cannot be had throws: it is never taken to mean "no area". Days 4 to 8 are picked by the date each file is
@@ -278,7 +278,12 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
         if (choice.type == OutlookType.WinterStorm) return loadWinter(choice)
         if (choice.type == OutlookType.CpcTemp || choice.type == OutlookType.CpcPrecip) return loadCpc(choice)
         if (choice.type == OutlookType.MlSevere || choice.type == OutlookType.MlThunder) return loadMl(choice, now)
-        if (choice.day < 4 || choice.type == OutlookType.Rainfall) return read(choice, choice.url)
+        if (choice.day < 4 || choice.type == OutlookType.Rainfall) {
+            // the National Weather Service's map server first; the center's own file when that one is behind, does not say, or does not answer
+            val nws = NwsOutlooks(http).load(choice, now)
+            if (nws?.current == true) return nws.data
+            return try { read(choice, choice.url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { nws?.data ?: throw e }
+        }
         val target = convectiveDayStart(now) + (choice.day - 1) * 86400L
         var failure: Exception? = null
         // the file of the same number first, then its neighbors, nearest first
@@ -288,6 +293,7 @@ class OutlookRepository(private val http: Http, private val core: Core? = null) 
                 if (data.valid == target) return data
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
         }
+        if (failure != null) NwsOutlooks(http).later(target)?.let { return it }
         throw failure ?: RefsException("SPC has not issued an outlook for Day ${choice.day} yet")
     }
 
@@ -531,7 +537,7 @@ fun parseEroGeoJson(text: String): OutlookData {
         try {
             val obj = feature.jsonObject
             val props = obj["properties"]?.jsonObject ?: continue
-            fun str(key: String) = props[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            fun str(key: String) = (props[key] ?: props[key.lowercase()])?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             issued = issued ?: eroTime(str("ISSUE_TIME"))
             valid = valid ?: eroTime(str("START_TIME"))
             expires = expires ?: eroTime(str("END_TIME"))
