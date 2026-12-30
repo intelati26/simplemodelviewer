@@ -1,6 +1,8 @@
 package simplemodelview
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -268,8 +270,21 @@ fun discussionImageUrl(number: String, spc: Boolean): String {
 }
 
 /** One discussion page as an outline. [spc]: an SPC mesoscale discussion, otherwise a WPC precipitation discussion. Null without an outline or a validity. */
-fun parseDiscussionPage(html: String, number: String, spc: Boolean, nowEpochSeconds: Long): AlertShape? {
-    val text = preText(html) ?: return null
+fun parseDiscussionPage(html: String, number: String, spc: Boolean, nowEpochSeconds: Long): AlertShape? =
+    preText(html)?.let { discussionShape(it, number, spc, nowEpochSeconds) }
+
+private val discussionNumber = Regex("""^Mesoscale (?:Precipitation )?Discussion (\d+)""", RegexOption.MULTILINE)
+
+/** One discussion as the NWS sends it out, as an outline; the same as [parseDiscussionPage] makes of the center's own page. */
+fun parseDiscussionProduct(product: String, spc: Boolean, nowEpochSeconds: Long): AlertShape? {
+    val text = product.replace("\r", "").trim()
+    val found = discussionNumber.find(text) ?: return null
+    // (without the lines of codes above the title; the pages number SPC's with four digits and WPC's without zeros in front)
+    val number = found.groupValues[1].let { if (spc) it.padStart(4, '0') else it.trimStart('0') }
+    return discussionShape(text.substring(found.range.first), number, spc, nowEpochSeconds)
+}
+
+private fun discussionShape(text: String, number: String, spc: Boolean, nowEpochSeconds: Long): AlertShape? {
     val (start, end) = parseValidRange(text, nowEpochSeconds) ?: return null
     val rings = parseLatLon(text)
     if (rings.isEmpty()) return null
@@ -472,27 +487,41 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
     }
 
     /**
-     * The active SPC mesoscale discussions and WPC mesoscale precipitation discussions: each index page names the recent ones, each is read and kept
-     * when its validity covers now. A source that cannot be read is skipped (the other still shows); neither answering is an error, not "none".
+     * The active SPC mesoscale discussions and WPC mesoscale precipitation discussions: the texts the NWS sends out, or, where those cannot be read, the center's own
+     * pages. A center that cannot be read either way is named to [missing] ("SPC", "WPC") and the other still shows; neither answering is an error, not "none".
      */
-    suspend fun discussions(nowEpochSeconds: Long): List<AlertShape> {
-        val found = ArrayList<AlertShape>()
-        val spcIndex = try { http.get("https://www.spc.noaa.gov/products/md/") } catch (e: Exception) { null }
-        if (spcIndex != null && spcIndex.status == 200) {
-            for (number in spcDiscussionNumbers(spcIndex.body.decodeToString()).take(6)) {
-                val page = try { http.get("https://www.spc.noaa.gov/products/md/md$number.html") } catch (e: Exception) { null } ?: continue
-                if (page.status == 200) parseDiscussionPage(page.body.decodeToString(), number, spc = true, nowEpochSeconds = nowEpochSeconds)?.takeIf { active(it, nowEpochSeconds) }?.let { found += it }
-            }
+    suspend fun discussions(nowEpochSeconds: Long, known: ProductTexts = ProductTexts.shared, missing: (String) -> Unit = {}): List<AlertShape> = coroutineScope {
+        val read = DiscussionFeed.entries.map { feed -> feed to async { fromNws(feed, nowEpochSeconds, known) ?: fromPages(feed, nowEpochSeconds) } }.map { (feed, job) -> feed to job.await() }
+        if (read.all { it.second == null }) throw RefsException("could not read the discussions")
+        read.flatMap { (feed, found) ->
+            if (found == null || !found.whole) missing(feed.center)
+            found?.shapes.orEmpty().filter { active(it, nowEpochSeconds) }
         }
-        val wpcIndex = try { http.get("https://www.wpc.ncep.noaa.gov/metwatch/metwatch_mpd.php") } catch (e: Exception) { null }
-        if (wpcIndex != null && wpcIndex.status == 200) {
-            for ((number, year) in wpcDiscussionLinks(wpcIndex.body.decodeToString()).take(6)) {
-                val page = try { http.get("https://www.wpc.ncep.noaa.gov/metwatch/metwatch_mpd_multi.php?md=$number&yr=$year") } catch (e: Exception) { null } ?: continue
-                if (page.status == 200) parseDiscussionPage(page.body.decodeToString(), number, spc = false, nowEpochSeconds = nowEpochSeconds)?.takeIf { active(it, nowEpochSeconds) }?.let { found += it }
-            }
+    }
+
+    private class Found(val shapes: List<AlertShape>, val whole: Boolean)
+
+    private suspend fun fromNws(feed: DiscussionFeed, now: Long, known: ProductTexts): Found? {
+        val shapes = feed.texts(http, now, known)?.map { parseDiscussionProduct(it, feed == DiscussionFeed.Spc, now) } ?: return null
+        // (one that makes no outline is looked up on the center's own page instead)
+        return if (shapes.any { it == null }) null else Found(shapes.filterNotNull().distinctBy { it.title }, whole = true)
+    }
+
+    /** The center's index page names the recent ones; each is read. Null when the index does not answer. */
+    private suspend fun fromPages(feed: DiscussionFeed, now: Long): Found? {
+        suspend fun page(url: String): String? =
+            try { http.get(url).takeIf { it.status == 200 }?.body?.decodeToString() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        val spc = feed == DiscussionFeed.Spc
+        val index = page(if (spc) "https://www.spc.noaa.gov/products/md/" else "https://www.wpc.ncep.noaa.gov/metwatch/metwatch_mpd.php") ?: return null
+        val pages = if (spc) spcDiscussionNumbers(index).map { it to "https://www.spc.noaa.gov/products/md/md$it.html" }
+            else wpcDiscussionLinks(index).map { (number, year) -> number to "https://www.wpc.ncep.noaa.gov/metwatch/metwatch_mpd_multi.php?md=$number&yr=$year" }
+        var whole = true
+        val shapes = pages.take(6).mapNotNull { (number, url) ->
+            val html = page(url)
+            if (html == null) whole = false
+            html?.let { parseDiscussionPage(it, number, spc, now) }
         }
-        if (spcIndex?.status != 200 && wpcIndex?.status != 200) throw RefsException("could not read the discussions")
-        return found
+        return Found(shapes, whole)
     }
 
     private fun active(shape: AlertShape, now: Long) = (shape.expires ?: Long.MAX_VALUE) >= now - 300 && (shape.issued ?: 0L) <= now + 3600

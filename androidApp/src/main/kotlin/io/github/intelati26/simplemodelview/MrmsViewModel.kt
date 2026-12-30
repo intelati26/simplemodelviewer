@@ -977,7 +977,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (AlertKind.Discussion in kinds) {
             val before = simplemodelview.stillInForce(_state.value.alertShapes, setOf(AlertKind.Discussion), now)
             if (force || now - lastDiscussionRead > 300) {
-                try { shapes += alertsRepo.discussions(now); lastDiscussionRead = now }
+                try {
+                    val missing = ArrayList<String>()
+                    shapes += alertsRepo.discussions(now) { missing += it }
+                    // (those of a center that did not answer stay up while they are in force, and are asked for again the next time)
+                    shapes += before.filter { b -> missing.any { b.title.startsWith(it) } && shapes.none { it.title == b.title } }
+                    if (missing.isNotEmpty()) notes += "${missing.joinToString(" and ")} discussions could not be read"
+                    lastDiscussionRead = if (missing.isEmpty()) now else 0
+                }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { shapes += before; lastDiscussionRead = 0; notes += "Discussions could not be read" }
             } else shapes += before
         }

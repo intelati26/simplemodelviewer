@@ -137,7 +137,7 @@ data class TodayState(
 
 /**
  * The Today screen's data for the active place (a saved place chosen here): the day's SPC outlook read at that point, the forecasters' discussion headline, and the
- * mesoscale discussions that are active now, those over the place first. Files are SPC's public GIS data and the Iowa Mesonet's copy of the text products.
+ * mesoscale discussions that are active now, those over the place first. Files are SPC's public GIS data and the NWS's text products (the Iowa Mesonet's copy when the NWS does not answer).
  */
 class TodayViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = AppContainer.prefs
@@ -359,18 +359,9 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         PlaceOutlook(if (day >= 4) TodayText.chanceLevel(categoryTitle) else TodayText.level(categoryTitle), categoryTitle, rain, rainData != null, TodayText.isGeneralThunder(categoryTitle), t, w, h, if (day >= 4) (TodayText.percent(categoryTitle) ?: 0) else severeData?.let { pct(it) }, TodayText.topThreat(t, w, h), catData, panels.mapNotNull { (n, d) -> d?.let { n to it } }, note = catData.note, nearby = nearby)
     }
 
-    private suspend fun readDiscussion(day: Int): SpcDiscussion? {
-        val r = AppContainer.http.get(SpcDiscussionText.url(day))
-        return if (r.status == 200) SpcDiscussionText.parse(r.body.decodeToString()) else null
-    }
+    private suspend fun readDiscussion(day: Int): SpcDiscussion? = SpcDiscussionText.parse(SpcDiscussionText.fetch(AppContainer.http, day))
 
-    private suspend fun readMesoscale(): Pair<List<MesoscaleDiscussion>?, String?> {
-        val r = AppContainer.http.get(SpcMesoscale.url(12))
-        if (r.status != 200) return null to "The mesoscale discussions could not be read (HTTP ${r.status})."
-        // (the archive always has the last dozen, however old: an answer with none in it is not a quiet day)
-        if (!SpcMesoscale.readable(r.body.decodeToString())) return null to "The mesoscale discussions could not be read (the archive answered with something else)."
-        return SpcMesoscale.parseAll(r.body.decodeToString(), System.currentTimeMillis() / 1000) to null
-    }
+    private suspend fun readMesoscale(): Pair<List<MesoscaleDiscussion>?, String?> = SpcMesoscale.fetch(AppContainer.http, System.currentTimeMillis() / 1000) to null
 }
 
 private val warn = Color(0xFFB3261E)

@@ -22,7 +22,23 @@ class MesoscaleDiscussion(
 }
 
 object SpcMesoscale {
-    /** The latest [limit] products, newest first (the Iowa Environmental Mesonet's copy of the NWS text; SPC's own GIS files carry no discussion text). */
+    /**
+     * The discussions of the last hours, newest first: from api.weather.gov, and from the Iowa Environmental Mesonet's archive when that cannot be read. Throws when neither can.
+     */
+    suspend fun fetch(http: Http, now: Long, known: ProductTexts = ProductTexts.shared): List<MesoscaleDiscussion> {
+        DiscussionFeed.Spc.texts(http, now, known)?.let { texts ->
+            val read = texts.map { parse(it.replace("\r", ""), now) }
+            if (read.none { it == null }) return read.filterNotNull().distinctBy { it.number }
+        }
+        val r = http.get(url(12))
+        if (r.status != 200) throw IllegalStateException("The mesoscale discussions could not be read (HTTP ${r.status}).")
+        val raw = r.body.decodeToString()
+        // (the archive always has the last dozen, however old: an answer with none in it is not a quiet day)
+        if (!readable(raw)) throw IllegalStateException("The mesoscale discussions could not be read (the archive answered with something else).")
+        return parseAll(raw, now)
+    }
+
+    /** The backup: the latest [limit] products, newest first (the Iowa Environmental Mesonet's copy of the NWS text). */
     fun url(limit: Int = 12) = "https://mesonet.agron.iastate.edu/cgi-bin/afos/retrieve.py?pil=SWOMCD&limit=$limit&fmt=text"
 
     private val issueLine = Regex("""SPC MCD (\d{2})(\d{4})""")

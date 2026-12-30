@@ -698,6 +698,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     // ---- now ----
 
     private suspend fun loadNow(now: Long): OverviewState {
+        val discussionsMissing = java.util.concurrent.CopyOnWriteArrayList<String>()
         val repo = OutlookRepository(http)
         val loaded = coroutineScope {
             val nws = async { tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
@@ -706,7 +707,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val ero = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Rainfall)) } }
             val sws = async { tryRead { http.get(Danger.statementUrl).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now, listOf(Danger.STATEMENT)) } } } }
             // the SPC mesoscale and WPC precipitation discussions in force: outlined (dashed) on the map and listed below the warnings
-            val disc = async { tryRead { AlertsRepository(http).discussions(now) } }
+            val disc = async { tryRead { AlertsRepository(http).discussions(now) { discussionsMissing += it } } }
             arrayOf(nws.await(), service.await(), spc.await(), ero.await(), sws.await(), disc.await())
         }
         @Suppress("UNCHECKED_CAST") val nws = loaded[0] as List<DangerAlert>?
@@ -730,7 +731,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         val notices = statements.orEmpty().filter { it.rings.isNotEmpty() && AlertTypes.shown(it.event, hidden) }.map { AlertShape(AlertKind.Watch, it.event, STATEMENT_COLOR, it.rings, it.issued, it.expires, it.event) }
         val bitmap = withContext(Dispatchers.Default) { draw(listOfNotNull(spc), discussions.orEmpty() + notices + watches + warnings, extra = ero?.let { rainOutlines(core, it, view) }.orEmpty()) }
         val lines = ArrayList<OverviewLine>()
-        notRead("SPC outlook" to spc, "WPC rain outlook" to ero)?.let { lines += it }
+        notRead("SPC outlook" to spc, "WPC rain outlook" to ero, *discussionsRead(discussions, discussionsMissing))?.let { lines += it }
         spc?.let { lines += OverviewLine(categoryLine("SPC today (Day 1)", it)) }
         ero?.let { lines += OverviewLine(rainLine("WPC excessive rain today", it)) }
         val counts = Danger.counts(alerts).filter { it.total > 0 }.sortedByDescending { c -> alerts.filter { it.event == c.event }.maxOf { Danger.rank(it) } }
@@ -748,13 +749,18 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         return OverviewState(0, false, null, bitmap, lines, emptyList(), legendOf(listOfNotNull(spc), watches + warnings + notices + discussions.orEmpty(), rain = ero), nws != null, now, hazardAreas = hazardRegions(listOfNotNull(spc, ero), watches + warnings + discussions.orEmpty(), spc), areas = areasOf(listOfNotNull(spc, ero)), items = items)
     }
 
+    /** What [notRead] is told of the discussions: nothing when they were all read. */
+    private fun discussionsRead(read: List<AlertShape>?, missing: List<String>): Array<Pair<String, Any?>> =
+        (if (read == null) listOf("SPC", "WPC") else missing.toList()).map { "$it discussions" to null }.toTypedArray()
+
     /** A line for the outlooks that could not be read: their areas are missing from the map, which looks the same as a quiet day. */
-    private fun notRead(vararg maps: Pair<String, OutlookData?>): OverviewLine? =
+    private fun notRead(vararg maps: Pair<String, Any?>): OverviewLine? =
         maps.filter { it.second == null }.takeIf { it.isNotEmpty() }?.let { m -> OverviewLine("Could not be read, and not on the map: " + m.joinToString(", ") { it.first } + ".", 1) }
 
     // ---- the days ahead ----
 
     private suspend fun loadForecast(day: Int, now: Long): OverviewState {
+        val discussionsMissing = java.util.concurrent.CopyOnWriteArrayList<String>()
         val repo = OutlookRepository(http)
         val start = convectiveDayStart(now) + (day - 1) * 86400L
         val end = start + 86400L
@@ -771,7 +777,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             val gust = async { underlay(day, now) }
             // Day 1 also has what is in force now and bears on it: the emergency and tagged warnings, and the discussions
             val warnings = async { if (day != 1) null else tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
-            val disc = async { if (day != 1) null else tryRead { AlertsRepository(http).discussions(now) } }
+            val disc = async { if (day != 1) null else tryRead { AlertsRepository(http).discussions(now) { discussionsMissing += it } } }
             arrayOf(cat.await(), hazardMaps.map { (t, d) -> t to d.await() }, ero.await(), api.await(), polygons.await(), fire.await(), gust.await(), warnings.await(), disc.await(), wssi.await())
         }
         val cat = loaded[0] as OutlookData?
@@ -797,7 +803,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
         } }
         // everything together: the winter storm severity shaded first, under the outlooks' outlines (drawn when the All chip is picked: with the winter shapes it takes the longest of any picture)
         val lines = ArrayList<OverviewLine>()
-        notRead("SPC outlook" to cat, "WPC rain outlook" to ero)?.let { lines += it }
+        notRead("SPC outlook" to cat, "WPC rain outlook" to ero, *(if (day == 1) discussionsRead(discussions, discussionsMissing) else emptyArray()))?.let { lines += it }
         cat?.let { lines += OverviewLine(categoryLine("SPC ${OVERVIEW_TABS[day].lowercase()} (Day $day)", it), if (it.shapes.any { s -> s.rank >= 4 }) 2 else 0) }
         val highest = hazardMaps.mapNotNull { (t, d) -> d?.let { m -> (if (t == OutlookType.Probability) "Severe" else t.label.replace("Damaging wind", "Wind")) to (m.shapes.filter { s -> !s.hatched }.mapNotNull { s -> TodayText.percent(s.title) }.maxOrNull() ?: 0) } }
         if (highest.isNotEmpty()) lines += OverviewLine("Highest chances anywhere: " + highest.joinToString(" · ") { (n, p) -> "$n $p%" }, if (highest.any { it.second >= 30 }) 2 else 0)
