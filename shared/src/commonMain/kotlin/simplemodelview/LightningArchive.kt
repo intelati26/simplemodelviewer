@@ -79,6 +79,41 @@ object LightningArchive {
         }
         return listOf(out)
     }
+
+    /**
+     * Where a cloud top seen over ([lat], [lon]) really is. The satellite looks at it from the side, so the server's outlines lie beyond the storm, about 5 km off in the Southeast and 27 on
+     * the coast of Washington; the placefile's are already moved back, taking every cloud top to be 9 km high, and so are these: the point 9 km up on the line from the ground to the satellite.
+     */
+    fun underCloud(lat: Double, lon: Double): DoubleArray {
+        val rad = kotlin.math.PI / 180
+        val e2 = 1 - (POLAR * POLAR) / (EQUATOR * EQUATOR)
+        val sinLat = kotlin.math.sin(lat * rad); val cosLat = kotlin.math.cos(lat * rad)
+        val n = EQUATOR / kotlin.math.sqrt(1 - e2 * sinLat * sinLat)
+        val x = n * cosLat * kotlin.math.cos((lon - SATELLITE) * rad); val y = n * cosLat * kotlin.math.sin((lon - SATELLITE) * rad); val z = n * (1 - e2) * sinLat
+        val dx = ORBIT - x; val dy = -y; val dz = -z
+        val far = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        // (how steeply the line climbs: its direction against the vertical of the place)
+        val east = cosLat * kotlin.math.cos((lon - SATELLITE) * rad); val north = cosLat * kotlin.math.sin((lon - SATELLITE) * rad)
+        val climb = (dx * east + dy * north + dz * sinLat) / far
+        if (climb < 0.1) return doubleArrayOf(lat, lon)          // at the edge of what the satellite sees
+        val along = CLOUD_TOP / climb / far
+        val px = x + dx * along; val py = y + dy * along; val pz = z + dz * along
+        val scale = 1 - e2 * EQUATOR / (EQUATOR + CLOUD_TOP)
+        return doubleArrayOf(kotlin.math.atan2(pz, kotlin.math.hypot(px, py) * scale) / rad, SATELLITE + kotlin.math.atan2(py, px) / rad)
+    }
+
+    /** [frame] with every outline moved to where the storms are ([underCloud]). */
+    fun moved(frame: LightningFrame) = LightningFrame(frame.start, frame.contours.map { c ->
+        val out = DoubleArray(c.points.size)
+        for (i in 0 until c.points.size / 2) { val at = underCloud(c.points[2 * i], c.points[2 * i + 1]); out[2 * i] = at[0]; out[2 * i + 1] = at[1] }
+        LightningContour(c.percent, c.color, out)
+    })
+
+    private const val CLOUD_TOP = 9.0
+    private const val SATELLITE = -75.2          // GOES-East
+    private const val ORBIT = 42164.16
+    private const val EQUATOR = 6378.137
+    private const val POLAR = 6356.7523
 }
 
 /** Reads [LightningArchive] over [http]. */
@@ -92,6 +127,6 @@ class LightningArchiveRepository(private val http: Http) {
     suspend fun scan(start: Long, colors: Map<Int, Int>): LightningFrame {
         val r = http.get(LightningArchive.shapesUrl(start))
         if (r.status != 200) throw RefsException("the LightningCast archive could not be read (HTTP ${r.status})")
-        return reading { LightningArchive.parse(r.body.decodeToString(), start, colors) }
+        return reading { LightningArchive.moved(LightningArchive.parse(r.body.decodeToString(), start, colors)) }
     }
 }
