@@ -97,6 +97,9 @@ internal fun sourceOf(url: String): String = when {
     "spc.noaa.gov" in url -> "SPC"
     "mesonet.agron.iastate.edu" in url -> "IEM archive"
     "weather.gov" in url || "mapservices.weather.noaa.gov" in url -> "NWS"
+    "googleapis.com/ecmwf" in url -> "ECMWF (Google)"
+    "ecmwf-forecasts.s3" in url -> "ECMWF (Amazon)"
+    "data.ecmwf.int" in url -> "ECMWF"
     "ssec.wisc.edu" in url || "cimss" in url -> "CIMSS"
     else -> url.substringAfter("://").substringBefore('/')
 }

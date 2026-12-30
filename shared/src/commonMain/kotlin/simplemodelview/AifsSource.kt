@@ -7,6 +7,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** The AIFS fields the GFS page offers. The names start as the contour rules expect (z500, z850, pmsl), so lines are drawn as for the other models. */
 object AifsCatalog {
@@ -58,8 +61,8 @@ object AifsCatalog {
  * grid, with a `.index` of JSON lines that gives each message's bytes. Asked for by the GFS page's names, so its heights-and-winds drawing takes them as they are.
  */
 object AifsOpenData {
-    /** The AWS copy first (it keeps more days), then ECMWF's portal. */
-    val bases = listOf("https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com", "https://data.ecmwf.int/forecasts")
+    /** The same files at three places: Google's copy (every day since 2023), Amazon's (its bucket turns everyone away when it is busy), then ECMWF's own portal. */
+    val bases = listOf("https://storage.googleapis.com/ecmwf-open-data", "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com", "https://data.ecmwf.int/forecasts")
 
     fun path(runEpoch: Long, lead: Int): String {
         val c = civilFromEpoch(runEpoch)
@@ -92,9 +95,21 @@ object AifsOpenData {
 }
 
 /** AIFS runs and fields in the shapes the GFS page uses. */
-class AifsSource(private val http: Http, private val core: Core, private val kept: GribStore = MemoryGribStore()) {
+class AifsSource(
+    private val http: Http, private val core: Core, private val kept: GribStore = MemoryGribStore(),
+    private val clock: TimeSource = TimeSource.Monotonic,
+) {
     private val indexes = SyncCache<String, String>(16, accessOrder = true)
     private val downloads = Semaphore(4)
+    private val failedAt = SyncCache<String, TimeMark>(8)       // the servers that did not answer, and when
+
+    /** The servers to ask, those that failed in the last [REST] after the others: each field would otherwise wait for the same refusals again. */
+    private suspend fun servers(): List<String> {
+        val (resting, ready) = AifsOpenData.bases.partition { base -> failedAt.get(base)?.let { it.elapsedNow() < REST } == true }
+        return ready + resting
+    }
+
+    private suspend fun answered(base: String, status: Int) { if (SharedHttp.mayPass(status)) failedAt.put(base, clock.markNow()) }
 
     /** The fields of [wanted] at the time of [file], whole, on the model's global grid and in GRIB's own units (K, m/s, m): keys "VARIABLE:level". */
     suspend fun messages(file: NbmFile, wanted: List<GfsMessage>, status: (String) -> Unit = {}): Map<String, GridField> {
@@ -118,15 +133,17 @@ class AifsSource(private val http: Http, private val core: Core, private val kep
     private suspend fun download(path: String, message: GfsMessage, status: (String) -> Unit): ByteArray {
         if (AifsOpenData.name(message) == null) throw RefsException("AIFS has no ${message.variable} at ${message.level}")
         var last = "not there"
-        for (base in AifsOpenData.bases) {
+        for (base in servers()) {
             val index = indexes.get("$base/$path") ?: run {
                 val r = http.get("$base/$path.index")
+                answered(base, r.status)
                 if (r.status != 200) { last = "HTTP ${r.status}"; null } else r.body.decodeToString().also { indexes.put("$base/$path", it) }
             } ?: continue
             val (first, length) = AifsOpenData.find(index, message) ?: throw RefsException("that hour has no ${message.variable} at ${message.level}")
             status("Downloading ${length / 1000} kB of ${message.variable}\u2026")
             val part = http.getRange("$base/$path.grib2", first, first + length - 1)
             if (part.status == 206 && part.body.size.toLong() == length) return part.body
+            answered(base, part.status)
             last = "HTTP ${part.status}"
         }
         throw RefsException("AIFS's ${message.variable} could not be downloaded ($last)")
@@ -170,6 +187,8 @@ class AifsSource(private val http: Http, private val core: Core, private val kep
     companion object {
         const val VERSION = "aifs"
         const val BUCKET = "aifs:"
+        /** How long a server that failed is asked last. */
+        val REST = 5.minutes
         fun owns(file: NbmFile) = file.bucketUrl == BUCKET
     }
 }
