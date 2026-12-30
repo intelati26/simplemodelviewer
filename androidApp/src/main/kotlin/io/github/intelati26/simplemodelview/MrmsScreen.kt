@@ -477,7 +477,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onRadarNone = { vm.pickOverlay(null) }, onRadarCombo = vm::pickOverlayCombo,
         rotationChoice = s.rotationChoice, hailChoice = s.hailChoice, onRotationChoice = vm::setRotationChoice, onHailChoice = vm::setHailChoice,
         onRadarProduct = { overlayPicker = true }, onThreshold = vm::setOverlayThreshold,
-        alertKinds = s.alertKinds, alertsAsOf = s.alertsAsOf, alertNote = s.alertNote, newestOnly = s.index != s.files.lastIndex, onAlertKinds = vm::setAlertKinds,
+        alertKinds = s.alertKinds, alertsAsOf = s.alertsAsOf, alertNote = s.alertNote, newestOnly = !s.atNow, onAlertKinds = vm::setAlertKinds,
         outlook = outlookState, valid = s.file?.validTime, onOutlook = { AppContainer.outlook.setType(it) },
         lightning = lightningState, onLightning = { on -> if (on && AppContainer.lightning.url == null) lightningLink = true else AppContainer.lightning.setEnabled(on) },
         onLightningLink = { lightningLink = true },
@@ -673,7 +673,7 @@ internal fun saysMissing(info: String): Boolean = "without data" in info || info
 internal fun unreadLayers(
     s: MrmsState, outlook: OutlookState, lightning: LightningState, probSevere: ProbSevereState, storms: StormMotionState, extras: MapExtrasState, outlookAt: (Long?) -> String?,
 ): List<String> = buildList {
-    val past = s.index != s.files.lastIndex
+    val past = !s.atNow
     if (!past && s.alertKinds.isNotEmpty()) s.alertNote?.let { add("$it.") }
     if (past && !s.playing) s.alertsUnread.filter { it in s.alertKinds }.takeIf { it.isNotEmpty() }
         ?.let { kinds -> add(kinds.sorted().joinToString(" and ") { it.label.lowercase() }.replaceFirstChar { it.uppercase() } + " of this time could not be read.") }

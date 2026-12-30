@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import simplemodelview.showsCurrentAlerts
 import simplemodelview.GridField
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -231,6 +232,9 @@ private const val STAGE_WAIT_MS = 120L
 data class StationDetail(val metar: simplemodelview.Metar, val history: List<simplemodelview.Metar>?, val fiveMinute: List<simplemodelview.FiveMinute>?, val error: String?)
 
 /** The most cells of one field kept around the zoomed-in redraw: 4 bytes each, 10 MB. Twice this is kept over all fields. */
+/** Whether the frame shown is one of now, with the warnings and discussions in force; any other has those of its own time. */
+internal val MrmsState.atNow: Boolean get() = file?.let { showsCurrentAlerts(index == files.lastIndex, history != null, it.validTime, System.currentTimeMillis() / 1000) } ?: true
+
 /** How far from a tap a lightning strike still counts (the crosses on the map are about this wide). */
 private const val STRIKE_REACH_KM = 8.0
 
@@ -915,7 +919,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- warnings and watches of the past: a frame that is not the newest shows what was in force at its own time (from the archive) ----
     private val archivedAlerts = LinkedHashMap<String, List<AlertShape>>()
 
-    private fun isNewest(file: MrmsFile): Boolean = _state.value.files.lastOrNull()?.key == file.key
+    private fun isNewest(file: MrmsFile): Boolean = _state.value.let { showsCurrentAlerts(it.files.lastOrNull()?.key == file.key, it.history != null, file.validTime, System.currentTimeMillis() / 1000) }
 
     private fun archiveKey(file: MrmsFile, kind: AlertKind) = "${file.validTime / 600}|$kind"        // frames ten minutes apart share one reading
 

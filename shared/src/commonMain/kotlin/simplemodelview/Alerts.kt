@@ -421,6 +421,12 @@ class LastAlerts {
     }
 }
 
+/**
+ * Whether what is in force now belongs on a radar frame of the time [valid]: on the last one of the newest scans, but of a span of the past ([history]) only when that
+ * reaches to now. The last frame of an old date has its own day's warnings.
+ */
+fun showsCurrentAlerts(last: Boolean, history: Boolean, valid: Long, now: Long): Boolean = last && (!history || now - valid <= 3600L)
+
 /** Of the outlines read before, those of [kinds] still in force at [now]: what stays on the map when a new reading fails, so that a warning is not taken down by a lost connection. */
 fun stillInForce(before: List<AlertShape>, kinds: Set<AlertKind>, now: Long): List<AlertShape> = before.filter { it.kind in kinds && (it.expires ?: Long.MAX_VALUE) > now }
 
