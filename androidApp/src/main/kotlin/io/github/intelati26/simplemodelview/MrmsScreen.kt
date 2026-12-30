@@ -480,7 +480,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
         onRadarProduct = { overlayPicker = true }, onThreshold = vm::setOverlayThreshold,
         alertKinds = s.alertKinds, alertsAsOf = s.alertsAsOf, alertNote = s.alertNote, newestOnly = !s.atNow, onAlertKinds = vm::setAlertKinds,
         outlook = outlookState, valid = s.file?.validTime, onOutlook = { AppContainer.outlook.setType(it) },
-        lightning = lightningState, onLightning = { on -> if (on && AppContainer.lightning.url == null) lightningLink = true else AppContainer.lightning.setEnabled(on) },
+        lightning = lightningState, lightningAt = s.file?.validTime, onLightning = { on -> if (on && AppContainer.lightning.url == null) lightningLink = true else AppContainer.lightning.setEnabled(on) },
         onLightningLink = { lightningLink = true },
         probSevere = probSevereState, onProbSevere = { on -> if (on && AppContainer.probSevere.url == null) probSevereLink = true else AppContainer.probSevere.setEnabled(on) },
         onProbSevereLink = { probSevereLink = true },
@@ -686,8 +686,7 @@ internal fun unreadLayers(
         "storm reports".takeIf { extras.reports && extras.note != null },
     )
     if (names.isNotEmpty()) add("Could not be read: ${names.joinToString(", ")}.")
-    // (the feed has only the last scans)
-    if (lightning.enabled && lightning.frames.isNotEmpty() && s.file?.let { simplemodelview.lightningFrameAt(lightning.frames, it.validTime) == null } == true) add("No LightningCast for this time.")
+    s.file?.let { lightning.missingAt(it.validTime, System.currentTimeMillis() / 1000) }?.let { add(it) }
 }
 
 /** A history loop longer than this asks first (its download). */

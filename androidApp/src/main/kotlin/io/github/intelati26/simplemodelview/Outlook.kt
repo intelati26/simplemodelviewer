@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -223,13 +224,32 @@ data class LightningState(
     val asOf: Long? = null,
     val note: String? = null,
     val busy: Boolean = false,
-)
+    /** The archive's scan times (null: not read yet) and its scans read so far, by start; [version] changes with each. */
+    val archiveTimes: List<Long>? = null, val archived: Map<Long, simplemodelview.LightningFrame> = emptyMap(), val version: Int = 0,
+    /** The last reading of the archive failed. */
+    val archiveFailed: Boolean = false,
+) {
+    /** The scan to draw over a map of the time [at]: the feed's, or for a time before the feed's hour the archive's, once it has been read. */
+    fun frameAt(at: Long?): simplemodelview.LightningFrame? = simplemodelview.lightningFrameAt(frames, at)
+        ?: at?.let { t -> archiveTimes?.let { simplemodelview.LightningArchive.scanFor(it, t) }?.let { archived[it] } }
+
+    /** Whether a map of the time [at] needs the archive: the feed has the last hour only. */
+    fun isPast(at: Long, now: Long): Boolean = simplemodelview.lightningFrameAt(frames, at) == null && now - at > 90 * 60
+
+    /** Why nothing is drawn over a map of [at], in words; null when it is drawn, or the feed itself is still being read. */
+    fun missingAt(at: Long, now: Long): String? = when {
+        !enabled || frameAt(at) != null || !isPast(at, now) -> null
+        archiveFailed -> "LightningCast of this time could not be read."
+        archiveTimes == null || simplemodelview.LightningArchive.scanFor(archiveTimes, at) != null -> "Reading LightningCast of this time\u2026"
+        else -> "No LightningCast for this time."
+    }
+}
 
 /**
  * Holds the LightningCast overlay for the whole process, so every page can draw it (the on / off choice is saved). CIMSS updates the placefile every few
  * minutes, so a page coming back to the screen (and the MRMS page, while it follows the radar) reads it again when it is over two minutes old.
  */
-class LightningCastModel(private val repo: simplemodelview.LightningCastRepository, private val prefs: SharedPreferences) {
+class LightningCastModel(private val repo: simplemodelview.LightningCastRepository, private val archive: simplemodelview.LightningArchiveRepository, private val prefs: SharedPreferences) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** The placefile link the user pasted; null until then (the layer cannot be on without it). */
     val url: String? get() = prefs.getString("lightningcast_url", null)?.takeIf { it.isNotBlank() }
@@ -264,7 +284,7 @@ class LightningCastModel(private val repo: simplemodelview.LightningCastReposito
             _state.value = _state.value.copy(busy = true, note = null)
             try {
                 val frames = repo.load()
-                if (_state.value.enabled) _state.value = LightningState(true, frames, now())
+                if (_state.value.enabled) _state.value = _state.value.copy(frames = frames, asOf = now(), note = null, busy = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -276,6 +296,44 @@ class LightningCastModel(private val repo: simplemodelview.LightningCastReposito
     fun refreshIfStale() {
         val st = _state.value
         if (st.enabled && !st.busy && (st.asOf == null || now() - st.asOf > 120)) refresh()
+    }
+
+    // ---- past dates ----
+    private var archiveJob: Job? = null
+    private val archiveLock = Mutex()
+    @Volatile private var failedAt = 0L
+    private var timesAt = 0L
+
+    /** Reads the archive's scan for a map of [at] without holding up the picture; [LightningState.version] says when to draw again. */
+    fun want(at: Long) {
+        archiveJob?.cancel()
+        // (a failure is not asked about again with every redraw)
+        if (now() - failedAt > 30) archiveJob = scope.launch { ensure(at) }
+    }
+
+    /** Reads what is missing for [at] and returns when it is there (or cannot be had). */
+    suspend fun ensure(at: Long) {
+        if (!_state.value.enabled || !_state.value.isPast(at, now())) return
+        try {
+            archiveLock.withLock {
+                val known = _state.value.archiveTimes
+                if (known == null || at > known.last() && now() - timesAt > 300) {
+                    val times = archive.times()
+                    timesAt = now()
+                    _state.update { it.copy(archiveTimes = times, archiveFailed = false) }
+                }
+                val start = _state.value.archiveTimes?.let { simplemodelview.LightningArchive.scanFor(it, at) }
+                if (start != null && start !in _state.value.archived) {
+                    val scan = archive.scan(start, _state.value.frames.flatMap { it.contours }.associate { it.percent to it.color })
+                    _state.update { st -> if (!st.enabled) st else st.copy(archived = (if (st.archived.size >= 60) emptyMap() else st.archived) + (start to scan), version = st.version + 1, archiveFailed = false) }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failedAt = now()
+            _state.update { it.copy(archiveFailed = true) }
+        }
     }
 }
 
@@ -589,7 +647,7 @@ private const val LIGHTNING_WEIGHT = 3f
  */
 internal fun lightningDraws(core: Core, state: LightningState, view: View, at: Long?): List<AlertDraw> {
     if (!state.enabled) return emptyList()
-    val frame = simplemodelview.lightningFrameAt(state.frames, at) ?: return emptyList()
+    val frame = state.frameAt(at) ?: return emptyList()
     val pixels = view.scale.toFloat() / view.step
     return frame.contours.sortedBy { it.percent }.map { contour ->
         val p = contour.points
@@ -611,7 +669,7 @@ internal fun lightningDraws(core: Core, state: LightningState, view: View, at: L
  */
 internal fun overlayChanges(lightning: Boolean = true): kotlinx.coroutines.flow.Flow<List<Any?>> =
     kotlinx.coroutines.flow.combine(AppContainer.outlook.state, AppContainer.lightning.state, AppContainer.probSevere.state, AppContainer.stormMotion.state, AppContainer.extras.state) { o, l, ps, sm, x ->
-        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, ps.enabled, ps.asOf, sm.enabled, sm.version, x) else listOf(o.type, o.version, x.roads)
+        if (lightning) listOf(o.type, o.version, l.enabled, l.asOf, l.version, ps.enabled, ps.asOf, sm.enabled, sm.version, x) else listOf(o.type, o.version, x.roads)
     }
         .distinctUntilChanged().drop(1)
 
@@ -686,7 +744,7 @@ internal fun probSevereDrawsOn(state: ProbSevereState, at: Long?, project: Place
 /** [lightningDraws] on any picture. */
 internal fun lightningDrawsOn(state: LightningState, at: Long?, project: PlaceProjection): List<AlertDraw> {
     if (!state.enabled) return emptyList()
-    val frame = simplemodelview.lightningFrameAt(state.frames, at) ?: return emptyList()
+    val frame = state.frameAt(at) ?: return emptyList()
     return frame.contours.sortedBy { it.percent }.mapNotNull { contour ->
         val (pieces, _) = projectRing(contour.points, project)
         if (pieces.isEmpty()) null else AlertDraw(pieces, contour.color, dashed = false, fill = false, open = true, weight = LIGHTNING_WEIGHT)

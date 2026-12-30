@@ -52,7 +52,6 @@ import simplemodelview.OutlookType
 import simplemodelview.Stop
 import simplemodelview.Style
 import simplemodelview.formatClock
-import simplemodelview.lightningFrameFor
 import simplemodelview.overlayName
 import simplemodelview.overlayThresholdChoices
 
@@ -67,7 +66,7 @@ internal fun OverlayTreeDialog(
     layers: List<OverlayLayer>, styles: List<Style>, onRadarNone: () -> Unit, onRadarCombo: (Boolean, Boolean, Boolean) -> Unit, rotationChoice: String, hailChoice: String, onRotationChoice: (String) -> Unit, onHailChoice: (String) -> Unit, onRadarProduct: () -> Unit, onThreshold: (Int) -> Unit,
     alertKinds: Set<AlertKind>, alertsAsOf: Long?, alertNote: String?, newestOnly: Boolean, onAlertKinds: (Set<AlertKind>) -> Unit,
     outlook: OutlookState, valid: Long?, onOutlook: (OutlookType?) -> Unit,
-    lightning: LightningState, onLightning: (Boolean) -> Unit, onLightningLink: () -> Unit = {},
+    lightning: LightningState, lightningAt: Long?, onLightning: (Boolean) -> Unit, onLightningLink: () -> Unit = {},
     probSevere: ProbSevereState = ProbSevereState(), onProbSevere: (Boolean) -> Unit = {}, onProbSevereLink: () -> Unit = {},
     stormMotion: StormMotionState = StormMotionState(), onStormMotion: (Boolean) -> Unit = {}, onCheckAt: (Int) -> Unit = {},
     contours: Boolean, contoursAvailable: Boolean, onContours: (Boolean) -> Unit,
@@ -282,7 +281,7 @@ internal fun OverlayTreeDialog(
                         Note("With the arrows or Check velocity on, a tap on a storm reads its ProbSevere chances (tornado, hail, wind), shear, hail size and the closest working radar.")
                     }
                     // LightningCast
-                    val frame = lightningFrameFor(lightning.frames, null)
+                    val frame = lightning.frameAt(lightningAt)
                     TreeNode("LightningCast", if (lightning.enabled) simplemodelview.ShortNames.LIGHTNINGCAST else "", switch = lightning.enabled to onLightning, expanded = "lightning" in open, onToggle = { toggle("lightning") }) {
                         Text("Lightning chance in the next 60 min from GOES-East (NOAA and CIMSS): lines at 10, 30, 50, 70 and 90 %" + (frame?.takeIf { lightning.enabled }?.let { " \u00B7 scan ${formatClock(it.start)}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val levels = frame?.contours.orEmpty().distinctBy { it.percent }.sortedBy { it.percent }

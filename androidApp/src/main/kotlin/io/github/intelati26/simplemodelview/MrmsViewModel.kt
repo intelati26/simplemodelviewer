@@ -2236,6 +2236,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         if (st.globe) {
             outlook.want(file.validTime)
             if (st.playing) AppContainer.stormMotion.ensure(file.validTime) else AppContainer.stormMotion.want(file.validTime)
+            if (st.playing) AppContainer.lightning.ensure(file.validTime) else AppContainer.lightning.want(file.validTime)
             if (st.playing) AppContainer.extras.ensure(file.validTime) else AppContainer.extras.want(file.validTime)
             val frame = decode(product, file, "globe", globeBox, globeStep(product))
             update { it.copy(frameSource = frame.source) }
@@ -2300,6 +2301,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val synthetic = synthetic(product, grid)
         outlook.want(file.validTime)
         if (st.playing) AppContainer.stormMotion.ensure(file.validTime) else AppContainer.stormMotion.want(file.validTime)
+        if (st.playing) AppContainer.lightning.ensure(file.validTime) else AppContainer.lightning.want(file.validTime)
         if (st.playing) AppContainer.extras.ensure(file.validTime) else AppContainer.extras.want(file.validTime)
         val alertShapes = alertShapesFor(file)
         view = v
@@ -2500,7 +2502,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun lightningLine(lat: Double, lon: Double): String? {
         val cast = AppContainer.lightning.state.value
         if (!cast.enabled) return null
-        val frame = simplemodelview.lightningFrameAt(cast.frames, _state.value.file?.validTime) ?: return null
+        val frame = cast.frameAt(_state.value.file?.validTime) ?: return null
         val percent = frame.contours.filter { simplemodelview.pointInRing(lat, lon, it.points) }.maxOfOrNull { it.percent }
         return simplemodelview.lightningReadout(percent, LocalTimes.clock(frame.start))
     }
@@ -3075,6 +3077,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         }
         outlook.ensure(file.validTime)
         AppContainer.stormMotion.ensure(file.validTime)
+        AppContainer.lightning.ensure(file.validTime)
         val grid = frame.window.grid
         frame.source?.let { exportSources["main|${file.validTime}"] = it }
         return PaneField(
@@ -3128,6 +3131,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         frame.source?.let { exportSources["main|${file.validTime}"] = it }
         outlook.ensure(file.validTime)
         AppContainer.stormMotion.ensure(file.validTime)
+        AppContainer.lightning.ensure(file.validTime)
         val fr = GlobeGpuKit.exportFraming(st.cam, x.globeW, x.globeH, st.sector, side)       // tight on the page's region when it is in view, else the globe as turned now
         val cam = fr.cam; val w = fr.width; val h = fr.height
         val project: PlaceProjection = { la, lo -> globeForward(cam, w, h, la, lo) }
