@@ -75,7 +75,7 @@ internal suspend fun gpuPicture(eng: GpuMapEngine, renderer: MapRenderer, pf: Pa
         }
         // station plots: made in this picture's own pixels, so they are not scaled again
         val plotParts = if (extras.stations.isEmpty()) null else eng.plotGraphics(extras.stations, view.pixelWidth.toFloat(), view.pixelHeight.toFloat(), stationTextSize(view.pixelWidth), 1f, dark)
-        val layers = lines + markLayers + contours + paintParts?.first.orEmpty() + fieldLineLayers + barbs + eng.alertLayers(extras.alerts, view) + eng.markLayers(marks, view, dark)
+        val layers = lines + markLayers + contours + paintParts?.first.orEmpty() + fieldLineLayers + barbs + eng.alertLayers(extras.alerts, view, still = true) + eng.markLayers(marks, view, dark)
         return GpuExport.flat(view.pixelWidth, view.pixelHeight, background, null, GpuExport.widened(layers, k) + plotParts?.second.orEmpty(), listOfNotNull(underField) + field + listOfNotNull(vorticityField) + overlayFields, text + fieldLineText + plotParts?.first.orEmpty())
     }
 

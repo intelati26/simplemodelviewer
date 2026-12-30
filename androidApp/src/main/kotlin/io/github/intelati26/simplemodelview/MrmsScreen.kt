@@ -588,16 +588,16 @@ private fun AlertCard(shape: AlertShape, seenBefore: Boolean, onShown: () -> Uni
     LaunchedEffect(shape) { onShown() }
     if (!open) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).clickable { open = true }.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
-            Text(listOfNotNull(shape.tag, shape.title).joinToString(" · "), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or simplemodelview.WarningLook.line(shape))))
+            Text(simplemodelview.WarningLook.words(shape), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("\u25B8")
         }
         return
     }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
+        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or simplemodelview.WarningLook.line(shape))))
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
-            Text(listOfNotNull(shape.tag, shape.title).joinToString(" · "), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(simplemodelview.WarningLook.words(shape), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (shape.summary.isNotEmpty()) Text(LocalTimes.alertSummary(shape), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = onRead, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Read") }

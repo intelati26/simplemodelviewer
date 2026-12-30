@@ -38,6 +38,10 @@ class Overlay(
 /** What a bitmap overlay was drawn from: the values on [grid] (null: the picture's own) in [style]; [smooth]: blended between cells (the bitmap's own pixels are finer than the cells). */
 class OverlaySource(val values: FloatArray, val style: Style, val grid: simplemodelview.Grid? = null, val smooth: Boolean = false)
 
+/** The dashes of a line drawn twice as wide are longer, their gaps more so: the round ends of the dashes would close the usual ones. */
+internal const val WIDE_DASH = 1.6f
+internal const val WIDE_GAP = 2.2f
+
 /**
  * An alert outline in pixels of the base picture: [rings] as x0, y0, x1, y1, ... A watch or warning is filled faintly; a discussion is dashed.
  * [open]: the rings are lines, not outlines (LightningCast contours): not closed, not filled, a little thinner.
@@ -46,7 +50,9 @@ class OverlaySource(val values: FloatArray, val style: Style, val grid: simplemo
 class AlertDraw(val rings: List<FloatArray>, val color: Int, val dashed: Boolean, val fill: Boolean, val combined: Boolean = false, val open: Boolean = false, val hatch: Int = 1, val strong: Boolean = false, val shade: Boolean = false, val heavy: Boolean = false, val weight: Float = 1f,
     /** Shaded: the rings after the first are holes, cut out of the shade (and outlined) instead of being one more piece of a patchwork. */ val holes: Boolean = false,
     /** A warning's outline, drawn above the other lines: 1 the outline itself (full color, solid black edge), 2 the dashes of its flag over it. 0: anything else. */
-    val warning: Int = 0)   // 1 = "/", 2 = "\\", 3 = both
+    val warning: Int = 0,
+    /** Twice as wide ([simplemodelview.WarningLook]): 2 on this picture, 1 only when zoomed in further than it (the GPU's lines; a picture stays as it is), 0 never. */
+    val wide: Int = 0)   // 1 = "/", 2 = "\\", 3 = both
 
 /**
  * Contour lines of a second field (the dewpoint under the MRMS radar): [values] on [grid] (the picture's own grid), shown in [style]'s units at [spec]'s levels.
@@ -319,11 +325,11 @@ class MapRenderer(private val core: Core, private val lines: MapLines) {
         val gap = maxOf(12f, pictureWidth / 80f)
         val shadeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         for (a in alerts.sortedBy { if (it.warning > 0) 1 else 0 }) {
-            line.strokeWidth = (if (a.open) width * 0.75f else width) * (if (a.heavy) 1.6f else 1f) * a.weight
+            line.strokeWidth = (if (a.open) width * 0.75f else width) * (if (a.heavy) 1.6f else 1f) * a.weight * (if (a.wide == 2) 2f else 1f)
             casing.strokeWidth = line.strokeWidth + (if (a.warning == 1) width else 2f)
             line.color = (if (a.warning > 0) 0xFF000000.toInt() else if (a.weight > 1f) 0xF2000000.toInt() else if (a.heavy) 0xCC000000.toInt() else 0x66000000) or a.color
             casing.color = if (a.warning == 1) 0xFF000000.toInt() else if (a.warning == 2) 0 else if (a.weight > 1f) 0x99000000.toInt() else 0x4D000000
-            line.pathEffect = if (a.dashed) android.graphics.DashPathEffect(floatArrayOf(width * 4f, width * 3f), 0f) else null
+            line.pathEffect = if (a.dashed) android.graphics.DashPathEffect(if (a.wide == 2) floatArrayOf(width * 4f * WIDE_DASH, width * 3f * WIDE_GAP) else floatArrayOf(width * 4f, width * 3f), 0f) else null
             casing.pathEffect = line.pathEffect
             shadeFill.color = 0x30000000 or a.color
             hatch.color = (if (a.strong) 0x99000000.toInt() else 0x66000000) or a.color

@@ -109,14 +109,14 @@ internal fun TapPopup(card: TapCard, anchor: Offset) {
                     if (!full && card.alerts.isNotEmpty()) Text(buildAnnotatedString {
                         card.alerts.forEachIndexed { i, shape ->
                             if (i > 0) append("  ")
-                            withStyle(SpanStyle(color = Color(0xFF000000.toInt() or shape.color))) { append("\u25A0\u00A0") }
+                            withStyle(SpanStyle(color = Color(0xFF000000.toInt() or simplemodelview.WarningLook.line(shape)))) { append("\u25A0\u00A0") }
                             append((shape.tag ?: simplemodelview.shortAlertTitle(shape.title)).replace(' ', '\u00A0'))
                         }
                     }, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     if (full) for (shape in card.alerts.take(8)) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or shape.color)))
+                        Box(Modifier.size(12.dp).background(Color(0xFF000000.toInt() or simplemodelview.WarningLook.line(shape))))
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                            Text(listOfNotNull(shape.tag, shape.title).joinToString(" \u00B7 "), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                            Text(simplemodelview.WarningLook.words(shape), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                             if (shape.summary.isNotEmpty()) Text(LocalTimes.alertSummary(shape), style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         }
                         Text("Read", Modifier.clickable(onClickLabel = "Read ${shape.title}") { card.onReadAlert(shape) }.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

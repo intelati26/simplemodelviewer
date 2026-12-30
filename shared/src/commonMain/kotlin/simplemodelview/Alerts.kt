@@ -34,6 +34,7 @@ class AlertShape(
     val imageUrl: String? = null,       // a discussion's graphic (the area map SPC / WPC publish with it)
     val onset: Long? = null,            // a forecast hazard (high wind, winter storm ...): when it begins; [issued] / [expires] stay the product's own times
     val tag: String? = null,            // a warning's damage or tornado flag, see [SvrTag]
+    val confirmed: Boolean = false,     // a tornado warning whose tornado was seen (by spotters or on radar), not only rotation
 )
 
 /** The flags of a warning, short. A severe thunderstorm warning's also have the color of the dashes that mark its outline; tornado and flash flood ones are words only. */
@@ -60,9 +61,41 @@ object SvrTag {
 
     /** [shapes] with the flags of [alerts] on them, matched by the alert's id (the map service's outlines carry no flags). */
     fun apply(shapes: List<AlertShape>, alerts: List<DangerAlert>): List<AlertShape> = shapes.map { s ->
-        val tag = alerts.firstOrNull { it.id.isNotEmpty() && s.detailUrl?.endsWith(it.id) == true }?.let { of(it) } ?: return@map s
-        AlertShape(s.kind, s.title, s.color, s.rings, s.issued, s.expires, s.summary, s.detailUrl, s.text, s.dashed, s.imageUrl, s.onset, tag)
+        val alert = alerts.firstOrNull { it.id.isNotEmpty() && s.detailUrl?.endsWith(it.id) == true } ?: return@map s
+        val tag = of(alert); val confirmed = confirmed(alert)
+        if (tag == null && !confirmed) return@map s
+        AlertShape(s.kind, s.title, s.color, s.rings, s.issued, s.expires, s.summary, s.detailUrl, s.text, s.dashed, s.imageUrl, s.onset, tag, confirmed)
     }
+
+    /** A tornado warning whose tornado is confirmed (it has no short name of its own). */
+    fun confirmed(a: DangerAlert): Boolean = a.event == "Tornado Warning" && "onfirmed tornado" in a.note
+}
+
+/**
+ * How the radar map draws a warning: the line's color is the type of warning, the dashes over it say how bad it is, and the ones to see first are twice as wide. A tornado
+ * warning is always among those, so that no severe thunderstorm's outline is heavier. A "considerable" thunderstorm is common: it has its dashes and the usual width.
+ */
+object WarningLook {
+    /** An emergency's line, and the dashes of a confirmed or considerable tornado. */
+    const val PINK = 0xFF00FF
+
+    /** Up to this many km across the screen the wide outlines are drawn wide: on a whole region (1,200 km) or the country they fill a tornado warning's small box in. */
+    const val WIDE_KM = 700.0
+
+    private fun tornado(s: AlertShape) = s.kind == AlertKind.Warning && s.title == "Tornado Warning"
+
+    fun line(s: AlertShape): Int = if (tornado(s) && s.tag == SvrTag.TORNADO_EMERGENCY) PINK else s.color
+
+    fun dash(s: AlertShape): Int? = when {
+        tornado(s) -> if (s.tag == SvrTag.TORNADO_EMERGENCY) null else if (s.confirmed || s.tag == SvrTag.TORNADO_CONSIDERABLE) PINK else null
+        else -> s.tag?.let { SvrTag.colors[it] }
+    }
+
+    fun wide(s: AlertShape): Boolean = tornado(s) || s.kind == AlertKind.Warning && s.tag in wideTags
+    private val wideTags = setOf(SvrTag.DESTRUCTIVE, SvrTag.TORNADO, SvrTag.FLOOD_CONSIDERABLE, SvrTag.FLOOD_EMERGENCY)
+
+    /** The warning's name in a list: its flag, its title, and that a tornado is confirmed, which the dashes show. */
+    fun words(s: AlertShape): String = listOfNotNull(s.tag, s.title + if (s.confirmed) " (confirmed)" else "").joinToString(" · ")
 }
 
 /** The products drawn from the National Weather Service's watch / warning service, with the colors the NWS map uses. */
@@ -361,6 +394,53 @@ object AlertArchive {
     /** Every warning of the hours before [valid]: the service takes at most two types per request, so none is named and [parseWarnings] keeps the ones drawn. */
     fun warningsUrl(valid: Long) = "$BASE/vtec/sbw_interval.geojson?begints=${iso(valid - LOOKBACK)}&endts=${iso(valid + 60)}&only_new=true"
 
+    /** The warnings in force at [valid] as they stood then: with their flags and the outline as last updated, which [warningsUrl] does not have (but no place names). */
+    fun inForceUrl(valid: Long) = "https://mesonet.agron.iastate.edu/geojson/sbw.geojson?ts=${iso(valid)}"
+
+    /** The warnings of an [inForceUrl] answer. [places] are the same time's warnings of [parseWarningPlaces], for the names of the places. */
+    fun parseInForce(text: String, valid: Long, places: Map<String, String> = emptyMap()): List<AlertShape> {
+        val out = ArrayList<AlertShape>()
+        for (feature in mapFeatures(text)) {
+            try {
+                val obj = feature.jsonObject
+                val props = obj["properties"]?.jsonObject ?: continue
+                fun word(key: String) = props[key]?.jsonPrimitive?.contentOrNull
+                val title = warningTitles["${word("phenomena")}.${word("significance")}"] ?: continue
+                val issued = time(props, "issue"); val expires = time(props, "expire_utc") ?: time(props, "expire")
+                if (issued == null || expires == null || issued > valid || expires <= valid) continue
+                val rings = ringsOf(obj["geometry"] as? JsonObject)
+                if (rings.isEmpty()) continue
+                val alert = flagsOf(title, word("damagetag"), word("tornadotag"), word("floodtag_damage"), word("is_emergency") == "true")
+                out += AlertShape(
+                    AlertKind.Warning, title, AlertTypes.colorOf(title), rings, issued, expires, places[eventKey(props)].orEmpty(), detailUrl = word("product_id")?.let { "$BASE/nwstext/$it" },
+                    tag = SvrTag.of(alert), confirmed = SvrTag.confirmed(alert),
+                )
+            } catch (e: Exception) { /* one damaged feature does not hide the others */ }
+        }
+        return out
+    }
+
+    /** The archive's flags read by the rule of the present's ([Danger.tierOf]), so a warning looks the same in a loop's past frames as on its newest. */
+    private fun flagsOf(title: String, damage: String?, tornado: String?, flood: String?, emergency: Boolean): DangerAlert {
+        fun list(value: String?) = JsonArray(listOfNotNull(value).map { kotlinx.serialization.json.JsonPrimitive(it) })
+        val parameters = JsonObject(
+            mapOf(
+                "tornadoDamageThreat" to list(if (emergency) "CATASTROPHIC" else damage), "flashFloodDamageThreat" to list(if (emergency) "CATASTROPHIC" else flood),
+                "thunderstormDamageThreat" to list(damage), "tornadoDetection" to list(tornado),
+            ),
+        )
+        val (tier, note) = Danger.tierOf(title, parameters, "")
+        return DangerAlert(title, "", null, null, tier, note, "", "", emptyList())
+    }
+
+    private fun eventKey(props: JsonObject): String = listOf("wfo", "phenomena", "significance", "eventid").joinToString("|") { props[it]?.jsonPrimitive?.contentOrNull.orEmpty() }
+
+    /** The places each warning of a [warningsUrl] answer names, by office and number. */
+    fun parseWarningPlaces(text: String): Map<String, String> = mapFeatures(text).mapNotNull { f ->
+        val props = (f as? JsonObject)?.get("properties") as? JsonObject ?: return@mapNotNull null
+        (props["locations"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.trim()?.let { eventKey(props) to it }
+    }.toMap()
+
     fun watchesUrl(valid: Long) = "$BASE/spc_watch_outline.geojson?valid=${iso(valid)}"
 
     private fun time(props: JsonObject, key: String): Long? = props[key]?.jsonPrimitive?.contentOrNull?.let { parseIsoWithOffset(it) }
@@ -448,10 +528,15 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
         var tried = 0
         if (AlertKind.Warning in kinds) {
             tried += 1
-            try {
-                val r = http.get(AlertArchive.warningsUrl(valid))
-                if (r.status == 200) { out += reading { AlertArchive.parseWarnings(r.body.decodeToString(), valid) }; answered += 1 } else failure = RefsException("the archived warnings could not be read (HTTP ${r.status})")
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
+            coroutineScope {
+                // two lists: the warnings as they stood at the time, with their flags, and as issued, with the places; either does alone (but nothing from the first alone is no answer)
+                val stood = async { try { http.get(AlertArchive.inForceUrl(valid)).takeIf { it.status == 200 }?.body?.decodeToString() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
+                val issued = async { try { http.get(AlertArchive.warningsUrl(valid)).let { r -> if (r.status == 200) r.body.decodeToString() else { failure = RefsException("the archived warnings could not be read (HTTP ${r.status})"); null } } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e; null } }
+                val a = stood.await(); val b = issued.await()
+                val flagged = if (a == null) emptyList() else try { reading { AlertArchive.parseInForce(a, valid, b?.let { AlertArchive.parseWarningPlaces(it) }.orEmpty()) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                if (flagged.isNotEmpty()) { out += flagged; answered += 1 }
+                else if (b != null) try { out += reading { AlertArchive.parseWarnings(b, valid) }; answered += 1 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e }
+            }
         }
         if (AlertKind.Watch in kinds) {
             tried += 1
@@ -497,7 +582,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
         if (alerts.isNullOrEmpty()) return null
         val (outlined, bare) = alerts.partition { it.rings.isNotEmpty() }
         val shapes = outlined.mapNotNull { a ->
-            AlertTypes.kindOf(a.event)?.let { AlertShape(it, a.event, AlertTypes.colorOf(a.event), a.rings, a.issued, a.expires, alertTimes(a.issued, a.expires, now), "https://api.weather.gov/alerts/${a.id}", tag = SvrTag.of(a)) }
+            AlertTypes.kindOf(a.event)?.let { AlertShape(it, a.event, AlertTypes.colorOf(a.event), a.rings, a.issued, a.expires, alertTimes(a.issued, a.expires, now), "https://api.weather.gov/alerts/${a.id}", tag = SvrTag.of(a), confirmed = SvrTag.confirmed(a)) }
         }
         val without = bare.mapTo(LinkedHashSet()) { it.event }
         val spc = without.filter { it == "Tornado Watch" || it == "Severe Thunderstorm Watch" }
@@ -593,6 +678,7 @@ object AlertKeys {
     private fun name(a: AlertShape): String = when {
         a.kind == AlertKind.Discussion -> if (a.color == AlertTypes.SPC_DISCUSSION) "SPC mesoscale discussion" else "WPC precipitation discussion"
         a.kind == AlertKind.Watch -> a.title.trimEnd { it.isDigit() || it == ' ' }
+        a.title == "Tornado Warning" && a.tag == SvrTag.TORNADO_EMERGENCY -> "Tornado emergency"
         else -> a.title
     }
 
@@ -606,9 +692,11 @@ object AlertKeys {
         val on = if (box == null) shapes else shapes.filter { within(it, box) }
         val order = AlertTypes.warnings.keys.toList()
         val kinds = on.sortedWith(compareBy<AlertShape>({ it.kind.ordinal }, { order.indexOf(it.title) }, { name(it) })).distinctBy { name(it) }
-            .map { LineEntry(listOf(it.color), name(it)) }
+            .map { LineEntry(listOf(WarningLook.line(it)), name(it)) }
         val base = AlertTypes.warnings.getValue("Severe Thunderstorm Warning")
         val flagged = flags.filter { (tag, _) -> on.any { it.tag == tag } }.map { (tag, words) -> LineEntry(listOf(base), "$tag: $words", SvrTag.colors.getValue(tag)) }
-        return kinds + flagged
+        val tornado = on.firstOrNull { it.title == "Tornado Warning" && WarningLook.dash(it) != null }
+            ?.let { LineEntry(listOf(it.color), "tornado confirmed, or considerable damage threat", WarningLook.PINK) }
+        return kinds + listOfNotNull(tornado) + flagged
     }
 }

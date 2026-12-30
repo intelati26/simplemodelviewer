@@ -77,6 +77,6 @@ internal object GpuExport {
     fun widened(layers: List<GpuLayer>, k: Float): List<GpuLayer> = if (k == 1f) layers else layers.map {
         // (an anchored layer's segments are eight numbers each: the anchor's two points as picture fractions, then the two offsets from it in screen pixels, which grow too)
         val segs = if (!it.anchored) it.segments else it.segments.copyOf().also { s -> for (i in s.indices) if (i % 8 >= 4) s[i] *= k }
-        GpuLayer(segs, it.argb, it.widthPx * k, it.showFromScale, it.anchored, it.fillRings, it.clip, it.sphere, it.barb, it.beneath, it.upright, it.ringSizes, it.hatch, it.hatchGap)
+        GpuLayer(segs, it.argb, it.widthPx * k, it.showFromScale, it.anchored, it.fillRings, it.clip, it.sphere, it.barb, it.beneath, it.upright, it.ringSizes, it.hatch, it.hatchGap, nearPx = it.nearPx * k, nearFrom = it.nearFrom)
     }
 }

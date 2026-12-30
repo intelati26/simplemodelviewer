@@ -590,23 +590,26 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
      * (so they stay fine when zoomed); dashes and hatch spacing are in picture pixels as in the bitmap. Nothing is left for the bitmap.
      */
     /** [edge] (0: none) is a color drawn solid around the outlook outlines, to set them apart where other lines share their colors. */
-    fun alertLayers(draws: List<AlertDraw>, v: View, edge: Int = 0): List<GpuLayer> {
+    /** [still]: for a picture to share, which has no zoom: only what is wide on it as a whole is drawn wide. */
+    fun alertLayers(draws: List<AlertDraw>, v: View, edge: Int = 0, still: Boolean = false): List<GpuLayer> {
         if (draws.isEmpty()) return emptyList()
+        val nearFrom = if (still || draws.none { it.wide == 1 }) Float.MAX_VALUE else (kilometersAcross(core, v) / simplemodelview.WarningLook.WIDE_KM).toFloat()
         val w = v.pixelWidth.toFloat(); val h = v.pixelHeight.toFloat()
         val density = android.content.res.Resources.getSystem().displayMetrics.density
         val unit = density * 0.7f
         val dashOn = maxOf(2f, w / 600f) * 4f; val dashOff = maxOf(2f, w / 600f) * 3f
         val gap = maxOf(12f, w / 80f)
         val fills = ArrayList<GpuLayer>()
-        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean, val warning: Int)
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean, val warning: Int, val wide: Int)
         val groups = LinkedHashMap<Key, ArrayList<Float>>()
         fun frac(r: FloatArray) = FloatArray(r.size) { if (it % 2 == 0) r[it] / w else r[it] / h }
         fun seg(out: ArrayList<Float>, x1: Float, y1: Float, x2: Float, y2: Float) { out += x1 / w; out += y1 / h; out += x2 / w; out += y2 / h }
-        fun walk(out: ArrayList<Float>, pts: FloatArray, closed: Boolean, dashed: Boolean) {
+        fun walk(out: ArrayList<Float>, pts: FloatArray, closed: Boolean, dashed: Boolean, wide: Boolean = false) {
             val n = pts.size / 2
             if (n < 2) return
             val last = if (closed) n else n - 1
-            var onNow = true; var left = dashOn
+            val on = if (wide) dashOn * WIDE_DASH else dashOn; val off = if (wide) dashOff * WIDE_GAP else dashOff
+            var onNow = true; var left = on
             for (k in 0 until last) {
                 val x1 = pts[2 * k]; val y1 = pts[2 * k + 1]; val x2 = pts[2 * ((k + 1) % n)]; val y2 = pts[2 * ((k + 1) % n) + 1]
                 if (!dashed) { seg(out, x1, y1, x2, y2); continue }
@@ -617,7 +620,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                     val take = minOf(left, len - at)
                     if (onNow) seg(out, x1 + (x2 - x1) * at / len, y1 + (y2 - y1) * at / len, x1 + (x2 - x1) * (at + take) / len, y1 + (y2 - y1) * (at + take) / len)
                     at += take; left -= take
-                    if (left <= 0.0001f) { onNow = !onNow; left = if (onNow) dashOn else dashOff }
+                    if (left <= 0.0001f) { onNow = !onNow; left = if (onNow) on else off }
                 }
             }
         }
@@ -641,7 +644,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                 }
             }
             // outline
-            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed, a.warning)
+            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed, a.warning, a.wide)
             val out = groups.getOrPut(key) { ArrayList() }
             val outer = if (a.shade && !a.holes && rings.size > 1) renderer.unionOf(rings) else null
             if (outer != null) {
@@ -653,7 +656,7 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
                     for (k in 0 until n) { pm.getPosTan(len * k / n, pos, null); pts[2 * k] = pos[0]; pts[2 * k + 1] = pos[1] }
                     walk(out, pts, true, a.dashed)
                 } while (pm.nextContour())
-            } else for (r in rings) walk(out, r, !a.open, a.dashed)
+            } else for (r in rings) walk(out, r, !a.open, a.dashed, a.wide == 2)
         }
         val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
         var others = -1; var otherInks = 0      // where the warnings' layers begin: all of them above everything else's
@@ -663,9 +666,10 @@ internal class GpuMapEngine(private val core: Core, private val renderer: MapRen
             val arr = segs.toFloatArray()
             val width = unit * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
             val strong = k.weight > 1f
-            if (k.warning == 1) casings += GpuLayer(arr, 0xFF000000.toInt(), width + 1.2f * unit)
+            val near = if (k.wide > 0) width else 0f
+            if (k.warning == 1) casings += GpuLayer(arr, 0xFF000000.toInt(), width + 1.2f * unit, nearPx = near, nearFrom = if (k.wide == 2) 0f else nearFrom)
             else if (k.warning == 0) casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * unit) else GpuLayer(arr, (if (strong) 0x99000000.toInt() else 0x4D000000), width + 1.5f)
-            inks += GpuLayer(arr, (if (k.warning > 0) 0xFF000000.toInt() else if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width)
+            inks += GpuLayer(arr, (if (k.warning > 0) 0xFF000000.toInt() else if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, nearPx = near, nearFrom = if (k.wide == 2) 0f else nearFrom)
         }
         if (others < 0) return fills + casings + inks
         return fills + casings.take(others) + inks.take(otherInks) + casings.drop(others) + inks.drop(otherInks)

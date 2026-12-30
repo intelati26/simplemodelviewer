@@ -141,7 +141,7 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
         fun mix(v: Long) { fp = (fp xor v) * 1099511628211L }
         mix(edge.toLong())
         for (a in draws) {
-            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0) + (if (a.holes) 128 else 0) + a.warning * 256).toLong())
+            mix(a.color.toLong()); mix(a.rings.size.toLong()); mix(((if (a.dashed) 1 else 0) + (if (a.fill) 2 else 0) + (if (a.open) 4 else 0) + (if (a.strong) 8 else 0) + (if (a.shade) 16 else 0) + (if (a.heavy) 32 else 0) + (if (a.combined) 64 else 0) + (if (a.holes) 128 else 0) + a.warning * 256 + a.wide * 1024).toLong())
             if (a.dashed) mix(dashStep)
             for (r in a.rings) { mix(r.size.toLong()); if (r.size >= 2) { mix(r[0].toRawBits().toLong()); mix(r[1].toRawBits().toLong()); mix(r[r.size - 2].toRawBits().toLong()); mix(r[r.size / 2].toRawBits().toLong()) } }
         }
@@ -181,11 +181,12 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
             return pts
         }
         fun angle(a: FloatArray, b: FloatArray) = Math.acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).toDouble().coerceIn(-1.0, 1.0)).toFloat()
-        fun walk(out: ArrayList<Float>, pts: List<FloatArray>, closed: Boolean, dashed: Boolean) {
+        fun walk(out: ArrayList<Float>, pts: List<FloatArray>, closed: Boolean, dashed: Boolean, wide: Boolean = false) {
             val n = pts.size
             if (n < 2) return
             val last = if (closed) n else n - 1
-            var onNow = true; var left = dashOn
+            val on = if (wide) dashOn * WIDE_DASH else dashOn; val off = if (wide) dashOff * WIDE_GAP else dashOff
+            var onNow = true; var left = on
             fun put(a: FloatArray, b: FloatArray) { for (v in a) out += v; for (v in b) out += v }
             for (k in 0 until last) {
                 val a = pts[k]; val b = pts[(k + 1) % n]
@@ -202,11 +203,11 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                     val take = minOf(left, len - at)
                     if (onNow) put(lerp(at / len), lerp((at + take) / len))
                     at += take; left -= take
-                    if (left <= 1e-6f) { onNow = !onNow; left = if (onNow) dashOn else dashOff }
+                    if (left <= 1e-6f) { onNow = !onNow; left = if (onNow) on else off }
                 }
             }
         }
-        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean, val warning: Int)
+        data class Key(val color: Int, val open: Boolean, val heavy: Boolean, val weight: Float, val dashed: Boolean, val warning: Int, val wide: Int)
         val groups = LinkedHashMap<Key, ArrayList<Float>>()
         val fills = ArrayList<GpuLayer>()
         for (a in draws) {
@@ -221,11 +222,11 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
                 fills += GpuLayer(flat, shade, 0f, sphere = true, ringSizes = IntArray(units.size) { units[it].size }, clip = if (a.strong) 1 else 0)
                 if (a.strong) fills += GpuLayer(FloatArray(6), 0x99000000.toInt() or a.color, baseHatch * 1.8f, sphere = true, hatch = a.hatch, hatchGap = gap, clip = 3)
             }
-            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed, a.warning)
+            val key = Key(a.color, a.open, a.heavy, a.weight, a.dashed, a.warning, a.wide)
             val out = groups.getOrPut(key) { ArrayList() }
             val outer = if (a.shade && !a.holes && rings.size > 1) alertUnion(rings) else null
             if (outer != null) for (ring in outer) walk(out, ringUnits(ring, true), true, a.dashed)
-            else for (r in rings) walk(out, ringUnits(r, !a.open), !a.open, a.dashed)
+            else for (r in rings) walk(out, ringUnits(r, !a.open), !a.open, a.dashed, a.wide > 0 && w / radius * 6371.0 <= simplemodelview.WarningLook.WIDE_KM)
         }
         val casings = ArrayList<GpuLayer>(); val inks = ArrayList<GpuLayer>()
         var others = -1; var otherInks = 0      // where the warnings' layers begin: all of them above everything else's
@@ -235,10 +236,11 @@ internal class GlobeGpuKit(private val core: Core, private val renderer: GlobeRe
             val arr = segs.toFloatArray()
             val width = lineW * (if (k.open) 0.75f else 1f) * (if (k.heavy) 1.6f else 1f) * k.weight
             val strong = k.weight > 1f
+            val near = if (k.wide > 0) width else 0f
             // (the same light edge as the flat map's outlines, see GpuMapEngine.alertLayers)
-            if (k.warning == 1) casings += GpuLayer(arr, 0xFF000000.toInt(), width + 1.2f * lineW, sphere = true)
+            if (k.warning == 1) casings += GpuLayer(arr, 0xFF000000.toInt(), width + 1.2f * lineW, sphere = true, nearPx = near)
             else if (k.warning == 0) casings += if (edge != 0 && k.heavy) GpuLayer(arr, edge, width + 1.2f * lineW, sphere = true) else GpuLayer(arr, if (strong) 0x99000000.toInt() else 0x4D000000, width + 2f, sphere = true)
-            inks += GpuLayer(arr, (if (k.warning > 0) 0xFF000000.toInt() else if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, sphere = true)
+            inks += GpuLayer(arr, (if (k.warning > 0) 0xFF000000.toInt() else if (strong) 0xF2000000.toInt() else if (k.heavy) 0xCC000000.toInt() else 0x66000000) or k.color, width, sphere = true, nearPx = near)
         }
         if (others < 0) return fills + casings + inks
         return fills + casings.take(others) + inks.take(otherInks) + casings.drop(others) + inks.drop(otherInks)

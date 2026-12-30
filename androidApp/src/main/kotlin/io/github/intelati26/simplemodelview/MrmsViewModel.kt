@@ -1028,11 +1028,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     /** The outlines to draw on the picture [base]: only on the newest frame (they are of now, not of an older scan). */
     private fun alertDraws(base: View, shapes: List<AlertShape>): List<AlertDraw> {
         val s = base.scale.toFloat()
-        return alertDrawsWith(shapes) { lat, lon ->
+        return alertDrawsWith(shapes, wide = wideOn(kilometersAcross(core, base)), project = { lat, lon ->
             val g = core.latLonToGrid(base.grid, lat, lon)
             doubleArrayOf((g[0] + 0.5) * s, (base.rows - 0.5 - g[1]) * s)
-        }
+        })
     }
+
+    /** [AlertDraw.wide] for a picture of [km] across. */
+    private fun wideOn(km: Double) = if (km <= simplemodelview.WarningLook.WIDE_KM) 2 else 1
 
     // ---- overlay: other products over the first ----
     private fun overlayIndexFor(p: MrmsProduct): Int {
@@ -2776,9 +2779,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             val pictureOverlays = if (overlayGpu.isEmpty()) shownOverlays else shownOverlays.filter { o -> overlayGpu.none { it.first === o } }
             // (what the GPU draws with the field - warnings, watches, outlooks, LightningCast and ProbSevere outlines - and the storm motion arrows are left off the picture)
             val alertGpu = if (file == null || gf == null) emptyList() else globeKit.alertLayers(width, st.cam.radius) { p ->
-                alertDrawsWith(alertShapes, p) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + iceDrawsOn(iceFor(file.validTime), p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p) + stormDrawsOnSphere(AppContainer.stormMotion, file.validTime, width, st.cam.radius)
+                alertDrawsWith(alertShapes, p, 1) + outlookDrawsOn(outlook, file.validTime, p) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, p) + iceDrawsOn(iceFor(file.validTime), p) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, p) + stormDrawsOnSphere(AppContainer.stormMotion, file.validTime, width, st.cam.radius)
             }
-            val alerts = if (file == null || gf != null) emptyList() else alertDrawsWith(alertShapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + iceDrawsOn(iceFor(file.validTime), project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
+            val alerts = if (file == null || gf != null) emptyList() else alertDrawsWith(alertShapes, project, wideOn(width / st.cam.radius * 6371.0)) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + iceDrawsOn(iceFor(file.validTime), project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, width, project)
             val bitmap = globeRenderer.render(product.grid, values, style, emptyList(), st.cam, globeW, globeH, stride, dark, product, st.settings.contours, st.settings.barbDensity, alerts = alerts, counties = st.settings.counties, overlays = pictureOverlays, gpuMarkers = gpuMarks, baseHalo = mrmsHasHalo(st.product), underlay = if (gf != null) null else globeUnder, fieldLines = if (gf != null) emptyList() else globeLines, surfaceWind = globeWind, stations = if (gf != null) emptyList() else plots, extras = if (gf != null) null else file?.let { AppContainer.extras.of(it.validTime) }, gpuField = gf != null, gpuSurfaceWind = windGpu.isNotEmpty(), gpuStates = GLOBE_ON_GPU && globeKit.mode() >= 2, gpuBorders = GLOBE_ON_GPU && globeKit.mode() >= 2)
             // the stations on the GPU too, placed for this view; while the globe is dragged the last ones stay, turning with it
             if (gf == null || plots.isEmpty() && (stride == 1 || reports.isEmpty())) stationMarks = GlobeMarks.NONE
@@ -3145,7 +3148,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val shapes = alertShapesFor(file, st)
         val settings = st.settings.forExport()
         val reports = if (st.stations) stationReports(file.validTime, globeBox) else emptyList()
-        val alerts = withContext(Dispatchers.Default) { alertDrawsWith(shapes, project) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + iceDrawsOn(iceFor(file.validTime), project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, maxOf(w, h), project) }
+        val alerts = withContext(Dispatchers.Default) { alertDrawsWith(shapes, project, wideOn(w / cam.radius * 6371.0)) + outlookDrawsOn(outlook, file.validTime, project) + lightningDrawsOn(AppContainer.lightning.state.value, file.validTime, project) + iceDrawsOn(iceFor(file.validTime), project) + probSevereDrawsOn(AppContainer.probSevere.state.value, file.validTime, project) + stormDrawsOn(AppContainer.stormMotion, file.validTime, maxOf(w, h), project) }
         val syn = synthetic(product, frame.window.grid)
         val plots = stationPlotsOn(reports, w, h, st.units.celsius, st.stationDensity, project)
         suspend fun draw(f: GlobeGpuKit.Flags?) = withContext(Dispatchers.Default) {

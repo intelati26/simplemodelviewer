@@ -45,7 +45,12 @@ class GpuLayer(
     val hatch: Int = 0, val hatchGap: Float = 0f,
     /** With [sphere]: drawn after the names, so no station text covers it (a storm report's mark). */
     val top: Boolean = false,
-)
+    /** Added to [widthPx] in a close view: on the globe when [simplemodelview.WarningLook.WIDE_KM] or less is across the screen, on a flat picture from the zoom [nearFrom]. */
+    val nearPx: Float = 0f, val nearFrom: Float = 0f,
+) {
+    fun widthAt(scale: Float) = if (nearPx > 0f && scale >= nearFrom) widthPx + nearPx else widthPx
+    fun widthOn(g: GpuGlobe, across: Int) = if (nearPx > 0f && across / g.radius * 6371.0 <= simplemodelview.WarningLook.WIDE_KM) widthPx + nearPx else widthPx
+}
 
 /**
  * A picture drawn for an earlier camera ([from]) that the GPU lays on the sphere again every frame: each pixel of the new view finds its place on the sphere and from it
@@ -543,7 +548,7 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (l.clip >= 2) { GLES30.glEnable(GLES30.GL_STENCIL_TEST); GLES30.glStencilFunc(GLES30.GL_NOTEQUAL, 0, 0xFF); GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_KEEP) }
             val a = (l.argb ushr 24) / 255f
             GLES30.glUniform4f(colorAt, ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)   // (premultiplied)
-            GLES30.glUniform1f(widthAt, l.widthPx / 2f)
+            GLES30.glUniform1f(widthAt, l.widthAt(t.scale) / 2f)
             GLES30.glVertexAttrib4f(1, 0f, 0f, 0f, 0f)       // (a plain layer has no pixel offsets)
             GLES30.glBindVertexArray(vao[i])
             GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
@@ -607,14 +612,14 @@ class GpuMapView(context: Context, private val onFailed: () -> Unit) : TextureVi
             if (prog != current) { globeUniforms(prog, g); current = prog }
             val a = (l.argb ushr 24) / 255f
             GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "color"), ((l.argb shr 16) and 255) / 255f * a, ((l.argb shr 8) and 255) / 255f * a, (l.argb and 255) / 255f * a, a)
-            GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "halfWidth"), if (l.barb == 2) 1f else l.widthPx / 2f)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "halfWidth"), if (l.barb == 2) 1f else l.widthOn(g, surfW) / 2f)
             if (l.barb != 0) GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "upright"), if (l.upright) 1f else 0f)
             GLES30.glBindVertexArray(vao[i])
             val h = heldAt[i]; val chunks = h?.chunks
             if (chunks != null && g.polar == null) {
                 // only the stretches in view (GLES 3.0 has no first instance, so the attributes are pointed at each)
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, h.vbo)
-                chunks.visible(g.east, g.north, g.toward, g.radius, surfW, surfH, l.widthPx + 2f) { first, n -> pointAt(first); GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, n) }
+                chunks.visible(g.east, g.north, g.toward, g.radius, surfW, surfH, l.widthOn(g, surfW) + 2f) { first, n -> pointAt(first); GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, n) }
                 pointAt(0)
             }
             else if (l.barb == 2) GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 3, counts[i]) else GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, counts[i])
