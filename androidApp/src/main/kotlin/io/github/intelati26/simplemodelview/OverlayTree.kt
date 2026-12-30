@@ -260,7 +260,7 @@ internal fun OverlayTreeDialog(
                         if (probSevere.busy) Note("Reading\u2026")
                         if (probSevere.enabled) probSevere.note?.let { Note(it, true) }
                         Text("Check velocity", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                        Text("Outline in magenta the storms whose ProbSevere tornado chance (ProbTor) reaches this, and list each with the closest radar that is scanning now, to open its velocity in wX.",
+                        Text("Outline in cyan the storms whose ProbSevere tornado chance (ProbTor) reaches this, and list each with the closest radar that is scanning now, to open its velocity in wX.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (p in listOf(0, 5, 10, 20, 30, 50)) FilterChip(selected = stormMotion.checkAt == p, onClick = { onCheckAt(p) }, label = { Text(if (p == 0) "Off" else "$p%+") })

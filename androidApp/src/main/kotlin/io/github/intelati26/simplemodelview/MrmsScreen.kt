@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -282,7 +283,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                 // with dozens of flagged storms never pushes the map off the screen
                 val groups = remember(checks) { simplemodelview.radarGroups(checks) }
                 var open by remember { mutableStateOf(false) }
-                val magenta = SpanStyle(color = Color(0xFFD500F9), fontWeight = FontWeight.Bold)
+                val cyan = SpanStyle(color = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF00E5FF) else Color(0xFF00838F), fontWeight = FontWeight.Bold)
                 val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                 Column(Modifier.fillMaxWidth().clickable(enabled = groups.isNotEmpty()) { open = !open }.padding(horizontal = 12.dp, vertical = if (ButtonSize.compact) 2.dp else 10.dp)) {
                     when {
@@ -297,7 +298,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                                 append("  ")
                                 groups.forEachIndexed { i, g ->
                                     if (i > 0) append(" · ")
-                                    withStyle(magenta) { append((if (i == 0) "Open " else "") + g.site.id) }
+                                    withStyle(cyan) { append((if (i == 0) "Open " else "") + g.site.id) }
                                     append(" ${g.topProbTor}%" + if (g.checks.size > 1) " (${g.checks.size})" else "")
                                 }
                             },
@@ -310,7 +311,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                                 val beam = top.storm.beamKm?.let { " · beam %.1f km".format(it) }.orEmpty()
                                 Text(
                                     buildAnnotatedString {
-                                        withStyle(magenta) { append("Open ${g.site.id}") }
+                                        withStyle(cyan) { append("Open ${g.site.id}") }
                                         append("  ProbTor " + g.checks.joinToString(", ") { "${it.storm.probTor}" } + "% · ${top.km.toInt()} km$shear$beam")
                                     },
                                     style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,

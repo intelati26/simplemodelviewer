@@ -466,8 +466,8 @@ private fun stormStrokes(arrows: List<StormArrow>): List<AlertDraw> = if (arrows
 
 private const val STORM_MARK_WEIGHT = 1.3f
 
-/** Magenta, heavy: the storms whose ProbTor reached the check's limit (look at their radar's velocity). */
-private const val VELOCITY_CHECK_COLOR = 0xFF00FF
+/** Cyan, heavy: the storms whose ProbTor reached the check's limit (look at their radar's velocity). Not pink, which is a tornado emergency's ([simplemodelview.WarningLook.PINK]). */
+private const val VELOCITY_CHECK_COLOR = 0x00FFFF
 
 private fun velocityCheckStrokes(rings: List<FloatArray>): List<AlertDraw> =
     if (rings.isEmpty()) emptyList() else listOf(AlertDraw(rings, VELOCITY_CHECK_COLOR, dashed = false, fill = false, open = false, weight = LIGHTNING_WEIGHT * 1.4f))
