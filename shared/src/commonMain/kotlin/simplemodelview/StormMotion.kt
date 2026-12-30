@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlin.concurrent.Volatile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -65,6 +66,9 @@ fun parseStormTracks(text: String): List<StormTrack> = try {
             val f = feature.jsonObject
             val p = f["properties"] as JsonObject
             fun number(name: String) = (p[name] as? JsonPrimitive)?.content?.toDoubleOrNull()
+            // (the chances of the older files in the archive are in a part of their own, one model each)
+            fun chance(name: String) = number(name)?.toInt()
+                ?: (((f["models"] as? JsonObject)?.get(name.lowercase()) as? JsonObject)?.get("PROB") as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt()
             val ring = f["geometry"]!!.jsonObject["coordinates"]!!.jsonArray[0].jsonArray.map { it.jsonArray }
             val points = if (ring.size > 1 && ring.first() == ring.last()) ring.dropLast(1) else ring        // (the closing point would count twice)
             val lon = points.sumOf { (it[0] as JsonPrimitive).content.toDouble() } / points.size
@@ -73,8 +77,8 @@ fun parseStormTracks(text: String): List<StormTrack> = try {
             val south = number("MOTION_SOUTH") ?: 0.0
             val outline = DoubleArray(points.size * 2) { i -> (points[i / 2][1 - i % 2] as JsonPrimitive).content.toDouble() }
             // every storm is kept (a slow one can still rotate); the arrows skip the slow ones
-            StormTrack(lat, lon, east, -south, number("ProbTor")?.toInt(), number("MAXLLAZ"), number("P98MLAZ"), number("AVG_BEAM_HGT"), outline,
-                number("ProbSevere")?.toInt(), number("ProbHail")?.toInt(), number("ProbWind")?.toInt(), number("MESH"), number("COMPREF")).takeIf { points.isNotEmpty() }
+            StormTrack(lat, lon, east, -south, chance("ProbTor"), number("MAXLLAZ"), number("P98MLAZ"), number("AVG_BEAM_HGT"), outline,
+                chance("ProbSevere"), chance("ProbHail"), chance("ProbWind"), number("MESH"), number("COMPREF")).takeIf { points.isNotEmpty() }
         } catch (_: Exception) { null }
     }
 } catch (_: Exception) { emptyList() }
@@ -91,19 +95,82 @@ fun stormFiles(listing: String): Map<Long, String> = STORM_FILE.findAll(listing)
 fun nearestStormTime(times: Collection<Long>, at: Long, tolerance: Long = 360): Long? =
     times.minByOrNull { abs(it - at) }?.takeIf { abs(it - at) <= tolerance }
 
-/** Reads NOAA's ProbSevere JSON over [http]. */
+/** Reads NOAA's ProbSevere JSON over [http]: from the MRMS bucket on AWS (every scan since 2020), and from NOAA's own server (the last day) when that does not answer. */
 class StormMotionRepository(private val http: Http) {
-    private val base = "https://mrms.ncep.noaa.gov/ProbSevere/PROBSEVERE/"
-
-    suspend fun list(): Map<Long, String> = stormFiles(read(base))
-
-    suspend fun load(name: String): List<StormTrack> = parseStormTracks(read(base + name))
-
-    private suspend fun read(url: String): String {
-        val result = http.get(url)
-        if (result.status != 200) throw RefsException("storm motion could not be read (HTTP ${result.status})")
-        return result.body.decodeToString()
+    /** The files after [after] (epoch seconds), oldest first and at most [count]. */
+    suspend fun list(after: Long, count: Int): Map<Long, String> {
+        val name = fileName(after)
+        read("$AWS/?list-type=2&max-keys=$count&prefix=ProbSevere/&start-after=ProbSevere/${dayOf(name)}/$name")?.let { return stormFiles(it).filterKeys { t -> t > after } }
+        val refused = failure()
+        val recent = stormFiles(read(NOAA) ?: throw failure())
+        // (it keeps a day: for an older time its list says nothing, which must not pass for "no storms")
+        if (recent.isEmpty() || recent.keys.min() > after + 3600) throw refused
+        return recent.filterKeys { it > after }
     }
+
+    suspend fun load(name: String): List<StormTrack> =
+        parseStormTracks(read("$AWS/ProbSevere/${dayOf(name)}/$name") ?: read(NOAA + name) ?: throw failure())
+
+    private var last = 0
+    private fun failure() = RefsException("storm motion could not be read (HTTP $last)")
+
+    private suspend fun read(url: String): String? {
+        val result = try { http.get(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { last = 0; return null }
+        last = result.status
+        return if (result.status == 200) result.body.decodeToString() else null
+    }
+
+    companion object {
+        const val AWS = MrmsCatalog.BUCKET
+        const val NOAA = "https://mrms.ncep.noaa.gov/ProbSevere/PROBSEVERE/"
+
+        private fun dayOf(name: String) = name.removePrefix("MRMS_PROBSEVERE_").take(8)
+
+        internal fun fileName(time: Long): String {
+            val c = civilFromEpoch(time)
+            fun two(n: Int) = n.toString().padStart(2, '0')
+            return "MRMS_PROBSEVERE_${c[0]}${two(c[1])}${two(c[2])}_${two(c[3])}${two(c[4])}${two(c[5])}.json"
+        }
+    }
+}
+
+/**
+ * The storm files known so far, listed a UTC day at a time as frames of that day are asked for; of the day still going, only what is new is listed again.
+ * [find] is for one caller at a time; the others may be asked from any thread.
+ */
+class StormFileList(private val repo: StormMotionRepository) {
+    @Volatile private var files: Map<Long, String> = emptyMap()
+    @Volatile private var listed: Map<Long, Long> = emptyMap()          // the days listed, and when
+
+    private fun dayOf(at: Long) = at - floorMod(at, DAY)
+
+    /** The time of the file for a radar frame of [at], of those known. */
+    fun nearest(at: Long): Long? = nearestStormTime(files.keys, at)
+
+    /** Whether the day of [at] has been listed: with no [nearest], nothing is posted for it. */
+    fun looked(at: Long): Boolean = dayOf(at) in listed
+
+    fun name(time: Long): String = files.getValue(time)
+
+    /** [nearest], after listing what may be missing at [now]. */
+    suspend fun find(at: Long, now: Long): Long? {
+        val day = dayOf(at)
+        val before = listed[day]
+        if (before == null) {
+            // (from a little before midnight, for the first frames of the day; a day is about 720 files)
+            val found = repo.list(day - 360, 800)
+            if (listed.size >= 8) { files = emptyMap(); listed = emptyMap() }
+            files = files + found; listed = listed + (day to now)
+        } else if (day + DAY + 900 > now) {
+            val newest = files.keys.filter { it < day + DAY }.maxOrNull()
+            if ((newest == null || at > newest + 60) && now - before > (if (nearest(at) == null) 300 else 60)) {
+                files = files + repo.list(newest ?: (day - 360), 800); listed = listed + (day to now)
+            }
+        }
+        return nearest(at)
+    }
+
+    private companion object { const val DAY = 86_400L }
 }
 
 /** The storm a tap is on: the one whose outline holds it, or else the nearest middle within [km]. */

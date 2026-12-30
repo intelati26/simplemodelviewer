@@ -360,8 +360,7 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
     private val _state = MutableStateFlow(StormMotionState(enabled = prefs.getBoolean("storm_motion", false), checkAt = prefs.getInt("velocity_check", if (prefs.getString("probsevere_url", null).isNullOrBlank()) 0 else DEFAULT_CHECK)))
     val state: StateFlow<StormMotionState> = _state
     private val lock = Mutex()
-    @Volatile private var files: Map<Long, String> = emptyMap()
-    private var listedAt = 0L
+    private val files = simplemodelview.StormFileList(repo)
     private val sets = java.util.concurrent.ConcurrentHashMap<Long, List<simplemodelview.StormTrack>>()
     private var job: Job? = null
 
@@ -387,10 +386,10 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
 
     /** Every storm for a radar frame of [at], if they have been read. */
     fun storms(at: Long): List<simplemodelview.StormTrack> =
-        if (!_state.value.reading) emptyList() else simplemodelview.nearestStormTime(files.keys, at)?.let { sets[it] }.orEmpty()
+        if (!_state.value.reading) emptyList() else files.nearest(at)?.let { sets[it] }.orEmpty()
 
     /** Whether the storms for a radar frame of [at] have been looked for: read, or none posted near it. */
-    fun read(at: Long): Boolean = files.isNotEmpty() && simplemodelview.nearestStormTime(files.keys, at).let { it == null || sets.containsKey(it) }
+    fun read(at: Long): Boolean = files.nearest(at)?.let { sets.containsKey(it) } ?: files.looked(at)
 
     /** The storms of [at] at or over the check's ProbTor (empty when the check is off). */
     fun flagged(at: Long): List<simplemodelview.StormTrack> =
@@ -409,15 +408,11 @@ class StormMotionModel(private val repo: simplemodelview.StormMotionRepository, 
         if (_state.value.checkAt > 0) AppContainer.radarSites.want()
         try {
             lock.withLock {
-                val newest = files.keys.maxOrNull()
-                if ((newest == null || at > newest + 60) && now() - listedAt > 60 || simplemodelview.nearestStormTime(files.keys, at) == null && now() - listedAt > 300) {
-                    files = repo.list(); listedAt = now()
-                }
-                val time = simplemodelview.nearestStormTime(files.keys, at)
+                val time = files.find(at, now())
                 if (time == null) { _state.value = _state.value.copy(busy = false, failed = false, note = "No storm motion is posted for this time"); return }
                 if (sets[time] == null) {
                     _state.value = _state.value.copy(busy = true)
-                    val storms = repo.load(files.getValue(time))
+                    val storms = repo.load(files.name(time))
                     if (sets.size >= 40) sets.clear()
                     sets[time] = storms
                     if (_state.value.reading) _state.value = _state.value.copy(version = _state.value.version + 1, asOf = time, busy = false, failed = false,
