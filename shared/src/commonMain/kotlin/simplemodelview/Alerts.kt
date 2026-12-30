@@ -164,13 +164,17 @@ fun parseWatchWarnGeoJson(text: String, nowEpochSeconds: Long): List<AlertShape>
             val issued = props["issuance"]?.jsonPrimitive?.contentOrNull?.let(::parseIsoWithOffset)
             shapes += AlertShape(
                 kind, type, AlertTypes.colorOf(type), rings, issued, expires,
-                summary = listOfNotNull(issued?.let { "issued ${formatClock(it, nowEpochSeconds)}" }, expires?.let { "until ${formatClock(it, nowEpochSeconds)}" }).joinToString(", "),
+                summary = alertTimes(issued, expires, nowEpochSeconds),
                 detailUrl = props["url"]?.jsonPrimitive?.contentOrNull,
             )
         } catch (e: Exception) { /* one damaged feature does not hide the others */ }
     }
     return shapes
 }
+
+/** "issued 20:17Z, until 21:00Z" */
+private fun alertTimes(issued: Long?, expires: Long?, now: Long): String =
+    listOfNotNull(issued?.let { "issued ${formatClock(it, now)}" }, expires?.let { "until ${formatClock(it, now)}" }).joinToString(", ")
 
 /**
  * The forecast hazards (high wind, winter storm, red flag ...) of the NWS service's GeoJSON reply, as outlines with their onset: warnings are outlined (heavy), watches and advisories shaded.
@@ -454,15 +458,19 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
         return out
     }
 
-    /** Tornado / severe thunderstorm / flash flood / ... warnings and the convective and flash flood watches in force at [nowEpochSeconds]. */
-    suspend fun warningsAndWatches(nowEpochSeconds: Long): List<AlertShape> {
+    /**
+     * Tornado / severe thunderstorm / flash flood / ... warnings and the convective and flash flood watches in force at [nowEpochSeconds]: from the NWS map service, or,
+     * when that cannot be read, from the NWS alerts list. The list has no outlines for what is issued by county or zone; the events in force left without one are
+     * named to [missing], so that they are not taken for "none".
+     */
+    suspend fun warningsAndWatches(nowEpochSeconds: Long, missing: (String) -> Unit = {}): List<AlertShape> {
         val types = (AlertTypes.warnings.keys + AlertTypes.watches.keys).joinToString(",") { "'$it'" }
         val url = "$SERVICE/1/query?where=${urlEncode("prod_type IN ($types)")}&outFields=${urlEncode("prod_type,issuance,expiration,url")}&outSR=4326&f=geojson" +
             // thinned by the server to about 100 m: statements and watches drawn by zone follow every island (Puget Sound's were 80 thousand points, 3 MB); a warning's own
             // polygon has a dozen corners or so and comes as it is
             "&maxAllowableOffset=0.001&geometryPrecision=4"
-        val result = http.get(url)
-        if (result.status != 200) throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
+        val result = try { http.get(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return fromAlertsList(nowEpochSeconds, missing) ?: throw e }
+        if (result.status != 200) return fromAlertsList(nowEpochSeconds, missing) ?: throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
         if (emptyAnswer(result.body)) return standIn(last.warnings, nowEpochSeconds, "watches and warnings")
         val shapes = withContext(Dispatchers.Default) { parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds) }
         if (shapes.none { it.title in SvrTag.events }) return shapes.also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
@@ -471,6 +479,25 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
             http.get(Danger.url).takeIf { it.status == 200 }?.let { reading { Danger.parse(it.body.decodeToString(), nowEpochSeconds) } }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         return (if (flagged == null) shapes else SvrTag.apply(shapes, flagged)).also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
+    }
+
+    /** The warnings of the NWS alerts list, flags and all, and the SPC watches of the archive if the list has any in force. Null when the list cannot be read (or is empty, which across the country it never is). */
+    private suspend fun fromAlertsList(now: Long, missing: (String) -> Unit): List<AlertShape>? {
+        val kinds = (AlertTypes.warnings.keys + AlertTypes.watches.keys).toList()
+        val alerts = try {
+            http.get("https://api.weather.gov/alerts/active?status=actual&event=" + urlEncode(kinds.joinToString(","))).takeIf { it.status == 200 }
+                ?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now, kinds) } }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        if (alerts.isNullOrEmpty()) return null
+        val (outlined, bare) = alerts.partition { it.rings.isNotEmpty() }
+        val shapes = outlined.mapNotNull { a ->
+            AlertTypes.kindOf(a.event)?.let { AlertShape(it, a.event, AlertTypes.colorOf(a.event), a.rings, a.issued, a.expires, alertTimes(a.issued, a.expires, now), "https://api.weather.gov/alerts/${a.id}", tag = SvrTag.of(a)) }
+        }
+        val without = bare.mapTo(LinkedHashSet()) { it.event }
+        val spc = without.filter { it == "Tornado Watch" || it == "Severe Thunderstorm Watch" }
+        val watches = if (spc.isEmpty()) emptyList() else try { archived(now, setOf(AlertKind.Watch)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        for (event in without) if (watches.none { it.title.startsWith(event) }) missing(event)
+        return shapes + watches
     }
 
     /** The forecast hazards in force or coming (high wind, winter storm, red flag ...) as outlines, from the same service as [warningsAndWatches]. */

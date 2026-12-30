@@ -698,11 +698,12 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
     // ---- now ----
 
     private suspend fun loadNow(now: Long): OverviewState {
+        val outlinesMissing = java.util.concurrent.CopyOnWriteArrayList<String>()
         val discussionsMissing = java.util.concurrent.CopyOnWriteArrayList<String>()
         val repo = OutlookRepository(http)
         val loaded = coroutineScope {
             val nws = async { tryRead { http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
-            val service = async { tryRead { AlertsRepository(http).warningsAndWatches(now) } }
+            val service = async { tryRead { AlertsRepository(http).warningsAndWatches(now) { outlinesMissing += it } } }
             val spc = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Categorical)) } }
             val ero = async { tryRead { repo.load(OutlookChoice(1, OutlookType.Rainfall)) } }
             val sws = async { tryRead { http.get(Danger.statementUrl).takeIf { it.status == 200 }?.let { r -> withContext(Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now, listOf(Danger.STATEMENT)) } } } }
@@ -741,6 +742,7 @@ class OverviewViewModel(app: Application) : AndroidViewModel(app) {
             Danger.plural(c.total, c.event) + listOfNotNull(c.emergencies.takeIf { it > 0 }?.let { "$it emergency" }, c.dangerous.takeIf { it > 0 }?.let { "$it dangerous" }).let { if (it.isEmpty()) "" else " (" + it.joinToString(", ") + ")" },
             if (c.emergencies > 0) 3 else if (c.dangerous > 0) 2 else 0,
         )
+        if (outlinesMissing.isNotEmpty()) lines += OverviewLine("In force, but not on the map (the outlines could not be read): " + outlinesMissing.joinToString(", ") + ".", 1)
         if (nws == null && service != null) lines += OverviewLine("The NWS alerts API could not be read: warnings and watches come from the map service, without emergency or damage-threat flags.", -1)
         // watches come by county with no outline: the map service's, matched by the alert's id, give them a region and a radar button
         val items = withRings(alerts, service.orEmpty()).filter { AlertTypes.shown(it.event, hidden) }.map { simplemodelview.AlertGroups.Item(it) } +

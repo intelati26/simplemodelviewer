@@ -92,11 +92,14 @@ class NowReader(private val thunderReader: ThunderReader) {
         // (nobody of the NWS warns there: "none" would read as safe)
         if (!simplemodelview.Coverage.warnings(p.lat, p.lon)) return@coroutineScope Warnings(listOf(NowLine("The National Weather Service does not warn for this place")), null, null)
         val api = async { tried { AppContainer.http.get(Danger.url).takeIf { it.status == 200 }?.let { r -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Danger.parse(r.body.decodeToString(), now) } } } }
-        val map = async { tried { AlertsRepository(AppContainer.http).warningsAndWatches(now) } }
+        val bare = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val map = async { tried { AlertsRepository(AppContainer.http).warningsAndWatches(now) { bare += it } } }
         fun covers(rings: List<DoubleArray>) = rings.any { pointInRing(p.lat, p.lon, it) }
         fun until(t: Long?) = t?.let { " until ${LocalTimes.clock(it, now)}" }.orEmpty()
         val warned = ArrayList<NowLadder.Alert>(); val watched = ArrayList<NowLadder.Alert>()
         val a = api.await(); val m = map.await()
+        // (a watch in force whose outline could not be read: whether it covers this place is not known)
+        val unplaced = bare.filter { it.endsWith("Watch") }
         val found = ArrayList<NowLine>()
         a?.filter { it.isWarning && covers(it.rings) }?.sortedByDescending { Danger.rank(it) }?.forEach { w ->
             warned += NowLadder.Alert(w.event, w.expires?.let { LocalTimes.clock(it, now) })
@@ -108,9 +111,9 @@ class NowReader(private val thunderReader: ThunderReader) {
             found += NowLine(s.title + until(s.expires), alarm = true)
         }
         if (a == null && m == null) found += NowLine("Warnings could not be read")
-        else if (found.isEmpty()) found += NowLine("No tornado, severe thunderstorm or flash flood warning or watch here" + if (a == null || m == null) " (one of the two sources could not be read)" else "")
+        else if (found.isEmpty()) found += NowLine("No tornado, severe thunderstorm or flash flood warning or watch here" + if (unplaced.isNotEmpty()) " (a ${unplaced.first()} is in force somewhere; its area could not be read)" else if (a == null || m == null) " (one of the two sources could not be read)" else "")
         // "none" is only known when the source that would have it answered: warnings from either, watches from the map service
-        Warnings(found, warned.takeIf { it.isNotEmpty() || (a != null && m != null) }, watched.takeIf { m != null })
+        Warnings(found, warned.takeIf { it.isNotEmpty() || (a != null && m != null) }, watched.takeIf { m != null && (it.isNotEmpty() || unplaced.isEmpty()) })
     }
 
     private class Strikes(val struck: Boolean, val valid: Long) {

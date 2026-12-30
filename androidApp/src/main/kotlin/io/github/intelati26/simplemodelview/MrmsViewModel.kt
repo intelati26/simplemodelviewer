@@ -965,7 +965,14 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         var asOf: Long? = now
         val issued = kinds - AlertKind.Discussion
         if (issued.isNotEmpty()) {
-            try { shapes += alertsRepo.warningsAndWatches(now).filter { it.kind in issued } }
+            try {
+                val missing = ArrayList<String>()
+                shapes += alertsRepo.warningsAndWatches(now) { missing += it }.filter { it.kind in issued }
+                // (in force, but without an outline in the backup: the outlines read before stay up)
+                val bare = missing.filter { AlertTypes.kindOf(it) in issued }
+                shapes += simplemodelview.stillInForce(_state.value.alertShapes, issued, now).filter { b -> bare.any { b.title.startsWith(it) } }
+                if (bare.isNotEmpty()) notes += "In force, outlines could not be read: " + bare.joinToString(", ")
+            }
             catch (e: CancellationException) { throw e } catch (_: Exception) {
                 // the ones read before stay up while they are in force: a lost connection must not take a warning off the map
                 val kept = simplemodelview.stillInForce(_state.value.alertShapes, issued, now)
