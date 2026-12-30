@@ -462,7 +462,7 @@ private fun RefsScreen(vm: RefsViewModel, onOpen: (String) -> Unit, onGfs: (Long
             }
             if (s.compare && s.paneB != null) s.styleB?.let { Legend(it, s.members) }
             if (s.times.size > 1) {
-                if (!AppMode.simple) LoopRangeBar(s.times, { vm.loopWindowFor(s) }, s.timeIndex, s.loopTimes != null, vm::setLoopTimes) { vm.setLoopLength(0) }
+                if (!AppMode.simple) LoopRangeBar(s.times, { vm.loopWindowFor(s) }, s.timeIndex, s.loopTimes != null, vm::setLoopTimes, TimeStep.frames(s.times, vm.upperAir(s))) { vm.setLoopLength(0) }
                 TimeBar(
                     s.timeIndex, s.times.size, s.playing, vm::togglePlay, vm::pickTime, loopMenu = !AppMode.simple, length = s.loopLength, onLength = vm::setLoopLength,
                     more = { close -> TimeStepChoices(vm.upperAir(s), s.times) { close(); vm.restartLoop() } },

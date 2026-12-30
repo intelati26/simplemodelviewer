@@ -146,7 +146,7 @@ internal fun LoopToggle() {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LoopRangeBar(times: List<Long>, windowFor: () -> IntRange, shown: Int, explicit: Boolean, onRange: (Pair<Long, Long>) -> Unit, onAll: () -> Unit) {
+internal fun LoopRangeBar(times: List<Long>, windowFor: () -> IntRange, shown: Int, explicit: Boolean, onRange: (Pair<Long, Long>) -> Unit, visited: List<Int>? = null, onAll: () -> Unit) {
     if (times.size < 3) return
     val fromShown by AppContainer.loopFromShown.collectAsStateWithLifecycle()    // (read, so a change of "start at the frame shown" redraws the summary)
     val window = windowFor().also { if (fromShown) Unit }
@@ -158,7 +158,7 @@ internal fun LoopRangeBar(times: List<Long>, windowFor: () -> IntRange, shown: I
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "Loop  " + loopRangeSummary(times, window), Modifier.weight(1f), fontSize = 11.sp,
+                "Loop  " + loopRangeSummary(times, window, visited), Modifier.weight(1f), fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (open) Box {

@@ -208,7 +208,7 @@ internal fun ModelTimeControls(
         TimeMenu(valids, index, { i -> LocalTimes.frame(frames[i]) }, onPick, note = note)
         CompactSlider(value = index.toFloat(), onValueChange = { onPick(it.toInt()) }, valueRange = 0f..(frames.size - 1).toFloat(), modifier = Modifier.weight(1f).padding(end = 8.dp))
     }
-    LoopRangeBar(valids, loopWindow, index, loopTimes, onLoopTimes) { onSpan(0) }
+    LoopRangeBar(valids, loopWindow, index, loopTimes, onLoopTimes, TimeStep.frames(valids, upperAir)) { onSpan(0) }
     TimeStepRow(index, frames.size, playing, onTogglePlay, onPick, loop = { NbmLoopMenu(spanHours, frames, onSpan) }, kept = TimeStep.frames(valids, upperAir)) { TimeStepMenu(upperAir, valids, onRestart) }
 }
 

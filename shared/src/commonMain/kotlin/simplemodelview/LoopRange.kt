@@ -55,9 +55,10 @@ fun loopTimesFor(times: List<Long>, shown: Int, seconds: Long, endingAtShown: Bo
 }
 
 /** "13:00Z → 18:00Z · 6 frames · 5 h" for the frames [range] of [times]. */
-fun loopRangeSummary(times: List<Long>, range: IntRange): String {
+// [visited]: the frames a longer time step stops at (see [stepIndices]); only those are played, so only those are counted
+fun loopRangeSummary(times: List<Long>, range: IntRange, visited: List<Int>? = null): String {
     if (times.isEmpty() || range.isEmpty()) return ""
     val a = range.first.coerceIn(0, times.size - 1); val b = range.last.coerceIn(a, times.size - 1)
     val now = times.last()
-    return "${formatClock(times[a], now)} → ${formatClock(times[b], now)}  ·  ${b - a + 1} frames  ·  ${loopSpanLabel(times[b] - times[a])}"
+    return "${formatClock(times[a], now)} → ${formatClock(times[b], now)}  ·  ${visited?.count { it in a..b }?.takeIf { it > 0 } ?: (b - a + 1)} frames  ·  ${loopSpanLabel(times[b] - times[a])}"
 }
