@@ -460,7 +460,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
 
     /**
      * Tornado / severe thunderstorm / flash flood / ... warnings and the convective and flash flood watches in force at [nowEpochSeconds]: from the NWS map service, or,
-     * when that cannot be read, from the NWS alerts list. The list has no outlines for what is issued by county or zone; the events in force left without one are
+     * when that cannot be read or answers with nothing, from the NWS alerts list (then the last ones read, for a while). The list has no outlines for what is issued by county or zone; the events in force left without one are
      * named to [missing], so that they are not taken for "none".
      */
     suspend fun warningsAndWatches(nowEpochSeconds: Long, missing: (String) -> Unit = {}): List<AlertShape> {
@@ -471,7 +471,7 @@ class AlertsRepository(private val http: Http, private val last: LastAlerts = La
             "&maxAllowableOffset=0.001&geometryPrecision=4"
         val result = try { http.get(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return fromAlertsList(nowEpochSeconds, missing) ?: throw e }
         if (result.status != 200) return fromAlertsList(nowEpochSeconds, missing) ?: throw RefsException("could not read the watches and warnings (HTTP ${result.status})")
-        if (emptyAnswer(result.body)) return standIn(last.warnings, nowEpochSeconds, "watches and warnings")
+        if (emptyAnswer(result.body)) return fromAlertsList(nowEpochSeconds, missing) ?: standIn(last.warnings, nowEpochSeconds, "watches and warnings")
         val shapes = withContext(Dispatchers.Default) { parseWatchWarnGeoJson(result.body.decodeToString(), nowEpochSeconds) }
         if (shapes.none { it.title in SvrTag.events }) return shapes.also { last.warnings = LastAlerts.Read(nowEpochSeconds, it) }
         // the flags are only in the NWS alerts API; when it cannot be read the outlines are drawn without them

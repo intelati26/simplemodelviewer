@@ -105,6 +105,16 @@ class NwsMapsTest {
         assertEquals(emptyList(), missing)
     }
 
+    @Test fun theAlertsListStandsInWhenTheMapServiceAnswersWithNothing() = runTest {
+        val list = features(alert("Tornado Warning", "urn:1", true)); val last = LastAlerts()
+        var up = true
+        val http = Web { url -> if ("watch_warn_adv" in url) none else if (up) list else null }
+        assertEquals(listOf("Tornado Warning"), AlertsRepository(http, last).warningsAndWatches(now).map { it.title })
+        // the list gone as well: an error, not a clear map
+        up = false
+        assertFailsWith<RefsException> { AlertsRepository(http, last).warningsAndWatches(now) }
+    }
+
     @Test fun whatHasNoOutlineInTheListIsNamed() = runTest {
         val list = features(alert("Tornado Watch", "urn:1", false), alert("Special Weather Statement", "urn:2", false), alert("Flood Warning", "urn:3", true))
         val missing = ArrayList<String>()

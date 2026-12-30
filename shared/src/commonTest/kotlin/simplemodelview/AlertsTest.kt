@@ -197,7 +197,7 @@ LAT...LON   32279675 31549647 30229670 29249734 29029813
 
     @Test fun theRepositoryAsksForOnlyTheDrawnProducts() = runTest {
         var url = ""
-        val http = object : Http { override suspend fun get(url0: String): HttpResult { url = url0; return HttpResult(200, """{"features":[]}""".encodeToByteArray()) } }
+        val http = object : Http { override suspend fun get(url0: String): HttpResult { if (url.isEmpty()) url = url0; return HttpResult(200, """{"features":[]}""".encodeToByteArray()) } }
         assertFailsWith<RefsException> { AlertsRepository(http, LastAlerts()).warningsAndWatches(now) }
         assertTrue("watch_warn_adv/MapServer/1/query" in url && "f=geojson" in url && "outSR=4326" in url, url)
         assertTrue("Tornude" !in url && "Tornado%20Warning" in url && "Wind%20Advisory" !in url, url)
