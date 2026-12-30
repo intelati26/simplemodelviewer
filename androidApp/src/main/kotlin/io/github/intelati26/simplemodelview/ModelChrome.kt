@@ -167,6 +167,18 @@ internal fun FitText(options: List<String>, modifier: Modifier, style: androidx.
     )
 }
 
+/** One line of text that gives up the system's larger text, as far as it has to and no further than the normal size, before it is cut. */
+@Composable
+internal fun ShrinkText(text: String, color: androidx.compose.ui.graphics.Color, style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current) {
+    val larger = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    var width by remember { mutableIntStateOf(0) }
+    var part by remember(text, larger, width) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    Text(
+        text, Modifier.onSizeChanged { if (it.width > width) width = it.width }, color = color, style = style, fontSize = style.fontSize * part, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (it.hasVisualOverflow && part * larger > 1f) part = maxOf(part - 0.05f, 1f / larger) },
+    )
+}
+
 /**
  * The tap read-out of a model page: the text with Save (when the page can save the place) and Clear. [before] is shown above it, whether or not there is a read-out
  * (alert cards, say), [after] under it (reports near the tap).

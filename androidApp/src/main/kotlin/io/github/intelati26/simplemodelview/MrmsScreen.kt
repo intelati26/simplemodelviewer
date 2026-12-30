@@ -177,7 +177,7 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                         ProductStepButton(next = false, enabled = at > 0) { vm.stepProduct(-1) }
                         androidx.compose.material3.OutlinedButton(
                             onClick = { picker = true }, modifier = Modifier.weight(1f).chipSize(), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 4.dp),
-                        ) { Text(simplemodelview.shortProductTitle(vm.activeTitle(s)), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        ) { ShrinkText(simplemodelview.shortProductTitle(vm.activeTitle(s)), MaterialTheme.colorScheme.onSurface) }
                         if (!AppMode.simple) Hint("Flip to the previous product") {
                                                  TextButton(
                                 onClick = vm::flipProduct, enabled = s.other != null,
@@ -188,6 +188,8 @@ internal fun MrmsScreen(vm: MrmsViewModel, onOpen: (String) -> Unit) {
                     },
                     menu = { MrmsMenu(onShare = if (ButtonSize.compact || s.map == null) null else ({ sharing = true }), onPlaces = { places = true }, onSettings = { settings = true }, onAbout = { about = true }, onRain = { pickRain = true }, onIemRain = { iemRain = true }, compare = s.compare, canCompare = s.other != null, onGlobe = s.globe, onCompare = vm::setCompare, onSwap = vm::swapPanes, canSound = s.tapLatLon != null, onSounding = { soundingStations = true }) },
                     timeText = s.file?.let { "${if (spacing) "" else "Valid at "}${LocalTimes.clock(it.validTime, System.currentTimeMillis() / 1000)}${if (spacing) " " else "   frame "}${s.index + 1}/${s.files.size}" + (if (s.product.analysisId != null && it.validTime in s.missing) "   (no file)" else "") + if (s.live && s.history == null && s.index == s.files.size - 1) if (spacing) " \u25CF" else "   \u25CF live" else "" } ?: "",
+                    // (large text or a past date: the words and the live dot go first, then the count, which the time bar shows too)
+                    timeShort = s.file?.let { f -> LocalTimes.clock(f.validTime, System.currentTimeMillis() / 1000).let { t -> listOf("$t ${s.index + 1}/${s.files.size}", t) } }.orEmpty(),
                     onTimeClick = { timePicker = true },
                     busy = s.busy && s.map != null,
                     run = {
@@ -683,10 +685,10 @@ internal fun unreadLayers(
         "storm reports".takeIf { extras.reports && extras.note != null },
     )
     if (names.isNotEmpty()) add("Could not be read: ${names.joinToString(", ")}.")
-}
-
     // (the feed has only the last scans)
     if (lightning.enabled && lightning.frames.isNotEmpty() && s.file?.let { simplemodelview.lightningFrameAt(lightning.frames, it.validTime) == null } == true) add("No LightningCast for this time.")
+}
+
 /** A history loop longer than this asks first (its download). */
 private const val BIG_LOOP_FRAMES = 48
 

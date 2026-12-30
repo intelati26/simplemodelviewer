@@ -690,7 +690,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
             val labels = stops.map { MapRenderer.label(it, style) }
             val top = style.top?.let { MapRenderer.label(simplemodelview.Stop(it, 0), style) }
             val widest = (labels + listOfNotNull(top)).maxOf { it.length }
-            val labelWidth = (widest * 6.6f + 8f).dp                          // a small label: about 6.6 dp a character, and a gap
+            val labelWidth = ((widest * 6.6f + 8f) * larger).dp                          // a small label: about 6.6 dp a character, and a gap
             val every = kotlin.math.ceil(stops.size * labelWidth.value / maxWidth.value).toInt().coerceAtLeast(1)
             val last = (stops.size - 1) / every * every
             val showTop = top != null && last <= stops.size - 2 * every
@@ -706,7 +706,7 @@ internal fun Legend(given: Style, members: List<String>, withMembers: Boolean = 
                         Box(Modifier.width(3.dp).fillMaxHeight().background(Color.White.copy(alpha = if (m == faint) 0.5f else 1f))); Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black))
                     }
                 }
-                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp)) {
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height((14f * maxOf(larger, 1f)).dp)) {
                     val width = maxWidth
                     if (marks.isEmpty()) {
                         Row(Modifier.fillMaxWidth()) {
