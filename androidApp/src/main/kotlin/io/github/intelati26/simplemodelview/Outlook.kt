@@ -589,7 +589,7 @@ private const val LIGHTNING_WEIGHT = 3f
  */
 internal fun lightningDraws(core: Core, state: LightningState, view: View, at: Long?): List<AlertDraw> {
     if (!state.enabled) return emptyList()
-    val frame = simplemodelview.lightningFrameFor(state.frames, at) ?: return emptyList()
+    val frame = simplemodelview.lightningFrameAt(state.frames, at) ?: return emptyList()
     val pixels = view.scale.toFloat() / view.step
     return frame.contours.sortedBy { it.percent }.map { contour ->
         val p = contour.points
@@ -686,7 +686,7 @@ internal fun probSevereDrawsOn(state: ProbSevereState, at: Long?, project: Place
 /** [lightningDraws] on any picture. */
 internal fun lightningDrawsOn(state: LightningState, at: Long?, project: PlaceProjection): List<AlertDraw> {
     if (!state.enabled) return emptyList()
-    val frame = simplemodelview.lightningFrameFor(state.frames, at) ?: return emptyList()
+    val frame = simplemodelview.lightningFrameAt(state.frames, at) ?: return emptyList()
     return frame.contours.sortedBy { it.percent }.mapNotNull { contour ->
         val (pieces, _) = projectRing(contour.points, project)
         if (pieces.isEmpty()) null else AlertDraw(pieces, contour.color, dashed = false, fill = false, open = true, weight = LIGHTNING_WEIGHT)

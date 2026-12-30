@@ -685,6 +685,8 @@ internal fun unreadLayers(
     if (names.isNotEmpty()) add("Could not be read: ${names.joinToString(", ")}.")
 }
 
+    // (the feed has only the last scans)
+    if (lightning.enabled && lightning.frames.isNotEmpty() && s.file?.let { simplemodelview.lightningFrameAt(lightning.frames, it.validTime) == null } == true) add("No LightningCast for this time.")
 /** A history loop longer than this asks first (its download). */
 private const val BIG_LOOP_FRAMES = 48
 

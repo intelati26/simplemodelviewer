@@ -77,6 +77,13 @@ fun lightningFrameFor(frames: List<LightningFrame>, seconds: Long?): LightningFr
     return frames.lastOrNull { it.start <= seconds } ?: frames.first()
 }
 
+/** How long before the feed's first scan a map may still show that one: a radar frame of the same hour. */
+private const val LIGHTNING_REACH = 30 * 60L
+
+/** The scan to draw over a map of the time [seconds]; null well before the feed begins (a past date), where the first scan would put today's lightning on another day. */
+fun lightningFrameAt(frames: List<LightningFrame>, seconds: Long?): LightningFrame? =
+    lightningFrameFor(frames, seconds)?.takeIf { seconds == null || it.start - seconds <= LIGHTNING_REACH }
+
 /** Reads the LightningCast placefile over [http]. */
 class LightningCastRepository(private val http: Http, private val url: () -> String?) {
     suspend fun load(): List<LightningFrame> {

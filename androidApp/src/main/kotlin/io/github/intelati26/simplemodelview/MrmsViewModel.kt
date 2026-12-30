@@ -584,7 +584,13 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                     // another product picked while looking at a scan: the one nearest that time (the newest when none is close)
                     // (a time before the newest listing, an old widget picture: that scan itself is looked up and put in front)
                     val wanted = keepTime
-                    val listed = if (wanted != null && past == null && files.first().validTime - wanted > 600) listOfNotNull(repo.fileNear(_state.value.product, wanted, 600)) + files else files
+                    val early = if (wanted != null && past == null && files.first().validTime - wanted > 600) repo.fileNear(_state.value.product, wanted, 600) else null
+                    if (early != null && files.first().validTime - early.validTime > 3 * 3600L) {
+                        // (hours or years before the newest scans: a loop over both would make no sense, so the scans around it are read, as for a time picked)
+                        setHistory(windowAround(_state.value.product, early.validTime, now), native = true, at = early.validTime)
+                        return@launch
+                    }
+                    val listed = listOfNotNull(early) + files
                     val tolerance = maxOf(600L, _state.value.product.cadenceMinutes * 60L)
                     val near = wanted?.let { t -> listed.indices.minByOrNull { kotlin.math.abs(listed[it].validTime - t) }?.takeIf { kotlin.math.abs(listed[it].validTime - t) <= tolerance } }
                     keepTime = null
@@ -1206,15 +1212,18 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
             if (target == null) { reportNotice("No ${product.title} near ${formatClock(t, now)} on the server."); return@launch }
             val at = files.indexOfFirst { it.validTime == target }
             if (inWindow && at >= 0) pickIndex(at)
-            else {
-                val count = product.frames.coerceIn(6, 60)
-                var start = target - (count / 2) * cadence
-                var end = start + (count - 1) * cadence
-                if (end > now) { start -= end - now; end = now }
-                setHistory(start to end, native = true, at = target)
-            }
+            else setHistory(windowAround(product, target, now), native = true, at = target)
             noteIfNotExact(product, t, target)
         }
+    }
+
+    /** About a page of frames of [product] at its own cadence, half before [target] and half after, none later than [now]. */
+    private fun windowAround(product: MrmsProduct, target: Long, now: Long): Pair<Long, Long> {
+        val cadence = if (product.analysisId != null) 900L else product.cadenceMinutes * 60L
+        val count = product.frames.coerceIn(6, 60)
+        val start = target - (count / 2) * cadence
+        val late = maxOf(0L, start + (count - 1) * cadence - now)
+        return start - late to start + (count - 1) * cadence - late
     }
 
     /** Said when the time picked has no scan of its own: a scan is in the minute it names (stamped a few seconds into it), an analysis is exactly on the time. */
@@ -2089,7 +2098,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val flag = MrmsCatalog.byId(WinterRadar.FLAG_ID) ?: return false
         val grid = f.window.grid
         return try {
-            val match = if (_state.value.history != null) repo.fileNear(flag, file.validTime, 300)
+            val match = if (beforeListed(flag, file.validTime)) repo.fileNear(flag, file.validTime, 300)
                 else gateFiles(flag).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 300 }
             if (match == null) return false
             val flagStep = maxOf(1, Math.round(step * product.cellDegrees / flag.cellDegrees).toInt())
@@ -2110,6 +2119,10 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return files
     }
 
+    /** Whether a scan at [time] is older than the newest files of [product] go back (a frame of history, an old widget picture, frames a quarter hour apart): its companion is looked up in the archive then. */
+    private suspend fun beforeListed(product: MrmsProduct, time: Long, tolerance: Long = 300): Boolean =
+        _state.value.history != null || gateFiles(product).firstOrNull()?.let { time < it.validTime - tolerance } == true
+
     /**
      * Rotation is only real where there was weather: shear with no radar echo under it is clear-air, bird or clutter noise. The cells of [f] (the shear now, or a track of the last
      * hour) are dropped where the composite reflectivity of the scan and of the hour before (the hourly maximum) never reached [MrmsCatalog.ECHO_GATE_DBZ]. When the scan's own cannot be had
@@ -2120,7 +2133,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val hourly = MrmsCatalog.byId("CREF_1HR_MAX_00.50") ?: return
         val grid = f.window.grid
         val box = gridCoverBox(core, grid)
-        val past = _state.value.history != null          // in history the echo files are those of the frame's time
+        val past = beforeListed(comp, file.validTime)          // (then the echo files are those of the frame's time)
         suspend fun near(p: MrmsProduct) = try { repo.fileNear(p, file.validTime, 300) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val compFile = if (past) near(comp) else gateFiles(comp).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 300 }
         val hourFile = if (past) near(hourly) else gateFiles(hourly).filter { it.validTime <= file.validTime + 300 }.maxByOrNull { it.validTime }?.takeIf { file.validTime - it.validTime <= 3 * 3600 }
@@ -2149,7 +2162,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val swath = MrmsCatalog.byId(swathId) ?: return
         val grid = f.window.grid
         val match = try {
-            if (_state.value.history != null) repo.fileNear(swath, file.validTime, 1800)
+            if (beforeListed(swath, file.validTime, 1800)) repo.fileNear(swath, file.validTime, 1800)
             else gateFiles(swath).minByOrNull { Math.abs(it.validTime - file.validTime) }?.takeIf { Math.abs(it.validTime - file.validTime) <= 1800 }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return
         val swathStep = maxOf(1, Math.round(step * product.cellDegrees / swath.cellDegrees).toInt())
@@ -2480,7 +2493,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
     private fun lightningLine(lat: Double, lon: Double): String? {
         val cast = AppContainer.lightning.state.value
         if (!cast.enabled) return null
-        val frame = simplemodelview.lightningFrameFor(cast.frames, _state.value.file?.validTime) ?: return null
+        val frame = simplemodelview.lightningFrameAt(cast.frames, _state.value.file?.validTime) ?: return null
         val percent = frame.contours.filter { simplemodelview.pointInRing(lat, lon, it.points) }.maxOfOrNull { it.percent }
         return simplemodelview.lightningReadout(percent, LocalTimes.clock(frame.start))
     }
