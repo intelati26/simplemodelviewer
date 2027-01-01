@@ -180,7 +180,9 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
     private val globeH get() = globe.h
 
     private var store: CycleStore? = null
-    private var values: FloatArray? = null
+    private val held = HeldFrame()
+    /** The shown product's frame; null while it is still loading (the one before it is another product's: see [HeldFrame]). */
+    private val values: FloatArray? get() = held.of(_state.value.product?.id)
     private var memberUh: FloatArray? = null        // the 2-5 km updraft helicity of the member on screen (its 4-hour maximum), on the composite reflectivity only
     private var view: View = View.CONUS
     private var dark = false
@@ -790,7 +792,7 @@ class RefsViewModel(app: Application) : AndroidViewModel(app) {
             val helicity = async { loadMemberUh(s, product, st.timeIndex, st.member) }
             val mpas = product.id == "cref" && isMpas(st.member)
             memberUh = if (mpas && !st.playing) kotlinx.coroutines.withTimeoutOrNull(300) { helicity.await() } else helicity.await()
-            values = frame.values
+            held.put(product.id, frame.values)
             val late = !helicity.isCompleted
             val note = memberNoteFor(product, frame.values, st.member)
             fun mpasNote() = note ?: if (mpas && memberUh == null) "No updraft helicity from this MPAS run for this time" else null
