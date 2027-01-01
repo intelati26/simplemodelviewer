@@ -228,8 +228,8 @@ private const val LOOP_WIND_BYTES = 40_000_000
 /** How long a layer may take before the picture so far is shown while it loads (see MrmsViewModel.showCurrent). */
 private const val STAGE_WAIT_MS = 120L
 
-/** A tapped station: its report, then its last day of reports and its 5-minute wind as they arrive. */
-data class StationDetail(val metar: simplemodelview.Metar, val history: List<simplemodelview.Metar>?, val fiveMinute: List<simplemodelview.FiveMinute>?, val error: String?)
+/** A tapped station: its report, then its last day of reports when they arrive. */
+data class StationDetail(val metar: simplemodelview.Metar, val history: List<simplemodelview.Metar>?, val error: String?)
 
 /** The most cells of one field kept around the zoomed-in redraw: 4 bytes each, 10 MB. Twice this is kept over all fields. */
 /** Whether the frame shown is one of now, with the warnings and discussions in force; any other has those of its own time. */
@@ -1360,9 +1360,9 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         return withContext(Dispatchers.Default) { stationPlots(core, reports, v, st.units.celsius, st.stationDensity, grow) }
     }
 
-    /** Opens a station: its last day of reports (AWC) and its 5-minute wind (IEM, which AWC does not carry), for the chart. */
+    /** Opens a station: its last day of reports for the chart. */
     fun openStation(m: simplemodelview.Metar) {
-        update { it.copy(station = StationDetail(m, null, null, null)) }
+        update { it.copy(station = StationDetail(m, null, null)) }
         viewModelScope.launch {
             val now = System.currentTimeMillis() / 1000
             val history = try { metars.history(m.id, 24, now) } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -1370,8 +1370,6 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             update { it.copy(station = it.station?.takeIf { s -> s.metar.id == m.id }?.copy(history = history)) }
-            val five = try { metars.fiveMinute(m.id, now - 24 * 3600, now) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-            update { it.copy(station = it.station?.takeIf { s -> s.metar.id == m.id }?.copy(fiveMinute = five)) }
         }
     }
 

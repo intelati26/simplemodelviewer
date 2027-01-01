@@ -10,11 +10,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlin.math.roundToInt
 
 /**
  * Surface observations (METAR / SPECI) from the Aviation Weather Center (aviationweather.gov): the latest report of every station from its bulk file
  * (`/data/cache/metars.cache.csv.gz`, about 250 kB for some 5000 stations, renewed every minute or so), and a station's reports of the last two days from
- * its data API. The 5-minute wind of a station (which AWC does not have) comes from the Iowa Environmental Mesonet.
+ * its data API. When AWC does not answer for a station, the Iowa Environmental Mesonet is asked for the same reports.
  */
 data class Metar(
     val id: String, val time: Long, val lat: Double, val lon: Double,
@@ -26,6 +27,7 @@ data class Metar(
     val category: String?,          // VFR / MVFR / IFR / LIFR
     val raw: String,
     val special: Boolean = false,
+    val fromIem: Boolean = false,   // from the Iowa Environmental Mesonet, because AWC did not answer
 )
 
 /** Ice a station reports: freezing rain or drizzle, or ice pellets (sleet). Freezing fog is not counted. */
@@ -43,11 +45,17 @@ object MetarFeed {
     const val BULK = "$AWC/data/cache/metars.cache.csv.gz"
     fun historyUrl(id: String, hours: Int) = "$AWC/api/data/metar?ids=$id&format=json&hours=$hours"
 
-    /** The 5-minute reports of a station (wind, gust, pressure; temperature only in the hourly ones) from the IEM, [start] to [end] (epoch seconds). */
+    /** The National Weather Service's page with every report of a station, the 5-minute ones too; null outside the United States. */
+    fun stationPage(id: String): String? {
+        val us = id.length == 4 && (id[0] == 'K' || id.take(2) in setOf("PA", "PH", "PG", "TJ", "TI"))
+        return if (us) "https://www.weather.gov/wrh/timeseries?site=$id" else null
+    }
+
+    /** All reports of a station (the 5-minute ones have wind and gust; temperature only in the hourly and special ones) from the IEM, [start] to [end] (epoch seconds). */
     fun fiveMinuteUrl(id: String, start: Long, end: Long): String {
         val a = civilFromEpoch(start); val b = civilFromEpoch(end)
         val station = if (id.length == 4 && id.startsWith("K")) id.substring(1) else id
-        return "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=$station&data=tmpf&data=dwpf&data=sknt&data=drct&data=gust" +
+        return "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=$station&data=tmpf&data=dwpf&data=sknt&data=drct&data=gust&data=metar" +
             "&year1=${a[0]}&month1=${a[1]}&day1=${a[2]}&hour1=${a[3]}&minute1=${a[4]}&year2=${b[0]}&month2=${b[1]}&day2=${b[2]}&hour2=${b[3]}&minute2=${b[4]}" +
             "&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&report_type=1&report_type=3&report_type=4"
     }
@@ -113,8 +121,8 @@ fun parseMetarJson(text: String): List<Metar> {
     }
 }
 
-/** One 5-minute report of the IEM: time, temperature and dewpoint (F, often missing), wind and gust (kt), direction. */
-class FiveMinute(val time: Long, val tempF: Double?, val dewF: Double?, val windKt: Double?, val windDir: Double?, val gustKt: Double?)
+/** One report of the IEM: time, temperature and dewpoint (F, missing in the 5-minute ones), wind and gust (kt), direction, and the report as sent. */
+class FiveMinute(val time: Long, val tempF: Double?, val dewF: Double?, val windKt: Double?, val windDir: Double?, val gustKt: Double?, val raw: String = "")
 
 fun parseFiveMinute(text: String): List<FiveMinute> {
     val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
@@ -124,7 +132,7 @@ fun parseFiveMinute(text: String): List<FiveMinute> {
         val f = line.split(',')
         fun n(k: String) = names[k]?.let { f.getOrNull(it) }?.toDoubleOrNull()
         val t = names["valid"]?.let { f.getOrNull(it) }?.let { isoToEpoch(it.replace(' ', 'T') + ":00Z") } ?: return@mapNotNull null
-        FiveMinute(t, n("tmpf"), n("dwpf"), n("sknt"), n("drct"), n("gust"))
+        FiveMinute(t, n("tmpf"), n("dwpf"), n("sknt"), n("drct"), n("gust"), names["metar"]?.let { f.getOrNull(it) }?.takeIf { it != "M" }.orEmpty())
     }
 }
 
@@ -172,24 +180,37 @@ class MetarRepository(private val http: Http, private val gunzip: (ByteArray) ->
         }
     }
 
-    /** A station's reports of the last [hours] hours (AWC), oldest first; they are also kept for the loop. */
+    /** A station's reports of the last [hours] hours, oldest first: from AWC (also kept for the loop), or from the IEM when AWC does not answer. */
     suspend fun history(id: String, hours: Int, now: Long): List<Metar> {
-        val r = http.get(MetarFeed.historyUrl(id, hours.coerceIn(1, 48)))
-        if (r.status != 200) throw RefsException("the station's reports could not be read (HTTP ${r.status})")
+        val span = hours.coerceIn(1, 48)
+        val r = try { kotlinx.coroutines.withTimeoutOrNull(AWC_WAIT_MS) { http.get(MetarFeed.historyUrl(id, span)) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        if (r?.status != 200) {
+            return fromIem(id, now - span * 3600L, now).ifEmpty { throw RefsException("the station's reports could not be read" + (r?.let { " (HTTP ${it.status})" } ?: "")) }
+        }
         val list = parseMetarJson(r.body.decodeToString()).sortedBy { it.time }
         lock.withLock { list.forEach { add(it) }; prune(now) }
         return list
     }
 
-    /** The 5-minute reports of a station (IEM: AWC does not carry them), [start] to [end]; empty when they cannot be had. */
-    suspend fun fiveMinute(id: String, start: Long, end: Long): List<FiveMinute> {
+    /** The hourly and special reports of the IEM, which have a temperature; empty when they cannot be had. Not kept for the loop: they have no place. */
+    private suspend fun fromIem(id: String, start: Long, end: Long): List<Metar> {
         val r = try { http.get(MetarFeed.fiveMinuteUrl(id, start, end)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-        return if (r?.status == 200) parseFiveMinute(r.body.decodeToString()) else emptyList()
+        if (r?.status != 200) return emptyList()
+        fun celsius(f: Double?) = f?.let { (it - 32.0) / 1.8 }
+        return parseFiveMinute(r.body.decodeToString()).filter { it.tempF != null }.sortedBy { it.time }.map {
+            Metar(
+                id, it.time, Double.NaN, Double.NaN, celsius(it.tempF), celsius(it.dewF), it.windDir?.toInt()?.takeIf { d -> d in 1..360 },
+                it.windKt?.roundToInt(), it.gustKt?.roundToInt(), null, null, null, it.raw, fromIem = true,
+            )
+        }
     }
 
     companion object {
         /** How long reports are kept for loops: six hours. */
         const val KEEP_SECONDS = 6 * 3600L
+
+        /** How long AWC may take for a station's reports before the IEM is asked. */
+        const val AWC_WAIT_MS = 10_000L
     }
 }
 

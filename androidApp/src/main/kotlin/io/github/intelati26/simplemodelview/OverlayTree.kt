@@ -380,7 +380,7 @@ internal fun OverlayTreeDialog(
                             Text("Density")
                             for ((level, name) in listOf(1 to "Normal", 2 to "Dense", 3 to "Densest")) FilterChip(stationDensity == level, { onStationDensity(level) }, label = { Text(name) })
                         }
-                        Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). The chart's 5-minute wind is from the Iowa Environmental Mesonet, which has it.")
+                        Note("From the Aviation Weather Center (aviationweather.gov): the latest report of every station, read every few minutes; past scans show the report in force then (the app keeps six hours of them). A station's chart is from there too, or from the Iowa Environmental Mesonet when it does not answer.")
                     }
                     Group("Map")
                     if (extras != null) TreeNode("Places", listOfNotNull("reports".takeIf { extras.reports }, "roads".takeIf { extras.roads }, "cities".takeIf { extras.cities }).joinToString(", "), "extras" in open, { toggle("extras") },

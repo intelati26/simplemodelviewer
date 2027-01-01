@@ -37,10 +37,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import simplemodelview.FiveMinute
 import simplemodelview.Metar
+import simplemodelview.MetarFeed
 import simplemodelview.formatClock
 import simplemodelview.metarWords
 
@@ -48,6 +49,7 @@ import simplemodelview.metarWords
 @Composable
 internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: () -> Unit) {
     val m = detail.metar
+    val uri = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -57,6 +59,7 @@ internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: (
                 for (line in metarWords(m, celsius)) Text(line, style = MaterialTheme.typography.bodyMedium)
                 Text(m.raw, Modifier.padding(top = 8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 Text("Observed ${formatClock(m.time)}", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MetarFeed.stationPage(m.id)?.let { page -> TextButton(onClick = { uri.openUri(page) }, contentPadding = PaddingValues(0.dp)) { Text("Every report on weather.gov") } }
                 StationSoundings(m)
                 val history = detail.history
                 when {
@@ -65,15 +68,14 @@ internal fun StationDialog(detail: StationDetail, celsius: Boolean, onDismiss: (
                     history.isEmpty() -> Text("No reports in the last day.", Modifier.padding(top = 8.dp))
                     else -> {
                         Text("Last ${((history.last().time - history.first().time) / 3600 + 1)} h  ·  " + (if (celsius) "°C" else "°F") + "  ·  wind kt", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium)
-                        StationChart(history, detail.fiveMinute.orEmpty(), celsius)
+                        StationChart(history, celsius)
                         Row(Modifier.padding(top = 2.dp)) {
                             Text("— temperature ", color = Color(0xFFC62828), style = MaterialTheme.typography.labelSmall)
                             Text("— dewpoint ", color = Color(0xFF1B7A2E), style = MaterialTheme.typography.labelSmall)
                             Text("— wind ", color = Color(0xFF1F5FBF), style = MaterialTheme.typography.labelSmall)
                             Text("· gust", color = Color(0xFF6A3D9A), style = MaterialTheme.typography.labelSmall)
                         }
-                        if (detail.fiveMinute == null) Text("Reading the 5-minute wind…", style = MaterialTheme.typography.labelSmall)
-                        else if (detail.fiveMinute.isNotEmpty()) Text("Thin wind line: every 5 minutes (Iowa Environmental Mesonet)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (history.any { it.fromIem }) Text("From the Iowa Environmental Mesonet: the Aviation Weather Center did not answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Reports", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium)
                         for (r in history.asReversed()) Text(r.raw, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
                     }
@@ -118,9 +120,9 @@ private fun StationSoundings(m: Metar) {
     }
 }
 
-/** Temperature and dewpoint above, wind (and gusts as dots) below, over the span of the reports; the 5-minute wind as a thin line. */
+/** Temperature and dewpoint above, wind (and gusts as dots) below, over the span of the reports. */
 @Composable
-private fun StationChart(history: List<Metar>, five: List<FiveMinute>, celsius: Boolean) {
+private fun StationChart(history: List<Metar>, celsius: Boolean) {
     val axis = MaterialTheme.colorScheme.onSurfaceVariant
     val t0 = history.first().time.toFloat()
     val t1 = maxOf(history.last().time.toFloat(), t0 + 3600f)
@@ -130,10 +132,9 @@ private fun StationChart(history: List<Metar>, five: List<FiveMinute>, celsius: 
     fun conv(c: Double) = if (celsius) c else c * 1.8 + 32.0
     Column {
         val c = cursor
-        if (c == null) { Text("Touch or drag on the chart to read the observations", style = MaterialTheme.typography.labelMedium, color = axis); Text(" ", style = MaterialTheme.typography.labelSmall) }
+        if (c == null) { Text("Touch or drag on the chart to read the observations", style = MaterialTheme.typography.labelMedium, color = axis) }
         else {
             val r = history.minByOrNull { Math.abs(it.time - c) }!!
-            val f = five.filter { it.windKt != null }.minByOrNull { Math.abs(it.time - c) }?.takeIf { Math.abs(it.time - c) <= 450 }
             Text(
                 formatClock(r.time) + "  ·  " + listOfNotNull(
                     r.tempC?.let { "%.0f%s".format(conv(it), unit) }, r.dewC?.let { "dew %.0f".format(conv(it)) },
@@ -141,7 +142,6 @@ private fun StationChart(history: List<Metar>, five: List<FiveMinute>, celsius: 
                 ).joinToString("  ·  "),
                 style = MaterialTheme.typography.labelMedium,
             )
-            Text(if (f != null) "5-min " + formatClock(f.time) + "  ·  wind %.0f kt".format(f.windKt) + (f.gustKt?.let { " g%.0f".format(it) } ?: "") else " ", style = MaterialTheme.typography.labelSmall, color = axis)
         }
     Canvas(
         Modifier.fillMaxWidth().height(220.dp).padding(top = 6.dp).pointerInput(Unit) {
@@ -162,7 +162,7 @@ private fun StationChart(history: List<Metar>, five: List<FiveMinute>, celsius: 
         val temps = history.flatMap { listOfNotNull(it.tempC?.let(::conv), it.dewC?.let(::conv)) }
         val lo = (temps.minOrNull() ?: 0.0) - 2.0
         val hi = (temps.maxOrNull() ?: 1.0) + 2.0
-        val winds = history.flatMap { listOfNotNull(it.windKt?.toDouble(), it.gustKt?.toDouble()) } + five.mapNotNull { it.windKt } + five.mapNotNull { it.gustKt }
+        val winds = history.flatMap { listOfNotNull(it.windKt?.toDouble(), it.gustKt?.toDouble()) }
         val wmax = maxOf(10.0, winds.maxOrNull() ?: 10.0)
         val top = size.height * 0.62f
         val left = 34.dp.toPx()
@@ -187,11 +187,10 @@ private fun StationChart(history: List<Metar>, five: List<FiveMinute>, celsius: 
             val p = Path().apply { moveTo(points[0].first, points[0].second); points.drop(1).forEach { lineTo(it.first, it.second) } }
             drawPath(p, color, style = Stroke(width))
         }
-        series(five.filter { it.windKt != null }.map { x(it.time) to yW(it.windKt!!) }, Color(0x991F5FBF), 1.dp.toPx())
         series(history.mapNotNull { r -> r.tempC?.let { x(r.time) to yT(conv(it)) } }, Color(0xFFC62828), 2.dp.toPx())
         series(history.mapNotNull { r -> r.dewC?.let { x(r.time) to yT(conv(it)) } }, Color(0xFF1B7A2E), 2.dp.toPx())
         series(history.mapNotNull { r -> r.windKt?.let { x(r.time) to yW(it.toDouble()) } }, Color(0xFF1F5FBF), 2.dp.toPx())
-        series(history.mapNotNull { r -> r.gustKt?.let { x(r.time) to yW(it.toDouble()) } } + five.mapNotNull { r -> r.gustKt?.let { x(r.time) to yW(it) } }, Color(0xFF6A3D9A), 2.5.dp.toPx(), dots = true)
+        series(history.mapNotNull { r -> r.gustKt?.let { x(r.time) to yW(it.toDouble()) } }, Color(0xFF6A3D9A), 2.5.dp.toPx(), dots = true)
         // the cursor line, and a ring on the nearest report's points
         cursor?.let { c ->
             val r = history.minByOrNull { Math.abs(it.time - c) }!!
