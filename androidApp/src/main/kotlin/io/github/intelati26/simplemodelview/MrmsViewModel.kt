@@ -228,6 +228,9 @@ private const val LOOP_WIND_BYTES = 40_000_000
 /** How long a layer may take before the picture so far is shown while it loads (see MrmsViewModel.showCurrent). */
 private const val STAGE_WAIT_MS = 120L
 
+/** What winter mode's hatching is, under the legend's ⓘ. The other ice notes stay in sight: a map without hatching must not read as one without ice. */
+internal const val ICE_HATCHED = "Hatched: ice in the NBM forecast, a rough guide. Pink / is freezing rain, purple \\ is sleet."
+
 /** A tapped station: its report, then its last day of reports when they arrive. */
 data class StationDetail(val metar: simplemodelview.Metar, val history: List<simplemodelview.Metar>?, val error: String?)
 
@@ -1579,7 +1582,7 @@ class MrmsViewModel(app: Application) : AndroidViewModel(app) {
         val note = when {
             ice == null -> "No ice forecast for this time"
             ice.freezingRain.isEmpty() && ice.sleet.isEmpty() -> "No ice areas in the NBM forecast, which often misses light ice"
-            else -> "Hatched: NBM forecast, a rough guide: freezing rain pink /, sleet purple \\"
+            else -> ICE_HATCHED
         }
         if (_state.value.iceNote != note) update { it.copy(iceNote = note) }
     }

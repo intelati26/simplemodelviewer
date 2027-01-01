@@ -728,10 +728,16 @@ private fun WinterLegend(ice: String? = null, peak: simplemodelview.FieldPeak? =
     // the names' column grows with the system's text size, or "Snow" is cut
     val names = 48.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(Modifier.fillMaxWidth()) {
-        for ((family, key) in WinterRadar.keys) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(names).padding(start = 12.dp), style = style, maxLines = 1)
-            Box(Modifier.weight(1f)) { Legend(key, emptyList(), bare = true) }
-            androidx.compose.foundation.layout.Spacer(Modifier.width(30.dp))
+        Box(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                for ((family, key) in WinterRadar.keys) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(family.label.replaceFirstChar { it.uppercase() }, Modifier.width(names).padding(start = 12.dp), style = style, maxLines = 1)
+                    Box(Modifier.weight(1f)) { Legend(key, emptyList(), bare = true) }
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(30.dp))
+                }
+            }
+            // what the hatching is, in the free room beside the bars
+            if (ice == ICE_HATCHED) Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) { InfoTip(ice, "What the hatching is", Modifier.fillMaxHeight().width(42.dp)) }
         }
         Row(Modifier.padding(start = names + 12.dp)) {
 val marks = listOfNotNull(peak?.here, peak?.elsewhere)
@@ -746,7 +752,7 @@ val marks = listOfNotNull(peak?.here, peak?.elsewhere)
             }
             Text("dBZ", Modifier.width(42.dp).padding(start = 8.dp), style = style, maxLines = 1)
         }
-        if (ice != null) Text(ice, Modifier.padding(horizontal = 12.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (ice != null && ice != ICE_HATCHED) Text(ice, Modifier.padding(horizontal = 12.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
