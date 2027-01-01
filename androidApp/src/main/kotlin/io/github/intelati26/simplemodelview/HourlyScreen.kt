@@ -89,7 +89,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
         }
         val head: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             ModelHeader(
-                page = "hourly", onOpen = onOpen, bare = true,
+                page = "hourly", onOpen = onOpen, bare = true, inline = true,
                 top = {
                     // two models are two buttons; with NSSL's MPAS runs on there are four, one button with a menu
                     if (!mpasOn()) for (m in HourlyModel.noaa) FilterChip(s.model == m, { vm.pickModel(m) }, label = { Text(m.title) })
@@ -135,7 +135,7 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                 },
                 sector = if (s.globe) "Globe" else s.sector.name, onSector = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) },
                 region = { SectorMenu(if (s.globe) "Globe" else s.sector.name, onGlobe = { vm.setGlobe(true) }, onPick = { if (s.globe) vm.zoomGlobeTo(it) else vm.pickSector(it) }, onMapHere = if (s.globe) vm::showMapHere else null) },
-                canShare = s.map != null, onShare = { sharing = true }, notice = s.notice, onDismissNotice = vm::dismissNotice,
+                canShare = s.map != null, onShare = { sharing = true }, shareOnRow = false, notice = s.notice, onDismissNotice = vm::dismissNotice,
                 onReload = vm::load, status = s.status, extra = { s.late?.let { LateLine(it) } },
                 menu = {
                     SettingsMenuButton(onChange = vm::setSettings) { close ->
@@ -148,6 +148,8 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                         }
                         for (b in simplemodelview.HourlyBeside.entries) if (!(s.compare && s.beside == b) && (b != simplemodelview.HourlyBeside.REFS || refs != null))
                             DropdownMenuItem(text = { Text("Compare with ${b.title(s.model)}") }, onClick = { close(); vm.compareWith(b) })
+                        // (not on the row: large text and the date on an MPAS run's button need its room)
+                        DropdownMenuItem(text = { Text("Share") }, enabled = s.map != null, onClick = { close(); sharing = true })
                         DropdownMenuItem(text = { Text("Places") }, onClick = { close(); places = true })
                         DropdownMenuItem(text = { Text("About") }, onClick = { close(); about = true })
                     }
@@ -167,7 +169,6 @@ internal fun HourlyScreen(vm: HourlyViewModel, onOpen: (String) -> Unit, onRefs:
                     s.frames, s.index, s.playing, s.loopSpanHours, s.loopTimes != null, vm.upperAir(s), vm::pickIndex, vm::togglePlay, vm::setLoopSpan, vm::setLoopTimes, { vm.loopWindowFor(s) }, vm::restartLoop,
                 )
                 s.prefetch?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
-                Text(disclaimer(s.model), Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         val panel = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
